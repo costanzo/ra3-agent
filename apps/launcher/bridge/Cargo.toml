@@ -1,18 +1,18 @@
 [package]
 name = "ra3-agent-bridge"
-version = "0.1.0"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
-serde = { version = "1", features = ["derive"] }
-time = { version = "0.3", features = ["serde-well-known"] }
-tokio = { version = "1", features = ["macros", "net", "rt", "time"] }
-uuid = { version = "1", features = ["serde", "v4"] }
+axum.workspace = true
+serde.workspace = true
+time.workspace = true
+tokio.workspace = true
+uuid.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+windows-sys.workspace = true

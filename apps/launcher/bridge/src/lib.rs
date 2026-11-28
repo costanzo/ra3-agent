@@ -1,16 +1,18 @@
+pub mod abi;
 mod game;
 mod http;
 mod state;
 
 use std::{error::Error, panic, sync::Arc, time::Duration};
 
+use abi::{MODE_DEMO, MODE_NATIVE, RunBridge, StopRequested};
 use game::capture;
 use state::{GameState, Source};
 use tokio::{net::TcpListener, runtime::Builder, time::sleep};
 
-const ADDR: &str = "127.0.0.1:17833";
+const ADDR: &str = "127.0.0.1:17933";
 
-type StopRequested = extern "C" fn() -> u32;
+const _: RunBridge = ra3_agent_bridge_run_v1;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ra3_agent_bridge_run_v1(mode: u32, stopped: StopRequested) -> i32 {
@@ -26,8 +28,8 @@ pub extern "C" fn ra3_agent_bridge_run_v1(mode: u32, stopped: StopRequested) -> 
 
 fn run(mode: u32, stopped: StopRequested) -> Result<(), Box<dyn Error>> {
     let source = match mode {
-        0 => Source::Native,
-        1 => Source::Demo,
+        MODE_NATIVE => Source::Native,
+        MODE_DEMO => Source::Demo,
         _ => return Err("invalid bridge capture mode".into()),
     };
     Builder::new_current_thread()

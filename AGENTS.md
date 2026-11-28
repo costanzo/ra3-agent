@@ -2,7 +2,7 @@
 
 ## 项目布局
 
-- `apps/launcher/` 是 Rust workspace。启动器加载同目录的 Bridge，Bridge 采集和缓存对局数据，在 `127.0.0.1:17833` 提供只读 HTTP。
+- `apps/launcher/` 是 Rust workspace，包含 `cli/` 和 `bridge/` 两个 crate。启动器依赖 Bridge 的接口定义，运行时加载同目录的动态库。Bridge 采集和缓存对局数据，在 `127.0.0.1:17933` 提供只读 HTTP。依赖版本统一定义在根清单的 `[workspace.dependencies]`。
 - `apps/desktop/` 是 Electron 应用。HTTP 轮询放在主进程，渲染进程通过 preload 暴露的只读 IPC 获取数据。
 - `contracts/openapi.yaml` 是 HTTP 契约。修改接口字段或响应时，同步更新契约、Rust 响应和 Electron 调用。桌面构建会从契约生成 TypeScript 类型。
 

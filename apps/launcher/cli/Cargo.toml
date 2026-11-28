@@ -1,0 +1,10 @@
+[package]
+name = "ra3-agent-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ctrlc.workspace = true
+libloading.workspace = true
+ra3-agent-bridge.workspace = true

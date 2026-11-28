@@ -25,7 +25,7 @@ npm --prefix apps/desktop start
 
 | 目录 | 内容 |
 | --- | --- |
-| `apps/launcher/` | Rust 启动器、Bridge 和本地 HTTP 服务 |
+| `apps/launcher/` | Rust workspace，包含启动器 `cli/` 和本地 HTTP 服务 `bridge/` |
 | `apps/desktop/` | Electron 和 TypeScript 界面 |
 | `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义 `GET /v1/status` 和 `GET /v1/snapshot` |
 

@@ -1,7 +1,7 @@
 import { net } from 'electron';
 import type { Feed, Snapshot, SnapshotReason, Status } from '../feed';
 
-const BRIDGE_URL = 'http://127.0.0.1:17833';
+const BRIDGE_URL = 'http://127.0.0.1:17933';
 const POLL_INTERVAL_MS = 1000;
 const REQUEST_TIMEOUT_MS = 1250;
 
