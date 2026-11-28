@@ -7,7 +7,7 @@ mod credits;
 #[cfg(windows)]
 mod process;
 #[cfg(any(windows, test))]
-mod retail;
+mod steam;
 #[cfg(any(windows, test))]
 mod unit_catalog;
 #[cfg(any(windows, test))]
@@ -18,6 +18,6 @@ pub use build_info::BuildSupport;
 #[cfg(windows)]
 pub use process::{DetectedGame, GameInspection, find_game};
 #[cfg(windows)]
-pub use retail::{LocalMatch, Observation};
+pub use steam::{LocalMatch, Observation};
 #[cfg(windows)]
 pub use units::{Unit, UnitSnapshot};

@@ -7,7 +7,10 @@ use crate::state::{BuildSupport, GamePhase, GameState, Player, Position, Telemet
 #[cfg(windows)]
 pub use super::native_capture::run as native;
 
+pub(super) const CAPTURE_INTERVAL: Duration = Duration::from_millis(500);
+
 const DEMO_PLAYER_ID: u32 = 2;
+const DEMO_CYCLE_MS: u128 = 44_000;
 
 #[cfg(not(windows))]
 pub async fn native(_state: Arc<GameState>) {
@@ -16,24 +19,26 @@ pub async fn native(_state: Arc<GameState>) {
 
 pub async fn demo(state: Arc<GameState>) {
     state.set_build(Some("demo-ra3".into()), BuildSupport::Supported);
-    let mut clock = interval(Duration::from_secs(1));
+    let mut clock = interval(CAPTURE_INTERVAL);
     clock.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    for elapsed in 0u32.. {
+    for tick in 0u32.. {
         clock.tick().await;
-        let cycle = elapsed % 44;
-        if cycle < 3 {
+        let elapsed_ms = (CAPTURE_INTERVAL * tick).as_millis();
+        let cycle_ms = (elapsed_ms % DEMO_CYCLE_MS) as u32;
+        if cycle_ms < 3_000 {
             state.set_phase(GamePhase::Menu);
-        } else if cycle < 5 {
+        } else if cycle_ms < 5_000 {
             state.set_phase(GamePhase::Loading);
-        } else if cycle < 30 {
-            let match_key = u64::from(elapsed / 44);
+        } else if cycle_ms < 30_000 {
+            let match_key = (elapsed_ms / DEMO_CYCLE_MS) as u64;
             state.begin_match(match_key, DEMO_PLAYER_ID, None);
-            state.publish(match_key, demo_sample(cycle));
+            state.publish(match_key, demo_sample(cycle_ms));
         }
     }
 }
 
-fn demo_sample(step: u32) -> Telemetry {
+fn demo_sample(cycle_ms: u32) -> Telemetry {
+    let seconds = f64::from(cycle_ms) / 1_000.0;
     let types = [
         ("Peacekeeper", "维和步兵"),
         ("JavelinSoldier", "标枪导弹兵"),
@@ -49,7 +54,7 @@ fn demo_sample(step: u32) -> Telemetry {
             type_id: type_id.into(),
             name: name.into(),
             position: Position {
-                x: 3201.5 + index as f64 * 27.2 + f64::from(step) * 1.8,
+                x: 3201.5 + index as f64 * 27.2 + seconds * 1.8,
                 y: 2870.0 - index as f64 * 19.4,
                 z: if type_id == "ApolloFighter" {
                     84.0
@@ -62,7 +67,7 @@ fn demo_sample(step: u32) -> Telemetry {
     Telemetry {
         player: Player {
             id: DEMO_PLAYER_ID,
-            credits: Some(8_300 + step as i32 * 75),
+            credits: Some(8_300 + (cycle_ms * 75 / 1_000) as i32),
         },
         unit_count: units.len() as u32,
         units,

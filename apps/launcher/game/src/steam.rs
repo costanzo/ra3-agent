@@ -1,21 +1,23 @@
-//! Readable game state for the retail 1.12 image selected by its full file hash.
+//! Readable game state for the Steam TUC 1.12 image selected by its full file hash.
 
 use std::io;
 
-use super::{credits, units::UnitSnapshot};
+use super::{
+    credits,
+    units::{self, UnitSnapshot},
+};
 
 #[cfg(windows)]
-pub const PE_FINGERPRINT: &str = "014c-4a53bb67-0093b000-000d398d";
+pub const PE_FINGERPRINT: &str = "014c-50185c01-00950000-000d3ccd";
 #[cfg(windows)]
-pub const SHA256: &str = "518ef27297d490590f0315b6143cc7ab0010bf606d2f351ca64d447c3f7b0221";
+pub const SHA256: &str = "dc54c54aa40d48bf2605cd5616f01e19fb1b3859b9dbe03dfa6dc28e6921e4b0";
 #[cfg(windows)]
-pub const IMAGE_BYTES: u64 = 9_306_120;
+pub const IMAGE_BYTES: u64 = 9_402_416;
 
-// The address layout is based on the reference project's retail build notes.
-// Relative addresses allow for relocation of the executable image.
-const GAME_LOGIC: usize = 0x8d8ce4;
-const SCRIPT_ENGINE: usize = 0x8dd190;
-const PLAYER_CONTEXT: usize = 0x8e8c9c;
+// Module-relative locations verified against the Steam TUC executable above.
+const GAME_LOGIC: usize = 0x8dde84;
+const SCRIPT_ENGINE: usize = 0x8e2330;
+const PLAYER_CONTEXT: usize = 0x8ede2c;
 const MAP_PATH: usize = 0x98;
 const LOCAL_PLAYER: usize = 0x28;
 const PLAYER_INDEX: usize = 0x20;
@@ -49,27 +51,21 @@ fn observe_fixture(
     image_base: usize,
     read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
 ) -> io::Result<Observation> {
-    observe(image_base, &[], read, |_| None)
+    observe(image_base, read, false)
 }
 
 pub fn observe(
     image_base: usize,
-    money_vtables: &[u32],
     mut read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
-    capture_units: impl FnOnce(usize) -> Option<io::Result<UnitSnapshot>>,
+    capture_units: bool,
 ) -> io::Result<Observation> {
     let observation = observe_once(image_base, &mut read)?;
     let Observation::InMatch { player, .. } = observation else {
         return Ok(observation);
     };
-    let credits = credits::read_balance(
-        &mut read,
-        image_base,
-        money_vtables,
-        player.player,
-        player.player_id,
-    );
-    let units = capture_units(player.player);
+    let credits = credits::read_balance(&mut read, image_base, player.player, player.player_id);
+    let units = capture_units
+        .then(|| units::read_snapshot(&mut read, image_base, player.game_logic, player.player));
     match observe_once(image_base, &mut read)? {
         Observation::InMatch { player: latest, .. } if latest == player => {
             Ok(Observation::InMatch {
@@ -229,7 +225,6 @@ mod tests {
         let mut world_reads = 0;
         let observation = observe(
             IMAGE,
-            &[],
             |address, bytes| {
                 if address == IMAGE + GAME_LOGIC {
                     world_reads += 1;
@@ -239,10 +234,7 @@ mod tests {
                 }
                 read(&memory, address, bytes)
             },
-            |owner| {
-                assert_eq!(owner, PLAYER);
-                Some(Ok(UnitSnapshot::default()))
-            },
+            true,
         );
         assert!(matches!(observation, Ok(Observation::Loading)));
     }

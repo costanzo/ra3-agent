@@ -1,18 +1,20 @@
-//! Local-player Thing objects from the verified retail 1.12 image.
+//! Local-player Thing objects from the verified Steam TUC 1.12 image.
 
 use std::io;
 
-use memchr::memmem::Finder;
-
 use super::unit_catalog;
 
-// Retail layout documented in Ra3-Copilot's battlefield reader.
-const THING_VTABLE_RVA: usize = 0x84db60;
+const THING_VTABLE_RVA: usize = 0x854bb0;
+// GameLogic stores the head and tail of the active doubly linked Thing list.
+const THING_LIST: usize = 0xb4;
 const TEMPLATE: usize = 0x04;
-const TEMPLATE_HASH: usize = 0x08;
+const TEMPLATE_HASH: u32 = 0x08;
 const POSITION: usize = 0x38;
+const NEXT: usize = 0x7c;
+const PREVIOUS: usize = 0xe0;
 const OWNER: usize = 0x418;
 const THING_BYTES: usize = OWNER + 4;
+const MAX_THINGS: usize = 40_000;
 const MAX_ROWS: usize = 100;
 
 #[derive(Debug, Default)]
@@ -28,100 +30,78 @@ pub struct Unit {
     pub position: [f32; 3],
 }
 
-pub(super) struct UnitScan {
-    owner: u32,
-    vtable: [u8; 4],
-    saw_thing: bool,
-    sample: UnitSnapshot,
+pub(super) fn read_snapshot(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    image_base: usize,
+    game_logic: usize,
+    owner: usize,
+) -> io::Result<UnitSnapshot> {
+    let vtable = image_base
+        .checked_add(THING_VTABLE_RVA)
+        .and_then(|address| u32::try_from(address).ok())
+        .ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "invalid Thing vtable address")
+        })?;
+    let mut list = [0; 8];
+    let list_address = game_logic
+        .checked_add(THING_LIST)
+        .ok_or_else(invalid_list)?;
+    read(list_address, &mut list)?;
+    let mut current = word(&list, 0);
+    let tail = word(&list, 4);
+    let mut previous = 0;
+    let mut sample = UnitSnapshot::default();
+    let mut thing = [0; THING_BYTES];
+    for _ in 0..MAX_THINGS {
+        if current == 0 {
+            break;
+        }
+        if current < 0x10000 || !current.is_multiple_of(4) {
+            return Err(invalid_list());
+        }
+        read(current as usize, &mut thing)?;
+        if word(&thing, 0) != vtable || word(&thing, PREVIOUS) != previous {
+            return Err(invalid_list());
+        }
+        previous = current;
+        current = word(&thing, NEXT);
+        if word(&thing, OWNER) as usize != owner {
+            continue;
+        }
+
+        let Some(hash_address) = word(&thing, TEMPLATE)
+            .checked_add(TEMPLATE_HASH)
+            .filter(|address| *address >= 0x10000)
+        else {
+            continue;
+        };
+        let mut hash = [0; 4];
+        read(hash_address as usize, &mut hash)?;
+        let template_hash = u32::from_le_bytes(hash);
+        let Some(name) = unit_catalog::name(template_hash) else {
+            continue;
+        };
+        sample.unit_count += 1;
+        if sample.units.len() < MAX_ROWS {
+            let position = [POSITION, POSITION + 4, POSITION + 8]
+                .map(|offset| f32::from_bits(word(&thing, offset)));
+            if position.iter().all(|value| value.is_finite()) {
+                sample.units.push(Unit {
+                    template_hash,
+                    name,
+                    position,
+                });
+            }
+        }
+    }
+    if current != 0 || previous != tail {
+        return Err(invalid_list());
+    }
+    Ok(sample)
 }
 
-impl UnitScan {
-    pub fn new(image_base: usize, owner: usize) -> io::Result<Self> {
-        let vtable = image_base
-            .checked_add(THING_VTABLE_RVA)
-            .and_then(|address| u32::try_from(address).ok())
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "invalid Thing vtable address")
-            })?;
-        Ok(Self {
-            owner: owner as u32,
-            vtable: vtable.to_le_bytes(),
-            saw_thing: false,
-            sample: UnitSnapshot::default(),
-        })
-    }
-
-    pub fn scan_chunk(
-        &mut self,
-        base: usize,
-        bytes: &[u8],
-        mut read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
-    ) -> io::Result<()> {
-        let vtable = self.vtable;
-        let finder = Finder::new(&vtable);
-        let mut offset = 0;
-        while let Some(relative) = finder.find(&bytes[offset..]) {
-            let start = offset + relative;
-            let address = base + start;
-            if !address.is_multiple_of(4) {
-                offset = start + 1;
-                continue;
-            }
-            offset = start + 4;
-            let mut boundary = [0; THING_BYTES];
-            let thing = match bytes.get(start..start + THING_BYTES) {
-                Some(thing) => thing,
-                None => {
-                    // A vtable byte pattern alone can occur at the end of a readable region.
-                    if read(address, &mut boundary).is_err() || boundary[..4] != vtable {
-                        continue;
-                    }
-                    &boundary
-                }
-            };
-            let owner = word(thing, OWNER);
-            let template = word(thing, TEMPLATE);
-            if !(0x10000..=u32::MAX - TEMPLATE_HASH as u32 - 3).contains(&template)
-                || (owner != 0 && owner < 0x10000)
-            {
-                continue;
-            }
-            self.saw_thing = true;
-            if owner != self.owner {
-                continue;
-            }
-
-            let mut hash = [0; 4];
-            read(template as usize + TEMPLATE_HASH, &mut hash)?;
-            let template_hash = u32::from_le_bytes(hash);
-            let Some(name) = unit_catalog::name(template_hash) else {
-                continue;
-            };
-            self.sample.unit_count += 1;
-            if self.sample.units.len() < MAX_ROWS {
-                let position = [POSITION, POSITION + 4, POSITION + 8]
-                    .map(|offset| f32::from_bits(word(thing, offset)));
-                if position.iter().all(|value| value.is_finite()) {
-                    self.sample.units.push(Unit {
-                        template_hash,
-                        name,
-                        position,
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-
-    pub fn finish(self) -> io::Result<UnitSnapshot> {
-        if !self.saw_thing {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "no recognizable Thing objects in the game heap",
-            ));
-        }
-        Ok(self.sample)
-    }
+fn invalid_list() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "inconsistent game Thing list")
 }
 
 fn word(bytes: &[u8], offset: usize) -> u32 {
@@ -130,55 +110,90 @@ fn word(bytes: &[u8], offset: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     const IMAGE: usize = 0x400000;
-    const BASE: usize = 0x100000;
-    const LOCAL: u32 = 0x200000;
-    const OTHER: u32 = 0x300000;
-    const PEACEKEEPER: u32 = 0x139CBC97;
-    const BARRACKS: u32 = 0x509BD329;
+    const WORLD: usize = 0x100000;
+    const FIRST: usize = 0x200000;
+    const LOCAL: u32 = 0x300000;
+    const OTHER: u32 = 0x310000;
     const UNIT_TEMPLATE: u32 = 0x400000;
     const BUILDING_TEMPLATE: u32 = 0x500000;
+    const PEACEKEEPER: u32 = 0x139c_bc97;
 
-    fn thing(owner: u32, template: u32, x: f32) -> [u8; THING_BYTES] {
-        let mut bytes = [0; THING_BYTES];
-        for (offset, word) in [
-            (0, (IMAGE + THING_VTABLE_RVA) as u32),
-            (TEMPLATE, template),
-            (OWNER, owner),
-            (POSITION, x.to_bits()),
-            (POSITION + 4, 25.0f32.to_bits()),
-            (POSITION + 8, 5.0f32.to_bits()),
-        ] {
-            bytes[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
-        }
-        bytes
+    fn address(index: usize) -> usize {
+        FIRST + index * THING_BYTES
     }
 
-    fn read_template(address: usize, bytes: &mut [u8]) -> io::Result<()> {
-        let hash = match (address - TEMPLATE_HASH) as u32 {
-            UNIT_TEMPLATE => PEACEKEEPER,
-            BUILDING_TEMPLATE => BARRACKS,
-            _ => panic!("unexpected read at {address:#x}"),
-        };
-        bytes.copy_from_slice(&hash.to_le_bytes());
-        Ok(())
+    fn fixture(things: &[(u32, u32, f32)]) -> BTreeMap<usize, Vec<u8>> {
+        let mut memory = BTreeMap::new();
+        let tail = things.len().checked_sub(1).map(address).unwrap_or(0);
+        let head = if things.is_empty() { 0 } else { FIRST };
+        memory.insert(WORLD + THING_LIST, words(&[head as u32, tail as u32]));
+        memory.insert(
+            (UNIT_TEMPLATE + TEMPLATE_HASH) as usize,
+            words(&[PEACEKEEPER]),
+        );
+        memory.insert(
+            (BUILDING_TEMPLATE + TEMPLATE_HASH) as usize,
+            words(&[0x509b_d329]),
+        );
+        for (index, &(owner, template, x)) in things.iter().enumerate() {
+            let next = if index + 1 < things.len() {
+                address(index + 1)
+            } else {
+                0
+            };
+            let previous = index.checked_sub(1).map(address).unwrap_or(0);
+            let mut bytes = vec![0; THING_BYTES];
+            for (offset, value) in [
+                (0, (IMAGE + THING_VTABLE_RVA) as u32),
+                (TEMPLATE, template),
+                (NEXT, next as u32),
+                (PREVIOUS, previous as u32),
+                (OWNER, owner),
+                (POSITION, x.to_bits()),
+                (POSITION + 4, 25.0f32.to_bits()),
+                (POSITION + 8, 5.0f32.to_bits()),
+            ] {
+                bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            memory.insert(address(index), bytes);
+        }
+        memory
+    }
+
+    fn words(values: &[u32]) -> Vec<u8> {
+        values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect()
+    }
+
+    fn snapshot(memory: &BTreeMap<usize, Vec<u8>>) -> io::Result<UnitSnapshot> {
+        read_snapshot(
+            &mut |address, bytes| {
+                let data = memory.get(&address).ok_or(io::ErrorKind::NotFound)?;
+                bytes.copy_from_slice(data);
+                Ok(())
+            },
+            IMAGE,
+            WORLD,
+            LOCAL as usize,
+        )
     }
 
     #[test]
     fn counts_local_units_and_caps_rows_without_counting_buildings_or_other_players() {
-        let mut scan = UnitScan::new(IMAGE, LOCAL as usize).unwrap();
-        let mut bytes = Vec::new();
-        // The foreign unit's template is deliberately unreadable.
-        bytes.extend(thing(OTHER, 0x600000, 30.0));
-        bytes.extend(thing(LOCAL, BUILDING_TEMPLATE, 25.0));
-        bytes.extend(thing(LOCAL, UNIT_TEMPLATE, f32::NAN));
-        for _ in 0..MAX_ROWS + 2 {
-            bytes.extend(thing(LOCAL, UNIT_TEMPLATE, 15.0));
-        }
-        scan.scan_chunk(BASE, &bytes, read_template).unwrap();
-        let sample = scan.finish().unwrap();
+        let mut things = vec![
+            (OTHER, 0x600000, 30.0), // The foreign unit's template is deliberately unreadable.
+            (LOCAL, BUILDING_TEMPLATE, 25.0),
+            (LOCAL, UNIT_TEMPLATE, f32::NAN),
+        ];
+        things.extend([(LOCAL, UNIT_TEMPLATE, 15.0); MAX_ROWS + 2]);
+        let sample = snapshot(&fixture(&things)).unwrap();
         assert_eq!(sample.unit_count, MAX_ROWS as u32 + 3);
         assert_eq!(sample.units.len(), MAX_ROWS);
         assert_eq!(sample.units[0].template_hash, PEACEKEEPER);
@@ -187,31 +202,20 @@ mod tests {
     }
 
     #[test]
-    fn reads_objects_crossing_a_chunk_boundary() {
-        let mut scan = UnitScan::new(IMAGE, LOCAL as usize).unwrap();
-        let object = thing(LOCAL, UNIT_TEMPLATE, 15.0);
-        scan.scan_chunk(BASE, &object[..64], |address, bytes| {
-            if address == BASE {
-                bytes.copy_from_slice(&object);
-                return Ok(());
-            }
-            read_template(address, bytes)
-        })
-        .unwrap();
-        assert_eq!(scan.finish().unwrap().unit_count, 1);
+    fn rejects_a_list_that_changes_during_reading() {
+        let mut memory = fixture(&[(LOCAL, UNIT_TEMPLATE, 15.0), (LOCAL, UNIT_TEMPLATE, 25.0)]);
+        let last = memory.get_mut(&address(1)).unwrap();
+        last[PREVIOUS..PREVIOUS + 4].fill(0);
+        assert_eq!(
+            snapshot(&memory).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]
-    fn accepts_zero_units_when_objects_are_present() {
-        let mut scan = UnitScan::new(IMAGE, LOCAL as usize).unwrap();
-        let bytes = thing(LOCAL, BUILDING_TEMPLATE, 25.0);
-        scan.scan_chunk(BASE, &bytes, read_template).unwrap();
-        assert_eq!(scan.finish().unwrap().unit_count, 0);
-        assert!(
-            UnitScan::new(IMAGE, LOCAL as usize)
-                .unwrap()
-                .finish()
-                .is_err()
-        );
+    fn accepts_zero_local_units_in_a_consistent_list() {
+        assert_eq!(snapshot(&fixture(&[])).unwrap().unit_count, 0);
+        let buildings = fixture(&[(LOCAL, BUILDING_TEMPLATE, 25.0)]);
+        assert_eq!(snapshot(&buildings).unwrap().unit_count, 0);
     }
 }

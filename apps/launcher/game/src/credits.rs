@@ -1,152 +1,86 @@
-//! Locate the local player's Money record and read its signed balance.
+//! Read the local player's displayed credits from the Steam TUC 1.12 resource list.
 
 use std::io;
 
-#[cfg(windows)]
-const MONEY_TYPE: &[u8] = b".?AVMoney@@\0";
-// A documented field on the retail Player object bounds the probe to that object.
-const PLAYER_PREFIX: usize = 0x1260;
-const MONEY_RECORD_BYTES: usize = 0x10;
+// The Steam HUD reads the first resource and adds the values at 0x04 and 0x14.
+const RESOURCE_RANGE: usize = 0xe4;
+const MONEY_VTABLE_RVA: u32 = 0x862880;
 const BALANCE: usize = 0x04;
 const OWNER: usize = 0x0c;
+const ADDITIONAL_BALANCE: usize = 0x14;
 
 pub fn read_balance(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     image_base: usize,
-    vtables: &[u32],
     player: usize,
     player_id: u32,
 ) -> Option<i32> {
-    if vtables.is_empty() {
+    let mut range = [0; 8];
+    read(player.checked_add(RESOURCE_RANGE)?, &mut range).ok()?;
+    let first = word(&range, 0);
+    let end = word(&range, 4);
+    if first < 0x10000 || !first.is_multiple_of(4) || end <= first || !end.is_multiple_of(4) {
         return None;
     }
-    let mut bytes = [0; PLAYER_PREFIX];
-    read(player, &mut bytes).ok()?;
 
-    let mut amounts = bytes
-        .windows(MONEY_RECORD_BYTES)
-        .step_by(4)
-        .filter_map(|record| {
-            let vtable =
-                u32::try_from((word(record, 0)? as usize).checked_sub(image_base)?).ok()?;
-            if !vtables.contains(&vtable) || word(record, OWNER)? != player_id {
-                return None;
-            }
-            Some(read_i32(record, BALANCE)?)
-        });
-    let amount = amounts.next()?;
-    amounts.next().is_none().then_some(amount)
+    let mut entry = [0; 4];
+    read(first as usize, &mut entry).ok()?;
+    let resource = word(&entry, 0);
+    if resource < 0x10000 {
+        return None;
+    }
+
+    let mut money = [0; ADDITIONAL_BALANCE + 4];
+    read(resource as usize, &mut money).ok()?;
+    let vtable = u32::try_from(image_base)
+        .ok()?
+        .checked_add(MONEY_VTABLE_RVA)?;
+    if word(&money, 0) != vtable || word(&money, OWNER) != player_id {
+        return None;
+    }
+    (word(&money, BALANCE) as i32).checked_add(word(&money, ADDITIONAL_BALANCE) as i32)
 }
 
-/// Find x86 MSVC Money vtables in the hash-matched image. The names and RTTI
-/// links are taken from the actual game file, rather than a guessed Player offset.
-#[cfg(windows)]
-pub fn find_vtables(image: &[u8], pe_offset: usize, optional_size: usize) -> Vec<u32> {
-    let Some(sections) = sections(image, pe_offset, optional_size) else {
-        return Vec::new();
-    };
-    let Some(image_base) = word(image, pe_offset + 24 + 28) else {
-        return Vec::new();
-    };
-
-    let mut descriptors = Vec::new();
-    for section in sections.iter().filter(|section| !section.executable) {
-        for (offset, name) in section.bytes.windows(MONEY_TYPE.len()).enumerate() {
-            if name == MONEY_TYPE
-                && let Some(rva) = offset
-                    .checked_sub(8)
-                    .and_then(|offset| section.rva_at(offset))
-                && let Some(va) = image_base.checked_add(rva)
-            {
-                descriptors.push(va);
-            }
-        }
-    }
-    if descriptors.is_empty() {
-        return Vec::new();
-    }
-
-    let mut locators = Vec::new();
-    for section in sections.iter().filter(|section| !section.executable) {
-        for (index, locator) in section.bytes.windows(20).step_by(4).enumerate() {
-            if locator[..12] == [0; 12]
-                && word(locator, 12).is_some_and(|va| descriptors.contains(&va))
-                && let Some(va) = section
-                    .rva_at(index * 4)
-                    .and_then(|rva| image_base.checked_add(rva))
-            {
-                locators.push(va);
-            }
-        }
-    }
-    if locators.is_empty() {
-        return Vec::new();
-    }
-
-    let mut tables = Vec::new();
-    for section in sections.iter().filter(|section| !section.executable) {
-        for (index, entry) in section.bytes.windows(8).step_by(4).enumerate() {
-            if word(entry, 0).is_some_and(|address| locators.contains(&address))
-                && let Some(function) = word(entry, 4).and_then(|va| va.checked_sub(image_base))
-                && sections
-                    .iter()
-                    .any(|code| code.executable && code.contains(function))
-                && let Some(table) = section.rva_at(index * 4 + 4)
-            {
-                tables.push(table);
-            }
-        }
-    }
-    tables
+fn word(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
-#[cfg(windows)]
-struct Section<'a> {
-    rva: u32,
-    bytes: &'a [u8],
-    executable: bool,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[cfg(windows)]
-impl Section<'_> {
-    fn rva_at(&self, offset: usize) -> Option<u32> {
-        self.rva.checked_add(u32::try_from(offset).ok()?)
+    #[test]
+    fn reads_the_hud_balance_only_from_the_local_players_money_record() {
+        const IMAGE: usize = 0x400000;
+        const PLAYER: usize = 0x100000;
+        const FIRST: u32 = 0x200000;
+        const MONEY: u32 = 0x300000;
+        let read = |owner: u32, end: u32, vtable: u32| {
+            read_balance(
+                &mut |address, target| {
+                    let words: &[u32] = if address == PLAYER + RESOURCE_RANGE {
+                        &[FIRST, end]
+                    } else if address == FIRST as usize {
+                        &[MONEY]
+                    } else if address == MONEY as usize {
+                        &[vtable, 7_500, 999_999, owner, 0, 100]
+                    } else {
+                        return Err(io::Error::other("unreadable fixture address"));
+                    };
+                    for (word, bytes) in words.iter().zip(target.chunks_exact_mut(4)) {
+                        bytes.copy_from_slice(&word.to_le_bytes());
+                    }
+                    Ok(())
+                },
+                IMAGE,
+                PLAYER,
+                2,
+            )
+        };
+        let vtable = IMAGE as u32 + MONEY_VTABLE_RVA;
+        assert_eq!(read(2, FIRST + 4, vtable), Some(7_600));
+        assert_eq!(read(1, FIRST + 4, vtable), None);
+        assert_eq!(read(2, FIRST + 4, vtable + 4), None);
+        assert_eq!(read(2, FIRST, vtable), None);
     }
-
-    fn contains(&self, rva: u32) -> bool {
-        rva.checked_sub(self.rva)
-            .is_some_and(|offset| (offset as usize) < self.bytes.len())
-    }
-}
-
-#[cfg(windows)]
-fn sections(image: &[u8], pe_offset: usize, optional_size: usize) -> Option<Vec<Section<'_>>> {
-    let section_count =
-        u16::from_le_bytes(image.get(pe_offset + 6..pe_offset + 8)?.try_into().ok()?);
-    let start = pe_offset + 24 + optional_size;
-    let headers = image.get(start..start + usize::from(section_count) * 40)?;
-    headers
-        .chunks_exact(40)
-        .map(|header| {
-            let start = word(header, 20)? as usize;
-            let end = start.checked_add(word(header, 16)? as usize)?;
-            Some(Section {
-                rva: word(header, 12)?,
-                bytes: image.get(start..end)?,
-                executable: word(header, 36)? & 0x2000_0000 != 0,
-            })
-        })
-        .collect()
-}
-
-fn word(bytes: &[u8], offset: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(
-        bytes.get(offset..offset + 4)?.try_into().ok()?,
-    ))
-}
-
-fn read_i32(bytes: &[u8], offset: usize) -> Option<i32> {
-    Some(i32::from_le_bytes(
-        bytes.get(offset..offset + 4)?.try_into().ok()?,
-    ))
 }

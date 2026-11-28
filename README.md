@@ -19,7 +19,7 @@ npm --prefix apps/desktop run build
 npm --prefix apps/desktop start
 ```
 
-演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 1.12 零售构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
+演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 Steam TUC 1.12 构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
 
 ## 项目目录
 

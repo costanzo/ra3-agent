@@ -1,8 +1,4 @@
-use std::{
-    io,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{io, sync::Arc};
 
 use ra3_agent_game::{
     BuildSupport as GameBuildSupport, DetectedGame, GameInspection, LocalMatch, Observation,
@@ -13,12 +9,13 @@ use tokio::{
     time::{MissedTickBehavior, interval},
 };
 
-use crate::state::{BuildSupport, GamePhase, GameState, Player, Position, Telemetry, Unit};
-
-const UNIT_SCAN_INTERVAL: Duration = Duration::from_secs(3);
+use crate::{
+    capture::CAPTURE_INTERVAL,
+    state::{BuildSupport, GamePhase, GameState, Player, Position, Telemetry, Unit},
+};
 
 pub async fn run(state: Arc<GameState>) {
-    let mut clock = interval(Duration::from_secs(1));
+    let mut clock = interval(CAPTURE_INTERVAL);
     clock.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     let mut capture = NativeCapture::default();
@@ -40,7 +37,6 @@ struct NativeCapture {
     inspection: Option<GameInspection>,
     current_match: Option<LocalMatch>,
     match_sequence: u64,
-    last_unit_scan: Option<Instant>,
     reported_observation_error: bool,
     reported_unit_error: bool,
 }
@@ -104,7 +100,6 @@ impl NativeCapture {
         player: Player,
         result: io::Result<UnitSnapshot>,
     ) {
-        self.last_unit_scan = Some(Instant::now());
         let sample = match result {
             Ok(sample) => sample,
             Err(error) => {
@@ -161,18 +156,14 @@ impl NativeCapture {
             self.observed_process = game;
         }
 
-        let scan_due = self
-            .last_unit_scan
-            .is_none_or(|last| last.elapsed() >= UNIT_SCAN_INTERVAL);
         match self.inspection.as_ref() {
-            Some(game) => game.observe_match(scan_due),
+            Some(game) => game.observe_match(true),
             None => Ok(None),
         }
     }
 
     fn reset_match(&mut self) {
         self.current_match = None;
-        self.last_unit_scan = None;
         self.reported_unit_error = false;
     }
 }

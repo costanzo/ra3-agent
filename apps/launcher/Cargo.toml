@@ -13,10 +13,9 @@ ra3-agent-game = { path = "game" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 ctrlc = "3.5"
 libloading = "0.9"
-memchr = "2.8"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 time = { version = "0.3", features = ["serde-well-known"] }
 tokio = { version = "1", features = ["macros", "net", "rt", "time"] }
 uuid = { version = "1", features = ["serde", "v4"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Memory", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
