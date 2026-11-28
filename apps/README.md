@@ -1,6 +1,6 @@
 # RA3 Agent 首版
 
-Rust 启动器加载同目录的 Bridge 动态库，在 `127.0.0.1:17933` 提供只读 HTTP。Electron 展示连接状态、游戏构建、资金和己方单位坐标。接口契约见 [OpenAPI](../contracts/openapi.yaml)。
+Rust 启动器加载同目录的 Bridge 动态库，在 `127.0.0.1:38133` 提供只读 HTTP。Electron 展示连接状态、游戏构建、资金和己方单位坐标。接口契约见 [OpenAPI](../contracts/openapi.yaml)。
 
 ## 跑演示
 
@@ -24,8 +24,8 @@ npm --prefix apps/desktop start
 演示循环依次经过菜单、载入、对局、快照过期，再返回菜单。启动后也可以用 curl 检查接口。
 
 ```sh
-curl -i http://127.0.0.1:17933/v1/status
-curl -i http://127.0.0.1:17933/v1/snapshot
+curl -i http://127.0.0.1:38133/v1/status
+curl -i http://127.0.0.1:38133/v1/snapshot
 ```
 
 ## Windows 原生检测

@@ -31,10 +31,10 @@ flowchart LR
 
     Game -->|Windows 只读对局与单位采集| Reader
     Demo --> Capture
-    HTTP -->|127.0.0.1:17933 · HTTP JSON| Main
+    HTTP -->|127.0.0.1:38133 · HTTP JSON| Main
 ```
 
-启动器和 Electron 分别启动。Bridge 动态库加载在启动器自己的进程中，Game 库通过 Windows API 从外部读取匹配构建的对局状态与单位数据。两个应用通过固定的本地回环地址 `127.0.0.1:17933` 通信。[启动方式](apps/README.md)
+启动器和 Electron 分别启动。Bridge 动态库加载在启动器自己的进程中，Game 库通过 Windows API 从外部读取匹配构建的对局状态与单位数据。两个应用通过固定的本地回环地址 `127.0.0.1:38133` 通信。[启动方式](apps/README.md)
 
 ## 模块职责
 

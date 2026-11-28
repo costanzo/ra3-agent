@@ -11,7 +11,7 @@ use abi::{MODE_DEMO, MODE_NATIVE, RunBridge, StopRequested};
 use state::{GameState, Source};
 use tokio::{net::TcpListener, runtime::Builder, time::sleep};
 
-const ADDR: &str = "127.0.0.1:17933";
+const ADDR: &str = "127.0.0.1:38133";
 
 const _: RunBridge = ra3_agent_bridge_run_v1;
 
