@@ -13,6 +13,10 @@
 - 涉及界面设计或视觉调整时使用项目的 Impeccable skill，并检查实际渲染效果。[Impeccable SKILL.md](.agents/skills/impeccable/SKILL.md)
 - 提交依赖变更时保留 `Cargo.lock` 和 `package-lock.json`。将构建产物和生成的类型留在各自的忽略目录。
 
+## 设计约定
+
+- Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+
 ## 验证
 
 ```sh
