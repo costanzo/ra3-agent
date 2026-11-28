@@ -81,7 +81,7 @@ pub struct Telemetry {
 #[derive(Clone, Serialize)]
 pub struct Player {
     pub id: u32,
-    pub credits: i32,
+    pub credits: Option<i32>,
 }
 
 #[derive(Clone, Serialize)]
@@ -183,9 +183,13 @@ impl GameState {
         }
     }
 
-    pub fn publish(&self, telemetry: Telemetry) {
+    pub fn publish(&self, source_key: u64, telemetry: Telemetry) {
         let mut state = self.0.write().expect("game state");
-        let Some(current) = state.current_match.as_mut() else {
+        let Some(current) = state
+            .current_match
+            .as_mut()
+            .filter(|m| m.source_key == source_key)
+        else {
             return;
         };
         let sequence = current
@@ -276,15 +280,18 @@ mod tests {
         state.begin_match(1, 0, None);
         assert_eq!(state.status().match_id, Some(first_match_id));
 
-        state.publish(Telemetry {
+        let telemetry = Telemetry {
             player: Player {
                 id: 0,
-                credits: 800,
+                credits: None,
             },
             unit_count: 0,
             units: Vec::new(),
-        });
-        assert!(matches!(state.snapshot(), Ok(snapshot) if snapshot.match_id == first_match_id));
+        };
+        state.publish(1, telemetry.clone());
+        assert!(
+            matches!(state.snapshot(), Ok(snapshot) if snapshot.match_id == first_match_id && snapshot.telemetry.player.credits.is_none())
+        );
 
         state.set_phase(GamePhase::Menu);
         let status = state.status();
@@ -294,6 +301,7 @@ mod tests {
 
         state.begin_match(2, 0, None);
         assert_ne!(state.status().match_id, Some(first_match_id));
+        state.publish(1, telemetry);
         assert!(matches!(
             state.snapshot(),
             Err(MissingReason::CaptureUnavailable)

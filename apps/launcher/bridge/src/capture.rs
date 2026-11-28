@@ -26,8 +26,9 @@ pub async fn demo(state: Arc<GameState>) {
         } else if cycle < 5 {
             state.set_phase(GamePhase::Loading);
         } else if cycle < 30 {
-            state.begin_match(u64::from(elapsed / 44), DEMO_PLAYER_ID, None);
-            state.publish(demo_sample(cycle));
+            let match_key = u64::from(elapsed / 44);
+            state.begin_match(match_key, DEMO_PLAYER_ID, None);
+            state.publish(match_key, demo_sample(cycle));
         }
     }
 }
@@ -61,7 +62,7 @@ fn demo_sample(step: u32) -> Telemetry {
     Telemetry {
         player: Player {
             id: DEMO_PLAYER_ID,
-            credits: 8_300 + step as i32 * 75,
+            credits: Some(8_300 + step as i32 * 75),
         },
         unit_count: units.len() as u32,
         units,

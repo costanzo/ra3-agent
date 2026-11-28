@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::credits;
+use super::{credits, units::UnitSnapshot};
 
 #[cfg(windows)]
 pub const PE_FINGERPRINT: &str = "014c-4a53bb67-0093b000-000d398d";
@@ -23,13 +23,14 @@ const PLAYER_TEAM: usize = 0x10;
 const MAX_PATH_BYTES: usize = 260;
 const PAGE_BYTES: usize = 4096;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Observation {
     Menu,
     Loading,
     InMatch {
         player: LocalMatch,
         credits: Option<i32>,
+        units: Option<io::Result<UnitSnapshot>>,
     },
 }
 
@@ -44,17 +45,18 @@ pub struct LocalMatch {
 }
 
 #[cfg(test)]
-fn observe(
+fn observe_fixture(
     image_base: usize,
     read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
 ) -> io::Result<Observation> {
-    observe_with_credits(image_base, &[], read)
+    observe(image_base, &[], read, |_| None)
 }
 
-pub fn observe_with_credits(
+pub fn observe(
     image_base: usize,
     money_vtables: &[u32],
     mut read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    capture_units: impl FnOnce(usize) -> Option<io::Result<UnitSnapshot>>,
 ) -> io::Result<Observation> {
     let observation = observe_once(image_base, &mut read)?;
     let Observation::InMatch { player, .. } = observation else {
@@ -67,9 +69,14 @@ pub fn observe_with_credits(
         player.player,
         player.player_id,
     );
+    let units = capture_units(player.player);
     match observe_once(image_base, &mut read)? {
         Observation::InMatch { player: latest, .. } if latest == player => {
-            Ok(Observation::InMatch { player, credits })
+            Ok(Observation::InMatch {
+                player,
+                credits,
+                units,
+            })
         }
         _ => Ok(Observation::Loading),
     }
@@ -114,6 +121,7 @@ fn observe_once(
             map_path,
         },
         credits: None,
+        units: None,
     })
 }
 
@@ -201,15 +209,16 @@ mod tests {
     #[test]
     fn identifies_local_player_zero_and_discards_menu_state() {
         let mut memory = fixture();
-        let observation = observe(IMAGE, |address, bytes| read(&memory, address, bytes));
-        assert!(
-            matches!(observation, Ok(Observation::InMatch { player, .. }) if player.player_id == 0)
-        );
+        let observation = observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes));
+        assert!(matches!(
+            observation,
+            Ok(Observation::InMatch { player, credits: None, units: None }) if player.player_id == 0
+        ));
 
         put_word(&mut memory, IMAGE + GAME_LOGIC, 0);
         put_word(&mut memory, IMAGE + SCRIPT_ENGINE, 0);
         assert!(matches!(
-            observe(IMAGE, |address, bytes| read(&memory, address, bytes)),
+            observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes)),
             Ok(Observation::Menu)
         ));
     }
@@ -218,15 +227,23 @@ mod tests {
     fn rejects_a_match_that_changes_between_reads() {
         let mut memory = fixture();
         let mut world_reads = 0;
-        let observation = observe(IMAGE, |address, bytes| {
-            if address == IMAGE + GAME_LOGIC {
-                world_reads += 1;
-                if world_reads == 2 {
-                    put_word(&mut memory, PLAYER + PLAYER_INDEX, 3);
+        let observation = observe(
+            IMAGE,
+            &[],
+            |address, bytes| {
+                if address == IMAGE + GAME_LOGIC {
+                    world_reads += 1;
+                    if world_reads == 2 {
+                        put_word(&mut memory, PLAYER + PLAYER_INDEX, 3);
+                    }
                 }
-            }
-            read(&memory, address, bytes)
-        });
+                read(&memory, address, bytes)
+            },
+            |owner| {
+                assert_eq!(owner, PLAYER);
+                Some(Ok(UnitSnapshot::default()))
+            },
+        );
         assert!(matches!(observation, Ok(Observation::Loading)));
     }
 
@@ -235,10 +252,10 @@ mod tests {
         let mut memory = fixture();
         put_word(&mut memory, PLAYER + PLAYER_INDEX, 8);
         assert!(matches!(
-            observe(IMAGE, |address, bytes| read(&memory, address, bytes)),
+            observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes)),
             Ok(Observation::Loading)
         ));
         memory.remove(&(IMAGE + GAME_LOGIC));
-        assert!(observe(IMAGE, |address, bytes| read(&memory, address, bytes)).is_err());
+        assert!(observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes)).is_err());
     }
 }

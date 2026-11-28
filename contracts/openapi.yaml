@@ -69,10 +69,10 @@ paths:
                 freshness: fresh
                 player:
                   id: 2
-                  credits: 8300
+                  credits: null
                 unitCount: 1
                 units:
-                  - typeId: '0x12345678'
+                  - typeId: '0x139CBC97'
                     name: 维和步兵
                     position:
                       x: 3201.5
@@ -148,10 +148,11 @@ components:
         unitCount:
           type: integer
           minimum: 0
-          description: Total friendly units reported by the source. The units list may be shorter.
+          description: Total units owned by the local player and recognized by the source. The units list may be shorter.
         units:
           type: array
           maxItems: 100
+          description: Recognized units with valid world coordinates, up to 100 rows.
           items:
             $ref: '#/components/schemas/Unit'
     Player:
@@ -163,7 +164,8 @@ components:
           type: integer
           minimum: 0
         credits:
-          type: integer
+          type: [integer, 'null']
+          description: Local player's balance at capture time, or null when unavailable.
     Unit:
       type: object
       additionalProperties: false
@@ -171,7 +173,7 @@ components:
       properties:
         typeId:
           type: string
-          description: Game template identifier. Identical units can share it.
+          description: Game template identifier. Native snapshots use the hexadecimal SAGE template hash. Identical units can share it.
         name:
           type: string
         position:

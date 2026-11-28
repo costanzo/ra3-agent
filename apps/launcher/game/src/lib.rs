@@ -8,6 +8,10 @@ mod credits;
 mod process;
 #[cfg(any(windows, test))]
 mod retail;
+#[cfg(any(windows, test))]
+mod unit_catalog;
+#[cfg(any(windows, test))]
+mod units;
 
 #[cfg(windows)]
 pub use build_info::BuildSupport;
@@ -15,3 +19,5 @@ pub use build_info::BuildSupport;
 pub use process::{DetectedGame, GameInspection, find_game};
 #[cfg(windows)]
 pub use retail::{LocalMatch, Observation};
+#[cfg(windows)]
+pub use units::{Unit, UnitSnapshot};

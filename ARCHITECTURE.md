@@ -1,6 +1,6 @@
 # RA3 Agent 项目架构
 
-RA3 Agent 是红色警戒 3 的只读战况查看器。Rust 启动器加载 Bridge，Bridge 管理游戏状态和最新快照，通过本地 HTTP 提供查询。Electron 负责轮询接口并展示结果。原生模式在 Windows 上检测游戏进程和构建，并为匹配的零售构建探测对局及本地玩家。原生模式识别到资金对象时可以单独提供金额，单位数量与坐标通过演示模式展示。
+RA3 Agent 是红色警戒 3 的只读战况查看器。Rust 启动器加载 Bridge，Bridge 管理游戏状态和最新快照，通过本地 HTTP 提供查询。Electron 负责轮询接口并展示结果。Windows 原生模式为匹配的 1.12 零售构建探测对局和本地玩家，采集可识别的己方单位与资金。
 
 ## 进程与数据流
 
@@ -29,12 +29,12 @@ flowchart LR
         Preload -->|window.ra3| Renderer
     end
 
-    Game -->|Windows 只读对局检测| Reader
+    Game -->|Windows 只读对局与单位采集| Reader
     Demo --> Capture
     HTTP -->|127.0.0.1:17933 · HTTP JSON| Main
 ```
 
-启动器和 Electron 分别启动。Bridge 动态库加载在启动器自己的进程中，Bridge 通过 Windows API 从外部读取匹配构建的对局信号。两个应用通过固定的本地回环地址 `127.0.0.1:17933` 通信。[启动方式](apps/README.md)
+启动器和 Electron 分别启动。Bridge 动态库加载在启动器自己的进程中，Game 库通过 Windows API 从外部读取匹配构建的对局状态与单位数据。两个应用通过固定的本地回环地址 `127.0.0.1:17933` 通信。[启动方式](apps/README.md)
 
 ## 模块职责
 
@@ -42,7 +42,7 @@ flowchart LR
 | --- | --- | --- |
 | `apps/launcher/cli/` | 解析启动模式，定位同目录的动态库，调用 Bridge 入口并处理退出信号。 | [CLI 入口](apps/launcher/cli/src/main.rs) |
 | `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native_capture.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/http.rs) |
-| `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建，并解析只读内存中的对局和本地玩家信息。 | [Game 库入口](apps/launcher/game/src/lib.rs) · [进程访问](apps/launcher/game/src/process.rs) · [对局识别](apps/launcher/game/src/retail.rs) |
+| `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建，并从只读内存解析对局、本地玩家和单位。 | [进程访问](apps/launcher/game/src/process.rs) · [对局识别](apps/launcher/game/src/retail.rs) · [单位读取](apps/launcher/game/src/units.rs) |
 | `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露只读 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](apps/desktop/src/main/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
 | `contracts/` | 以 OpenAPI 3.1 定义 HTTP 路由、字段、响应码和示例。 | [OpenAPI 契约](contracts/openapi.yaml) |
 
@@ -56,12 +56,14 @@ CLI 通过 Cargo 路径依赖获得 Bridge 的入口签名、模式常量和符�
 
 | 模式 | 数据来源 | 当前行为 |
 | --- | --- | --- |
-| `--native`（默认） | Windows 进程列表、PE 头及匹配构建中的对局信号。 | 每秒查找 `ra3_1.12.game`。报告可读的构建指纹，并在识别到对局时报告本地玩家 ID。识别到本地资金对象时同步报告余额，单位采集待实现。其他平台下保持 `waiting_for_game`。 |
+| `--native`（默认） | Windows 进程列表、PE 头及匹配构建中的游戏数据。 | 按秒轮询对局，识别到本地玩家后在后台采集单位，连续两次单位扫描间隔至少三秒。其他平台下保持 `waiting_for_game`。 |
 | `--demo` | Bridge 内部生成的玩家与单位样本。 | 循环展示菜单、载入、对局和退局。在演示对局中按秒发布样本，随后暂停发布以呈现过期状态。 |
 
 构建指纹由 PE 头中的机器类型、时间戳、映像大小和入口地址组成。Game 库还检查完整文件的 SHA-256，仅对匹配的 1.12 零售构建启用对局探测。它用对局、脚本引擎、地图和本地玩家信号交叉检查，连续读取两次一致时向 Bridge 返回对局结果。[构建指纹](apps/launcher/game/src/build_info.rs)
 
 资金读取参考 Ra3-Copilot 的余额与玩家归属字段。Game 库从匹配构建的 PE 类型信息识别 `Money`，再在本地玩家数据中查找归属匹配的唯一记录。可用金额随对局状态发送，退局或读取结果不明确时清除。资金对象能否通过这条路径识别，仍需用 Windows 游戏核对。[Game 资金读取](apps/launcher/game/src/credits.rs) · [参考项目](https://github.com/ProbiusOfficial/Ra3-Copilot)
+
+单位采集通过 `VirtualQueryEx` 枚举可读的私有内存，再分块寻找匹配构建的 `Thing` 对象。Game 库用本地玩家归属和单位模板哈希筛选对象，并读取世界坐标。模板清单由 EA Mod SDK v3 的三阵营常规单位、部分变体和帝国移动核心整理。单位总数覆盖已识别的对象，最多返回 100 条坐标有效的记录。Bridge 在后台工作线程执行扫描，采集前后核对对局身份。扫描失败时保留本场上一份成功快照，资金未知时仍可发布单位快照。[单位清单](apps/launcher/game/src/unit_catalog.rs) · [EA Mod SDK v3](https://www.cnclabs.com/downloads/details/1513/)
 
 `GameState` 是启动器进程中的共享状态。Bridge 的采集任务写入，HTTP 处理器读取。它保存当前对局及其最后一份快照。每场新对局分配一个 UUID（`matchId`），首份样本的 `sequence` 为 1，后续每发布一份样本递增一次。退出或切换对局时清空旧快照。
 

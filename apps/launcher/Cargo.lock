@@ -442,6 +442,7 @@ dependencies = [
 name = "ra3-agent-game"
 version = "0.1.0"
 dependencies = [
+ "memchr",
  "sha2",
  "windows-sys",
 ]

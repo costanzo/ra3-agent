@@ -1,7 +1,17 @@
-use std::{ffi::OsString, io, mem::size_of, os::windows::ffi::OsStringExt, path::PathBuf};
+use std::{
+    ffi::OsString,
+    io,
+    mem::size_of,
+    os::windows::ffi::OsStringExt,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, ERROR_NO_MORE_FILES, FILETIME, HANDLE, INVALID_HANDLE_VALUE},
+    Foundation::{
+        CloseHandle, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, FILETIME, HANDLE,
+        INVALID_HANDLE_VALUE,
+    },
     System::{
         Diagnostics::{
             Debug::ReadProcessMemory,
@@ -11,16 +21,28 @@ use windows_sys::Win32::{
                 TH32CS_SNAPPROCESS,
             },
         },
+        Memory::{
+            MEM_COMMIT, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ,
+            PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD, PAGE_READONLY,
+            PAGE_READWRITE, PAGE_WRITECOPY, VirtualQueryEx,
+        },
         Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
-            QueryFullProcessImageNameW,
+            GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION,
+            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ, QueryFullProcessImageNameW,
         },
     },
 };
 
-use super::{build_info, build_info::BuildSupport, retail};
+use super::{
+    build_info,
+    build_info::BuildSupport,
+    retail,
+    units::{UnitScan, UnitSnapshot},
+};
 
 const GAME_IMAGE: &str = "ra3_1.12.game";
+const SCAN_CHUNK_BYTES: usize = 64 * 1024;
+const SCAN_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct DetectedGame {
@@ -57,10 +79,10 @@ impl DetectedGame {
 }
 
 impl GameInspection {
-    pub fn observe_match(&self) -> io::Result<Option<retail::Observation>> {
+    pub fn observe_match(&self, capture_units: bool) -> io::Result<Option<retail::Observation>> {
         self.readable_game
             .as_ref()
-            .map(|game| observe_match(game, &self.money_vtables))
+            .map(|game| observe_match(game, &self.money_vtables, capture_units))
             .transpose()
     }
 }
@@ -101,7 +123,11 @@ pub fn find_game() -> io::Result<Option<DetectedGame>> {
     }
 }
 
-fn observe_match(game: &DetectedGame, money_vtables: &[u32]) -> io::Result<retail::Observation> {
+fn observe_match(
+    game: &DetectedGame,
+    money_vtables: &[u32],
+    capture_units: bool,
+) -> io::Result<retail::Observation> {
     let process = open_process(game.id, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)?;
     if game.created_at.is_none()
         || creation_time(&process) != game.created_at
@@ -123,32 +149,110 @@ fn observe_match(game: &DetectedGame, money_vtables: &[u32]) -> io::Result<retai
         return Err(io::Error::other("cannot locate the RA3 executable image"));
     }
 
-    retail::observe_with_credits(
-        image.modBaseAddr as usize,
+    let image_base = image.modBaseAddr as usize;
+    retail::observe(
+        image_base,
         money_vtables,
-        |address, bytes| {
-            let mut count = 0;
-            let read = unsafe {
-                ReadProcessMemory(
-                    process.0,
-                    address as *const _,
-                    bytes.as_mut_ptr().cast(),
-                    bytes.len(),
-                    &mut count,
-                )
-            };
-            if read == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            if count != bytes.len() {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "partial game read",
-                ));
-            }
-            Ok(())
-        },
+        |address, bytes| read_memory(&process, address, bytes),
+        |owner| capture_units.then(|| scan_units(game, &process, image_base, owner)),
     )
+}
+
+fn scan_units(
+    game: &DetectedGame,
+    process: &OwnedHandle,
+    image_base: usize,
+    owner: usize,
+) -> io::Result<UnitSnapshot> {
+    // VirtualQueryEx needs broader query access than the regular match observer.
+    let query = open_process(game.id, PROCESS_QUERY_INFORMATION)?;
+    if creation_time(&query) != game.created_at {
+        return Err(io::Error::other("game process changed during unit scan"));
+    }
+
+    let mut scan = UnitScan::new(image_base, owner)?;
+    let mut bytes = vec![0; SCAN_CHUNK_BYTES];
+    let mut cursor = 0x10000u64;
+    let address_limit = u64::from(u32::MAX) + 1;
+    let deadline = Instant::now() + SCAN_TIMEOUT;
+    while cursor < address_limit {
+        let mut region = MEMORY_BASIC_INFORMATION::default();
+        let size = unsafe {
+            VirtualQueryEx(
+                query.0,
+                cursor as usize as *const _,
+                &mut region,
+                size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        if size == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+                // The target's maximum application address can be below 4 GiB.
+                break;
+            }
+            return Err(error);
+        }
+        let end =
+            (region.BaseAddress as usize as u64 + region.RegionSize as u64).min(address_limit);
+        if end <= cursor {
+            return Err(io::Error::other("invalid game memory region"));
+        }
+        let readable_heap = region.State == MEM_COMMIT
+            && region.Type == MEM_PRIVATE
+            && region.Protect & PAGE_GUARD == 0
+            && matches!(
+                region.Protect & 0xff,
+                PAGE_READONLY
+                    | PAGE_READWRITE
+                    | PAGE_WRITECOPY
+                    | PAGE_EXECUTE_READ
+                    | PAGE_EXECUTE_READWRITE
+                    | PAGE_EXECUTE_WRITECOPY
+            );
+        if readable_heap {
+            while cursor < end {
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "game heap scan timed out",
+                    ));
+                }
+                let len = (end - cursor).min(SCAN_CHUNK_BYTES as u64) as usize;
+                let chunk = &mut bytes[..len];
+                read_memory(process, cursor as usize, chunk)?;
+                scan.scan_chunk(cursor as usize, chunk, |address, bytes| {
+                    read_memory(process, address, bytes)
+                })?;
+                cursor += len as u64;
+            }
+        }
+        cursor = end;
+    }
+    scan.finish()
+}
+
+fn read_memory(process: &OwnedHandle, address: usize, bytes: &mut [u8]) -> io::Result<()> {
+    let mut count = 0;
+    let read = unsafe {
+        ReadProcessMemory(
+            process.0,
+            address as *const _,
+            bytes.as_mut_ptr().cast(),
+            bytes.len(),
+            &mut count,
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if count != bytes.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "partial game read",
+        ));
+    }
+    Ok(())
 }
 
 fn snapshot(flags: u32, id: u32) -> io::Result<OwnedHandle> {
