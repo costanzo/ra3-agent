@@ -43,7 +43,7 @@ flowchart LR
 | `apps/launcher/cli/` | 解析启动模式，定位同目录的动态库，调用 Bridge 入口并处理退出信号。 | [CLI 入口](apps/launcher/cli/src/main.rs) |
 | `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native_capture.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/http.rs) |
 | `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建，并解析只读内存中的对局和本地玩家信息。 | [Game 库入口](apps/launcher/game/src/lib.rs) · [进程访问](apps/launcher/game/src/process.rs) · [对局识别](apps/launcher/game/src/retail.rs) |
-| `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露只读 IPC，渲染进程更新界面。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](apps/desktop/src/main/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.ts) |
+| `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露只读 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](apps/desktop/src/main/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
 | `contracts/` | 以 OpenAPI 3.1 定义 HTTP 路由、字段、响应码和示例。 | [OpenAPI 契约](contracts/openapi.yaml) |
 
 ### Rust workspace 与加载边界
@@ -78,10 +78,10 @@ Bridge 在本地回环地址提供两个只读 JSON 接口，响应带 `Cache-Co
 
 Electron 主进程先读取 `/v1/status`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束一秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配两次响应，避免对局切换时展示另一场的快照。状态请求失败时标记启动器断连，单独的快照请求失败则保留已连接状态。[HTTP 客户端](apps/desktop/src/main/bridge-client.ts)
 
-preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.onFeedChanged()` 订阅后续更新。渲染器加载本地页面，启用沙箱和上下文隔离，并通过这些方法区分启动器断连、已连接但暂无快照，以及有数据但快照已过期等状态。[主进程](apps/desktop/src/main/index.ts) · [preload](apps/desktop/src/preload.ts) · [界面状态](apps/desktop/src/renderer/index.ts)
+preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.onFeedChanged()` 订阅后续更新。React 用 `useState` 保存一份最新战况，用 `useEffect` 建立和释放 IPC 订阅。渲染进程启用沙箱和上下文隔离，并区分启动器断连、已连接但暂无快照，以及有数据但快照已过期等状态。[主进程](apps/desktop/src/main/index.ts) · [preload](apps/desktop/src/preload.ts) · [界面状态](apps/desktop/src/renderer/index.tsx)
 
 ## 构建与变更位置
 
 - Rust workspace 一起构建 CLI 和 Bridge，产物输出到同一目标目录。运行时将启动器与同次构建的动态库放在同一目录。[构建和启动](apps/README.md)
-- Electron 构建先通过 `openapi-typescript` 从契约生成 TypeScript 类型，再进行类型检查并用 esbuild 打包。Rust 响应结构由 Bridge 定义。接口变更时同步更新契约、Rust 响应和 Electron 消费端。[桌面构建](apps/desktop/package.json) · [类型入口](apps/desktop/src/feed.ts) · [OpenAPI 契约](contracts/openapi.yaml)
+- Electron 构建先通过 `openapi-typescript` 生成 TypeScript 类型，再进行类型检查、用 esbuild 打包 JavaScript，并用 Tailwind 编译本地样式。shadcn/ui 组件源码位于 `src/renderer/components/ui/`。接口变更时同步更新契约、Bridge 的 Rust 响应和 Electron 消费端。[桌面构建](apps/desktop/package.json) · [组件配置](apps/desktop/components.json) · [OpenAPI 契约](contracts/openapi.yaml)
 - 游戏构建适配和内存解析集中在 `game/src/`，对局标识、快照生命周期和新鲜度集中在 `bridge/src/state.rs`。界面布局、排版和配色由设计规范记录。[设计规范](DESIGN.md)

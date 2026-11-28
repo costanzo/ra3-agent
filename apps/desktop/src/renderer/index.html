@@ -9,54 +9,6 @@
     <script src="./index.js" defer></script>
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">RA3 <span>Agent</span></div>
-      <div class="connection" id="connection" data-state="connecting" role="status">正在连接</div>
-    </header>
-    <main>
-      <div class="page-heading">
-        <h1>对局概览</h1>
-        <span id="source-label" class="source-label" hidden></span>
-      </div>
-
-      <dl class="metrics">
-        <div>
-          <dt>对局状态</dt>
-          <dd id="phase">—</dd>
-        </div>
-        <div>
-          <dt>己方资金</dt>
-          <dd id="credits" class="number">—</dd>
-        </div>
-        <div>
-          <dt>己方单位</dt>
-          <dd id="unit-count" class="number">—</dd>
-        </div>
-        <div>
-          <dt>游戏构建</dt>
-          <dd id="build" class="build">—</dd>
-        </div>
-      </dl>
-
-      <section class="units" aria-labelledby="units-heading">
-        <header class="units-header">
-          <h2 id="units-heading">己方单位</h2>
-          <span id="sample-info" class="sample-info"></span>
-        </header>
-        <p id="notice" class="notice">正在连接本地启动器…</p>
-        <table id="units-table" hidden>
-          <thead>
-            <tr>
-              <th scope="col">类型</th>
-              <th scope="col">X</th>
-              <th scope="col">Y</th>
-              <th scope="col">Z</th>
-            </tr>
-          </thead>
-          <tbody id="units-body"></tbody>
-        </table>
-        <p id="unit-limit" class="unit-limit" hidden></p>
-      </section>
-    </main>
+    <div id="root"></div>
   </body>
 </html>

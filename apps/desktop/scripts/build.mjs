@@ -12,17 +12,17 @@ await build({
 });
 
 await build({
-  entryPoints: ['src/renderer/index.ts'],
+  entryPoints: ['src/renderer/index.tsx'],
   outdir: 'dist/renderer',
   bundle: true,
   format: 'iife',
   platform: 'browser',
+  define: { 'process.env.NODE_ENV': '"production"' },
+  minify: true,
 });
 
 await mkdir('dist/renderer', { recursive: true });
 await Promise.all([
   copyFile('assets/icon.png', 'dist/icon.png'),
-  ...['index.html', 'styles.css'].map((file) =>
-    copyFile(`src/renderer/${file}`, `dist/renderer/${file}`),
-  ),
+  copyFile('src/renderer/index.html', 'dist/renderer/index.html'),
 ]);

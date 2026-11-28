@@ -6,14 +6,25 @@
   "main": "dist/main/index.cjs",
   "scripts": {
     "generate:contract": "openapi-typescript ../../contracts/openapi.yaml -o src/generated/openapi.d.ts",
-    "build": "npm run generate:contract && tsc --noEmit && node scripts/build.mjs",
+    "build": "npm run generate:contract && tsc --noEmit && node scripts/build.mjs && tailwindcss -i src/renderer/styles.css -o dist/renderer/styles.css",
     "start": "electron ."
   },
   "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
     "@types/node": "^22.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "electron": "45.5.0",
     "esbuild": "^0.28.2",
     "openapi-typescript": "^7.13.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.1",
+    "zustand": "^5.1.0"
   }
 }

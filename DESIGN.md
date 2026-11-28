@@ -91,7 +91,7 @@ components:
 - 资金和坐标采用等宽数字，便于连续刷新时比较。
 - 连接、等待和过期都有直白的文字提示。
 
-视觉基线来自当前 Electron 渲染器。[界面结构](apps/desktop/src/renderer/index.html) · [样式](apps/desktop/src/renderer/styles.css) · [状态呈现](apps/desktop/src/renderer/index.ts)
+视觉基线来自当前 Electron 渲染器。shadcn/ui 的 Card 和 Table 使用同一套面板、边框和文字色。[界面结构与状态](apps/desktop/src/renderer/index.tsx) · [样式](apps/desktop/src/renderer/styles.css)
 
 ## Colors
 
