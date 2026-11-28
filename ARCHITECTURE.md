@@ -63,7 +63,7 @@ CLI 通过 Cargo 路径依赖获得 Bridge 的入口签名、模式常量和符�
 
 资金读取参考 Ra3-Copilot 的 Steam 版读取位置。Game 库沿本地玩家的资源列表读取第一项，校验 `Money` 类型和玩家归属，并按游戏界面的规则计算显示金额。可用金额随对局状态发送，退局或读取结果不明确时清除。[Game 资金读取](apps/launcher/game/src/credits.rs) · [参考项目](https://github.com/ProbiusOfficial/Ra3-Copilot)
 
-Game 库遍历对局的 `Thing` 对象链表，校验对象类型和链表前后指针，再用本地玩家归属和单位模板哈希筛选对象并读取世界坐标。模板清单由 EA Mod SDK v3 的三阵营常规单位、部分变体和帝国移动核心整理。单位总数覆盖已识别的对象，最多返回 100 条坐标有效的记录。Bridge 在后台线程采集，采集前后核对对局身份。采集失败时保留本场上一份成功快照，资金未知时仍可发布单位快照。[单位读取](apps/launcher/game/src/units.rs) · [单位清单](apps/launcher/game/src/unit_catalog.rs) · [EA Mod SDK v3](https://www.cnclabs.com/downloads/details/1513/)
+Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次对局的 `Thing` 对象链表，按本地玩家和队友归属筛选单位。每位玩家最多返回 100 条坐标有效的记录。模板清单由 EA Mod SDK v3 的三阵营常规单位、部分变体和帝国移动核心整理。Bridge 在后台线程采集，采集前后核对对局身份和队友名单。可用的队友资金和单位随同一份快照发布。[玩家关系](apps/launcher/game/src/players.rs) · [单位读取](apps/launcher/game/src/units.rs) · [EA Mod SDK v3](https://www.cnclabs.com/downloads/details/1513/)
 
 `GameState` 是启动器进程中的共享状态。Bridge 的采集任务写入，HTTP 处理器读取。它保存当前对局及其最后一份快照。每场新对局分配一个 UUID（`matchId`），首份样本的 `sequence` 为 1，后续每发布一份样本递增一次。退出或切换对局时清空旧快照。
 

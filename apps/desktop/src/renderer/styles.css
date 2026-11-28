@@ -65,6 +65,34 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .source-label, .sample-info { color: var(--muted); font-size: 13px; }
 .sample-info[data-stale="true"] { color: var(--warn); }
 
+.player-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+}
+.player-tab {
+  flex: none;
+  min-width: 64px;
+  min-height: 40px;
+  padding: 6px 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.player-tab:hover { background: var(--row-hover); color: var(--text); }
+.player-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent); }
+.player-tab:focus-visible, #player-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
 .metrics-panel { margin: 0 0 26px; }
 .metrics {
   display: grid;

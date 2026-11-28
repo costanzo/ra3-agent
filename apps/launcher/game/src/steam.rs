@@ -4,6 +4,7 @@ use std::io;
 
 use super::{
     credits,
+    players::{self, MAX_PLAYERS, PLAYER_INDEX, PLAYER_TEAM, PlayerEntry},
     units::{self, UnitSnapshot},
 };
 
@@ -20,8 +21,6 @@ const SCRIPT_ENGINE: usize = 0x8e2330;
 const PLAYER_CONTEXT: usize = 0x8ede2c;
 const MAP_PATH: usize = 0x98;
 const LOCAL_PLAYER: usize = 0x28;
-const PLAYER_INDEX: usize = 0x20;
-const PLAYER_TEAM: usize = 0x10;
 const MAX_PATH_BYTES: usize = 260;
 const PAGE_BYTES: usize = 4096;
 
@@ -32,8 +31,21 @@ pub enum Observation {
     InMatch {
         player: LocalMatch,
         credits: Option<i32>,
-        units: Option<io::Result<UnitSnapshot>>,
+        units: Option<io::Result<MatchUnits>>,
     },
+}
+
+#[derive(Debug)]
+pub struct MatchUnits {
+    pub local: UnitSnapshot,
+    pub allies: Option<Vec<AllyUnits>>,
+}
+
+#[derive(Debug)]
+pub struct AllyUnits {
+    pub id: u32,
+    pub credits: Option<i32>,
+    pub units: UnitSnapshot,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -41,6 +53,7 @@ pub struct LocalMatch {
     pub player_id: u32,
     game_logic: usize,
     script_engine: usize,
+    context: usize,
     player: usize,
     team: usize,
     map_path: Vec<u8>,
@@ -64,8 +77,7 @@ pub fn observe(
         return Ok(observation);
     };
     let credits = credits::read_balance(&mut read, image_base, player.player, player.player_id);
-    let units = capture_units
-        .then(|| units::read_snapshot(&mut read, image_base, player.game_logic, player.player));
+    let units = capture_units.then(|| read_match_units(&mut read, image_base, &player));
     match observe_once(image_base, &mut read)? {
         Observation::InMatch { player: latest, .. } if latest == player => {
             Ok(Observation::InMatch {
@@ -76,6 +88,42 @@ pub fn observe(
         }
         _ => Ok(Observation::Loading),
     }
+}
+
+fn read_match_units(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    image_base: usize,
+    player: &LocalMatch,
+) -> io::Result<MatchUnits> {
+    let local = PlayerEntry {
+        id: player.player_id,
+        address: player.player,
+    };
+    let allies = players::read_allies(read, image_base, player.context, local).ok();
+    let mut owners = vec![local.address];
+    if let Some(allies) = &allies {
+        owners.extend(allies.iter().map(|ally| ally.address));
+    }
+    let mut snapshots =
+        units::read_snapshots(read, image_base, player.game_logic, &owners)?.into_iter();
+    let local_units = snapshots.next().expect("local unit snapshot");
+    let allies = allies.and_then(|allies| {
+        let samples = allies
+            .iter()
+            .zip(snapshots)
+            .map(|(ally, units)| AllyUnits {
+                id: ally.id,
+                credits: credits::read_balance(read, image_base, ally.address, ally.id),
+                units,
+            })
+            .collect();
+        let latest = players::read_allies(read, image_base, player.context, local).ok();
+        (latest.as_ref() == Some(&allies)).then_some(samples)
+    });
+    Ok(MatchUnits {
+        local: local_units,
+        allies,
+    })
 }
 
 fn observe_once(
@@ -100,7 +148,7 @@ fn observe_once(
 
     let player_id = read_value(read, player, PLAYER_INDEX)?;
     let team = read_value(read, player, PLAYER_TEAM)? as usize;
-    if player_id >= 8 || team < 0x10000 {
+    if player_id as usize >= MAX_PLAYERS || team < 0x10000 {
         return Ok(Observation::Loading);
     }
 
@@ -112,6 +160,7 @@ fn observe_once(
             player_id,
             game_logic,
             script_engine,
+            context,
             player,
             team,
             map_path,
@@ -121,7 +170,7 @@ fn observe_once(
     })
 }
 
-fn read_value(
+pub(super) fn read_value(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     base: usize,
     offset: usize,
@@ -152,7 +201,7 @@ fn read_map_path(
         .map(<[u8]>::to_vec))
 }
 
-fn checked_address(base: usize, offset: usize) -> io::Result<usize> {
+pub(super) fn checked_address(base: usize, offset: usize) -> io::Result<usize> {
     base.checked_add(offset)
         .filter(|address| *address <= u32::MAX as usize)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid 32-bit game address"))
@@ -242,7 +291,7 @@ mod tests {
     #[test]
     fn rejects_invalid_player_and_unreadable_memory() {
         let mut memory = fixture();
-        put_word(&mut memory, PLAYER + PLAYER_INDEX, 8);
+        put_word(&mut memory, PLAYER + PLAYER_INDEX, MAX_PLAYERS as u32);
         assert!(matches!(
             observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes)),
             Ok(Observation::Loading)

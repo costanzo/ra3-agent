@@ -2,7 +2,9 @@ use std::{sync::Arc, time::Duration};
 
 use tokio::time::{MissedTickBehavior, interval};
 
-use crate::state::{BuildSupport, GamePhase, GameState, Player, Position, Telemetry, Unit};
+use crate::state::{
+    BuildSupport, GamePhase, GameState, Player, PlayerTelemetry, Position, Telemetry, Unit,
+};
 
 #[cfg(windows)]
 pub use super::native_capture::run as native;
@@ -65,11 +67,39 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         })
         .collect::<Vec<_>>();
     Telemetry {
-        player: Player {
-            id: DEMO_PLAYER_ID,
-            credits: Some(8_300 + (cycle_ms * 75 / 1_000) as i32),
+        local: PlayerTelemetry {
+            player: Player {
+                id: DEMO_PLAYER_ID,
+                credits: Some(8_300 + (cycle_ms * 75 / 1_000) as i32),
+            },
+            unit_count: units.len() as u32,
+            units,
         },
-        unit_count: units.len() as u32,
-        units,
+        allies: Some(vec![
+            PlayerTelemetry {
+                player: Player {
+                    id: 3,
+                    credits: Some(6_200 + (cycle_ms * 50 / 1_000) as i32),
+                },
+                unit_count: 1,
+                units: vec![Unit {
+                    type_id: "HammerTank".into(),
+                    name: "铁锤坦克".into(),
+                    position: Position {
+                        x: 3680.0,
+                        y: 3020.0 + seconds * 2.0,
+                        z: 22.1,
+                    },
+                }],
+            },
+            PlayerTelemetry {
+                player: Player {
+                    id: 4,
+                    credits: Some(4_900),
+                },
+                unit_count: 0,
+                units: Vec::new(),
+            },
+        ]),
     }
 }

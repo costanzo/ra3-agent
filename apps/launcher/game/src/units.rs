@@ -1,4 +1,4 @@
-//! Local-player Thing objects from the verified Steam TUC 1.12 image.
+//! Read units by player from the verified Steam TUC 1.12 image.
 
 use std::io;
 
@@ -30,12 +30,12 @@ pub struct Unit {
     pub position: [f32; 3],
 }
 
-pub(super) fn read_snapshot(
+pub(super) fn read_snapshots(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     image_base: usize,
     game_logic: usize,
-    owner: usize,
-) -> io::Result<UnitSnapshot> {
+    owners: &[usize],
+) -> io::Result<Vec<UnitSnapshot>> {
     let vtable = image_base
         .checked_add(THING_VTABLE_RVA)
         .and_then(|address| u32::try_from(address).ok())
@@ -50,7 +50,7 @@ pub(super) fn read_snapshot(
     let mut current = word(&list, 0);
     let tail = word(&list, 4);
     let mut previous = 0;
-    let mut sample = UnitSnapshot::default();
+    let mut samples: Vec<_> = owners.iter().map(|_| UnitSnapshot::default()).collect();
     let mut thing = [0; THING_BYTES];
     for _ in 0..MAX_THINGS {
         if current == 0 {
@@ -65,9 +65,10 @@ pub(super) fn read_snapshot(
         }
         previous = current;
         current = word(&thing, NEXT);
-        if word(&thing, OWNER) as usize != owner {
+        let owner = word(&thing, OWNER) as usize;
+        let Some(index) = owners.iter().position(|&address| address == owner) else {
             continue;
-        }
+        };
 
         let Some(hash_address) = word(&thing, TEMPLATE)
             .checked_add(TEMPLATE_HASH)
@@ -81,6 +82,7 @@ pub(super) fn read_snapshot(
         let Some(name) = unit_catalog::name(template_hash) else {
             continue;
         };
+        let sample = &mut samples[index];
         sample.unit_count += 1;
         if sample.units.len() < MAX_ROWS {
             let position = [POSITION, POSITION + 4, POSITION + 8]
@@ -97,7 +99,7 @@ pub(super) fn read_snapshot(
     if current != 0 || previous != tail {
         return Err(invalid_list());
     }
-    Ok(sample)
+    Ok(samples)
 }
 
 fn invalid_list() -> io::Error {
@@ -173,7 +175,7 @@ mod tests {
     }
 
     fn snapshot(memory: &BTreeMap<usize, Vec<u8>>) -> io::Result<UnitSnapshot> {
-        read_snapshot(
+        read_snapshots(
             &mut |address, bytes| {
                 let data = memory.get(&address).ok_or(io::ErrorKind::NotFound)?;
                 bytes.copy_from_slice(data);
@@ -181,8 +183,9 @@ mod tests {
             },
             IMAGE,
             WORLD,
-            LOCAL as usize,
+            &[LOCAL as usize],
         )
+        .map(|mut samples| samples.remove(0))
     }
 
     #[test]

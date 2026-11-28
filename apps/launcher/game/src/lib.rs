@@ -4,6 +4,8 @@
 mod build_info;
 #[cfg(any(windows, test))]
 mod credits;
+#[cfg(any(windows, test))]
+mod players;
 #[cfg(windows)]
 mod process;
 #[cfg(any(windows, test))]
@@ -18,6 +20,6 @@ pub use build_info::BuildSupport;
 #[cfg(windows)]
 pub use process::{DetectedGame, GameInspection, find_game};
 #[cfg(windows)]
-pub use steam::{LocalMatch, Observation};
+pub use steam::{LocalMatch, MatchUnits, Observation};
 #[cfg(windows)]
 pub use units::{Unit, UnitSnapshot};

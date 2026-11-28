@@ -78,6 +78,12 @@ paths:
                       x: 3201.5
                       y: 2870.0
                       z: 22.1
+                allies:
+                  - player:
+                      id: 3
+                      credits: 4250
+                    unitCount: 0
+                    units: []
         '503':
           description: The bridge has no snapshot for the current match.
           content:
@@ -155,6 +161,27 @@ components:
           description: Recognized units with valid world coordinates, up to 100 rows.
           items:
             $ref: '#/components/schemas/Unit'
+        allies:
+          type: [array, 'null']
+          description: Other players allied to the local player. Empty when there are no allies and null or absent when the roster is unavailable.
+          items:
+            $ref: '#/components/schemas/AllySnapshot'
+    AllySnapshot:
+      type: object
+      additionalProperties: false
+      required: [player, unitCount, units]
+      properties:
+        player:
+          $ref: '#/components/schemas/Player'
+        unitCount:
+          type: integer
+          minimum: 0
+          description: Total recognized units owned by this ally.
+        units:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Unit'
     Player:
       type: object
       additionalProperties: false
@@ -165,7 +192,7 @@ components:
           minimum: 0
         credits:
           type: [integer, 'null']
-          description: Local player's balance at capture time, or null when unavailable.
+          description: The player's balance at capture time, or null when unavailable.
     Unit:
       type: object
       additionalProperties: false

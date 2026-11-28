@@ -1,8 +1,8 @@
 use std::{io, sync::Arc};
 
 use ra3_agent_game::{
-    BuildSupport as GameBuildSupport, DetectedGame, GameInspection, LocalMatch, Observation,
-    UnitSnapshot, find_game,
+    BuildSupport as GameBuildSupport, DetectedGame, GameInspection, LocalMatch, MatchUnits,
+    Observation, UnitSnapshot, find_game,
 };
 use tokio::{
     task::spawn_blocking,
@@ -11,7 +11,9 @@ use tokio::{
 
 use crate::{
     capture::CAPTURE_INTERVAL,
-    state::{BuildSupport, GamePhase, GameState, Player, Position, Telemetry, Unit},
+    state::{
+        BuildSupport, GamePhase, GameState, Player, PlayerTelemetry, Position, Telemetry, Unit,
+    },
 };
 
 pub async fn run(state: Arc<GameState>) {
@@ -94,12 +96,7 @@ impl NativeCapture {
         }
     }
 
-    fn publish_units(
-        &mut self,
-        state: &GameState,
-        player: Player,
-        result: io::Result<UnitSnapshot>,
-    ) {
+    fn publish_units(&mut self, state: &GameState, player: Player, result: io::Result<MatchUnits>) {
         let sample = match result {
             Ok(sample) => sample,
             Err(error) => {
@@ -111,24 +108,24 @@ impl NativeCapture {
             }
         };
         self.reported_unit_error = false;
-        let units = sample
-            .units
-            .into_iter()
-            .map(|unit| {
-                let [x, y, z] = unit.position.map(f64::from);
-                Unit {
-                    type_id: format!("0x{:08X}", unit.template_hash),
-                    name: unit.name.into(),
-                    position: Position { x, y, z },
-                }
-            })
-            .collect();
         state.publish(
             self.match_sequence,
             Telemetry {
-                player,
-                unit_count: sample.unit_count,
-                units,
+                local: player_telemetry(player, sample.local),
+                allies: sample.allies.map(|allies| {
+                    allies
+                        .into_iter()
+                        .map(|ally| {
+                            player_telemetry(
+                                Player {
+                                    id: ally.id,
+                                    credits: ally.credits,
+                                },
+                                ally.units,
+                            )
+                        })
+                        .collect()
+                }),
             },
         );
     }
@@ -165,5 +162,25 @@ impl NativeCapture {
     fn reset_match(&mut self) {
         self.current_match = None;
         self.reported_unit_error = false;
+    }
+}
+
+fn player_telemetry(player: Player, sample: UnitSnapshot) -> PlayerTelemetry {
+    let units = sample
+        .units
+        .into_iter()
+        .map(|unit| {
+            let [x, y, z] = unit.position.map(f64::from);
+            Unit {
+                type_id: format!("0x{:08X}", unit.template_hash),
+                name: unit.name.into(),
+                position: Position { x, y, z },
+            }
+        })
+        .collect();
+    PlayerTelemetry {
+        player,
+        unit_count: sample.unit_count,
+        units,
     }
 }

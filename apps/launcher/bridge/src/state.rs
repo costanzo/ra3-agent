@@ -73,6 +73,14 @@ pub struct Snapshot {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Telemetry {
+    #[serde(flatten)]
+    pub local: PlayerTelemetry,
+    pub allies: Option<Vec<PlayerTelemetry>>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerTelemetry {
     pub player: Player,
     pub unit_count: u32,
     pub units: Vec<Unit>,
@@ -281,16 +289,19 @@ mod tests {
         assert_eq!(state.status().match_id, Some(first_match_id));
 
         let telemetry = Telemetry {
-            player: Player {
-                id: 0,
-                credits: None,
+            local: PlayerTelemetry {
+                player: Player {
+                    id: 0,
+                    credits: None,
+                },
+                unit_count: 0,
+                units: Vec::new(),
             },
-            unit_count: 0,
-            units: Vec::new(),
+            allies: Some(Vec::new()),
         };
         state.publish(1, telemetry.clone());
         assert!(
-            matches!(state.snapshot(), Ok(snapshot) if snapshot.match_id == first_match_id && snapshot.telemetry.player.credits.is_none())
+            matches!(state.snapshot(), Ok(snapshot) if snapshot.match_id == first_match_id && snapshot.telemetry.local.player.credits.is_none())
         );
 
         state.set_phase(GamePhase::Menu);
