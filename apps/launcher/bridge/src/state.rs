@@ -54,6 +54,8 @@ pub struct Status {
     match_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     local_player_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_player_credits: Option<i32>,
 }
 
 #[derive(Clone, Serialize)]
@@ -111,6 +113,7 @@ pub enum MissingReason {
 struct Match {
     source_key: u64,
     local_player_id: u32,
+    local_player_credits: Option<i32>,
     id: Uuid,
     snapshot: Option<(Snapshot, Instant)>,
 }
@@ -160,7 +163,7 @@ impl GameState {
         state.current_match = None;
     }
 
-    pub fn begin_match(&self, source_key: u64, local_player_id: u32) {
+    pub fn begin_match(&self, source_key: u64, local_player_id: u32, credits: Option<i32>) {
         let mut state = self.0.write().expect("game state");
         state.game_phase = GamePhase::InMatch;
         if state
@@ -171,9 +174,12 @@ impl GameState {
             state.current_match = Some(Match {
                 source_key,
                 local_player_id,
+                local_player_credits: credits,
                 id: Uuid::new_v4(),
                 snapshot: None,
             });
+        } else if let Some(current) = state.current_match.as_mut() {
+            current.local_player_credits = credits;
         }
     }
 
@@ -212,6 +218,10 @@ impl GameState {
                 .map_or(SnapshotState::Pending, |(_, accepted)| freshness(*accepted)),
             match_id: state.current_match.as_ref().map(|m| m.id),
             local_player_id: state.current_match.as_ref().map(|m| m.local_player_id),
+            local_player_credits: state
+                .current_match
+                .as_ref()
+                .and_then(|m| m.local_player_credits),
         }
     }
 
@@ -255,7 +265,7 @@ mod tests {
     #[test]
     fn native_match_detection_does_not_make_a_snapshot_available() {
         let state = GameState::new(Source::Native);
-        state.begin_match(1, 0);
+        state.begin_match(1, 0, None);
         let status = state.status();
         let first_match_id = status.match_id.expect("active match");
         assert_eq!(status.local_player_id, Some(0));
@@ -263,7 +273,7 @@ mod tests {
             state.snapshot(),
             Err(MissingReason::CaptureUnavailable)
         ));
-        state.begin_match(1, 0);
+        state.begin_match(1, 0, None);
         assert_eq!(state.status().match_id, Some(first_match_id));
 
         state.publish(Telemetry {
@@ -282,7 +292,7 @@ mod tests {
         assert!(status.local_player_id.is_none());
         assert!(matches!(state.snapshot(), Err(MissingReason::NotInMatch)));
 
-        state.begin_match(2, 0);
+        state.begin_match(2, 0, None);
         assert_ne!(state.status().match_id, Some(first_match_id));
         assert!(matches!(
             state.snapshot(),

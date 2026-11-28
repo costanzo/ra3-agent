@@ -121,6 +121,9 @@ components:
           type: integer
           minimum: 0
           description: Local player index when a match has been identified.
+        localPlayerCredits:
+          type: integer
+          description: Local player's balance when the native reader identifies the Money record.
     Snapshot:
       type: object
       additionalProperties: false

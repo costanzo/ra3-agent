@@ -43,7 +43,8 @@ function render(feed: Feed): void {
   sourceLabel.textContent = status?.source === 'demo' ? '演示数据' : '原生检测';
   phase.textContent = status ? phases[status.gamePhase] : '—';
   build.textContent = status?.gameBuild ?? '—';
-  credits.textContent = snapshot ? counts.format(snapshot.player.credits) : '—';
+  const currentCredits = snapshot?.player.credits ?? status?.localPlayerCredits;
+  credits.textContent = currentCredits === undefined ? '—' : counts.format(currentCredits);
   unitCount.textContent = snapshot ? counts.format(snapshot.unitCount) : '—';
   renderSnapshot(snapshot, waitingMessage(feed));
 }
@@ -57,7 +58,11 @@ function waitingMessage(feed: Feed): string {
     return '已检测到游戏进程，当前对局状态待确认。';
   }
   if (feed.status.gamePhase === 'in_match') {
-    if (feed.snapshotReason === 'capture_unavailable') return '已检测到对局，实时资金和单位数据尚不可用。';
+    if (feed.snapshotReason === 'capture_unavailable') {
+      return feed.status.localPlayerCredits === undefined
+        ? '实时资金和单位数据尚不可用。'
+        : '单位数据尚不可用。';
+    }
     return feed.snapshotReason === 'temporarily_unavailable' ? '暂时无法取得当前快照。' : '正在等待当前对局的第一份快照。';
   }
   return '进入对局后会显示己方资金和单位。';

@@ -2,10 +2,14 @@
 
 use std::io;
 
+use super::credits;
+
 #[cfg(windows)]
 pub const PE_FINGERPRINT: &str = "014c-4a53bb67-0093b000-000d398d";
 #[cfg(windows)]
 pub const SHA256: &str = "518ef27297d490590f0315b6143cc7ab0010bf606d2f351ca64d447c3f7b0221";
+#[cfg(windows)]
+pub const IMAGE_BYTES: u64 = 9_306_120;
 
 // The address layout is based on the reference project's retail build notes.
 // Relative addresses allow for relocation of the executable image.
@@ -23,7 +27,10 @@ const PAGE_BYTES: usize = 4096;
 pub enum Observation {
     Menu,
     Loading,
-    InMatch(LocalMatch),
+    InMatch {
+        player: LocalMatch,
+        credits: Option<i32>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -36,15 +43,36 @@ pub struct LocalMatch {
     map_path: Vec<u8>,
 }
 
-pub fn observe(
+#[cfg(test)]
+fn observe(
     image_base: usize,
+    read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+) -> io::Result<Observation> {
+    observe_with_credits(image_base, &[], read)
+}
+
+pub fn observe_with_credits(
+    image_base: usize,
+    money_vtables: &[u32],
     mut read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
 ) -> io::Result<Observation> {
-    let first = observe_once(image_base, &mut read)?;
-    if matches!(&first, Observation::InMatch(_)) && observe_once(image_base, &mut read)? != first {
-        return Ok(Observation::Loading);
+    let observation = observe_once(image_base, &mut read)?;
+    let Observation::InMatch { player, .. } = observation else {
+        return Ok(observation);
+    };
+    let credits = credits::read_balance(
+        &mut read,
+        image_base,
+        money_vtables,
+        player.player,
+        player.player_id,
+    );
+    match observe_once(image_base, &mut read)? {
+        Observation::InMatch { player: latest, .. } if latest == player => {
+            Ok(Observation::InMatch { player, credits })
+        }
+        _ => Ok(Observation::Loading),
     }
-    Ok(first)
 }
 
 fn observe_once(
@@ -76,14 +104,17 @@ fn observe_once(
     let Some(map_path) = read_map_path(read, path)? else {
         return Ok(Observation::Loading);
     };
-    Ok(Observation::InMatch(LocalMatch {
-        player_id,
-        game_logic,
-        script_engine,
-        player,
-        team,
-        map_path,
-    }))
+    Ok(Observation::InMatch {
+        player: LocalMatch {
+            player_id,
+            game_logic,
+            script_engine,
+            player,
+            team,
+            map_path,
+        },
+        credits: None,
+    })
 }
 
 fn read_value(
@@ -171,7 +202,9 @@ mod tests {
     fn identifies_local_player_zero_and_discards_menu_state() {
         let mut memory = fixture();
         let observation = observe(IMAGE, |address, bytes| read(&memory, address, bytes));
-        assert!(matches!(observation, Ok(Observation::InMatch(game)) if game.player_id == 0));
+        assert!(
+            matches!(observation, Ok(Observation::InMatch { player, .. }) if player.player_id == 0)
+        );
 
         put_word(&mut memory, IMAGE + GAME_LOGIC, 0);
         put_word(&mut memory, IMAGE + SCRIPT_ENGINE, 0);

@@ -33,6 +33,7 @@ pub struct GameInspection {
     pub fingerprint: Option<String>,
     pub support: BuildSupport,
     readable_game: Option<DetectedGame>,
+    money_vtables: Vec<u32>,
 }
 
 impl DetectedGame {
@@ -42,20 +43,25 @@ impl DetectedGame {
                 fingerprint: None,
                 support: BuildSupport::Unknown,
                 readable_game: None,
+                money_vtables: Vec::new(),
             });
         };
-        let (fingerprint, support) = build_info::inspect(path, self.created_at.is_some())?;
+        let build = build_info::inspect(path, self.created_at.is_some())?;
         Ok(GameInspection {
-            fingerprint: Some(fingerprint),
-            support,
-            readable_game: (support == BuildSupport::Supported).then(|| self.clone()),
+            fingerprint: Some(build.fingerprint),
+            support: build.support,
+            readable_game: (build.support == BuildSupport::Supported).then(|| self.clone()),
+            money_vtables: build.money_vtables,
         })
     }
 }
 
 impl GameInspection {
     pub fn observe_match(&self) -> io::Result<Option<retail::Observation>> {
-        self.readable_game.as_ref().map(observe_match).transpose()
+        self.readable_game
+            .as_ref()
+            .map(|game| observe_match(game, &self.money_vtables))
+            .transpose()
     }
 }
 
@@ -95,7 +101,7 @@ pub fn find_game() -> io::Result<Option<DetectedGame>> {
     }
 }
 
-fn observe_match(game: &DetectedGame) -> io::Result<retail::Observation> {
+fn observe_match(game: &DetectedGame, money_vtables: &[u32]) -> io::Result<retail::Observation> {
     let process = open_process(game.id, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)?;
     if game.created_at.is_none()
         || creation_time(&process) != game.created_at
@@ -117,28 +123,32 @@ fn observe_match(game: &DetectedGame) -> io::Result<retail::Observation> {
         return Err(io::Error::other("cannot locate the RA3 executable image"));
     }
 
-    retail::observe(image.modBaseAddr as usize, |address, bytes| {
-        let mut count = 0;
-        let read = unsafe {
-            ReadProcessMemory(
-                process.0,
-                address as *const _,
-                bytes.as_mut_ptr().cast(),
-                bytes.len(),
-                &mut count,
-            )
-        };
-        if read == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if count != bytes.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "partial game read",
-            ));
-        }
-        Ok(())
-    })
+    retail::observe_with_credits(
+        image.modBaseAddr as usize,
+        money_vtables,
+        |address, bytes| {
+            let mut count = 0;
+            let read = unsafe {
+                ReadProcessMemory(
+                    process.0,
+                    address as *const _,
+                    bytes.as_mut_ptr().cast(),
+                    bytes.len(),
+                    &mut count,
+                )
+            };
+            if read == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if count != bytes.len() {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "partial game read",
+                ));
+            }
+            Ok(())
+        },
+    )
 }
 
 fn snapshot(flags: u32, id: u32) -> io::Result<OwnedHandle> {

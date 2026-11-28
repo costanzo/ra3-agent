@@ -26,7 +26,7 @@ pub async fn demo(state: Arc<GameState>) {
         } else if cycle < 5 {
             state.set_phase(GamePhase::Loading);
         } else if cycle < 30 {
-            state.begin_match(u64::from(elapsed / 44), DEMO_PLAYER_ID);
+            state.begin_match(u64::from(elapsed / 44), DEMO_PLAYER_ID, None);
             state.publish(demo_sample(cycle));
         }
     }

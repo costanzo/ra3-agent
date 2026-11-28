@@ -19,7 +19,7 @@ npm --prefix apps/desktop run build
 npm --prefix apps/desktop start
 ```
 
-演示可在本地查看菜单、对局和快照过期。默认模式在 Windows 上检测游戏进程，并为匹配的零售构建探测对局和本地玩家。真实资金和单位快照仍待实现。[Windows 启动说明](apps/README.md)
+演示可在本地查看菜单、对局和快照过期。默认模式在 Windows 上检测游戏进程，并为匹配的零售构建探测对局和本地玩家。原生模式识别到本地资金对象时会显示金额，单位快照仍待实现。[Windows 启动说明](apps/README.md)
 
 ## 项目目录
 

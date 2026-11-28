@@ -6,7 +6,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
-use super::retail;
+use super::{credits, retail};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BuildSupport {
@@ -15,7 +15,13 @@ pub enum BuildSupport {
     Unsupported,
 }
 
-pub fn inspect(path: &Path, process_identity_known: bool) -> io::Result<(String, BuildSupport)> {
+pub struct BuildInspection {
+    pub fingerprint: String,
+    pub support: BuildSupport,
+    pub money_vtables: Vec<u32>,
+}
+
+pub fn inspect(path: &Path, process_identity_known: bool) -> io::Result<BuildInspection> {
     let mut file = File::open(path)?;
     let mut dos = [0; 64];
     file.read_exact(&mut dos)?;
@@ -46,19 +52,35 @@ pub fn inspect(path: &Path, process_identity_known: bool) -> io::Result<(String,
     let fingerprint = format!("{machine:04x}-{timestamp:08x}-{image_size:08x}-{entry_point:08x}");
     let pe_magic = u16::from_le_bytes(optional[..2].try_into().unwrap());
     if machine != 0x014c || pe_magic != 0x10b || fingerprint != retail::PE_FINGERPRINT {
-        return Ok((fingerprint, BuildSupport::Unsupported));
+        return Ok(BuildInspection {
+            fingerprint,
+            support: BuildSupport::Unsupported,
+            money_vtables: Vec::new(),
+        });
     }
     if !process_identity_known {
-        return Ok((fingerprint, BuildSupport::Unknown));
+        return Ok(BuildInspection {
+            fingerprint,
+            support: BuildSupport::Unknown,
+            money_vtables: Vec::new(),
+        });
     }
 
     file.seek(SeekFrom::Start(0))?;
-    let mut hash = Sha256::new();
-    io::copy(&mut file, &mut hash)?;
-    let support = if format!("{:x}", hash.finalize()) == retail::SHA256 {
-        BuildSupport::Supported
-    } else {
-        BuildSupport::Unsupported
-    };
-    Ok((fingerprint, support))
+    let mut image = Vec::new();
+    file.take(retail::IMAGE_BYTES + 1).read_to_end(&mut image)?;
+    if image.len() as u64 != retail::IMAGE_BYTES
+        || format!("{:x}", Sha256::digest(&image)) != retail::SHA256
+    {
+        return Ok(BuildInspection {
+            fingerprint,
+            support: BuildSupport::Unsupported,
+            money_vtables: Vec::new(),
+        });
+    }
+    Ok(BuildInspection {
+        fingerprint,
+        support: BuildSupport::Supported,
+        money_vtables: credits::find_vtables(&image, pe_offset as usize, optional_size as usize),
+    })
 }

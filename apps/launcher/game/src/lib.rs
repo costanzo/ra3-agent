@@ -2,6 +2,8 @@
 
 #[cfg(windows)]
 mod build_info;
+#[cfg(any(windows, test))]
+mod credits;
 #[cfg(windows)]
 mod process;
 #[cfg(any(windows, test))]

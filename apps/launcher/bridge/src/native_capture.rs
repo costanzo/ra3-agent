@@ -48,13 +48,16 @@ pub async fn run(state: Arc<GameState>) {
         })();
 
         match observation {
-            Ok(Some(Observation::InMatch(current))) => {
+            Ok(Some(Observation::InMatch {
+                player: current,
+                credits,
+            })) => {
                 let player_id = current.player_id;
                 if current_match.as_ref() != Some(&current) {
                     match_sequence += 1;
                     current_match = Some(current);
                 }
-                state.begin_match(match_sequence, player_id);
+                state.begin_match(match_sequence, player_id, credits);
                 reported_error = false;
             }
             Ok(Some(observation)) => {
