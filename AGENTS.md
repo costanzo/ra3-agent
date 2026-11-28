@@ -1,0 +1,24 @@
+# AGENTS.md
+
+## 项目布局
+
+- `apps/launcher/` 是 Rust workspace。启动器加载同目录的 Bridge，Bridge 采集和缓存对局数据，在 `127.0.0.1:17833` 提供只读 HTTP。
+- `apps/desktop/` 是 Electron 应用。HTTP 轮询放在主进程，渲染进程通过 preload 暴露的只读 IPC 获取数据。
+- `contracts/openapi.yaml` 是 HTTP 契约。修改接口字段或响应时，同步更新契约、Rust 响应和 Electron 调用。桌面构建会从契约生成 TypeScript 类型。
+
+## 开发约定
+
+- 游戏检测和对局采集由本项目独立实现，使用平台 API 和从目标游戏验证的构建信息。
+- 区分启动器未连接、游戏未就绪和快照已过期。退出或切换对局时清空旧快照。
+- 涉及界面设计或视觉调整时使用项目的 Impeccable skill，并检查实际渲染效果。[Impeccable SKILL.md](.agents/skills/impeccable/SKILL.md)
+- 提交依赖变更时保留 `Cargo.lock` 和 `package-lock.json`。将构建产物和生成的类型留在各自的忽略目录。
+
+## 验证
+
+```sh
+cargo fmt --check --all --manifest-path apps/launcher/Cargo.toml
+cargo check --locked --manifest-path apps/launcher/Cargo.toml --workspace
+npm --prefix apps/desktop run build
+```
+
+涉及状态或快照展示时，用 `--demo` 验证菜单、对局、快照过期和退局。原生模式需要 Windows 实机验证。验证结果应区分演示、目标编译检查和真实游戏测试。

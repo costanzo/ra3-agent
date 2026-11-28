@@ -1,0 +1,19 @@
+{
+  "name": "ra3-agent-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only Red Alert 3 desktop telemetry viewer",
+  "main": "dist/main/index.cjs",
+  "scripts": {
+    "generate:contract": "openapi-typescript ../../contracts/openapi.yaml -o src/generated/openapi.d.ts",
+    "build": "npm run generate:contract && tsc --noEmit && node scripts/build.mjs",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "electron": "45.5.0",
+    "esbuild": "^0.28.2",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

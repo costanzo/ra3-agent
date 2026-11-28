@@ -1,0 +1,14 @@
+[package]
+name = "ra3-agent-launcher"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace]
+members = ["bridge"]
+default-members = [".", "bridge"]
+resolver = "3"
+
+[dependencies]
+ctrlc = "3.5"
+libloading = "0.9"

@@ -1,0 +1,34 @@
+# RA3 Agent
+
+红色警戒 3 的只读战况查看器。Electron 显示对局状态、己方资金和单位坐标，Rust Bridge 通过本地 HTTP 提供状态与快照。
+
+## 快速开始
+
+需要 Rust、Node.js 22.12 或更高版本，以及 npm。在仓库根目录打开两个终端，先构建并启动演示服务。
+
+```sh
+cargo build --locked --manifest-path apps/launcher/Cargo.toml --workspace
+./apps/launcher/target/debug/ra3-agent-launcher --demo
+```
+
+再构建并启动 Electron。
+
+```sh
+npm --prefix apps/desktop ci
+npm --prefix apps/desktop run build
+npm --prefix apps/desktop start
+```
+
+演示可在本地查看菜单、对局和快照过期。默认模式在 Windows 上检测游戏进程和构建指纹，真实对局快照仍待实现。[Windows 启动说明](apps/README.md)
+
+## 项目目录
+
+| 目录 | 内容 |
+| --- | --- |
+| `apps/launcher/` | Rust 启动器、Bridge 和本地 HTTP 服务 |
+| `apps/desktop/` | Electron 和 TypeScript 界面 |
+| `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义 `GET /v1/status` 和 `GET /v1/snapshot` |
+
+## 致谢
+
+RA3 Agent 在设计游戏接入、战场快照和本地 HTTP 接口时，借鉴了 Ra3-Copilot 的架构与公开文档。RA3 Agent 可独立构建和运行。[Ra3-Copilot 项目](https://github.com/ProbiusOfficial/Ra3-Copilot)

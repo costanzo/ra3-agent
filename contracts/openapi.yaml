@@ -1,0 +1,180 @@
+openapi: 3.1.0
+info:
+  title: RA3 Agent
+  version: 0.1.0
+  description: Read-only Red Alert 3 telemetry served on the local machine.
+servers:
+  - url: http://127.0.0.1:17833
+paths:
+  /v1/status:
+    get:
+      operationId: getStatus
+      summary: Read the bridge, game and snapshot state.
+      responses:
+        '200':
+          description: The bridge is reachable, including when no game is attached.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+              examples:
+                waitingForGame:
+                  value:
+                    source: native
+                    gameBuild: null
+                    buildSupport: unknown
+                    gamePhase: waiting_for_game
+                    snapshotState: pending
+                    matchId: null
+                processDetected:
+                  value:
+                    source: native
+                    gameBuild: 014c-12345678-00800000-00100000
+                    buildSupport: unknown
+                    gamePhase: unknown
+                    snapshotState: pending
+                    matchId: null
+                stale:
+                  value:
+                    source: demo
+                    gameBuild: demo-ra3
+                    buildSupport: supported
+                    gamePhase: in_match
+                    snapshotState: stale
+                    matchId: b776aece-85bd-40af-8943-3340bfa2f080
+  /v1/snapshot:
+    get:
+      operationId: getSnapshot
+      summary: Read the latest available snapshot for the current match.
+      responses:
+        '200':
+          description: A snapshot of the current match. It may be stale.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+              example:
+                matchId: b776aece-85bd-40af-8943-3340bfa2f080
+                sequence: 12
+                capturedAt: '2026-11-28T05:12:48Z'
+                freshness: fresh
+                player:
+                  id: 2
+                  credits: 8300
+                unitCount: 1
+                units:
+                  - typeId: '0x12345678'
+                    name: 维和步兵
+                    position:
+                      x: 3201.5
+                      y: 2870.0
+                      z: 22.1
+        '503':
+          description: The bridge has no snapshot for the current match.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnapshotUnavailable'
+              examples:
+                notInMatch:
+                  value:
+                    reason: not_in_match
+                captureUnavailable:
+                  value:
+                    reason: capture_unavailable
+components:
+  schemas:
+    Status:
+      type: object
+      additionalProperties: false
+      required: [source, gameBuild, buildSupport, gamePhase, snapshotState, matchId]
+      properties:
+        source:
+          type: string
+          enum: [native, demo]
+        gameBuild:
+          type: [string, 'null']
+          description: PE header fingerprint for a detected Windows game or a synthetic demo label.
+        buildSupport:
+          type: string
+          enum: [unknown, supported, unsupported]
+        gamePhase:
+          type: string
+          enum: [waiting_for_game, unknown, menu, loading, in_match]
+        snapshotState:
+          type: string
+          enum: [pending, fresh, stale]
+        matchId:
+          type: [string, 'null']
+          format: uuid
+    Snapshot:
+      type: object
+      additionalProperties: false
+      required: [matchId, sequence, capturedAt, freshness, player, unitCount, units]
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        sequence:
+          type: integer
+          minimum: 1
+          description: Starts at 1 and increases for each accepted sample in the match.
+        capturedAt:
+          type: string
+          format: date-time
+          description: UTC time at which the bridge accepted this sample.
+        freshness:
+          type: string
+          enum: [fresh, stale]
+        player:
+          $ref: '#/components/schemas/Player'
+        unitCount:
+          type: integer
+          minimum: 0
+          description: Total friendly units reported by the source. The units list may be shorter.
+        units:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Unit'
+    Player:
+      type: object
+      additionalProperties: false
+      required: [id, credits]
+      properties:
+        id:
+          type: integer
+          minimum: 0
+        credits:
+          type: integer
+    Unit:
+      type: object
+      additionalProperties: false
+      required: [typeId, name, position]
+      properties:
+        typeId:
+          type: string
+          description: Game template identifier. Identical units can share it.
+        name:
+          type: string
+        position:
+          $ref: '#/components/schemas/Position'
+    Position:
+      type: object
+      additionalProperties: false
+      required: [x, y, z]
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        z:
+          type: number
+    SnapshotUnavailable:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [waiting_for_game, unsupported_build, capture_unavailable, not_in_match, waiting_for_sample]

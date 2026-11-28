@@ -1,0 +1,15 @@
+# Desktop dependencies and generated files
+/apps/desktop/node_modules/
+/apps/desktop/dist/
+/apps/desktop/src/generated/
+
+# Rust build output
+/apps/launcher/target/
+
+# Optional local Impeccable engine
+/.agents/skills/impeccable/scripts/bin/
+
+# Local system files and logs
+.DS_Store
+Thumbs.db
+*.log
