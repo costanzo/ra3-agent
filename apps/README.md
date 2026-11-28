@@ -36,4 +36,6 @@ curl -i http://127.0.0.1:17933/v1/snapshot
 & .\apps\launcher\target\debug\ra3-agent-launcher.exe --native
 ```
 
-原生模式通过 Windows API 查找 `ra3_1.12.game`，从可执行文件的 PE 头生成构建指纹。启动器在自己的进程中加载 Rust Bridge。检测到进程后，`/v1/status` 返回构建指纹（文件可读时）和未知对局阶段。真实对局采集仍待实现，此时 `/v1/snapshot` 返回 `503` 和 `capture_unavailable`。资金和单位坐标目前可通过 `--demo` 查看。
+原生模式查找 Windows 上的 `ra3_1.12.game`，并识别可执行文件的构建指纹。对局探测仅启用于指纹和 SHA-256 均匹配的 1.12 零售构建。探测通过后，`/v1/status` 返回 `in_match`、`matchId` 和 `localPlayerId`。资金与单位坐标仍待接入，进局后的 `/v1/snapshot` 会报告 `capture_unavailable`。
+
+在 Windows 游戏中从菜单依次进入单机遭遇战、退出、重开，观察 `/v1/status`。进局时应返回本地玩家 ID，退局后应清空该 ID，重开后应出现新的 `matchId`。该读取路径仍需用游戏实机核对。

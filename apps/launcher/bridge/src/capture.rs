@@ -5,35 +5,9 @@ use tokio::time::{MissedTickBehavior, interval};
 use crate::state::{BuildSupport, GamePhase, GameState, Player, Position, Telemetry, Unit};
 
 #[cfg(windows)]
-pub async fn native(state: Arc<GameState>) {
-    use super::{build_info, process};
+pub use super::native_capture::run as native;
 
-    let mut clock = interval(Duration::from_secs(2));
-    clock.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let mut reported_error = false;
-    loop {
-        clock.tick().await;
-        match process::find_game() {
-            Ok(Some(game)) => {
-                let (build, support) = game
-                    .image
-                    .and_then(|path| build_info::inspect(&path).ok())
-                    .unwrap_or((None, BuildSupport::Unknown));
-                state.set_build(build, support);
-                reported_error = false;
-            }
-            Ok(None) => {
-                state.disconnect();
-                reported_error = false;
-            }
-            Err(error) if !reported_error => {
-                eprintln!("cannot enumerate Windows game processes: {error}");
-                reported_error = true;
-            }
-            Err(_) => {}
-        }
-    }
-}
+const DEMO_PLAYER_ID: u32 = 2;
 
 #[cfg(not(windows))]
 pub async fn native(_state: Arc<GameState>) {
@@ -52,7 +26,7 @@ pub async fn demo(state: Arc<GameState>) {
         } else if cycle < 5 {
             state.set_phase(GamePhase::Loading);
         } else if cycle < 30 {
-            state.begin_match(u64::from(elapsed / 44));
+            state.begin_match(u64::from(elapsed / 44), DEMO_PLAYER_ID);
             state.publish(demo_sample(cycle));
         }
     }
@@ -86,7 +60,7 @@ fn demo_sample(step: u32) -> Telemetry {
         .collect::<Vec<_>>();
     Telemetry {
         player: Player {
-            id: 2,
+            id: DEMO_PLAYER_ID,
             credits: 8_300 + step as i32 * 75,
         },
         unit_count: units.len() as u32,

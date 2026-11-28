@@ -15,4 +15,4 @@ tokio.workspace = true
 uuid.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
+ra3-agent-game.workspace = true

@@ -4,9 +4,18 @@ use std::{
     path::Path,
 };
 
-use crate::state::BuildSupport;
+use sha2::{Digest, Sha256};
 
-pub fn inspect(path: &Path) -> io::Result<(Option<String>, BuildSupport)> {
+use super::retail;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BuildSupport {
+    Unknown,
+    Supported,
+    Unsupported,
+}
+
+pub fn inspect(path: &Path, process_identity_known: bool) -> io::Result<(String, BuildSupport)> {
     let mut file = File::open(path)?;
     let mut dos = [0; 64];
     file.read_exact(&mut dos)?;
@@ -36,10 +45,20 @@ pub fn inspect(path: &Path) -> io::Result<(Option<String>, BuildSupport)> {
     let image_size = u32::from_le_bytes(optional[56..60].try_into().unwrap());
     let fingerprint = format!("{machine:04x}-{timestamp:08x}-{image_size:08x}-{entry_point:08x}");
     let pe_magic = u16::from_le_bytes(optional[..2].try_into().unwrap());
-    let support = if machine == 0x014c && pe_magic == 0x10b {
-        BuildSupport::Unknown
+    if machine != 0x014c || pe_magic != 0x10b || fingerprint != retail::PE_FINGERPRINT {
+        return Ok((fingerprint, BuildSupport::Unsupported));
+    }
+    if !process_identity_known {
+        return Ok((fingerprint, BuildSupport::Unknown));
+    }
+
+    file.seek(SeekFrom::Start(0))?;
+    let mut hash = Sha256::new();
+    io::copy(&mut file, &mut hash)?;
+    let support = if format!("{:x}", hash.finalize()) == retail::SHA256 {
+        BuildSupport::Supported
     } else {
         BuildSupport::Unsupported
     };
-    Ok((Some(fingerprint), support))
+    Ok((fingerprint, support))
 }

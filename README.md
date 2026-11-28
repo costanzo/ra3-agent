@@ -19,13 +19,13 @@ npm --prefix apps/desktop run build
 npm --prefix apps/desktop start
 ```
 
-演示可在本地查看菜单、对局和快照过期。默认模式在 Windows 上检测游戏进程和构建指纹，真实对局快照仍待实现。[Windows 启动说明](apps/README.md)
+演示可在本地查看菜单、对局和快照过期。默认模式在 Windows 上检测游戏进程，并为匹配的零售构建探测对局和本地玩家。真实资金和单位快照仍待实现。[Windows 启动说明](apps/README.md)
 
 ## 项目目录
 
 | 目录 | 内容 |
 | --- | --- |
-| `apps/launcher/` | Rust workspace，包含启动器 `cli/` 和本地 HTTP 服务 `bridge/` |
+| `apps/launcher/` | Rust workspace，包含启动器 `cli/`、本地 HTTP 服务 `bridge/` 和游戏读取库 `game/` |
 | `apps/desktop/` | Electron 和 TypeScript 界面 |
 | `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义 `GET /v1/status` 和 `GET /v1/snapshot` |
 

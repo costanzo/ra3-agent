@@ -1,12 +1,13 @@
 pub mod abi;
-mod game;
+mod capture;
 mod http;
+#[cfg(windows)]
+mod native_capture;
 mod state;
 
 use std::{error::Error, panic, sync::Arc, time::Duration};
 
 use abi::{MODE_DEMO, MODE_NATIVE, RunBridge, StopRequested};
-use game::capture;
 use state::{GameState, Source};
 use tokio::{net::TcpListener, runtime::Builder, time::sleep};
 

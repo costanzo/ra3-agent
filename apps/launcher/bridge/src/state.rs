@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 const STALE_AFTER: Duration = Duration::from_secs(7);
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
     Native,
@@ -52,6 +52,8 @@ pub struct Status {
     game_phase: GamePhase,
     snapshot_state: SnapshotState,
     match_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_player_id: Option<u32>,
 }
 
 #[derive(Clone, Serialize)]
@@ -108,6 +110,7 @@ pub enum MissingReason {
 
 struct Match {
     source_key: u64,
+    local_player_id: u32,
     id: Uuid,
     snapshot: Option<(Snapshot, Instant)>,
 }
@@ -157,7 +160,7 @@ impl GameState {
         state.current_match = None;
     }
 
-    pub fn begin_match(&self, source_key: u64) {
+    pub fn begin_match(&self, source_key: u64, local_player_id: u32) {
         let mut state = self.0.write().expect("game state");
         state.game_phase = GamePhase::InMatch;
         if state
@@ -167,6 +170,7 @@ impl GameState {
         {
             state.current_match = Some(Match {
                 source_key,
+                local_player_id,
                 id: Uuid::new_v4(),
                 snapshot: None,
             });
@@ -207,6 +211,7 @@ impl GameState {
                 .and_then(|m| m.snapshot.as_ref())
                 .map_or(SnapshotState::Pending, |(_, accepted)| freshness(*accepted)),
             match_id: state.current_match.as_ref().map(|m| m.id),
+            local_player_id: state.current_match.as_ref().map(|m| m.local_player_id),
         }
     }
 
@@ -226,6 +231,9 @@ impl GameState {
             #[cfg(windows)]
             (BuildSupport::Unsupported, _) => MissingReason::UnsupportedBuild,
             (_, GamePhase::Unknown) => MissingReason::CaptureUnavailable,
+            (_, GamePhase::InMatch) if state.source == Source::Native => {
+                MissingReason::CaptureUnavailable
+            }
             (_, GamePhase::InMatch) => MissingReason::WaitingForSample,
             _ => MissingReason::NotInMatch,
         })
@@ -237,5 +245,48 @@ fn freshness(accepted: Instant) -> SnapshotState {
         SnapshotState::Stale
     } else {
         SnapshotState::Fresh
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_match_detection_does_not_make_a_snapshot_available() {
+        let state = GameState::new(Source::Native);
+        state.begin_match(1, 0);
+        let status = state.status();
+        let first_match_id = status.match_id.expect("active match");
+        assert_eq!(status.local_player_id, Some(0));
+        assert!(matches!(
+            state.snapshot(),
+            Err(MissingReason::CaptureUnavailable)
+        ));
+        state.begin_match(1, 0);
+        assert_eq!(state.status().match_id, Some(first_match_id));
+
+        state.publish(Telemetry {
+            player: Player {
+                id: 0,
+                credits: 800,
+            },
+            unit_count: 0,
+            units: Vec::new(),
+        });
+        assert!(matches!(state.snapshot(), Ok(snapshot) if snapshot.match_id == first_match_id));
+
+        state.set_phase(GamePhase::Menu);
+        let status = state.status();
+        assert!(status.match_id.is_none());
+        assert!(status.local_player_id.is_none());
+        assert!(matches!(state.snapshot(), Err(MissingReason::NotInMatch)));
+
+        state.begin_match(2, 0);
+        assert_ne!(state.status().match_id, Some(first_match_id));
+        assert!(matches!(
+            state.snapshot(),
+            Err(MissingReason::CaptureUnavailable)
+        ));
     }
 }

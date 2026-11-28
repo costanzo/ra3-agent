@@ -1,0 +1,15 @@
+//! Platform-specific game discovery and read-only match observation.
+
+#[cfg(windows)]
+mod build_info;
+#[cfg(windows)]
+mod process;
+#[cfg(any(windows, test))]
+mod retail;
+
+#[cfg(windows)]
+pub use build_info::BuildSupport;
+#[cfg(windows)]
+pub use process::{DetectedGame, GameInspection, find_game};
+#[cfg(windows)]
+pub use retail::{LocalMatch, Observation};

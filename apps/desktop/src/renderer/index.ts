@@ -51,12 +51,13 @@ function render(feed: Feed): void {
 function waitingMessage(feed: Feed): string {
   if (feed.connection === 'connecting') return '正在连接本地启动器…';
   if (feed.connection === 'disconnected') return '请启动 RA3 Agent Launcher。连接建立后会自动更新。';
-  if (feed.status.buildSupport === 'unsupported') return '此游戏程序的架构暂未适配。';
+  if (feed.status.buildSupport === 'unsupported') return '当前游戏构建暂未适配。';
   if (feed.status.gamePhase === 'waiting_for_game') return '等待 Windows 上的红色警戒 3 游戏进程。';
   if (feed.status.source === 'native' && feed.status.gamePhase === 'unknown') {
-    return '已检测到游戏进程，实时资金和单位快照尚未接入。';
+    return '已检测到游戏进程，当前对局状态待确认。';
   }
   if (feed.status.gamePhase === 'in_match') {
+    if (feed.snapshotReason === 'capture_unavailable') return '已检测到对局，实时资金和单位数据尚不可用。';
     return feed.snapshotReason === 'temporarily_unavailable' ? '暂时无法取得当前快照。' : '正在等待当前对局的第一份快照。';
   }
   return '进入对局后会显示己方资金和单位。';

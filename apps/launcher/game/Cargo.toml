@@ -1,0 +1,9 @@
+[package]
+name = "ra3-agent-game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+sha2.workspace = true
+windows-sys.workspace = true

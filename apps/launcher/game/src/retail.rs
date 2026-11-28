@@ -1,0 +1,211 @@
+//! Readable game state for the retail 1.12 image selected by its full file hash.
+
+use std::io;
+
+#[cfg(windows)]
+pub const PE_FINGERPRINT: &str = "014c-4a53bb67-0093b000-000d398d";
+#[cfg(windows)]
+pub const SHA256: &str = "518ef27297d490590f0315b6143cc7ab0010bf606d2f351ca64d447c3f7b0221";
+
+// The address layout is based on the reference project's retail build notes.
+// Relative addresses allow for relocation of the executable image.
+const GAME_LOGIC: usize = 0x8d8ce4;
+const SCRIPT_ENGINE: usize = 0x8dd190;
+const PLAYER_CONTEXT: usize = 0x8e8c9c;
+const MAP_PATH: usize = 0x98;
+const LOCAL_PLAYER: usize = 0x28;
+const PLAYER_INDEX: usize = 0x20;
+const PLAYER_TEAM: usize = 0x10;
+const MAX_PATH_BYTES: usize = 260;
+const PAGE_BYTES: usize = 4096;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Observation {
+    Menu,
+    Loading,
+    InMatch(LocalMatch),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct LocalMatch {
+    pub player_id: u32,
+    game_logic: usize,
+    script_engine: usize,
+    player: usize,
+    team: usize,
+    map_path: Vec<u8>,
+}
+
+pub fn observe(
+    image_base: usize,
+    mut read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+) -> io::Result<Observation> {
+    let first = observe_once(image_base, &mut read)?;
+    if matches!(&first, Observation::InMatch(_)) && observe_once(image_base, &mut read)? != first {
+        return Ok(Observation::Loading);
+    }
+    Ok(first)
+}
+
+fn observe_once(
+    image_base: usize,
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+) -> io::Result<Observation> {
+    let game_logic = read_value(read, image_base, GAME_LOGIC)? as usize;
+    let script_engine = read_value(read, image_base, SCRIPT_ENGINE)? as usize;
+    let context = read_value(read, image_base, PLAYER_CONTEXT)? as usize;
+    if game_logic == 0 && script_engine == 0 {
+        return Ok(Observation::Menu);
+    }
+    if game_logic < 0x10000 || script_engine < 0x10000 || context < 0x10000 {
+        return Ok(Observation::Loading);
+    }
+
+    let path = read_value(read, game_logic, MAP_PATH)? as usize;
+    let player = read_value(read, context, LOCAL_PLAYER)? as usize;
+    if path < 0x10000 || player < 0x10000 {
+        return Ok(Observation::Loading);
+    }
+
+    let player_id = read_value(read, player, PLAYER_INDEX)?;
+    let team = read_value(read, player, PLAYER_TEAM)? as usize;
+    if player_id >= 8 || team < 0x10000 {
+        return Ok(Observation::Loading);
+    }
+
+    let Some(map_path) = read_map_path(read, path)? else {
+        return Ok(Observation::Loading);
+    };
+    Ok(Observation::InMatch(LocalMatch {
+        player_id,
+        game_logic,
+        script_engine,
+        player,
+        team,
+        map_path,
+    }))
+}
+
+fn read_value(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    offset: usize,
+) -> io::Result<u32> {
+    let mut bytes = [0; 4];
+    read(checked_address(base, offset)?, &mut bytes)?;
+    Ok(u32::from_le_bytes(bytes))
+}
+
+fn read_map_path(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    address: usize,
+) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = [0; MAX_PATH_BYTES];
+    let first_page = (PAGE_BYTES - address % PAGE_BYTES).min(bytes.len());
+    read(address, &mut bytes[..first_page])?;
+    if first_page < bytes.len() && !bytes[..first_page].contains(&0) {
+        read(
+            checked_address(address, first_page)?,
+            &mut bytes[first_page..],
+        )?;
+    }
+    Ok(bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .map(|end| &bytes[..end])
+        .filter(|path| path.len() > 4 && path[path.len() - 4..].eq_ignore_ascii_case(b".map"))
+        .map(<[u8]>::to_vec))
+}
+
+fn checked_address(base: usize, offset: usize) -> io::Result<usize> {
+    base.checked_add(offset)
+        .filter(|address| *address <= u32::MAX as usize)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid 32-bit game address"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    const IMAGE: usize = 0x500000;
+    const WORLD: usize = 0x1100000;
+    const CONTEXT: usize = 0x1300000;
+    const PLAYER: usize = 0x1400000;
+    const PATH: usize = 0x1500ffe;
+
+    fn put_word(memory: &mut BTreeMap<usize, u8>, address: usize, value: u32) {
+        memory.extend((address..).zip(value.to_le_bytes()));
+    }
+
+    fn fixture() -> BTreeMap<usize, u8> {
+        let mut memory = BTreeMap::new();
+        for (address, value) in [
+            (IMAGE + GAME_LOGIC, WORLD as u32),
+            (IMAGE + SCRIPT_ENGINE, 0x1200000),
+            (IMAGE + PLAYER_CONTEXT, CONTEXT as u32),
+            (WORLD + MAP_PATH, PATH as u32),
+            (CONTEXT + LOCAL_PLAYER, PLAYER as u32),
+            (PLAYER + PLAYER_INDEX, 0),
+            (PLAYER + PLAYER_TEAM, 0x1600000),
+        ] {
+            put_word(&mut memory, address, value);
+        }
+        let mut path = [0; MAX_PATH_BYTES];
+        path[..8].copy_from_slice(b"demo.map");
+        memory.extend((PATH..).zip(path));
+        memory
+    }
+
+    fn read(memory: &BTreeMap<usize, u8>, address: usize, bytes: &mut [u8]) -> io::Result<()> {
+        for (offset, byte) in bytes.iter_mut().enumerate() {
+            *byte = *memory
+                .get(&(address + offset))
+                .ok_or_else(|| io::Error::other("unreadable fixture address"))?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn identifies_local_player_zero_and_discards_menu_state() {
+        let mut memory = fixture();
+        let observation = observe(IMAGE, |address, bytes| read(&memory, address, bytes));
+        assert!(matches!(observation, Ok(Observation::InMatch(game)) if game.player_id == 0));
+
+        put_word(&mut memory, IMAGE + GAME_LOGIC, 0);
+        put_word(&mut memory, IMAGE + SCRIPT_ENGINE, 0);
+        assert!(matches!(
+            observe(IMAGE, |address, bytes| read(&memory, address, bytes)),
+            Ok(Observation::Menu)
+        ));
+    }
+
+    #[test]
+    fn rejects_a_match_that_changes_between_reads() {
+        let mut memory = fixture();
+        let mut world_reads = 0;
+        let observation = observe(IMAGE, |address, bytes| {
+            if address == IMAGE + GAME_LOGIC {
+                world_reads += 1;
+                if world_reads == 2 {
+                    put_word(&mut memory, PLAYER + PLAYER_INDEX, 3);
+                }
+            }
+            read(&memory, address, bytes)
+        });
+        assert!(matches!(observation, Ok(Observation::Loading)));
+    }
+
+    #[test]
+    fn rejects_invalid_player_and_unreadable_memory() {
+        let mut memory = fixture();
+        put_word(&mut memory, PLAYER + PLAYER_INDEX, 8);
+        assert!(matches!(
+            observe(IMAGE, |address, bytes| read(&memory, address, bytes)),
+            Ok(Observation::Loading)
+        ));
+        memory.remove(&(IMAGE + GAME_LOGIC));
+        assert!(observe(IMAGE, |address, bytes| read(&memory, address, bytes)).is_err());
+    }
+}

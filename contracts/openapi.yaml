@@ -34,6 +34,15 @@ paths:
                     gamePhase: unknown
                     snapshotState: pending
                     matchId: null
+                nativeMatchDetected:
+                  value:
+                    source: native
+                    gameBuild: 014c-4a53bb67-0093b000-000d398d
+                    buildSupport: supported
+                    gamePhase: in_match
+                    snapshotState: pending
+                    matchId: b776aece-85bd-40af-8943-3340bfa2f080
+                    localPlayerId: 2
                 stale:
                   value:
                     source: demo
@@ -98,6 +107,7 @@ components:
         buildSupport:
           type: string
           enum: [unknown, supported, unsupported]
+          description: Compatibility with the native detection profile or demo source.
         gamePhase:
           type: string
           enum: [waiting_for_game, unknown, menu, loading, in_match]
@@ -107,6 +117,10 @@ components:
         matchId:
           type: [string, 'null']
           format: uuid
+        localPlayerId:
+          type: integer
+          minimum: 0
+          description: Local player index when a match has been identified.
     Snapshot:
       type: object
       additionalProperties: false
