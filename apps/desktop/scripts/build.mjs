@@ -20,8 +20,9 @@ await build({
 });
 
 await mkdir('dist/renderer', { recursive: true });
-await Promise.all(
-  ['index.html', 'styles.css'].map((file) =>
+await Promise.all([
+  copyFile('assets/icon.png', 'dist/icon.png'),
+  ...['index.html', 'styles.css'].map((file) =>
     copyFile(`src/renderer/${file}`, `dist/renderer/${file}`),
   ),
-);
+]);

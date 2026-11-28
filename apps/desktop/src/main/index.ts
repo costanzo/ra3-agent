@@ -3,6 +3,8 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import { feedChannels } from '../feed';
 import { BridgeClient } from './bridge-client';
 
+const iconPath = join(__dirname, '../icon.png');
+
 let window: BrowserWindow | null = null;
 const client = new BridgeClient((feed) => {
   if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
@@ -11,6 +13,7 @@ const client = new BridgeClient((feed) => {
 function createWindow(): void {
   const current = new BrowserWindow({
     title: 'RA3 Agent',
+    icon: iconPath,
     width: 1060,
     height: 760,
     minWidth: 660,
@@ -33,6 +36,7 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  app.dock?.setIcon(iconPath);
   ipcMain.handle(feedChannels.get, () => client.feed);
   createWindow();
   client.start();
