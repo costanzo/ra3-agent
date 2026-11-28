@@ -9,6 +9,12 @@
 # Optional local Impeccable engine
 /.agents/skills/impeccable/scripts/bin/
 
+# JetBrains IDE project files
+.idea/
+*.iml
+*.ipr
+*.iws
+
 # Local system files and logs
 .DS_Store
 Thumbs.db
