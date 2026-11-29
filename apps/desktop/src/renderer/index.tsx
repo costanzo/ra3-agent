@@ -23,6 +23,7 @@ const coordinate = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumF
 const sampleTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
 
 type PlayerData = Snapshot | NonNullable<Snapshot['allies']>[number];
+type Unit = Snapshot['units'][number];
 type Building = NonNullable<Snapshot['buildings']>[number];
 type DetailTab = 'units' | 'buildings' | 'map';
 const detailTabs = { units: '单位', buildings: '建筑', map: '地图建筑' } as const;
@@ -221,11 +222,11 @@ function UnitsPanel({ snapshot, unitData, label, waiting }: {
         {unitData ? (
           <div id="detail-panel" role="tabpanel" aria-labelledby={`detail-tab-${view}`} tabIndex={0}>
             {view === 'units' ? (
-              <ObjectTable objects={unitData.units} count={unitData.unitCount} label={label} detail="weaponMode" />
+              <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label} />
             ) : view === 'buildings' ? (
-              <ObjectTable objects={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" detail="production" />
+              <BuildingTable buildings={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" showProduction />
             ) : (
-              <ObjectTable objects={snapshot?.mapBuildings} count={snapshot?.mapBuildingCount} label="地图建筑" />
+              <BuildingTable buildings={snapshot?.mapBuildings} count={snapshot?.mapBuildingCount} label="地图建筑" />
             )}
           </div>
         ) : (
@@ -236,16 +237,69 @@ function UnitsPanel({ snapshot, unitData, label, waiting }: {
   );
 }
 
-function ObjectTable({ objects, count, label, detail }: {
-  objects: Snapshot['units'] | Building[] | undefined;
-  count: number | undefined;
+function UnitGroups({ units, count, label }: { units: Unit[]; count: number; label: string }) {
+  if (units.length === 0) {
+    return <p className="notice">{count ? '暂时没有可显示的单位坐标。' : '当前没有已识别单位。'}</p>;
+  }
+
+  const groups = new Map<string, Unit[]>();
+  for (const unit of units) {
+    // Land and naval template variants share the same in-game unit name.
+    const name = unit.name === '?' ? unit.typeId : unit.name;
+    const group = groups.get(name);
+    if (group) group.push(unit);
+    else groups.set(name, [unit]);
+  }
+
+  return (
+    <>
+      <ul className="unit-groups" aria-label={label}>
+        {Array.from(groups, ([name, group]) => (
+          <li key={name}>
+            <details className="unit-group">
+              <summary className="unit-group-trigger">
+                <span className="unit-group-chevron" aria-hidden="true" />
+                <span className="unit-group-name">{name}</span>
+                <span className="unit-group-count number">{counts.format(group.length)} 个</span>
+              </summary>
+              <div className="unit-group-details">
+                <Table aria-label={`${name}明细`}>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead scope="col">血量</TableHead>
+                      <TableHead scope="col" className="object-detail">当前模式</TableHead>
+                      <TableHead scope="col">坐标</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {group.map((unit, index) => (
+                      <TableRow key={index}>
+                        <HealthCell health={unit.health} />
+                        <TableCell className="object-detail">{unit.weaponMode ?? '—'}</TableCell>
+                        <PositionCell position={unit.position} />
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </details>
+          </li>
+        ))}
+      </ul>
+      {count > units.length && <p className="unit-limit">可查看 {units.length} / {count} 个单位的明细</p>}
+    </>
+  );
+}
+
+function BuildingTable({ buildings, count, label, showProduction = false }: {
+  buildings: Building[] | undefined;
+  count?: number;
   label: string;
-  detail?: 'weaponMode' | 'production';
+  showProduction?: boolean;
 }) {
-  if (!objects) return <p className="notice">建筑数据暂不可用。</p>;
-  if (objects.length === 0) {
-    const kind = detail === 'weaponMode' ? '单位' : '建筑';
-    return <p className="notice">{count ? `暂时没有可显示的${kind}坐标。` : `当前没有已识别${kind}。`}</p>;
+  if (!buildings) return <p className="notice">建筑数据暂不可用。</p>;
+  if (buildings.length === 0) {
+    return <p className="notice">{count ? '暂时没有可显示的建筑坐标。' : '当前没有已识别建筑。'}</p>;
   }
 
   return (
@@ -255,30 +309,43 @@ function ObjectTable({ objects, count, label, detail }: {
           <TableRow>
             <TableHead scope="col">名称</TableHead>
             <TableHead scope="col">血量</TableHead>
-            {detail && <TableHead scope="col" className="object-detail">{detail === 'weaponMode' ? '当前模式' : '生产队列'}</TableHead>}
+            {showProduction && <TableHead scope="col" className="object-detail">生产队列</TableHead>}
             <TableHead scope="col">坐标</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {objects.map((object, index) => (
+          {buildings.map((building, index) => (
             <TableRow key={index}>
-              <TableCell title={object.typeId}>{object.name === '?' ? object.typeId : object.name}</TableCell>
-              <TableCell>
-                {object.health ? (
-                  <span data-low-health={object.health.current / object.health.max <= 0.3}>
-                    {counts.format(Math.round(object.health.current))} / {counts.format(Math.round(object.health.max))}
-                  </span>
-                ) : '—'}
-              </TableCell>
-              {detail === 'weaponMode' && <TableCell className="object-detail">{'weaponMode' in object ? object.weaponMode ?? '—' : '—'}</TableCell>}
-              {detail === 'production' && <TableCell className="object-detail"><ProductionQueue items={'production' in object ? object.production : null} /></TableCell>}
-              <TableCell className="position">{`(${[object.position.x, object.position.y, object.position.z].map(value => coordinate.format(value)).join(', ')})`}</TableCell>
+              <TableCell title={building.typeId}>{building.name === '?' ? building.typeId : building.name}</TableCell>
+              <HealthCell health={building.health} />
+              {showProduction && <TableCell className="object-detail"><ProductionQueue items={building.production} /></TableCell>}
+              <PositionCell position={building.position} />
             </TableRow>
           ))}
         </TableBody>
       </Table>
-      {count !== undefined && count > objects.length && <p className="unit-limit">已显示 {objects.length} / {count} 个{detail === 'weaponMode' ? '单位' : '建筑'}</p>}
+      {count !== undefined && count > buildings.length && <p className="unit-limit">已显示 {buildings.length} / {count} 个建筑</p>}
     </>
+  );
+}
+
+function HealthCell({ health }: { health: Unit['health'] }) {
+  return (
+    <TableCell className="number">
+      {health ? (
+        <span data-low-health={health.current / health.max <= 0.3}>
+          {counts.format(Math.round(health.current))} / {counts.format(Math.round(health.max))}
+        </span>
+      ) : '—'}
+    </TableCell>
+  );
+}
+
+function PositionCell({ position: { x, y, z } }: { position: Unit['position'] }) {
+  return (
+    <TableCell className="position">
+      {`(${[x, y, z].map(value => coordinate.format(value)).join(', ')})`}
+    </TableCell>
   );
 }
 
