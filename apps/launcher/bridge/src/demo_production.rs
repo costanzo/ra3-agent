@@ -1,0 +1,193 @@
+use std::collections::VecDeque;
+
+use uuid::Uuid;
+
+use crate::{
+    production::{Action, Error, QueueState, TrainingOption},
+    state::{Building, Health, ProductionItem, Telemetry, Unit, WorldObject},
+};
+
+pub const BARRACKS_IDS: [&str; 2] = ["demo-barracks-west", "demo-barracks-east"];
+const MAX_QUEUE: usize = 50;
+const TICKS_TO_TRAIN: i32 = 20;
+const OPTIONS: [TrainingOption; 2] = [
+    TrainingOption {
+        type_id: "Peacekeeper",
+        name: "维和步兵",
+        cost: 200,
+    },
+    TrainingOption {
+        type_id: "JavelinSoldier",
+        name: "标枪导弹兵",
+        cost: 300,
+    },
+];
+
+struct Job {
+    id: Uuid,
+    unit: TrainingOption,
+    ticks: i32,
+    paused: bool,
+    waiting_for_funds: bool,
+}
+
+impl Job {
+    fn new(unit: TrainingOption) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            unit,
+            ticks: 0,
+            paused: false,
+            waiting_for_funds: false,
+        }
+    }
+}
+
+pub struct DemoProduction {
+    queues: [VecDeque<Job>; 2],
+    trained: Vec<(usize, TrainingOption)>,
+    spent: i32,
+}
+
+impl Default for DemoProduction {
+    fn default() -> Self {
+        Self {
+            queues: [VecDeque::from(OPTIONS.map(Job::new)), VecDeque::new()],
+            trained: Vec::new(),
+            spent: 0,
+        }
+    }
+}
+
+impl DemoProduction {
+    pub fn tick(&mut self, sample: &mut Telemetry, advance: bool) {
+        // The first snapshot shows the initial queue before any funds are spent.
+        if advance {
+            for (index, queue) in self.queues.iter_mut().enumerate() {
+                let Some(job) = queue.front_mut().filter(|job| !job.paused) else {
+                    continue;
+                };
+                let cost = job.unit.cost / TICKS_TO_TRAIN;
+                let available = sample.local.player.credits.unwrap_or_default() - self.spent;
+                job.waiting_for_funds = available < cost;
+                if !job.waiting_for_funds {
+                    self.spent += cost;
+                    job.ticks += 1;
+                    if job.ticks == TICKS_TO_TRAIN {
+                        self.trained.push((index, job.unit));
+                        queue.pop_front();
+                    }
+                }
+            }
+        }
+        sample.local.player.credits = sample
+            .local
+            .player
+            .credits
+            .map(|credits| credits - self.spent);
+        for building in &mut sample.local.buildings {
+            if let Some(index) = barracks_index(building) {
+                self.write_queue(index, building);
+            }
+        }
+        for &(index, unit) in &self.trained {
+            let Some(building) = sample
+                .local
+                .buildings
+                .iter()
+                .find(|building| building.instance_id.as_deref() == Some(BARRACKS_IDS[index]))
+            else {
+                continue;
+            };
+            let mut position = building.object.position.clone();
+            position.x += 45.0;
+            sample.local.units.push(Unit {
+                object: WorldObject {
+                    type_id: unit.type_id.into(),
+                    name: unit.name.into(),
+                    position,
+                    health: Some(Health {
+                        current: 150.0,
+                        max: 150.0,
+                    }),
+                },
+                weapon_mode: None,
+                local_visibility: None,
+            });
+        }
+        sample.local.unit_count = sample.local.units.len() as u32;
+    }
+
+    pub fn order(&mut self, building: &mut Building, action: Action) -> Result<(), Error> {
+        let index = barracks_index(building).ok_or(Error::BuildingUnavailable)?;
+        let queue = &mut self.queues[index];
+        match action {
+            Action::Train { type_id } => {
+                let unit = OPTIONS
+                    .iter()
+                    .find(|unit| unit.type_id == type_id)
+                    .ok_or(Error::UnitUnavailable)?;
+                if queue.len() == MAX_QUEUE {
+                    return Err(Error::QueueFull);
+                }
+                queue.push_back(Job::new(*unit));
+            }
+            Action::Pause { item_id } => {
+                let job = queue
+                    .front_mut()
+                    .filter(|job| job.id == item_id && !job.paused)
+                    .ok_or(Error::QueueChanged)?;
+                job.paused = true;
+            }
+            Action::Resume { item_id } => {
+                let job = queue
+                    .front_mut()
+                    .filter(|job| job.id == item_id && job.paused)
+                    .ok_or(Error::QueueChanged)?;
+                job.paused = false;
+            }
+            Action::Cancel { item_id } => {
+                if queue.front().is_none_or(|job| job.id != item_id) {
+                    return Err(Error::QueueChanged);
+                }
+                queue.pop_front();
+            }
+        }
+        self.write_queue(index, building);
+        Ok(())
+    }
+
+    fn write_queue(&self, index: usize, building: &mut Building) {
+        building.trainable = Some(OPTIONS.to_vec());
+        building.production = Some(
+            self.queues[index]
+                .iter()
+                .enumerate()
+                .map(|(position, job)| {
+                    let state = if position > 0 {
+                        QueueState::Queued
+                    } else if job.paused {
+                        QueueState::Paused
+                    } else if job.waiting_for_funds {
+                        QueueState::WaitingForFunds
+                    } else {
+                        QueueState::Producing
+                    };
+                    ProductionItem {
+                        id: Some(job.id),
+                        type_id: job.unit.type_id.into(),
+                        name: Some(job.unit.name),
+                        progress: Some(job.ticks as f32 * 100.0 / TICKS_TO_TRAIN as f32),
+                        state: Some(state),
+                    }
+                })
+                .collect(),
+        );
+    }
+}
+
+fn barracks_index(building: &Building) -> Option<usize> {
+    BARRACKS_IDS
+        .iter()
+        .position(|id| building.instance_id.as_deref() == Some(*id))
+}

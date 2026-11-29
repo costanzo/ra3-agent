@@ -1,5 +1,5 @@
 import { net } from 'electron';
-import type { Feed, Snapshot, SnapshotReason, Status } from '../feed';
+import type { Feed, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, Status } from '../feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
 const POLL_INTERVAL_MS = 500;
@@ -25,6 +25,30 @@ export class BridgeClient {
     this.stopped = true;
     clearTimeout(this.timer);
     this.controller?.abort();
+  }
+
+  async orderProduction(order: ProductionOrder): Promise<ProductionResult> {
+    try {
+      const response = await net.fetch(`${BRIDGE_URL}/v1/production`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(order),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (response.headers.get('content-type')?.startsWith('application/json')) {
+        if (response.ok) {
+          const receipt = await response.json() as { sequence: number };
+          if (Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0) return { ok: true, receipt };
+        } else {
+          const failure = await response.json() as { reason?: ProductionReason };
+          if (failure.reason) return { ok: false, reason: failure.reason };
+        }
+      }
+    } catch {
+      // The snapshot remains authoritative when delivery is uncertain.
+    }
+    return { ok: false, reason: 'request_failed' };
   }
 
   private async poll(): Promise<void> {

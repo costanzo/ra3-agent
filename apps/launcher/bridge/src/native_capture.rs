@@ -256,13 +256,17 @@ fn world_object(object: ra3_agent_game::WorldObject) -> WorldObject {
 fn building(building: ra3_agent_game::Building) -> Building {
     Building {
         object: world_object(building.object),
+        instance_id: None,
+        trainable: None,
         production: building.production.map(|queue| {
             queue
                 .into_iter()
                 .map(|item| ProductionItem {
+                    id: None,
                     type_id: format!("0x{:08X}", item.template_hash),
                     name: item.name,
                     progress: item.progress,
+                    state: None,
                 })
                 .collect()
         }),

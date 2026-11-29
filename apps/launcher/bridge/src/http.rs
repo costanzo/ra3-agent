@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     ADDR,
     control::{Build, Command, Controls, Failure, Reason},
+    production,
     state::{GameState, MissingReason, Status},
 };
 
@@ -34,6 +35,7 @@ pub fn router(game: Arc<GameState>, controls: Controls) -> Router {
         .route("/v1/snapshot", get(snapshot))
         .route("/v1/command", post(command))
         .route("/v1/build", post(build))
+        .route("/v1/production", post(order_production))
         .with_state(HttpState { game, controls })
 }
 
@@ -82,13 +84,46 @@ async fn build(
     .await
 }
 
+async fn order_production(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    payload: Result<Json<production::Order>, JsonRejection>,
+) -> Response {
+    use production::Error;
+
+    let result = if !is_local_host(&headers) {
+        Err(Error::InvalidHost)
+    } else if let Ok(Json(order)) = payload {
+        state.game.order_production(order)
+    } else {
+        Err(Error::InvalidRequest)
+    };
+    let response = match result {
+        Ok(receipt) => Json(receipt).into_response(),
+        Err(reason) => {
+            let status = match reason {
+                Error::InvalidHost => StatusCode::FORBIDDEN,
+                Error::InvalidRequest => StatusCode::BAD_REQUEST,
+                Error::UnsupportedSource => StatusCode::NOT_IMPLEMENTED,
+                _ => StatusCode::CONFLICT,
+            };
+            (status, Json(ProductionFailure { reason })).into_response()
+        }
+    };
+    ([(header::CACHE_CONTROL, "no-store")], response).into_response()
+}
+
+#[derive(Serialize)]
+struct ProductionFailure {
+    reason: production::Error,
+}
+
 async fn execute(
     controls: &Controls,
     headers: &HeaderMap,
     payload: Result<(Uuid, Vec<Click>), JsonRejection>,
 ) -> Response {
-    // A loopback listener alone does not distinguish requests via a rebound browser hostname.
-    let response = if !headers.get(header::HOST).is_some_and(|host| host == ADDR) {
+    let response = if !is_local_host(headers) {
         failure_response(Failure::new(Reason::InvalidHost))
     } else if let Ok((match_id, clicks)) = payload {
         match controls.execute(match_id, clicks).await {
@@ -99,6 +134,11 @@ async fn execute(
         failure_response(Failure::new(Reason::InvalidRequest))
     };
     ([(header::CACHE_CONTROL, "no-store")], response).into_response()
+}
+
+fn is_local_host(headers: &HeaderMap) -> bool {
+    // A loopback listener alone does not distinguish requests via a rebound browser hostname.
+    headers.get(header::HOST).is_some_and(|host| host == ADDR)
 }
 
 fn failure_response(failure: Failure) -> Response {

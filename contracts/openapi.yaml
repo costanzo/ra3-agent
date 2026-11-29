@@ -149,8 +149,40 @@ paths:
           $ref: '#/components/responses/InputFailure'
         '503':
           $ref: '#/components/responses/InputFailure'
+  /v1/production:
+    post:
+      operationId: manageProduction
+      summary: Order unit training or manage the active item of one building's queue.
+      description: The building and queue identifiers are scoped to a match. Currently available in demo mode.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductionOrder'
+      responses:
+        '200':
+          description: The snapshot sequence that first contains the result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductionReceipt'
+        '400':
+          $ref: '#/components/responses/ProductionFailure'
+        '403':
+          $ref: '#/components/responses/ProductionFailure'
+        '409':
+          $ref: '#/components/responses/ProductionFailure'
+        '501':
+          $ref: '#/components/responses/ProductionFailure'
 components:
   responses:
+    ProductionFailure:
+      description: The production order could not be applied.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProductionFailure'
     InputFailure:
       description: Input was rejected or interrupted. Earlier clicks may already have been sent.
       content:
@@ -158,6 +190,41 @@ components:
           schema:
             $ref: '#/components/schemas/InputFailure'
   schemas:
+    ProductionOrder:
+      type: object
+      additionalProperties: false
+      required: [matchId, buildingId, action]
+      properties:
+        matchId: { type: string, format: uuid }
+        buildingId: { type: string }
+        action:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [type, typeId]
+              properties:
+                type: { type: string, const: train }
+                typeId: { type: string }
+            - type: object
+              additionalProperties: false
+              required: [type, itemId]
+              properties:
+                type: { type: string, enum: [pause, resume, cancel] }
+                itemId: { type: string, format: uuid }
+    ProductionReceipt:
+      type: object
+      additionalProperties: false
+      required: [sequence]
+      properties:
+        sequence: { type: integer, minimum: 1 }
+    ProductionFailure:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full]
     ClientPoint:
       type: object
       additionalProperties: false
@@ -418,6 +485,9 @@ components:
       additionalProperties: false
       required: [typeId, name, position, health, production]
       properties:
+        instanceId:
+          type: string
+          description: Building instance identifier scoped to this match, when available.
         typeId:
           type: string
         name:
@@ -434,11 +504,18 @@ components:
           description: Ordered production entries. An empty list means idle, and null means no readable production queue.
           items:
             $ref: '#/components/schemas/ProductionItem'
+        trainable:
+          type: array
+          description: Units offered by this producer. Omitted when instance-based production control is unavailable.
+          items:
+            $ref: '#/components/schemas/TrainingOption'
     ProductionItem:
       type: object
       additionalProperties: false
       required: [typeId, name, progress]
       properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [queued, producing, paused, waiting_for_funds] }
         typeId:
           type: string
         name:
@@ -447,6 +524,14 @@ components:
           type: [number, 'null']
           minimum: 0
           maximum: 100
+    TrainingOption:
+      type: object
+      additionalProperties: false
+      required: [typeId, name, cost]
+      properties:
+        typeId: { type: string }
+        name: { type: string }
+        cost: { type: integer, minimum: 0 }
     Position:
       type: object
       additionalProperties: false

@@ -2,6 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use tokio::time::{MissedTickBehavior, interval};
 
+use crate::demo_production::BARRACKS_IDS;
 use crate::state::{
     BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player, PlayerTelemetry,
     Position, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
@@ -88,6 +89,8 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         .collect::<Vec<_>>();
     let buildings = vec![
         Building {
+            instance_id: None,
+            trainable: None,
             object: demo_object(
                 "AlliedConstructionYard",
                 "盟军建造场",
@@ -97,26 +100,30 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: Some(vec![]),
         },
         Building {
+            instance_id: Some(BARRACKS_IDS[0].into()),
+            trainable: None,
             object: demo_object(
                 "AlliedBarracks",
                 "新兵训练营",
                 [3132.6, 2815.0, 22.1],
                 (870.0, 1000.0),
             ),
-            production: Some(vec![
-                ProductionItem {
-                    type_id: "Peacekeeper".into(),
-                    name: Some("维和步兵"),
-                    progress: Some((cycle_ms % 10_000) as f32 / 100.0),
-                },
-                ProductionItem {
-                    type_id: "JavelinSoldier".into(),
-                    name: Some("标枪导弹兵"),
-                    progress: Some(0.0),
-                },
-            ]),
+            production: Some(vec![]),
         },
         Building {
+            instance_id: Some(BARRACKS_IDS[1].into()),
+            trainable: None,
+            object: demo_object(
+                "AlliedBarracks",
+                "新兵训练营",
+                [3260.0, 2821.0, 22.1],
+                (1000.0, 1000.0),
+            ),
+            production: Some(vec![]),
+        },
+        Building {
+            instance_id: None,
+            trainable: None,
             object: demo_object(
                 "AlliedRefinery",
                 "盟军矿石精炼厂",
@@ -128,6 +135,8 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
     ];
     let map_buildings = vec![
         Building {
+            instance_id: None,
+            trainable: None,
             object: demo_object(
                 "OilDerrick",
                 "钻油塔",
@@ -137,6 +146,8 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
         Building {
+            instance_id: None,
+            trainable: None,
             object: demo_object(
                 "ObservationPostTechStructure",
                 "前线哨塔",
@@ -146,6 +157,8 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
         Building {
+            instance_id: None,
+            trainable: None,
             object: demo_object(
                 "GarageTechStructure",
                 "车库",
@@ -201,6 +214,8 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                 }],
                 building_count: 1,
                 buildings: vec![Building {
+                    instance_id: None,
+                    trainable: None,
                     object: demo_object(
                         "SovietWarFactory",
                         "战争工厂",
@@ -208,9 +223,11 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                         (2000.0, 2000.0),
                     ),
                     production: Some(vec![ProductionItem {
+                        id: None,
                         type_id: "HammerTank".into(),
                         name: Some("铁锤坦克"),
                         progress: Some(42.0),
+                        state: None,
                     }]),
                 }],
             },

@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { feedChannels } from '../feed';
+import { feedChannels, type ProductionOrder, type ProductionResult } from '../feed';
 import { BridgeClient } from './bridge-client';
 
 const iconPath = join(__dirname, '../icon.png');
@@ -38,6 +38,12 @@ function createWindow(): void {
 void app.whenReady().then(() => {
   app.dock?.setIcon(iconPath);
   ipcMain.handle(feedChannels.get, () => client.feed);
+  ipcMain.handle(feedChannels.production, (event, order: ProductionOrder): Promise<ProductionResult> | ProductionResult => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
+      return { ok: false, reason: 'invalid_request' };
+    }
+    return client.orderProduction(order);
+  });
   createWindow();
   client.start();
   app.on('activate', () => {

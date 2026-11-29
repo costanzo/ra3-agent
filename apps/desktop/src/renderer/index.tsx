@@ -1,9 +1,10 @@
-import { type KeyboardEvent, useEffect, useState } from 'react';
+import { Fragment, type KeyboardEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import type { Feed, Snapshot, Status } from '../feed';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ProductionPanel } from '@/components/production-panel';
 
 const phases: Record<Status['gamePhase'], string> = {
   waiting_for_game: '等待游戏',
@@ -175,6 +176,7 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
           <UnitsPanel
             snapshot={snapshot}
             unitData={unitData}
+            localPlayer={selectedId === null}
             label={selectedId === null ? '我的单位' : `玩家 ${selectedId} 的单位`}
             waiting={waiting}
           />
@@ -205,9 +207,10 @@ function navigateTabs(event: KeyboardEvent<HTMLDivElement>): void {
   tabs[next]?.click();
 }
 
-function UnitsPanel({ snapshot, unitData, label, waiting }: {
+function UnitsPanel({ snapshot, unitData, localPlayer, label, waiting }: {
   snapshot: Snapshot | null;
   unitData: PlayerData | null;
+  localPlayer: boolean;
   label: string;
   waiting: string;
 }) {
@@ -241,7 +244,7 @@ function UnitsPanel({ snapshot, unitData, label, waiting }: {
             {view === 'units' ? (
               <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label} />
             ) : view === 'buildings' ? (
-              <BuildingTable buildings={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" showProduction />
+              <BuildingTable key={unitData.player.id} buildings={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" showProduction localSnapshot={localPlayer ? snapshot : null} />
             ) : (
               <BuildingTable buildings={snapshot?.mapBuildings} count={snapshot?.mapBuildingCount} label="地图建筑" />
             )}
@@ -357,12 +360,19 @@ function UnitGroups({ units, count, label, showVisibility = false }: {
   );
 }
 
-function BuildingTable({ buildings, count, label, showProduction = false }: {
+function BuildingTable({ buildings, count, label, showProduction = false, localSnapshot }: {
   buildings: Building[] | undefined;
   count?: number;
   label: string;
   showProduction?: boolean;
+  localSnapshot?: Snapshot | null;
 }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const hasExpandedBuilding = buildings?.some(building => buildingKey(building) === expanded);
+  useEffect(() => {
+    if (!hasExpandedBuilding) setExpanded(null);
+  }, [hasExpandedBuilding]);
+
   if (!buildings) return <p className="notice">建筑数据暂不可用。</p>;
   if (buildings.length === 0) {
     return <p className="notice">{count ? '暂时没有可显示的建筑坐标。' : '当前没有已识别建筑。'}</p>;
@@ -380,19 +390,53 @@ function BuildingTable({ buildings, count, label, showProduction = false }: {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {buildings.map((building, index) => (
-            <TableRow key={index}>
-              <TableCell title={building.typeId}>{building.name === '?' ? building.typeId : building.name}</TableCell>
-              <HealthCell health={building.health} />
-              {showProduction && <TableCell className="object-detail"><ProductionQueue items={building.production} /></TableCell>}
-              <PositionCell position={building.position} />
-            </TableRow>
-          ))}
+          {buildings.map((building, index) => {
+            const key = buildingKey(building);
+            const isExpanded = !!localSnapshot && expanded === key;
+            const name = building.name === '?' ? building.typeId : building.name;
+            const triggerId = `building-trigger-${index}`;
+            const panelId = `building-panel-${index}`;
+            return (
+              <Fragment key={key}>
+                <TableRow data-expanded={isExpanded || undefined}>
+                  <TableCell className={localSnapshot ? 'building-name-cell' : undefined} title={building.typeId}>
+                    {localSnapshot ? (
+                      <button id={triggerId} type="button" className="building-trigger" aria-expanded={isExpanded}
+                        aria-controls={isExpanded ? panelId : undefined}
+                        aria-label={`${name}，坐标 ${formatPosition(building.position)}`}
+                        onKeyDown={(event) => { if (event.key === 'Escape' && isExpanded) setExpanded(null); }}
+                        onClick={() => setExpanded(isExpanded ? null : key)}>
+                        <span className="unit-group-chevron" aria-hidden="true" />{name}
+                      </button>
+                    ) : name}
+                  </TableCell>
+                  <HealthCell health={building.health} />
+                  {showProduction && <TableCell className="object-detail"><ProductionQueue items={building.production} summaryOnly={!!localSnapshot} /></TableCell>}
+                  <PositionCell position={building.position} />
+                </TableRow>
+                {isExpanded && localSnapshot && (
+                  <TableRow className="building-detail-row">
+                    <TableCell colSpan={4}>
+                      <ProductionPanel id={panelId} building={building} snapshot={localSnapshot} onClose={() => {
+                        setExpanded(null);
+                        document.getElementById(triggerId)?.focus();
+                      }} />
+                    </TableCell>
+                  </TableRow>
+                )}
+              </Fragment>
+            );
+          })}
         </TableBody>
       </Table>
       {count !== undefined && count > buildings.length && <p className="unit-limit">已显示 {buildings.length} / {count} 个建筑</p>}
     </>
   );
+}
+
+function buildingKey(building: Building): string {
+  const { x, y, z } = building.position;
+  return building.instanceId ?? `${building.typeId}/${x}/${y}/${z}`;
 }
 
 function HealthCell({ health }: { health: Unit['health'] }) {
@@ -407,22 +451,28 @@ function HealthCell({ health }: { health: Unit['health'] }) {
   );
 }
 
-function PositionCell({ position: { x, y, z } }: { position: Unit['position'] }) {
+function formatPosition({ x, y, z }: Unit['position']): string {
+  return `(${[x, y, z].map(value => coordinate.format(value)).join(', ')})`;
+}
+
+function PositionCell({ position }: { position: Unit['position'] }) {
   return (
     <TableCell className="position">
-      {`(${[x, y, z].map(value => coordinate.format(value)).join(', ')})`}
+      {formatPosition(position)}
     </TableCell>
   );
 }
 
-function ProductionQueue({ items }: { items: Building['production'] }) {
+function ProductionQueue({ items, summaryOnly = false }: { items: Building['production']; summaryOnly?: boolean }) {
   if (!items) return '—';
   if (items.length === 0) return '空闲';
   const [first, ...remaining] = items;
   if (remaining.length === 0) return productionLabel(first);
+  const summary = <>{productionLabel(first)} <span className="queue-rest">+{remaining.length}</span></>;
+  if (summaryOnly) return summary;
   return (
     <details className="production-queue">
-      <summary>{productionLabel(first)} <span className="queue-rest">+{remaining.length}</span></summary>
+      <summary>{summary}</summary>
       <ol start={2}>{remaining.map((item, index) => <li key={index}>{productionLabel(item)}</li>)}</ol>
     </details>
   );
@@ -430,7 +480,8 @@ function ProductionQueue({ items }: { items: Building['production'] }) {
 
 function productionLabel(item: NonNullable<Building['production']>[number]): string {
   const name = item.name ?? item.typeId;
-  return item.progress == null ? name : `${name} · ${Math.round(item.progress)}%`;
+  const progress = item.progress == null ? name : `${name} · ${Math.round(item.progress)}%`;
+  return item.state === 'paused' ? `${progress} · 已暂停` : progress;
 }
 
 function waitingMessage(feed: Feed): string {

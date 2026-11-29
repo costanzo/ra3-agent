@@ -7,6 +7,8 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::{demo_production::DemoProduction, production};
+
 const STALE_AFTER: Duration = Duration::from_secs(7);
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -126,18 +128,27 @@ pub enum Visibility {
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Building {
     #[serde(flatten)]
     pub object: WorldObject,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instance_id: Option<String>,
     pub production: Option<Vec<ProductionItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trainable: Option<Vec<production::TrainingOption>>,
 }
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductionItem {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<Uuid>,
     pub type_id: String,
     pub name: Option<&'static str>,
     pub progress: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<production::QueueState>,
 }
 
 #[derive(Clone, Serialize)]
@@ -179,6 +190,7 @@ struct Match {
     local_player_credits: Option<i32>,
     id: Uuid,
     snapshot: Option<(Snapshot, Instant)>,
+    demo_production: Option<DemoProduction>,
 }
 
 struct State {
@@ -240,13 +252,14 @@ impl GameState {
                 local_player_credits: credits,
                 id: Uuid::new_v4(),
                 snapshot: None,
+                demo_production: (state.source == Source::Demo).then(DemoProduction::default),
             });
         } else if let Some(current) = state.current_match.as_mut() {
             current.local_player_credits = credits;
         }
     }
 
-    pub fn publish(&self, source_key: u64, telemetry: Telemetry) {
+    pub fn publish(&self, source_key: u64, mut telemetry: Telemetry) {
         let mut state = self.0.write().expect("game state");
         let Some(current) = state
             .current_match
@@ -259,6 +272,10 @@ impl GameState {
             .snapshot
             .as_ref()
             .map_or(1, |(sample, _)| sample.sequence + 1);
+        if let Some(production) = current.demo_production.as_mut() {
+            production.tick(&mut telemetry, current.snapshot.is_some());
+            current.local_player_credits = telemetry.local.player.credits;
+        }
         current.snapshot = Some((
             Snapshot {
                 match_id: current.id,
@@ -269,6 +286,46 @@ impl GameState {
             },
             Instant::now(),
         ));
+    }
+
+    pub fn order_production(
+        &self,
+        order: production::Order,
+    ) -> Result<production::Receipt, production::Error> {
+        use production::Error;
+
+        let mut state = self.0.write().expect("game state");
+        if state.source != Source::Demo {
+            return Err(Error::UnsupportedSource);
+        }
+        let current = state
+            .current_match
+            .as_mut()
+            .filter(|current| current.id == order.match_id)
+            .ok_or(Error::MatchChanged)?;
+        let (sample, accepted) = current
+            .snapshot
+            .as_mut()
+            .ok_or(Error::SnapshotUnavailable)?;
+        if matches!(freshness(*accepted), SnapshotState::Stale) {
+            return Err(Error::SnapshotUnavailable);
+        }
+        let building = sample
+            .telemetry
+            .local
+            .buildings
+            .iter_mut()
+            .find(|building| building.instance_id.as_deref() == Some(&order.building_id))
+            .ok_or(Error::BuildingUnavailable)?;
+        let demo = current
+            .demo_production
+            .as_mut()
+            .ok_or(Error::UnsupportedSource)?;
+        demo.order(building, order.action)?;
+        sample.sequence += 1;
+        Ok(production::Receipt {
+            sequence: sample.sequence,
+        })
     }
 
     pub fn status(&self) -> Status {
