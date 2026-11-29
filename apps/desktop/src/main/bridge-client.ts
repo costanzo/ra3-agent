@@ -1,5 +1,5 @@
 import { net } from 'electron';
-import type { Feed, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, Status } from '../feed';
+import type { Feed, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
 const POLL_INTERVAL_MS = 500;
@@ -28,8 +28,19 @@ export class BridgeClient {
   }
 
   async orderProduction(order: ProductionOrder): Promise<ProductionResult> {
+    return this.sendOrder<ProductionReason>('/v1/production', order);
+  }
+
+  async orderUnit(order: UnitOrder): Promise<UnitOrderResult> {
+    return this.sendOrder<UnitOrderReason>('/v1/unit-command', order);
+  }
+
+  private async sendOrder<Reason extends string>(
+    path: '/v1/production' | '/v1/unit-command',
+    order: ProductionOrder | UnitOrder,
+  ): Promise<OrderResult<Reason>> {
     try {
-      const response = await net.fetch(`${BRIDGE_URL}/v1/production`, {
+      const response = await net.fetch(`${BRIDGE_URL}${path}`, {
         method: 'POST',
         redirect: 'error',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -41,7 +52,7 @@ export class BridgeClient {
           const receipt = await response.json() as { sequence: number };
           if (Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0) return { ok: true, receipt };
         } else {
-          const failure = await response.json() as { reason?: ProductionReason };
+          const failure = await response.json() as { reason?: Reason };
           if (failure.reason) return { ok: false, reason: failure.reason };
         }
       }

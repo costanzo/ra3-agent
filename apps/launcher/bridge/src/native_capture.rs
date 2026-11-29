@@ -237,6 +237,7 @@ fn unit_telemetry(unit: ra3_agent_game::Unit, local_visibility: Option<Visibilit
         object: world_object(unit.object),
         weapon_mode: unit.weapon_mode,
         local_visibility,
+        control: None,
     }
 }
 

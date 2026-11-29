@@ -4,6 +4,7 @@ import { feedChannels, type DesktopApi, type Feed } from './feed';
 const api: DesktopApi = {
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
   orderProduction: (order) => ipcRenderer.invoke(feedChannels.production, order),
+  orderUnit: (order) => ipcRenderer.invoke(feedChannels.unitOrder, order),
   onFeedChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, feed: Feed) => callback(feed);
     ipcRenderer.on(feedChannels.changed, receive);

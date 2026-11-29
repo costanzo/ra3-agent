@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProductionOrder, ProductionReason, Snapshot } from '../../feed';
+import { useSnapshotOrder } from '@/lib/use-snapshot-order';
 
 type Building = NonNullable<Snapshot['buildings']>[number];
 type Action = ProductionOrder['action'];
@@ -26,15 +27,10 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
   snapshot: Snapshot;
   onClose: () => void;
 }) {
-  const [pending, setPending] = useState<number | 'sending' | null>(null);
-  const [message, setMessage] = useState('');
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  const { blocked, feedback, submit } = useSnapshotOrder<ProductionReason>(snapshot, errors);
   const panel = useRef<HTMLDivElement>(null);
   const active = building.production?.[0];
-  const awaitingUpdate = typeof pending === 'number' && snapshot.sequence < pending;
-  const busy = pending === 'sending' || awaitingUpdate;
-  const stale = snapshot.freshness === 'stale';
-  const blocked = busy || stale;
   const canManage = !!building.instanceId && building.trainable !== undefined;
   const rows = productionRows(building);
 
@@ -42,31 +38,11 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
     panel.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, []);
 
-  useEffect(() => {
-    if (!awaitingUpdate) return;
-    const timer = window.setTimeout(() => {
-      setPending(null);
-      setMessage(errors.request_failed);
-    }, 4_000);
-    return () => window.clearTimeout(timer);
-  }, [awaitingUpdate, pending]);
-
-  async function order(action: Action): Promise<void> {
-    if (!building.instanceId || blocked || !canManage) return;
+  function order(action: Action): void {
+    const buildingId = building.instanceId;
+    if (!buildingId || blocked || !canManage) return;
     setConfirmCancel(null);
-    setMessage('');
-    setPending('sending');
-    try {
-      const result = await window.ra3.orderProduction({ matchId: snapshot.matchId, buildingId: building.instanceId, action });
-      if (result.ok) {
-        setPending(result.receipt.sequence);
-        return;
-      }
-      setMessage(errors[result.reason] ?? errors.request_failed);
-    } catch {
-      setMessage(errors.request_failed);
-    }
-    setPending(null);
+    void submit(() => window.ra3.orderProduction({ matchId: snapshot.matchId, buildingId, action }));
   }
 
   return (
@@ -135,7 +111,7 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
       ) : <p className="production-note">{building.production ? '队列为空' : '生产状态暂不可用'}</p>}
       {canManage ? (
         <div className="production-feedback" role="status">
-          {stale ? '快照已过期，操作暂不可用' : busy ? '确认中…' : message}
+          {feedback}
         </div>
       ) : building.production && <p className="production-note production-read-only">当前建筑的生产控制暂不可用</p>}
     </div>

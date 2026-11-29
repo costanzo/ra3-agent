@@ -3,7 +3,9 @@ use std::collections::VecDeque;
 use uuid::Uuid;
 
 use crate::{
-    production::{Action, Error, QueueState, TrainingOption},
+    demo_units,
+    orders::Error,
+    production::{Action, QueueState, TrainingOption},
     state::{Building, Health, ProductionItem, Telemetry, Unit, WorldObject},
 };
 
@@ -90,7 +92,7 @@ impl DemoProduction {
                 self.write_queue(index, building);
             }
         }
-        for &(index, unit) in &self.trained {
+        for (instance, &(index, unit)) in self.trained.iter().enumerate() {
             let Some(building) = sample
                 .local
                 .buildings
@@ -101,7 +103,7 @@ impl DemoProduction {
             };
             let mut position = building.object.position.clone();
             position.x += 45.0;
-            sample.local.units.push(Unit {
+            let mut trained = Unit {
                 object: WorldObject {
                     type_id: unit.type_id.into(),
                     name: unit.name.into(),
@@ -113,7 +115,10 @@ impl DemoProduction {
                 },
                 weapon_mode: None,
                 local_visibility: None,
-            });
+                control: None,
+            };
+            demo_units::configure(&mut trained, format!("trained-{instance}"));
+            sample.local.units.push(trained);
         }
         sample.local.unit_count = sample.local.units.len() as u32;
     }

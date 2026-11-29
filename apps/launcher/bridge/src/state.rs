@@ -7,7 +7,12 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{demo_production::DemoProduction, production};
+use crate::{
+    demo_production::DemoProduction,
+    demo_units::DemoUnits,
+    orders::{Error, Receipt},
+    production, unit_command,
+};
 
 const STALE_AFTER: Duration = Duration::from_secs(7);
 
@@ -117,6 +122,8 @@ pub struct Unit {
     pub weapon_mode: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_visibility: Option<Visibility>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<unit_command::Capabilities>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -190,7 +197,13 @@ struct Match {
     local_player_credits: Option<i32>,
     id: Uuid,
     snapshot: Option<(Snapshot, Instant)>,
-    demo_production: Option<DemoProduction>,
+    demo: Option<DemoMatch>,
+}
+
+#[derive(Default)]
+struct DemoMatch {
+    production: DemoProduction,
+    units: DemoUnits,
 }
 
 struct State {
@@ -252,7 +265,7 @@ impl GameState {
                 local_player_credits: credits,
                 id: Uuid::new_v4(),
                 snapshot: None,
-                demo_production: (state.source == Source::Demo).then(DemoProduction::default),
+                demo: (state.source == Source::Demo).then(DemoMatch::default),
             });
         } else if let Some(current) = state.current_match.as_mut() {
             current.local_player_credits = credits;
@@ -272,8 +285,10 @@ impl GameState {
             .snapshot
             .as_ref()
             .map_or(1, |(sample, _)| sample.sequence + 1);
-        if let Some(production) = current.demo_production.as_mut() {
-            production.tick(&mut telemetry, current.snapshot.is_some());
+        if let Some(demo) = current.demo.as_mut() {
+            demo.production
+                .tick(&mut telemetry, current.snapshot.is_some());
+            demo.units.apply(&mut telemetry.local.units);
             current.local_player_credits = telemetry.local.player.credits;
         }
         current.snapshot = Some((
@@ -288,12 +303,29 @@ impl GameState {
         ));
     }
 
-    pub fn order_production(
-        &self,
-        order: production::Order,
-    ) -> Result<production::Receipt, production::Error> {
-        use production::Error;
+    pub fn order_production(&self, order: production::Order) -> Result<Receipt, Error> {
+        self.apply_demo_order(order.match_id, |demo, player| {
+            let building = player
+                .buildings
+                .iter_mut()
+                .find(|building| building.instance_id.as_deref() == Some(&order.building_id))
+                .ok_or(Error::BuildingUnavailable)?;
+            demo.production.order(building, order.action)
+        })
+    }
 
+    pub fn order_unit(&self, order: unit_command::Order) -> Result<Receipt, Error> {
+        self.apply_demo_order(order.match_id, |demo, player| {
+            demo.units
+                .order(&mut player.units, order.unit_id, order.action)
+        })
+    }
+
+    fn apply_demo_order(
+        &self,
+        match_id: Uuid,
+        apply: impl FnOnce(&mut DemoMatch, &mut PlayerTelemetry) -> Result<(), Error>,
+    ) -> Result<Receipt, Error> {
         let mut state = self.0.write().expect("game state");
         if state.source != Source::Demo {
             return Err(Error::UnsupportedSource);
@@ -301,7 +333,7 @@ impl GameState {
         let current = state
             .current_match
             .as_mut()
-            .filter(|current| current.id == order.match_id)
+            .filter(|current| current.id == match_id)
             .ok_or(Error::MatchChanged)?;
         let (sample, accepted) = current
             .snapshot
@@ -310,20 +342,10 @@ impl GameState {
         if matches!(freshness(*accepted), SnapshotState::Stale) {
             return Err(Error::SnapshotUnavailable);
         }
-        let building = sample
-            .telemetry
-            .local
-            .buildings
-            .iter_mut()
-            .find(|building| building.instance_id.as_deref() == Some(&order.building_id))
-            .ok_or(Error::BuildingUnavailable)?;
-        let demo = current
-            .demo_production
-            .as_mut()
-            .ok_or(Error::UnsupportedSource)?;
-        demo.order(building, order.action)?;
+        let demo = current.demo.as_mut().ok_or(Error::UnsupportedSource)?;
+        apply(demo, &mut sample.telemetry.local)?;
         sample.sequence += 1;
-        Ok(production::Receipt {
+        Ok(Receipt {
             sequence: sample.sequence,
         })
     }

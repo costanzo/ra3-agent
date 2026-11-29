@@ -175,8 +175,40 @@ paths:
           $ref: '#/components/responses/ProductionFailure'
         '501':
           $ref: '#/components/responses/ProductionFailure'
+  /v1/unit-command:
+    post:
+      operationId: orderUnit
+      summary: Move a local unit, set its stance, or switch its mode by instance ID.
+      description: Currently available in demo mode. A move offsets the unit's latest world position by 100 on one axis.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnitOrder'
+      responses:
+        '200':
+          description: The snapshot sequence that first contains the result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderReceipt'
+        '400':
+          $ref: '#/components/responses/UnitOrderFailure'
+        '403':
+          $ref: '#/components/responses/UnitOrderFailure'
+        '409':
+          $ref: '#/components/responses/UnitOrderFailure'
+        '501':
+          $ref: '#/components/responses/UnitOrderFailure'
 components:
   responses:
+    UnitOrderFailure:
+      description: The unit command could not be applied.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/UnitOrderFailure'
     ProductionFailure:
       description: The production order could not be applied.
       content:
@@ -190,6 +222,55 @@ components:
           schema:
             $ref: '#/components/schemas/InputFailure'
   schemas:
+    UnitOrder:
+      type: object
+      additionalProperties: false
+      required: [matchId, unitId, action]
+      properties:
+        matchId: { type: string, format: uuid }
+        unitId: { type: string }
+        action:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [type, direction]
+              properties:
+                type: { type: string, const: move }
+                direction: { type: string, enum: [up, down, left, right] }
+            - type: object
+              additionalProperties: false
+              required: [type, stance]
+              properties:
+                type: { type: string, const: set_stance }
+                stance:
+                  $ref: '#/components/schemas/UnitStance'
+            - type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: { type: string, const: switch_mode }
+    UnitStance:
+      type: string
+      enum: [aggressive, guard, hold_ground, hold_fire]
+    UnitControl:
+      type: object
+      additionalProperties: false
+      required: [instanceId, stance]
+      properties:
+        instanceId: { type: string }
+        stance:
+          $ref: '#/components/schemas/UnitStance'
+        alternateMode:
+          type: string
+          description: Mode the supported switch command would select.
+    UnitOrderFailure:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, unit_unavailable, mode_unavailable]
     ProductionOrder:
       type: object
       additionalProperties: false
@@ -212,6 +293,8 @@ components:
                 type: { type: string, enum: [pause, resume, cancel] }
                 itemId: { type: string, format: uuid }
     ProductionReceipt:
+      $ref: '#/components/schemas/OrderReceipt'
+    OrderReceipt:
       type: object
       additionalProperties: false
       required: [sequence]
@@ -451,6 +534,8 @@ components:
       additionalProperties: false
       required: [typeId, name, position]
       properties:
+        control:
+          $ref: '#/components/schemas/UnitControl'
         typeId:
           type: string
           description: Game template identifier. Native snapshots use the hexadecimal SAGE template hash. Identical units can share it.

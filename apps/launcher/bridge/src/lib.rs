@@ -2,11 +2,14 @@ pub mod abi;
 mod capture;
 mod control;
 mod demo_production;
+mod demo_units;
 mod http;
 #[cfg(windows)]
 mod native_capture;
+mod orders;
 mod production;
 mod state;
+mod unit_command;
 
 use std::{error::Error, panic, sync::Arc, time::Duration};
 

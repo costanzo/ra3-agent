@@ -14,8 +14,10 @@ use uuid::Uuid;
 use crate::{
     ADDR,
     control::{Build, Command, Controls, Failure, Reason},
+    orders::{Error, Receipt},
     production,
     state::{GameState, MissingReason, Status},
+    unit_command,
 };
 
 #[derive(Clone)]
@@ -36,6 +38,7 @@ pub fn router(game: Arc<GameState>, controls: Controls) -> Router {
         .route("/v1/command", post(command))
         .route("/v1/build", post(build))
         .route("/v1/production", post(order_production))
+        .route("/v1/unit-command", post(order_unit))
         .with_state(HttpState { game, controls })
 }
 
@@ -89,12 +92,28 @@ async fn order_production(
     headers: HeaderMap,
     payload: Result<Json<production::Order>, JsonRejection>,
 ) -> Response {
-    use production::Error;
+    order_response(&headers, payload, |order| {
+        state.game.order_production(order)
+    })
+}
 
-    let result = if !is_local_host(&headers) {
+async fn order_unit(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    payload: Result<Json<unit_command::Order>, JsonRejection>,
+) -> Response {
+    order_response(&headers, payload, |order| state.game.order_unit(order))
+}
+
+fn order_response<T>(
+    headers: &HeaderMap,
+    payload: Result<Json<T>, JsonRejection>,
+    apply: impl FnOnce(T) -> Result<Receipt, Error>,
+) -> Response {
+    let result = if !is_local_host(headers) {
         Err(Error::InvalidHost)
     } else if let Ok(Json(order)) = payload {
-        state.game.order_production(order)
+        apply(order)
     } else {
         Err(Error::InvalidRequest)
     };
@@ -107,15 +126,15 @@ async fn order_production(
                 Error::UnsupportedSource => StatusCode::NOT_IMPLEMENTED,
                 _ => StatusCode::CONFLICT,
             };
-            (status, Json(ProductionFailure { reason })).into_response()
+            (status, Json(OrderFailure { reason })).into_response()
         }
     };
     ([(header::CACHE_CONTROL, "no-store")], response).into_response()
 }
 
 #[derive(Serialize)]
-struct ProductionFailure {
-    reason: production::Error,
+struct OrderFailure {
+    reason: Error,
 }
 
 async fn execute(

@@ -5,6 +5,7 @@ import type { Feed, Snapshot, Status } from '../feed';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ProductionPanel } from '@/components/production-panel';
+import { UnitControlPanel } from '@/components/unit-control-panel';
 
 const phases: Record<Status['gamePhase'], string> = {
   waiting_for_game: '等待游戏',
@@ -242,7 +243,7 @@ function UnitsPanel({ snapshot, unitData, localPlayer, label, waiting }: {
         {unitData ? (
           <div id="detail-panel" role="tabpanel" aria-labelledby={`detail-tab-${view}`} tabIndex={0}>
             {view === 'units' ? (
-              <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label} />
+              <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label} localSnapshot={localPlayer ? snapshot : null} />
             ) : view === 'buildings' ? (
               <BuildingTable key={unitData.player.id} buildings={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" showProduction localSnapshot={localPlayer ? snapshot : null} />
             ) : (
@@ -294,12 +295,19 @@ function EnemyUnitsPanel({ snapshot, enemy }: { snapshot: Snapshot; enemy: Enemy
   );
 }
 
-function UnitGroups({ units, count, label, showVisibility = false }: {
+function UnitGroups({ units, count, label, showVisibility = false, localSnapshot }: {
   units: Unit[];
   count: number;
   label: string;
   showVisibility?: boolean;
+  localSnapshot?: Snapshot | null;
 }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const hasExpandedUnit = units.some(unit => unit.control?.instanceId === expanded);
+  useEffect(() => {
+    if (!hasExpandedUnit) setExpanded(null);
+  }, [hasExpandedUnit]);
+
   if (units.length === 0) {
     return <p className="notice">{count ? '暂时没有可显示的单位坐标。' : '当前没有已识别单位。'}</p>;
   }
@@ -332,20 +340,48 @@ function UnitGroups({ units, count, label, showVisibility = false }: {
                       <TableHead scope="col" className="object-detail">当前模式</TableHead>
                       {showVisibility && <TableHead scope="col" className="object-detail">可见性</TableHead>}
                       <TableHead scope="col">坐标</TableHead>
+                      {localSnapshot && <TableHead scope="col">操作</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {group.map((unit, index) => {
                       const visibility = unit.localVisibility ?? 'unknown';
+                      const control = unit.control;
+                      const isExpanded = !!control && control.instanceId === expanded;
+                      const triggerId = control ? `unit-trigger-${control.instanceId}` : undefined;
+                      const panelId = `unit-panel-${control?.instanceId}`;
                       return (
-                        <TableRow key={index}>
-                          <HealthCell health={unit.health} />
-                          <TableCell className="object-detail">{unit.weaponMode ?? '—'}</TableCell>
-                          {showVisibility && (
-                            <TableCell className="object-detail" data-visibility={visibility}>{visibilityLabels[visibility]}</TableCell>
+                        <Fragment key={control?.instanceId ?? index}>
+                          <TableRow data-expanded={isExpanded || undefined}>
+                            <HealthCell health={unit.health} />
+                            <TableCell className="object-detail">{unit.weaponMode ?? '—'}</TableCell>
+                            {showVisibility && (
+                              <TableCell className="object-detail" data-visibility={visibility}>{visibilityLabels[visibility]}</TableCell>
+                            )}
+                            <PositionCell position={unit.position} />
+                            {localSnapshot && (
+                              <TableCell className="unit-action-cell">
+                                <button id={triggerId} type="button" className="unit-action-button" disabled={!control}
+                                  aria-label={`操作${name}，坐标 ${formatPosition(unit.position)}`}
+                                  aria-expanded={isExpanded} aria-controls={isExpanded ? panelId : undefined}
+                                  title={control ? undefined : '实盘单位操作暂不可用'}
+                                  onClick={() => setExpanded(isExpanded ? null : control?.instanceId ?? null)}>
+                                  {isExpanded ? '收起' : '操作'}
+                                </button>
+                              </TableCell>
+                            )}
+                          </TableRow>
+                          {isExpanded && localSnapshot && control && (
+                            <TableRow className="unit-control-row">
+                              <TableCell colSpan={showVisibility ? 5 : 4}>
+                                <UnitControlPanel id={panelId} name={name} control={control} snapshot={localSnapshot} onClose={() => {
+                                  setExpanded(null);
+                                  if (triggerId) document.getElementById(triggerId)?.focus();
+                                }} />
+                              </TableCell>
+                            </TableRow>
                           )}
-                          <PositionCell position={unit.position} />
-                        </TableRow>
+                        </Fragment>
                       );
                     })}
                   </TableBody>

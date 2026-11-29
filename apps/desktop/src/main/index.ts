@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { feedChannels, type ProductionOrder, type ProductionResult } from '../feed';
+import { feedChannels, type ProductionOrder, type ProductionResult, type UnitOrder, type UnitOrderResult } from '../feed';
 import { BridgeClient } from './bridge-client';
 
 const iconPath = join(__dirname, '../icon.png');
@@ -43,6 +43,12 @@ void app.whenReady().then(() => {
       return { ok: false, reason: 'invalid_request' };
     }
     return client.orderProduction(order);
+  });
+  ipcMain.handle(feedChannels.unitOrder, (event, order: UnitOrder): Promise<UnitOrderResult> | UnitOrderResult => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
+      return { ok: false, reason: 'invalid_request' };
+    }
+    return client.orderUnit(order);
   });
   createWindow();
   client.start();

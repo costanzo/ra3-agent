@@ -2,11 +2,11 @@ use std::{sync::Arc, time::Duration};
 
 use tokio::time::{MissedTickBehavior, interval};
 
-use crate::demo_production::BARRACKS_IDS;
 use crate::state::{
     BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player, PlayerTelemetry,
     Position, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
 };
+use crate::{demo_production::BARRACKS_IDS, demo_units};
 
 pub(super) const CAPTURE_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -36,20 +36,14 @@ pub async fn demo(state: Arc<GameState>) {
 fn demo_sample(cycle_ms: u32) -> Telemetry {
     let seconds = f64::from(cycle_ms) / 1_000.0;
     let switched = (cycle_ms / 4_000).is_multiple_of(2);
-    let shield = if switched { "盾牌" } else { "霰弹枪" };
-    let javelin = if switched {
-        "激光锁定"
-    } else {
-        "常规导弹"
-    };
     let local_units = [
-        ("Peacekeeper", "维和步兵", (91.0, 150.0), Some(shield)),
-        ("Peacekeeper", "维和步兵", (150.0, 150.0), Some("霰弹枪")),
+        ("Peacekeeper", "维和步兵", (91.0, 150.0), Some("霰弹枪")),
+        ("Peacekeeper", "维和步兵", (150.0, 150.0), Some("盾牌")),
         (
             "JavelinSoldier",
             "标枪导弹兵",
             (100.0, 100.0),
-            Some(javelin),
+            Some("常规导弹"),
         ),
         (
             "GuardianTank",
@@ -68,23 +62,28 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
     let units = local_units
         .into_iter()
         .enumerate()
-        .map(|(index, (type_id, name, health, weapon_mode))| Unit {
-            object: demo_object(
-                type_id,
-                name,
-                [
-                    3201.5 + index as f64 * 27.2 + seconds * 1.8,
-                    2870.0 - index as f64 * 19.4,
-                    if type_id == "ApolloFighter" {
-                        84.0
-                    } else {
-                        22.1
-                    },
-                ],
-                health,
-            ),
-            weapon_mode,
-            local_visibility: None,
+        .map(|(index, (type_id, name, health, weapon_mode))| {
+            let mut unit = Unit {
+                object: demo_object(
+                    type_id,
+                    name,
+                    [
+                        3201.5 + index as f64 * 27.2,
+                        2870.0 - index as f64 * 19.4,
+                        if type_id == "ApolloFighter" {
+                            84.0
+                        } else {
+                            22.1
+                        },
+                    ],
+                    health,
+                ),
+                weapon_mode,
+                local_visibility: None,
+                control: None,
+            };
+            demo_units::configure(&mut unit, format!("starting-{index}"));
+            unit
         })
         .collect::<Vec<_>>();
     let buildings = vec![
@@ -180,6 +179,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
             ),
             weapon_mode: Some("常规"),
             local_visibility: Some(visibility),
+            control: None,
         })
         .collect::<Vec<_>>();
     Telemetry {
@@ -211,6 +211,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                     ),
                     weapon_mode: Some(if switched { "吸血光束" } else { "主炮" }),
                     local_visibility: None,
+                    control: None,
                 }],
                 building_count: 1,
                 buildings: vec![Building {
@@ -251,6 +252,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                         "机甲形态"
                     }),
                     local_visibility: None,
+                    control: None,
                 }],
                 building_count: 0,
                 buildings: Vec::new(),
