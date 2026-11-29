@@ -14,6 +14,35 @@ const MAP_BUCKETS: usize = 0x08;
 const MAX_BUCKETS: usize = 128;
 const ALLIED: u32 = 2;
 
+pub(super) fn read_protocol_points(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    player: usize,
+) -> Option<u32> {
+    // The Steam HUD loads this counter through the player's SCPoint object.
+    let object = read_value(read, player, 0x1320).ok()?;
+    if !valid_pointer(object) {
+        return None;
+    }
+    let points = read_value(read, object as usize, 0x34).ok()?;
+    i32::try_from(points).ok().map(|points| points as u32)
+}
+
+pub(super) fn map_owners(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    context: usize,
+) -> [usize; 2] {
+    // The first two player slots contain the map's neutral and civilian owners.
+    [0, 1].map(|index| {
+        read_value(read, context, ROSTER + index * 4)
+            .ok()
+            .filter(|pointer| {
+                valid_pointer(*pointer)
+                    && read_value(read, *pointer as usize, PLAYER_INDEX).ok() == Some(index as u32)
+            })
+            .unwrap_or(0) as usize
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PlayerEntry {
     pub id: u32,

@@ -12,7 +12,8 @@ use tokio::{
 use crate::{
     capture::CAPTURE_INTERVAL,
     state::{
-        BuildSupport, GamePhase, GameState, Player, PlayerTelemetry, Position, Telemetry, Unit,
+        BuildSupport, Building, GamePhase, GameState, Health, Player, PlayerTelemetry, Position,
+        ProductionItem, Telemetry, Unit, WorldObject,
     },
 };
 
@@ -49,6 +50,7 @@ impl NativeCapture {
             Ok(Some(Observation::InMatch {
                 player: current,
                 credits,
+                protocol_points,
                 units,
             })) => {
                 let player_id = current.player_id;
@@ -64,6 +66,7 @@ impl NativeCapture {
                         Player {
                             id: player_id,
                             credits,
+                            protocol_points,
                         },
                         sample,
                     );
@@ -120,12 +123,20 @@ impl NativeCapture {
                                 Player {
                                     id: ally.id,
                                     credits: ally.credits,
+                                    protocol_points: ally.protocol_points,
                                 },
                                 ally.units,
                             )
                         })
                         .collect()
                 }),
+                map_building_count: sample.map_structures.count,
+                map_buildings: sample
+                    .map_structures
+                    .buildings
+                    .into_iter()
+                    .map(building)
+                    .collect(),
             },
         );
     }
@@ -169,18 +180,50 @@ fn player_telemetry(player: Player, sample: UnitSnapshot) -> PlayerTelemetry {
     let units = sample
         .units
         .into_iter()
-        .map(|unit| {
-            let [x, y, z] = unit.position.map(f64::from);
-            Unit {
-                type_id: format!("0x{:08X}", unit.template_hash),
-                name: unit.name.into(),
-                position: Position { x, y, z },
-            }
+        .map(|unit| Unit {
+            object: world_object(unit.object),
+            weapon_mode: unit.weapon_mode,
         })
         .collect();
     PlayerTelemetry {
         player,
         unit_count: sample.unit_count,
         units,
+        building_count: sample.structures.count,
+        buildings: sample
+            .structures
+            .buildings
+            .into_iter()
+            .map(building)
+            .collect(),
+    }
+}
+
+fn world_object(object: ra3_agent_game::WorldObject) -> WorldObject {
+    let [x, y, z] = object.position.map(f64::from);
+    WorldObject {
+        type_id: format!("0x{:08X}", object.template_hash),
+        name: object.name.into(),
+        position: Position { x, y, z },
+        health: object.health.map(|health| Health {
+            current: health.current,
+            max: health.max,
+        }),
+    }
+}
+
+fn building(building: ra3_agent_game::Building) -> Building {
+    Building {
+        object: world_object(building.object),
+        production: building.production.map(|queue| {
+            queue
+                .into_iter()
+                .map(|item| ProductionItem {
+                    type_id: format!("0x{:08X}", item.template_hash),
+                    name: item.name,
+                    progress: item.progress,
+                })
+                .collect()
+        }),
     }
 }

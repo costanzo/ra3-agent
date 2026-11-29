@@ -5,7 +5,7 @@ use std::io;
 use super::{
     credits,
     players::{self, MAX_PLAYERS, PLAYER_INDEX, PLAYER_TEAM, PlayerEntry},
-    units::{self, UnitSnapshot},
+    units::{self, StructuresSnapshot, UnitSnapshot},
 };
 
 #[cfg(windows)]
@@ -31,6 +31,7 @@ pub enum Observation {
     InMatch {
         player: LocalMatch,
         credits: Option<i32>,
+        protocol_points: Option<u32>,
         units: Option<io::Result<MatchUnits>>,
     },
 }
@@ -39,12 +40,14 @@ pub enum Observation {
 pub struct MatchUnits {
     pub local: UnitSnapshot,
     pub allies: Option<Vec<AllyUnits>>,
+    pub map_structures: StructuresSnapshot,
 }
 
 #[derive(Debug)]
 pub struct AllyUnits {
     pub id: u32,
     pub credits: Option<i32>,
+    pub protocol_points: Option<u32>,
     pub units: UnitSnapshot,
 }
 
@@ -77,12 +80,14 @@ pub fn observe(
         return Ok(observation);
     };
     let credits = credits::read_balance(&mut read, image_base, player.player, player.player_id);
+    let protocol_points = players::read_protocol_points(&mut read, player.player);
     let units = capture_units.then(|| read_match_units(&mut read, image_base, &player));
     match observe_once(image_base, &mut read)? {
         Observation::InMatch { player: latest, .. } if latest == player => {
             Ok(Observation::InMatch {
                 player,
                 credits,
+                protocol_points,
                 units,
             })
         }
@@ -104,8 +109,10 @@ fn read_match_units(
     if let Some(allies) = &allies {
         owners.extend(allies.iter().map(|ally| ally.address));
     }
-    let mut snapshots =
-        units::read_snapshots(read, image_base, player.game_logic, &owners)?.into_iter();
+    let map_owners = players::map_owners(read, player.context);
+    let (snapshots, map_structures) =
+        units::read_snapshots(read, image_base, player.game_logic, &owners, &map_owners)?;
+    let mut snapshots = snapshots.into_iter();
     let local_units = snapshots.next().expect("local unit snapshot");
     let allies = allies.and_then(|allies| {
         let samples = allies
@@ -114,6 +121,7 @@ fn read_match_units(
             .map(|(ally, units)| AllyUnits {
                 id: ally.id,
                 credits: credits::read_balance(read, image_base, ally.address, ally.id),
+                protocol_points: players::read_protocol_points(read, ally.address),
                 units,
             })
             .collect();
@@ -123,6 +131,7 @@ fn read_match_units(
     Ok(MatchUnits {
         local: local_units,
         allies,
+        map_structures,
     })
 }
 
@@ -166,6 +175,7 @@ fn observe_once(
             map_path,
         },
         credits: None,
+        protocol_points: None,
         units: None,
     })
 }
@@ -257,7 +267,7 @@ mod tests {
         let observation = observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes));
         assert!(matches!(
             observation,
-            Ok(Observation::InMatch { player, credits: None, units: None }) if player.player_id == 0
+            Ok(Observation::InMatch { player, credits: None, protocol_points: None, units: None }) if player.player_id == 0
         ));
 
         put_word(&mut memory, IMAGE + GAME_LOGIC, 0);

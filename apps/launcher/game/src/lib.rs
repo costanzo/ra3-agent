@@ -3,7 +3,11 @@
 #[cfg(windows)]
 mod build_info;
 #[cfg(any(windows, test))]
+mod building_catalog;
+#[cfg(any(windows, test))]
 mod credits;
+#[cfg(any(windows, test))]
+mod object_details;
 #[cfg(any(windows, test))]
 mod players;
 #[cfg(windows)]
@@ -13,13 +17,17 @@ mod steam;
 #[cfg(any(windows, test))]
 mod unit_catalog;
 #[cfg(any(windows, test))]
+mod unit_modes;
+#[cfg(any(windows, test))]
 mod units;
 
 #[cfg(windows)]
 pub use build_info::BuildSupport;
 #[cfg(windows)]
+pub use object_details::{Health, ProductionItem};
+#[cfg(windows)]
 pub use process::{DetectedGame, GameInspection, find_game};
 #[cfg(windows)]
 pub use steam::{LocalMatch, MatchUnits, Observation};
 #[cfg(windows)]
-pub use units::{Unit, UnitSnapshot};
+pub use units::{Building, StructuresSnapshot, Unit, UnitSnapshot, WorldObject};

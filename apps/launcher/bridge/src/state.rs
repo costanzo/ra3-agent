@@ -76,6 +76,8 @@ pub struct Telemetry {
     #[serde(flatten)]
     pub local: PlayerTelemetry,
     pub allies: Option<Vec<PlayerTelemetry>>,
+    pub map_building_count: u32,
+    pub map_buildings: Vec<Building>,
 }
 
 #[derive(Clone, Serialize)]
@@ -84,20 +86,54 @@ pub struct PlayerTelemetry {
     pub player: Player,
     pub unit_count: u32,
     pub units: Vec<Unit>,
+    pub building_count: u32,
+    pub buildings: Vec<Building>,
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Player {
     pub id: u32,
     pub credits: Option<i32>,
+    pub protocol_points: Option<u32>,
 }
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Unit {
+    #[serde(flatten)]
+    pub object: WorldObject,
+    pub weapon_mode: Option<&'static str>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Building {
+    #[serde(flatten)]
+    pub object: WorldObject,
+    pub production: Option<Vec<ProductionItem>>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionItem {
+    pub type_id: String,
+    pub name: Option<&'static str>,
+    pub progress: Option<f32>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldObject {
     pub type_id: String,
     pub name: String,
     pub position: Position,
+    pub health: Option<Health>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Health {
+    pub current: f32,
+    pub max: f32,
 }
 
 #[derive(Clone, Serialize)]
@@ -293,11 +329,16 @@ mod tests {
                 player: Player {
                     id: 0,
                     credits: None,
+                    protocol_points: None,
                 },
                 unit_count: 0,
                 units: Vec::new(),
+                building_count: 0,
+                buildings: Vec::new(),
             },
             allies: Some(Vec::new()),
+            map_building_count: 0,
+            map_buildings: Vec::new(),
         };
         state.publish(1, telemetry.clone());
         assert!(

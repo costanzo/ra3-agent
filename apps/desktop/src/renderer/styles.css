@@ -91,12 +91,13 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 }
 .player-tab:hover { background: var(--row-hover); color: var(--text); }
 .player-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent); }
-.player-tab:focus-visible, #player-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.player-tab:focus-visible, #player-panel:focus-visible, #detail-panel:focus-visible,
+.production-queue summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .metrics-panel { margin: 0 0 26px; }
 .metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.4fr);
   margin: 0;
 }
 .metrics div { padding: 17px 18px 19px; }
@@ -115,17 +116,27 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 
 .units { overflow: hidden; }
 .units-header { padding: 17px 18px; border-bottom: 1px solid var(--line); }
+.units-header:has(.detail-tabs) { align-items: center; padding-block: 0; }
+.detail-tabs { display: flex; gap: 4px; margin-inline-start: -12px; }
+.detail-tabs .player-tab { padding-inline: 12px; min-height: 45px; }
+.units-header .sample-info { white-space: nowrap; }
 .notice, .unit-limit { margin: 0; padding: 20px 18px; color: var(--muted); font-size: 14px; }
 .unit-limit { border-top: 1px solid var(--line); font-size: 13px; }
 .units table { border-collapse: collapse; font-size: 14px; line-height: normal; }
 .units th, .units td { padding: 11px 18px; text-align: right; }
-.units th:first-child, .units td:first-child { text-align: left; }
+.units th:first-child, .units td:first-child, .units .object-detail { text-align: left; white-space: normal; }
 .units th { height: auto; color: var(--muted); font-weight: 550; font-size: 12px; }
 .units tbody tr { border-top: 1px solid var(--line); }
 .units tbody tr:hover { background: var(--row-hover); }
+.position { white-space: nowrap; }
+[data-low-health="true"] { color: var(--warn); }
+.production-queue summary { cursor: pointer; }
+.production-queue ol { margin: 5px 0 0; padding-inline-start: 22px; color: var(--muted); }
+.queue-rest { color: var(--muted); }
 
 @media (max-width: 720px) {
   .topbar { padding: 0 20px; }
   main { padding: 26px 20px; }
   .metrics div { padding-inline: 12px; }
+  .units th, .units td { padding-inline: 12px; }
 }

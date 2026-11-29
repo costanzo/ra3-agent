@@ -1,0 +1,69 @@
+//! Playable structures. Template hashes follow the same SAGE IDs as the unit catalog.
+
+pub(super) fn map_name(hash: u32) -> Option<&'static str> {
+    Some(match hash {
+        0xE9C38722 => "机场",
+        0xA53FE0B2 => "防御碉堡",
+        0x3B1CD6DC => "车库",
+        0x7E129BB4 => "医院",
+        0xAE378830 => "前线哨塔",
+        0xA3E28BBE | 0xDD99FE7E => "钻油塔",
+        0xA6341918 => "造船厂",
+        0xFE293C2D => "训练学院",
+        _ => return None,
+    })
+}
+
+pub(super) fn name(hash: u32) -> Option<&'static str> {
+    Some(match hash {
+        // Allied construction, production, technology and defenses.
+        0x61A093F6 | 0x3C2F364B | 0xECFE8555 => "盟军建造场",
+        0x89B86E3D | 0x15FB0A56 | 0x261BE7D9 => "盟军发电厂",
+        0x509BD329 | 0x9841C73C | 0xD2F9ED39 => "新兵训练营",
+        0x8ECE261C | 0xB8C56CA3 | 0xD28A8AB1 | 0x301A7EAE => "盟军矿石精炼厂",
+        0x8209C058 | 0x3DC8001A | 0x5B66BA3F | 0x3C9FFD45 => "装甲工厂",
+        0x5B3008B7 | 0x9D00C8D4 | 0x02463532 | 0xE4826FE8 => "空军基地",
+        0x7848F598 | 0x1556764C | 0x481671E5 | 0xB784A041 => "盟军船坞",
+        0xD41C8C0E | 0x57EF6ACD | 0xE25C964C | 0xB280F34F => "信息中心",
+        0xCA9257EB | 0xC762192A => "科技中心",
+        0x0C3040FF => "指挥哨站",
+        0xEE3E07BD => "多功能炮塔",
+        0x69B62705 => "光谱塔",
+        0xFD87E82A => "超时空传送仪",
+        0x95D6E965 => "质子撞击炮",
+        0x296799CF | 0x09435832 => "盟军围墙",
+        // Soviet construction, production, technology and defenses.
+        0xC16FF13F | 0x95D63EC0 | 0x8B74D99F => "苏联建造场",
+        0xCF8D9F20 | 0xF0BEBD86 => "反应炉",
+        0x524BBD01 | 0x700FC09A | 0x15743D37 => "超级反应炉",
+        0x80D4EA1E | 0xC8AA2152 | 0xC1F60C86 | 0xE8B04E87 => "苏联兵营",
+        0xC45AAEAB | 0xA6449D0A | 0x1FA7A15A => "苏联矿石精炼厂",
+        0xD50C222E | 0x351C460D | 0x236185A4 => "战争工厂",
+        0xD25BB962 | 0x9B621A7B | 0x40AE3B3C | 0xAF057FC8 => "苏联机场",
+        0x6E1ABB35 | 0x75DDD9D1 | 0x047BE6CA => "苏联造船厂",
+        0xA01D437D | 0xB31C574F | 0x3A752092 => "起重机",
+        0xB7377639 | 0x2649F2A0 | 0xE4148EFE | 0x45753539 => "作战实验室",
+        0x09442731 => "苏联前哨",
+        0xE980BF64 => "战斗碉堡",
+        0x1769BE29 => "防空炮",
+        0x4DF5F9C1 => "哨戒炮",
+        0xFA1F6466 | 0x9ED00335 => "磁暴线圈",
+        0xD20552E1 => "铁幕装置",
+        0x856C9DD6 => "真空内爆弹",
+        0xA82CF003 | 0x0895CAE6 => "苏联围墙",
+        // Empire structures. Mobile cores remain in the unit catalog.
+        0x356FA3A9 | 0x4580C4BD => "帝国建造场",
+        0x309480DD => "瞬息发电机",
+        0x5D02B20C | 0xD25BEE6C => "帝国矿石精炼厂",
+        0x04F32965 => "瞬息道场",
+        0xA689B39A | 0x144D8BAC => "机甲工厂",
+        0x263DA9AF => "帝国船坞",
+        0xD20CC8DE | 0x614B7C5D => "纳米科技主机",
+        0x89AE48EA | 0xA459EF98 => "防卫者 VX",
+        0x2D795EEA => "波能塔",
+        0xD6D22475 => "纳米虫群巢穴",
+        0x1AFC9A6E => "超能波毁灭装置",
+        0xF8C50039 | 0xBF93CE00 => "帝国围墙",
+        _ => return map_name(hash),
+    })
+}

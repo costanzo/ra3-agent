@@ -19,8 +19,13 @@ const connections: Record<Feed['connection'], string> = {
 };
 
 const counts = new Intl.NumberFormat('zh-CN');
-const coordinate = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 1 });
+const coordinate = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 0, signDisplay: 'negative' });
 const sampleTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
+
+type PlayerData = Snapshot | NonNullable<Snapshot['allies']>[number];
+type Building = NonNullable<Snapshot['buildings']>[number];
+type DetailTab = 'units' | 'buildings' | 'map';
+const detailTabs = { units: '单位', buildings: '建筑', map: '地图建筑' } as const;
 
 function useRa3Feed(): Feed {
   const [feed, setFeed] = useState<Feed>({ connection: 'connecting' });
@@ -91,12 +96,13 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
   const selectedId = ally?.player.id ?? null;
   const currentCredits = ally ? ally.player.credits : snapshot?.player.credits ?? status?.localPlayerCredits;
   const unitData = ally ?? snapshot;
+  const protocolPoints = unitData?.player.protocolPoints;
   const hasTabs = allies.length > 0;
 
   return (
     <>
       {hasTabs && (
-        <div className="player-tabs" role="tablist" aria-label="查看玩家" onKeyDown={navigatePlayerTabs}>
+        <div className="player-tabs" role="tablist" aria-label="查看玩家" onKeyDown={navigateTabs}>
           {[null, ...allies.map(({ player }) => player.id)].map((playerId) => (
             <button
               key={playerId ?? 'local'}
@@ -131,6 +137,10 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
               <dd id="credits" className="number">{currentCredits == null ? '—' : counts.format(currentCredits)}</dd>
             </div>
             <div>
+              <dt>协议点</dt>
+              <dd id="protocol-points" className="number">{protocolPoints == null ? '—' : counts.format(protocolPoints)}</dd>
+            </div>
+            <div>
               <dt>单位</dt>
               <dd id="unit-count" className="number">{unitData ? counts.format(unitData.unitCount) : '—'}</dd>
             </div>
@@ -155,7 +165,7 @@ function playerTabId(playerId: number | null): string {
   return `player-tab-${playerId ?? 'local'}`;
 }
 
-function navigatePlayerTabs(event: KeyboardEvent<HTMLDivElement>): void {
+function navigateTabs(event: KeyboardEvent<HTMLDivElement>): void {
   if (!(event.target instanceof HTMLButtonElement)) return;
   const tabs = Array.from(event.currentTarget.querySelectorAll('button'));
   const index = tabs.indexOf(event.target);
@@ -174,15 +184,33 @@ function navigatePlayerTabs(event: KeyboardEvent<HTMLDivElement>): void {
 
 function UnitsPanel({ snapshot, unitData, label, waiting }: {
   snapshot: Snapshot | null;
-  unitData: Pick<Snapshot, 'units' | 'unitCount'> | null;
+  unitData: PlayerData | null;
   label: string;
   waiting: string;
 }) {
+  const [view, setView] = useState<DetailTab>('units');
+
   return (
-    <section aria-labelledby="units-heading">
+    <section aria-label="战况明细">
       <Card className="units gap-0 p-0 shadow-none">
         <CardHeader className="units-header">
-          <h2 id="units-heading">单位坐标</h2>
+          {unitData ? (
+            <div className="detail-tabs" role="tablist" aria-label="战况类别" onKeyDown={navigateTabs}>
+              {(Object.keys(detailTabs) as DetailTab[]).map(tab => (
+                <button
+                  className="player-tab"
+                  id={`detail-tab-${tab}`}
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === tab}
+                  aria-controls="detail-panel"
+                  tabIndex={view === tab ? 0 : -1}
+                  onClick={() => setView(tab)}
+                >{detailTabs[tab]}</button>
+              ))}
+            </div>
+          ) : <h2>战况明细</h2>}
           {snapshot && (
             <span id="sample-info" className="sample-info" data-stale={snapshot.freshness === 'stale'}>
               {snapshot.freshness === 'stale' ? '快照已过期 · ' : '更新于 '}
@@ -191,7 +219,15 @@ function UnitsPanel({ snapshot, unitData, label, waiting }: {
           )}
         </CardHeader>
         {unitData ? (
-          <UnitTable units={unitData.units} count={unitData.unitCount} label={label} />
+          <div id="detail-panel" role="tabpanel" aria-labelledby={`detail-tab-${view}`} tabIndex={0}>
+            {view === 'units' ? (
+              <ObjectTable objects={unitData.units} count={unitData.unitCount} label={label} detail="weaponMode" />
+            ) : view === 'buildings' ? (
+              <ObjectTable objects={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" detail="production" />
+            ) : (
+              <ObjectTable objects={snapshot?.mapBuildings} count={snapshot?.mapBuildingCount} label="地图建筑" />
+            )}
+          </div>
         ) : (
           <p id="notice" className="notice">{waiting}</p>
         )}
@@ -200,9 +236,16 @@ function UnitsPanel({ snapshot, unitData, label, waiting }: {
   );
 }
 
-function UnitTable({ units, count, label }: { units: Snapshot['units']; count: number; label: string }) {
-  if (units.length === 0) {
-    return <p className="notice">{count > 0 ? '暂时没有可显示的单位坐标。' : '当前没有已识别单位。'}</p>;
+function ObjectTable({ objects, count, label, detail }: {
+  objects: Snapshot['units'] | Building[] | undefined;
+  count: number | undefined;
+  label: string;
+  detail?: 'weaponMode' | 'production';
+}) {
+  if (!objects) return <p className="notice">建筑数据暂不可用。</p>;
+  if (objects.length === 0) {
+    const kind = detail === 'weaponMode' ? '单位' : '建筑';
+    return <p className="notice">{count ? `暂时没有可显示的${kind}坐标。` : `当前没有已识别${kind}。`}</p>;
   }
 
   return (
@@ -210,26 +253,51 @@ function UnitTable({ units, count, label }: { units: Snapshot['units']; count: n
       <Table aria-label={label}>
         <TableHeader>
           <TableRow>
-            <TableHead scope="col">类型</TableHead>
-            <TableHead scope="col">X</TableHead>
-            <TableHead scope="col">Y</TableHead>
-            <TableHead scope="col">Z</TableHead>
+            <TableHead scope="col">名称</TableHead>
+            <TableHead scope="col">血量</TableHead>
+            {detail && <TableHead scope="col" className="object-detail">{detail === 'weaponMode' ? '当前模式' : '生产队列'}</TableHead>}
+            <TableHead scope="col">坐标</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {units.map((unit, index) => (
+          {objects.map((object, index) => (
             <TableRow key={index}>
-              <TableCell title={unit.typeId}>{unit.name === '?' ? unit.typeId : unit.name}</TableCell>
-              <TableCell>{coordinate.format(unit.position.x)}</TableCell>
-              <TableCell>{coordinate.format(unit.position.y)}</TableCell>
-              <TableCell>{coordinate.format(unit.position.z)}</TableCell>
+              <TableCell title={object.typeId}>{object.name === '?' ? object.typeId : object.name}</TableCell>
+              <TableCell>
+                {object.health ? (
+                  <span data-low-health={object.health.current / object.health.max <= 0.3}>
+                    {counts.format(Math.round(object.health.current))} / {counts.format(Math.round(object.health.max))}
+                  </span>
+                ) : '—'}
+              </TableCell>
+              {detail === 'weaponMode' && <TableCell className="object-detail">{'weaponMode' in object ? object.weaponMode ?? '—' : '—'}</TableCell>}
+              {detail === 'production' && <TableCell className="object-detail"><ProductionQueue items={'production' in object ? object.production : null} /></TableCell>}
+              <TableCell className="position">{`(${[object.position.x, object.position.y, object.position.z].map(value => coordinate.format(value)).join(', ')})`}</TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
-      {count > units.length && <p className="unit-limit">已显示 {units.length} / {count} 个单位</p>}
+      {count !== undefined && count > objects.length && <p className="unit-limit">已显示 {objects.length} / {count} 个{detail === 'weaponMode' ? '单位' : '建筑'}</p>}
     </>
   );
+}
+
+function ProductionQueue({ items }: { items: Building['production'] }) {
+  if (!items) return '—';
+  if (items.length === 0) return '空闲';
+  const [first, ...remaining] = items;
+  if (remaining.length === 0) return productionLabel(first);
+  return (
+    <details className="production-queue">
+      <summary>{productionLabel(first)} <span className="queue-rest">+{remaining.length}</span></summary>
+      <ol start={2}>{remaining.map((item, index) => <li key={index}>{productionLabel(item)}</li>)}</ol>
+    </details>
+  );
+}
+
+function productionLabel(item: NonNullable<Building['production']>[number]): string {
+  const name = item.name ?? item.typeId;
+  return item.progress == null ? name : `${name} · ${Math.round(item.progress)}%`;
 }
 
 function waitingMessage(feed: Feed): string {

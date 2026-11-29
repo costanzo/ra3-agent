@@ -161,6 +161,23 @@ components:
           description: Recognized units with valid world coordinates, up to 100 rows.
           items:
             $ref: '#/components/schemas/Unit'
+        buildingCount:
+          type: integer
+          minimum: 0
+        buildings:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Building'
+        mapBuildingCount:
+          type: integer
+          minimum: 0
+        mapBuildings:
+          type: array
+          maxItems: 100
+          description: Recognized unclaimed map technology structures, shared across the player views.
+          items:
+            $ref: '#/components/schemas/Building'
         allies:
           type: [array, 'null']
           description: Other players allied to the local player. Empty when there are no allies and null or absent when the roster is unavailable.
@@ -182,6 +199,14 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/Unit'
+        buildingCount:
+          type: integer
+          minimum: 0
+        buildings:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Building'
     Player:
       type: object
       additionalProperties: false
@@ -193,6 +218,10 @@ components:
         credits:
           type: [integer, 'null']
           description: The player's balance at capture time, or null when unavailable.
+        protocolPoints:
+          type: [integer, 'null']
+          minimum: 0
+          description: Available protocol points at capture time, or null when unavailable.
     Unit:
       type: object
       additionalProperties: false
@@ -205,6 +234,58 @@ components:
           type: string
         position:
           $ref: '#/components/schemas/Position'
+        health:
+          anyOf:
+            - $ref: '#/components/schemas/Health'
+            - type: 'null'
+        weaponMode:
+          type: [string, 'null']
+          description: Current weapon, form or deployment mode of the unit. Units with a fixed mode use the regular-mode label. Null means the mode is unavailable.
+    Health:
+      type: object
+      additionalProperties: false
+      required: [current, max]
+      properties:
+        current:
+          type: number
+          minimum: 0
+        max:
+          type: number
+          exclusiveMinimum: 0
+    Building:
+      type: object
+      additionalProperties: false
+      required: [typeId, name, position, health, production]
+      properties:
+        typeId:
+          type: string
+        name:
+          type: string
+        position:
+          $ref: '#/components/schemas/Position'
+        health:
+          anyOf:
+            - $ref: '#/components/schemas/Health'
+            - type: 'null'
+        production:
+          type: [array, 'null']
+          maxItems: 50
+          description: Ordered production entries. An empty list means idle, and null means no readable production queue.
+          items:
+            $ref: '#/components/schemas/ProductionItem'
+    ProductionItem:
+      type: object
+      additionalProperties: false
+      required: [typeId, name, progress]
+      properties:
+        typeId:
+          type: string
+        name:
+          type: [string, 'null']
+        progress:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 100
     Position:
       type: object
       additionalProperties: false

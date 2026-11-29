@@ -2,16 +2,22 @@
 
 use std::io;
 
-use super::unit_catalog;
+use super::{
+    building_catalog,
+    object_details::{self, Health, ProductionItem},
+    unit_catalog, unit_modes,
+};
 
-const THING_VTABLE_RVA: usize = 0x854bb0;
+pub(super) const THING_VTABLE_RVA: usize = 0x854bb0;
 // GameLogic stores the head and tail of the active doubly linked Thing list.
 const THING_LIST: usize = 0xb4;
-const TEMPLATE: usize = 0x04;
-const TEMPLATE_HASH: u32 = 0x08;
+pub(super) const TEMPLATE: usize = 0x04;
+pub(super) const TEMPLATE_HASH: u32 = 0x08;
 const POSITION: usize = 0x38;
 const NEXT: usize = 0x7c;
 const PREVIOUS: usize = 0xe0;
+pub(super) const MODULES: usize = 0x310;
+const BODY: usize = 0x33c;
 const OWNER: usize = 0x418;
 const THING_BYTES: usize = OWNER + 4;
 const MAX_THINGS: usize = 40_000;
@@ -21,13 +27,33 @@ const MAX_ROWS: usize = 100;
 pub struct UnitSnapshot {
     pub unit_count: u32,
     pub units: Vec<Unit>,
+    pub structures: StructuresSnapshot,
+}
+
+#[derive(Debug)]
+pub struct WorldObject {
+    pub template_hash: u32,
+    pub name: &'static str,
+    pub position: [f32; 3],
+    pub health: Option<Health>,
 }
 
 #[derive(Debug)]
 pub struct Unit {
-    pub template_hash: u32,
-    pub name: &'static str,
-    pub position: [f32; 3],
+    pub object: WorldObject,
+    pub weapon_mode: Option<&'static str>,
+}
+
+#[derive(Debug)]
+pub struct Building {
+    pub object: WorldObject,
+    pub production: Option<Vec<ProductionItem>>,
+}
+
+#[derive(Debug, Default)]
+pub struct StructuresSnapshot {
+    pub count: u32,
+    pub buildings: Vec<Building>,
 }
 
 pub(super) fn read_snapshots(
@@ -35,7 +61,8 @@ pub(super) fn read_snapshots(
     image_base: usize,
     game_logic: usize,
     owners: &[usize],
-) -> io::Result<Vec<UnitSnapshot>> {
+    map_owners: &[usize],
+) -> io::Result<(Vec<UnitSnapshot>, StructuresSnapshot)> {
     let vtable = image_base
         .checked_add(THING_VTABLE_RVA)
         .and_then(|address| u32::try_from(address).ok())
@@ -51,6 +78,7 @@ pub(super) fn read_snapshots(
     let tail = word(&list, 4);
     let mut previous = 0;
     let mut samples: Vec<_> = owners.iter().map(|_| UnitSnapshot::default()).collect();
+    let mut map_structures = StructuresSnapshot::default();
     let mut thing = [0; THING_BYTES];
     for _ in 0..MAX_THINGS {
         if current == 0 {
@@ -59,16 +87,18 @@ pub(super) fn read_snapshots(
         if current < 0x10000 || !current.is_multiple_of(4) {
             return Err(invalid_list());
         }
-        read(current as usize, &mut thing)?;
+        let address = current;
+        read(address as usize, &mut thing)?;
         if word(&thing, 0) != vtable || word(&thing, PREVIOUS) != previous {
             return Err(invalid_list());
         }
         previous = current;
         current = word(&thing, NEXT);
         let owner = word(&thing, OWNER) as usize;
-        let Some(index) = owners.iter().position(|&address| address == owner) else {
+        let player = owners.iter().position(|&address| address == owner);
+        if player.is_none() && owner != 0 && !map_owners.contains(&owner) {
             continue;
-        };
+        }
 
         let Some(hash_address) = word(&thing, TEMPLATE)
             .checked_add(TEMPLATE_HASH)
@@ -77,21 +107,48 @@ pub(super) fn read_snapshots(
             continue;
         };
         let mut hash = [0; 4];
-        read(hash_address as usize, &mut hash)?;
-        let template_hash = u32::from_le_bytes(hash);
-        let Some(name) = unit_catalog::name(template_hash) else {
+        if let Err(error) = read(hash_address as usize, &mut hash) {
+            if player.is_some() {
+                return Err(error);
+            }
             continue;
-        };
-        let sample = &mut samples[index];
-        sample.unit_count += 1;
-        if sample.units.len() < MAX_ROWS {
-            let position = [POSITION, POSITION + 4, POSITION + 8]
-                .map(|offset| f32::from_bits(word(&thing, offset)));
-            if position.iter().all(|value| value.is_finite()) {
-                sample.units.push(Unit {
-                    template_hash,
-                    name,
-                    position,
+        }
+        let template_hash = u32::from_le_bytes(hash);
+        if let Some(index) = player {
+            let sample = &mut samples[index];
+            if let Some(name) = unit_catalog::name(template_hash) {
+                sample.unit_count += 1;
+                if sample.units.len() < MAX_ROWS
+                    && let Some(object) = read_object(read, &thing, template_hash, name)
+                {
+                    let weapon_mode =
+                        unit_modes::read_mode(read, image_base, template_hash, address, &thing);
+                    sample.units.push(Unit {
+                        object,
+                        weapon_mode,
+                    });
+                }
+            } else if let Some(name) = building_catalog::name(template_hash) {
+                sample.structures.count += 1;
+                if sample.structures.buildings.len() < MAX_ROWS
+                    && let Some(object) = read_object(read, &thing, template_hash, name)
+                {
+                    let production =
+                        object_details::read_production(read, image_base, word(&thing, MODULES));
+                    sample
+                        .structures
+                        .buildings
+                        .push(Building { object, production });
+                }
+            }
+        } else if let Some(name) = building_catalog::map_name(template_hash) {
+            map_structures.count += 1;
+            if map_structures.buildings.len() < MAX_ROWS
+                && let Some(object) = read_object(read, &thing, template_hash, name)
+            {
+                map_structures.buildings.push(Building {
+                    object,
+                    production: None,
                 });
             }
         }
@@ -99,14 +156,33 @@ pub(super) fn read_snapshots(
     if current != 0 || previous != tail {
         return Err(invalid_list());
     }
-    Ok(samples)
+    Ok((samples, map_structures))
+}
+
+fn read_object(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    thing: &[u8],
+    template_hash: u32,
+    name: &'static str,
+) -> Option<WorldObject> {
+    let position =
+        [POSITION, POSITION + 4, POSITION + 8].map(|offset| f32::from_bits(word(thing, offset)));
+    if !position.iter().all(|value| value.is_finite()) {
+        return None;
+    }
+    Some(WorldObject {
+        template_hash,
+        name,
+        position,
+        health: object_details::read_health(read, word(thing, BODY)),
+    })
 }
 
 fn invalid_list() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "inconsistent game Thing list")
 }
 
-fn word(bytes: &[u8], offset: usize) -> u32 {
+pub(super) fn word(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
@@ -184,8 +260,9 @@ mod tests {
             IMAGE,
             WORLD,
             &[LOCAL as usize],
+            &[],
         )
-        .map(|mut samples| samples.remove(0))
+        .map(|(mut samples, _)| samples.remove(0))
     }
 
     #[test]
@@ -199,9 +276,10 @@ mod tests {
         let sample = snapshot(&fixture(&things)).unwrap();
         assert_eq!(sample.unit_count, MAX_ROWS as u32 + 3);
         assert_eq!(sample.units.len(), MAX_ROWS);
-        assert_eq!(sample.units[0].template_hash, PEACEKEEPER);
-        assert_eq!(sample.units[0].name, "维和步兵");
-        assert_eq!(sample.units[0].position, [15.0, 25.0, 5.0]);
+        assert_eq!(sample.units[0].object.template_hash, PEACEKEEPER);
+        assert_eq!(sample.units[0].object.name, "维和步兵");
+        assert_eq!(sample.units[0].object.position, [15.0, 25.0, 5.0]);
+        assert_eq!(sample.structures.buildings[0].object.name, "新兵训练营");
     }
 
     #[test]
@@ -220,5 +298,71 @@ mod tests {
         assert_eq!(snapshot(&fixture(&[])).unwrap().unit_count, 0);
         let buildings = fixture(&[(LOCAL, BUILDING_TEMPLATE, 25.0)]);
         assert_eq!(snapshot(&buildings).unwrap().unit_count, 0);
+    }
+
+    #[test]
+    fn reads_mode_switches_from_the_object_status_words() {
+        const JAVELIN: u32 = 0x9C5D_3BB8;
+        const TENGU: u32 = 0xC398_6ED4;
+        for (hash, offset, mask, normal, alternate) in [
+            (PEACEKEEPER, 0x88, 1 << 23, "霰弹枪", "盾牌"),
+            (JAVELIN, 0x88, 1 << 23, "常规导弹", "激光锁定"),
+            (TENGU, 0x98, 1 << 3, "机甲形态", "战机形态"),
+        ] {
+            let mut memory = fixture(&[(LOCAL, UNIT_TEMPLATE, 15.0)]);
+            memory.insert((UNIT_TEMPLATE + TEMPLATE_HASH) as usize, words(&[hash]));
+            assert_eq!(
+                snapshot(&memory).unwrap().units[0].weapon_mode,
+                Some(normal)
+            );
+            memory.get_mut(&FIRST).unwrap()[offset..offset + 4].copy_from_slice(&words(&[mask]));
+            assert_eq!(
+                snapshot(&memory).unwrap().units[0].weapon_mode,
+                Some(alternate)
+            );
+        }
+    }
+
+    #[test]
+    fn reads_the_ifv_weapon_from_a_consistent_single_passenger_list() {
+        const IFV: u32 = 0xBB06_395A;
+        const MODULE_LIST: usize = 0x600000;
+        const CONTAIN: usize = 0x610000;
+        const SENTINEL: usize = CONTAIN + 0x78;
+        const NODE: usize = 0x620000;
+        const PASSENGER: usize = 0x630000;
+        const PERSON_TEMPLATE: usize = 0x640000;
+        let mut memory = fixture(&[(LOCAL, UNIT_TEMPLATE, 15.0)]);
+        memory.insert((UNIT_TEMPLATE + TEMPLATE_HASH) as usize, words(&[IFV]));
+        assert_eq!(
+            snapshot(&memory).unwrap().units[0].weapon_mode,
+            Some("导弹")
+        );
+
+        let vehicle = memory.get_mut(&FIRST).unwrap();
+        vehicle[0x94..0x98].copy_from_slice(&words(&[1 << 4]));
+        vehicle[MODULES..MODULES + 4].copy_from_slice(&words(&[MODULE_LIST as u32]));
+        memory.insert(MODULE_LIST, words(&[CONTAIN as u32]));
+        memory.insert(CONTAIN, words(&[(IMAGE + 0x84d7d0) as u32]));
+        memory.insert(SENTINEL, words(&[NODE as u32, NODE as u32]));
+        memory.insert(
+            NODE,
+            words(&[SENTINEL as u32, SENTINEL as u32, PASSENGER as u32]),
+        );
+        memory.insert(
+            PASSENGER,
+            words(&[(IMAGE + THING_VTABLE_RVA) as u32, PERSON_TEMPLATE as u32]),
+        );
+        memory.insert(
+            PERSON_TEMPLATE + TEMPLATE_HASH as usize,
+            words(&[0xE1E9_179B]),
+        );
+        assert_eq!(
+            snapshot(&memory).unwrap().units[0].weapon_mode,
+            Some("维修")
+        );
+
+        memory.insert(SENTINEL, words(&[NODE as u32, SENTINEL as u32]));
+        assert_eq!(snapshot(&memory).unwrap().units[0].weapon_mode, None);
     }
 }

@@ -3,7 +3,8 @@ use std::{sync::Arc, time::Duration};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::state::{
-    BuildSupport, GamePhase, GameState, Player, PlayerTelemetry, Position, Telemetry, Unit,
+    BuildSupport, Building, GamePhase, GameState, Health, Player, PlayerTelemetry, Position,
+    ProductionItem, Telemetry, Unit, WorldObject,
 };
 
 #[cfg(windows)]
@@ -41,65 +42,209 @@ pub async fn demo(state: Arc<GameState>) {
 
 fn demo_sample(cycle_ms: u32) -> Telemetry {
     let seconds = f64::from(cycle_ms) / 1_000.0;
-    let types = [
-        ("Peacekeeper", "维和步兵"),
-        ("JavelinSoldier", "标枪导弹兵"),
-        ("GuardianTank", "守护者坦克"),
-        ("RiptideACV", "激流 ACV"),
-        ("Prospector", "采矿车"),
-        ("ApolloFighter", "阿波罗战斗机"),
+    let switched = (cycle_ms / 4_000).is_multiple_of(2);
+    let shield = if switched { "盾牌" } else { "霰弹枪" };
+    let javelin = if switched {
+        "激光锁定"
+    } else {
+        "常规导弹"
+    };
+    let local_units = [
+        ("Peacekeeper", "维和步兵", (91.0, 150.0), Some(shield)),
+        ("Peacekeeper", "维和步兵", (150.0, 150.0), Some("霰弹枪")),
+        (
+            "JavelinSoldier",
+            "标枪导弹兵",
+            (100.0, 100.0),
+            Some(javelin),
+        ),
+        (
+            "GuardianTank",
+            "守护者坦克",
+            (124.0, 480.0),
+            Some("目标指示器"),
+        ),
+        ("Prospector", "采矿车", (500.0, 500.0), Some("移动形态")),
+        (
+            "ApolloFighter",
+            "阿波罗战斗机",
+            (210.0, 250.0),
+            Some("常规"),
+        ),
     ];
-    let units = types
+    let units = local_units
         .into_iter()
         .enumerate()
-        .map(|(index, (type_id, name))| Unit {
-            type_id: type_id.into(),
-            name: name.into(),
-            position: Position {
-                x: 3201.5 + index as f64 * 27.2 + seconds * 1.8,
-                y: 2870.0 - index as f64 * 19.4,
-                z: if type_id == "ApolloFighter" {
-                    84.0
-                } else {
-                    22.1
-                },
-            },
+        .map(|(index, (type_id, name, health, weapon_mode))| Unit {
+            object: demo_object(
+                type_id,
+                name,
+                [
+                    3201.5 + index as f64 * 27.2 + seconds * 1.8,
+                    2870.0 - index as f64 * 19.4,
+                    if type_id == "ApolloFighter" {
+                        84.0
+                    } else {
+                        22.1
+                    },
+                ],
+                health,
+            ),
+            weapon_mode,
         })
         .collect::<Vec<_>>();
+    let buildings = vec![
+        Building {
+            object: demo_object(
+                "AlliedConstructionYard",
+                "盟军建造场",
+                [3070.0, 2895.5, 22.1],
+                (5000.0, 5000.0),
+            ),
+            production: Some(vec![]),
+        },
+        Building {
+            object: demo_object(
+                "AlliedBarracks",
+                "新兵训练营",
+                [3132.6, 2815.0, 22.1],
+                (870.0, 1000.0),
+            ),
+            production: Some(vec![
+                ProductionItem {
+                    type_id: "Peacekeeper".into(),
+                    name: Some("维和步兵"),
+                    progress: Some((cycle_ms % 10_000) as f32 / 100.0),
+                },
+                ProductionItem {
+                    type_id: "JavelinSoldier".into(),
+                    name: Some("标枪导弹兵"),
+                    progress: Some(0.0),
+                },
+            ]),
+        },
+        Building {
+            object: demo_object(
+                "AlliedRefinery",
+                "盟军矿石精炼厂",
+                [3190.0, 2787.2, 22.1],
+                (1700.0, 2000.0),
+            ),
+            production: None,
+        },
+    ];
+    let map_buildings = vec![
+        Building {
+            object: demo_object(
+                "OilDerrick",
+                "钻油塔",
+                [3534.2, 2940.5, 21.1],
+                (700.0, 1000.0),
+            ),
+            production: None,
+        },
+        Building {
+            object: demo_object(
+                "ObservationPostTechStructure",
+                "前线哨塔",
+                [3996.0, 2949.7, 35.0],
+                (1000.0, 1000.0),
+            ),
+            production: None,
+        },
+        Building {
+            object: demo_object(
+                "GarageTechStructure",
+                "车库",
+                [3886.3, 2648.9, 22.1],
+                (1200.0, 1200.0),
+            ),
+            production: None,
+        },
+    ];
     Telemetry {
         local: PlayerTelemetry {
             player: Player {
                 id: DEMO_PLAYER_ID,
                 credits: Some(8_300 + (cycle_ms * 75 / 1_000) as i32),
+                protocol_points: Some(2 + cycle_ms / 12_000),
             },
             unit_count: units.len() as u32,
             units,
+            building_count: buildings.len() as u32,
+            buildings,
         },
         allies: Some(vec![
             PlayerTelemetry {
                 player: Player {
                     id: 3,
                     credits: Some(6_200 + (cycle_ms * 50 / 1_000) as i32),
+                    protocol_points: Some(1),
                 },
                 unit_count: 1,
                 units: vec![Unit {
-                    type_id: "HammerTank".into(),
-                    name: "铁锤坦克".into(),
-                    position: Position {
-                        x: 3680.0,
-                        y: 3020.0 + seconds * 2.0,
-                        z: 22.1,
-                    },
+                    object: demo_object(
+                        "HammerTank",
+                        "铁锤坦克",
+                        [3680.0, 3020.0 + seconds * 2.0, 22.1],
+                        (460.0, 550.0),
+                    ),
+                    weapon_mode: Some(if switched { "吸血光束" } else { "主炮" }),
+                }],
+                building_count: 1,
+                buildings: vec![Building {
+                    object: demo_object(
+                        "SovietWarFactory",
+                        "战争工厂",
+                        [3730.5, 3111.5, 22.1],
+                        (2000.0, 2000.0),
+                    ),
+                    production: Some(vec![ProductionItem {
+                        type_id: "HammerTank".into(),
+                        name: Some("铁锤坦克"),
+                        progress: Some(42.0),
+                    }]),
                 }],
             },
             PlayerTelemetry {
                 player: Player {
                     id: 4,
                     credits: Some(4_900),
+                    protocol_points: Some(0),
                 },
-                unit_count: 0,
-                units: Vec::new(),
+                unit_count: 1,
+                units: vec![Unit {
+                    object: demo_object(
+                        "MechaTengu",
+                        "天狗机甲",
+                        [3550.0, 2980.0, if switched { 84.0 } else { 22.1 }],
+                        (275.0, 300.0),
+                    ),
+                    weapon_mode: Some(if switched {
+                        "战机形态"
+                    } else {
+                        "机甲形态"
+                    }),
+                }],
+                building_count: 0,
+                buildings: Vec::new(),
             },
         ]),
+        map_building_count: map_buildings.len() as u32,
+        map_buildings,
+    }
+}
+
+fn demo_object(
+    type_id: &str,
+    name: &str,
+    [x, y, z]: [f64; 3],
+    (current, max): (f32, f32),
+) -> WorldObject {
+    WorldObject {
+        type_id: type_id.into(),
+        name: name.into(),
+        position: Position { x, y, z },
+        health: Some(Health { current, max }),
     }
 }
