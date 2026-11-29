@@ -15,9 +15,9 @@ export type OrderResult<Reason extends string> =
   | { ok: false; reason: Reason | 'request_failed' };
 export type ProductionResult = OrderResult<ProductionReason>;
 export type UnitOrderResult = OrderResult<UnitOrderReason>;
-export type ScreenMoveRequest = components['schemas']['ScreenMoveRequest'];
+export type NativeMoveRequest = components['schemas']['NativeUnitMoveRequest'];
 export type NativeMoveFailure = components['schemas']['InputFailure']['reason']
-  | 'not_ready' | 'shortcut_unavailable' | 'cancelled' | 'timed_out' | 'request_failed';
+  | 'request_failed';
 export type NativeMoveResult =
   | { ok: true }
   | { ok: false; reason: NativeMoveFailure; clicksSent?: number };
@@ -39,8 +39,7 @@ export interface DesktopApi {
   setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null>;
   orderProduction(order: ProductionOrder): Promise<ProductionResult>;
   orderUnit(order: UnitOrder): Promise<UnitOrderResult>;
-  pickNativeMove(matchId: string): Promise<NativeMoveResult>;
-  cancelNativeMove(matchId: string): Promise<void>;
+  moveNativeUnit(order: NativeMoveRequest): Promise<NativeMoveResult>;
 }
 
 export const feedChannels = {
@@ -49,8 +48,7 @@ export const feedChannels = {
   sound: 'ra3:sound:set',
   production: 'ra3:production:order',
   unitOrder: 'ra3:unit:order',
-  pickMove: 'ra3:native-move:pick',
-  cancelMove: 'ra3:native-move:cancel',
+  nativeMove: 'ra3:native-move',
 } as const;
 
 declare global {

@@ -115,6 +115,7 @@ impl DemoProduction {
                 },
                 weapon_mode: None,
                 local_visibility: None,
+                native_id: None,
                 control: None,
             };
             demo_units::configure(&mut trained, format!("trained-{instance}"));

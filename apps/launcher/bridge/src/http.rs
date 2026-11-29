@@ -7,13 +7,12 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use ra3_agent_game::Click;
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::{
     ADDR,
-    control::{Build, Command, Controls, Failure, Reason},
+    control::{Build, Command, Controls, Failure, Input, MoveUnitCommand, Reason},
     orders::{Error, Receipt},
     production, sound,
     state::{GameState, MissingReason, Status},
@@ -37,6 +36,7 @@ pub fn router(game: Arc<GameState>, controls: Controls) -> Router {
         .route("/v1/snapshot", get(snapshot))
         .route("/sound", get(get_sound).put(set_sound))
         .route("/v1/command", post(command))
+        .route("/v1/move", post(move_unit))
         .route("/v1/build", post(build))
         .route("/v1/production", post(order_production))
         .route("/v1/unit-command", post(order_unit))
@@ -116,7 +116,7 @@ async fn command(
     execute(
         &state.controls,
         &headers,
-        payload.map(|Json(command)| command.clicks()),
+        payload.map(|Json(command)| command.input()),
     )
     .await
 }
@@ -129,7 +129,20 @@ async fn build(
     execute(
         &state.controls,
         &headers,
-        payload.map(|Json(build)| build.clicks()),
+        payload.map(|Json(build)| build.input()),
+    )
+    .await
+}
+
+async fn move_unit(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    payload: Result<Json<MoveUnitCommand>, JsonRejection>,
+) -> Response {
+    execute(
+        &state.controls,
+        &headers,
+        payload.map(|Json(command)| command.input()),
     )
     .await
 }
@@ -187,12 +200,12 @@ struct OrderFailure {
 async fn execute(
     controls: &Controls,
     headers: &HeaderMap,
-    payload: Result<(Uuid, Vec<Click>), JsonRejection>,
+    payload: Result<(Uuid, Input), JsonRejection>,
 ) -> Response {
     let response = if !is_local_host(headers) {
         failure_response(Failure::new(Reason::InvalidHost))
-    } else if let Ok((match_id, clicks)) = payload {
-        match controls.execute(match_id, clicks).await {
+    } else if let Ok((match_id, input)) = payload {
+        match controls.execute(match_id, input).await {
             Ok(()) => StatusCode::NO_CONTENT.into_response(),
             Err(failure) => failure_response(failure),
         }
@@ -213,13 +226,22 @@ fn failure_response(failure: Failure) -> Response {
         Reason::InvalidRequest => StatusCode::BAD_REQUEST,
         Reason::UnsupportedSource => StatusCode::NOT_IMPLEMENTED,
         #[cfg(windows)]
-        Reason::MatchChanged | Reason::GameNotForeground | Reason::InputBusy => {
-            StatusCode::CONFLICT
+        Reason::MatchChanged
+        | Reason::GameNotForeground
+        | Reason::InputBusy
+        | Reason::SnapshotUnavailable
+        | Reason::UnitUnavailable
+        | Reason::CommandUnsupportedMatch => StatusCode::CONFLICT,
+        #[cfg(windows)]
+        Reason::InvalidPoint | Reason::TargetUnavailable | Reason::CommandRejected => {
+            StatusCode::UNPROCESSABLE_ENTITY
         }
         #[cfg(windows)]
-        Reason::InvalidPoint => StatusCode::UNPROCESSABLE_ENTITY,
+        Reason::InputUnavailable | Reason::InputFailed | Reason::CommandUnavailable => {
+            StatusCode::SERVICE_UNAVAILABLE
+        }
         #[cfg(windows)]
-        Reason::InputUnavailable | Reason::InputFailed => StatusCode::SERVICE_UNAVAILABLE,
+        Reason::CommandUnconfirmed => StatusCode::BAD_GATEWAY,
     };
     (status, Json(failure)).into_response()
 }

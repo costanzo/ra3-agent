@@ -17,13 +17,24 @@ pub enum Action {
     SwitchMode,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     Up,
     Down,
     Left,
     Right,
+}
+
+impl Direction {
+    pub fn world_step(self) -> [i32; 2] {
+        match self {
+            Self::Up => [0, 100],
+            Self::Down => [0, -100],
+            Self::Left => [-100, 0],
+            Self::Right => [100, 0],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]

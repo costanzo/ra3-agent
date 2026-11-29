@@ -3,10 +3,8 @@ use std::collections::HashMap;
 use crate::{
     orders::Error,
     state::{Position, Unit},
-    unit_command::{Action, Capabilities, Direction, Stance},
+    unit_command::{Action, Capabilities, Stance},
 };
-
-const MOVE_STEP: f64 = 100.0;
 
 #[derive(Default)]
 struct UnitState {
@@ -56,12 +54,9 @@ impl DemoUnits {
         match action {
             Action::Move { direction } => {
                 let position = &mut unit.object.position;
-                match direction {
-                    Direction::Up => position.y -= MOVE_STEP,
-                    Direction::Down => position.y += MOVE_STEP,
-                    Direction::Left => position.x -= MOVE_STEP,
-                    Direction::Right => position.x += MOVE_STEP,
-                }
+                let [dx, dy] = direction.world_step().map(f64::from);
+                position.x += dx;
+                position.y += dy;
                 state.position = Some(position.clone());
             }
             Action::SetStance { stance } => {

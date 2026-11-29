@@ -21,6 +21,8 @@ mod steam;
 mod unit_catalog;
 #[cfg(any(windows, test))]
 mod unit_modes;
+#[cfg(windows)]
+mod unit_move;
 #[cfg(any(windows, test))]
 mod units;
 

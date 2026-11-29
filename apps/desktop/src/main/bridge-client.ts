@@ -1,9 +1,10 @@
 import { net } from 'electron';
-import type { Feed, NativeMoveFailure, NativeMoveResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, ScreenMoveRequest, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
+import type { Feed, NativeMoveFailure, NativeMoveRequest, NativeMoveResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
 const POLL_INTERVAL_MS = 500;
 const REQUEST_TIMEOUT_MS = 1250;
+const MOVE_TIMEOUT_MS = 4500;
 
 export class BridgeClient {
   private current: Feed = { connection: 'connecting' };
@@ -69,16 +70,17 @@ export class BridgeClient {
     return 'request_failed';
   }
 
-  async moveOnScreen(order: ScreenMoveRequest): Promise<NativeMoveResult> {
+  async moveNativeUnit(order: NativeMoveRequest, signal: AbortSignal): Promise<NativeMoveResult> {
     try {
-      const response = await net.fetch(`${BRIDGE_URL}/v1/command`, {
+      const response = await net.fetch(`${BRIDGE_URL}/v1/move`, {
         method: 'POST',
         redirect: 'error',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(order),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(MOVE_TIMEOUT_MS)]),
       });
       if (response.status === 204) return { ok: true };
+      if (response.status === 404) return { ok: false, reason: 'unsupported_source' };
       if (response.headers.get('content-type')?.startsWith('application/json')) {
         const failure = await response.json() as { reason?: NativeMoveFailure; clicksSent?: number };
         if (failure.reason) return { ok: false, reason: failure.reason, clicksSent: failure.clicksSent };

@@ -6,7 +6,6 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ProductionPanel } from '@/components/production-panel';
 import { UnitControlPanel } from '@/components/unit-control-panel';
-import { NativeMovePanel } from '@/components/native-move-panel';
 import { BackgroundSound } from '@/components/background-sound';
 
 const phases: Record<Status['gamePhase'], string> = {
@@ -258,10 +257,8 @@ function UnitsPanel({ snapshot, unitData, localPlayer, source, label, waiting }:
         {unitData ? (
           <div id="detail-panel" role="tabpanel" aria-labelledby={`detail-tab-${view}`} tabIndex={0}>
             {view === 'units' ? (
-              <>
-                {source === 'native' && localPlayer && snapshot && unitData.unitCount > 0 && <NativeMovePanel snapshot={snapshot} />}
-                <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label} localSnapshot={localPlayer && source === 'demo' ? snapshot : null} />
-              </>
+              <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label}
+                localSnapshot={localPlayer ? snapshot : null} native={source === 'native'} />
             ) : view === 'buildings' ? (
               <BuildingTable key={unitData.player.id} buildings={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" showProduction localSnapshot={localPlayer ? snapshot : null} />
             ) : (
@@ -313,15 +310,19 @@ function EnemyUnitsPanel({ snapshot, enemy }: { snapshot: Snapshot; enemy: Enemy
   );
 }
 
-function UnitGroups({ units, count, label, showVisibility = false, localSnapshot }: {
+function UnitGroups({ units, count, label, showVisibility = false, localSnapshot, native = false }: {
   units: Unit[];
   count: number;
   label: string;
   showVisibility?: boolean;
   localSnapshot?: Snapshot | null;
+  native?: boolean;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
-  const hasExpandedUnit = units.some(unit => unit.control?.instanceId === expanded);
+  const instanceId = (unit: Unit) => native
+    ? unit.nativeId?.toString()
+    : unit.control?.instanceId;
+  const hasExpandedUnit = units.some(unit => instanceId(unit) === expanded);
   useEffect(() => {
     if (!hasExpandedUnit) setExpanded(null);
   }, [hasExpandedUnit]);
@@ -364,12 +365,12 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                   <TableBody>
                     {group.map((unit, index) => {
                       const visibility = unit.localVisibility ?? 'unknown';
-                      const control = unit.control;
-                      const isExpanded = !!control && control.instanceId === expanded;
-                      const triggerId = control ? `unit-trigger-${control.instanceId}` : undefined;
-                      const panelId = `unit-panel-${control?.instanceId}`;
+                      const id = instanceId(unit);
+                      const isExpanded = id === expanded;
+                      const triggerId = id === undefined ? undefined : `unit-trigger-${id}`;
+                      const panelId = `unit-panel-${id}`;
                       return (
-                        <Fragment key={control?.instanceId ?? index}>
+                        <Fragment key={id ?? index}>
                           <TableRow data-expanded={isExpanded || undefined}>
                             <HealthCell health={unit.health} />
                             <TableCell className="object-detail">{unit.weaponMode ?? '—'}</TableCell>
@@ -379,20 +380,20 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                             <PositionCell position={unit.position} />
                             {localSnapshot && (
                               <TableCell className="unit-action-cell">
-                                <button id={triggerId} type="button" className="unit-action-button" disabled={!control}
+                                <button id={triggerId} type="button" className="unit-action-button" disabled={id === undefined}
                                   aria-label={`操作${name}，坐标 ${formatPosition(unit.position)}`}
                                   aria-expanded={isExpanded} aria-controls={isExpanded ? panelId : undefined}
-                                  title={control ? undefined : '该单位没有可用的演示操作'}
-                                  onClick={() => setExpanded(isExpanded ? null : control?.instanceId ?? null)}>
+                                  title={id === undefined ? '该单位暂时无法操作' : undefined}
+                                  onClick={() => setExpanded(isExpanded ? null : id ?? null)}>
                                   {isExpanded ? '收起' : '操作'}
                                 </button>
                               </TableCell>
                             )}
                           </TableRow>
-                          {isExpanded && localSnapshot && control && (
+                          {isExpanded && localSnapshot && (
                             <TableRow className="unit-control-row">
                               <TableCell colSpan={showVisibility ? 5 : 4}>
-                                <UnitControlPanel id={panelId} name={name} control={control} snapshot={localSnapshot} onClose={() => {
+                                <UnitControlPanel id={panelId} name={name} unit={unit} native={native} snapshot={localSnapshot} onClose={() => {
                                   setExpanded(null);
                                   if (triggerId) document.getElementById(triggerId)?.focus();
                                 }} />

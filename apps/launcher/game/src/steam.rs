@@ -18,9 +18,9 @@ pub const IMAGE_BYTES: u64 = 9_402_416;
 // Module-relative locations verified against the Steam TUC executable above.
 const GAME_LOGIC: usize = 0x8dde84;
 const SCRIPT_ENGINE: usize = 0x8e2330;
-const PLAYER_CONTEXT: usize = 0x8ede2c;
+pub(super) const PLAYER_CONTEXT: usize = 0x8ede2c;
 const MAP_PATH: usize = 0x98;
-const LOCAL_PLAYER: usize = 0x28;
+pub(super) const LOCAL_PLAYER: usize = 0x28;
 const MAX_PATH_BYTES: usize = 260;
 const PAGE_BYTES: usize = 4096;
 
@@ -61,13 +61,13 @@ pub struct EnemyUnits {
     pub units: Vec<units::Unit>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalMatch {
     pub player_id: u32,
-    game_logic: usize,
+    pub(super) game_logic: usize,
     script_engine: usize,
     context: usize,
-    player: usize,
+    pub(super) player: usize,
     team: usize,
     map_path: Vec<u8>,
 }
@@ -173,7 +173,7 @@ fn read_match_units(
     })
 }
 
-fn observe_once(
+pub(super) fn observe_once(
     image_base: usize,
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
 ) -> io::Result<Observation> {

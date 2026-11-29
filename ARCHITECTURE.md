@@ -81,7 +81,8 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 | `GET /v1/status` | 返回 `200`，包含数据来源、构建及兼容状态、对局阶段、快照状态、当前对局 ID、已识别的本地玩家 ID，以及可用的本地玩家金额。 |
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
 | `GET /sound`、`PUT /sound` | 读取失焦音频状态，或使用当前 `sessionId` 更新后台声音设置。 |
-| `POST /v1/command` | 选择单位并提交移动、攻击或技能操作。点击送达 Windows 后返回 `204`。 |
+| `POST /v1/move` | 使用己方单位的 `nativeId` 和地图方向。Game 验证 Steam 1.12 的引擎入口和单机遭遇战模式。首次移动时安装仅处理移动的回调，随游戏进程结束释放。回调在模拟线程重新核对单位归属，执行限时指令并确认引擎调用。 |
+| `POST /v1/command` | 发送客户区坐标攻击或技能指令，也接受按 ID 的移动请求。 |
 | `POST /v1/build` | 选择生产者并点击原版生产、建造、放置或升级按钮。点击送达 Windows 后返回 `204`。 |
 
 Electron 主进程并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 500 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](apps/desktop/src/main/bridge-client.ts)

@@ -130,6 +130,8 @@ pub struct Unit {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_visibility: Option<Visibility>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<unit_command::Capabilities>,
 }
 
@@ -424,6 +426,39 @@ impl GameState {
             .current_match
             .as_ref()
             .map(|current| current.id)
+    }
+
+    #[cfg(windows)]
+    pub fn validate_native_unit(
+        &self,
+        match_id: Uuid,
+        unit_id: u32,
+    ) -> Result<(), crate::control::Reason> {
+        use crate::control::Reason;
+
+        let state = self.0.read().expect("game state");
+        let current = state
+            .current_match
+            .as_ref()
+            .filter(|current| current.id == match_id)
+            .ok_or(Reason::MatchChanged)?;
+        let (sample, accepted) = current
+            .snapshot
+            .as_ref()
+            .ok_or(Reason::SnapshotUnavailable)?;
+        if matches!(freshness(*accepted), SnapshotState::Stale) {
+            return Err(Reason::SnapshotUnavailable);
+        }
+        if !sample
+            .telemetry
+            .local
+            .units
+            .iter()
+            .any(|unit| unit.native_id == Some(unit_id))
+        {
+            return Err(Reason::UnitUnavailable);
+        }
+        Ok(())
     }
 
     pub fn snapshot(&self) -> Result<Snapshot, MissingReason> {

@@ -137,7 +137,7 @@ paths:
     post:
       operationId: commandUnit
       summary: Select a unit and send a player command through the game window.
-      description: Requires a supported Windows native match and the game window in the foreground.
+      description: Requires a supported Windows native match. Attack and ability clicks require the foreground game window. Unit ID moves are executed by the Launcher through the game's native simulation thread.
       requestBody:
         required: true
         content:
@@ -146,7 +146,7 @@ paths:
               $ref: '#/components/schemas/CommandRequest'
       responses:
         '204':
-          description: Windows received all clicks. The game decides if the command is valid.
+          description: Windows received the requested clicks or the in-game interface acknowledged the movement command.
         '400':
           $ref: '#/components/responses/InputFailure'
         '403':
@@ -156,6 +156,36 @@ paths:
         '422':
           $ref: '#/components/responses/InputFailure'
         '501':
+          $ref: '#/components/responses/InputFailure'
+        '502':
+          $ref: '#/components/responses/InputFailure'
+        '503':
+          $ref: '#/components/responses/InputFailure'
+  /v1/move:
+    post:
+      operationId: moveNativeUnit
+      summary: Send a world-coordinate movement command for a local unit.
+      description: Requires a Steam 1.12 offline skirmish. The Launcher submits the order to the game engine on the simulation thread while the match continues processing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NativeUnitMoveRequest'
+      responses:
+        '204':
+          description: The in-game interface acknowledged the movement command.
+        '400':
+          $ref: '#/components/responses/InputFailure'
+        '403':
+          $ref: '#/components/responses/InputFailure'
+        '409':
+          $ref: '#/components/responses/InputFailure'
+        '422':
+          $ref: '#/components/responses/InputFailure'
+        '501':
+          $ref: '#/components/responses/InputFailure'
+        '502':
           $ref: '#/components/responses/InputFailure'
         '503':
           $ref: '#/components/responses/InputFailure'
@@ -406,30 +436,27 @@ components:
     CommandRequest:
       oneOf:
         - $ref: '#/components/schemas/ClientCommandRequest'
-        - $ref: '#/components/schemas/ScreenMoveRequest'
-    ScreenMoveRequest:
+        - $ref: '#/components/schemas/NativeUnitMoveRequest'
+    NativeUnitMoveRequest:
       type: object
       additionalProperties: false
-      required: [matchId, screenMove]
+      required: [matchId, unitMove]
       properties:
         matchId: { type: string, format: uuid }
-        screenMove:
+        unitMove:
           type: object
           additionalProperties: false
-          required: [unit, target]
+          required: [unitId, direction]
           properties:
-            unit:
-              $ref: '#/components/schemas/ScreenPoint'
-            target:
-              $ref: '#/components/schemas/ScreenPoint'
-    ScreenPoint:
-      type: object
-      additionalProperties: false
-      required: [x, y]
-      description: Physical Windows desktop pixels. Both points must be inside the foreground game window's client area.
-      properties:
-        x: { type: integer, format: int32 }
-        y: { type: integer, format: int32 }
+            unitId:
+              type: integer
+              minimum: 1
+              maximum: 4294967294
+              description: The local unit's nativeId from the current fresh snapshot.
+            direction:
+              type: string
+              enum: [up, down, left, right]
+              description: World-coordinate step of 100. Up increases Y, down decreases Y, left decreases X, and right increases X.
     ClientCommandRequest:
       type: object
       additionalProperties: false
@@ -444,7 +471,7 @@ components:
               additionalProperties: false
               required: [type, target]
               properties:
-                type: { type: string, enum: [move, attack] }
+                type: { type: string, const: attack }
                 target:
                   $ref: '#/components/schemas/ClientPoint'
             - type: object
@@ -492,11 +519,11 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_request, invalid_host, unsupported_source, match_changed, game_not_foreground, invalid_point, input_busy, input_unavailable, input_failed]
+          enum: [invalid_request, invalid_host, unsupported_source, match_changed, game_not_foreground, invalid_point, input_busy, input_unavailable, input_failed, snapshot_unavailable, unit_unavailable, target_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
         clicksSent:
           type: integer
           minimum: 0
-          maximum: 2
+          maximum: 3
           description: Number of completed mouse clicks before the failure.
     Status:
       type: object
@@ -666,6 +693,11 @@ components:
       additionalProperties: false
       required: [typeId, name, position]
       properties:
+        nativeId:
+          type: integer
+          minimum: 1
+          maximum: 4294967294
+          description: Game object identifier scoped to the current match. Published for local units in native capture.
         control:
           $ref: '#/components/schemas/UnitControl'
         typeId:

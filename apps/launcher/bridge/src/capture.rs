@@ -80,6 +80,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                 ),
                 weapon_mode,
                 local_visibility: None,
+                native_id: None,
                 control: None,
             };
             demo_units::configure(&mut unit, format!("starting-{index}"));
@@ -179,6 +180,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
             ),
             weapon_mode: Some("常规"),
             local_visibility: Some(visibility),
+            native_id: None,
             control: None,
         })
         .collect::<Vec<_>>();
@@ -219,6 +221,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                     ),
                     weapon_mode: Some(if switched { "吸血光束" } else { "主炮" }),
                     local_visibility: None,
+                    native_id: None,
                     control: None,
                 }],
                 building_count: 1,
@@ -264,6 +267,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                         "机甲形态"
                     }),
                     local_visibility: None,
+                    native_id: None,
                     control: None,
                 }],
                 building_count: 0,

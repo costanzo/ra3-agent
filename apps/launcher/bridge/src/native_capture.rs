@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     capture::CAPTURE_INTERVAL,
-    control::{ClickRequest, Failure, Reason, Request},
+    control::{Failure, Input, InputRequest, Reason, Request},
     sound::{self, Unavailable},
     state::{
         BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player,
@@ -34,7 +34,7 @@ pub async fn run(state: Arc<GameState>, mut requests: mpsc::Receiver<Request>) {
         let state = Arc::clone(&state);
         capture = spawn_blocking(move || {
             match request {
-                Some(Request::Clicks(request)) => capture.control(&state, request),
+                Some(Request::Input(request)) => capture.control(state, request),
                 Some(Request::Sound { settings, reply }) => {
                     if !reply.is_closed() {
                         let _ = reply.send(capture.set_sound(&state, settings));
@@ -62,17 +62,51 @@ struct NativeCapture {
 }
 
 impl NativeCapture {
-    fn control(&self, state: &GameState, request: ClickRequest) {
-        if request.reply.is_closed() {
+    fn control(&self, state: Arc<GameState>, request: InputRequest) {
+        let InputRequest {
+            match_id,
+            input,
+            reply,
+            _permit,
+        } = request;
+        if reply.is_closed() {
             return;
         }
-        let result = match (&self.inspection, &self.current_match) {
-            (Some(game), Some(current)) if state.match_id() == Some(request.match_id) => game
-                .send_clicks(current, &request.clicks)
-                .map_err(Failure::from),
-            _ => Err(Failure::new(Reason::MatchChanged)),
+        let Some((game, current)) = self
+            .inspection
+            .as_ref()
+            .zip(self.current_match.as_ref())
+            .filter(|_| state.match_id() == Some(match_id))
+        else {
+            let _ = reply.send(Err(Failure::new(Reason::MatchChanged)));
+            return;
         };
-        let _ = request.reply.send(result);
+        match input {
+            Input::Clicks(clicks) => {
+                let _ = reply.send(game.send_clicks(current, &clicks).map_err(Failure::from));
+            }
+            Input::MoveUnit(command) => {
+                if let Err(reason) = state.validate_native_unit(match_id, command.unit_id) {
+                    let _ = reply.send(Err(Failure::new(reason)));
+                    return;
+                }
+                let game = game.clone();
+                let current = current.clone();
+                // Keep sampling the match while the game processes the order.
+                spawn_blocking(move || {
+                    let _permit = _permit;
+                    let result = game
+                        .move_unit(
+                            &current,
+                            command.unit_id,
+                            command.direction.world_step(),
+                            || !reply.is_closed() && state.match_id() == Some(match_id),
+                        )
+                        .map_err(Failure::from);
+                    let _ = reply.send(result);
+                });
+            }
+        }
     }
 
     fn set_sound(
@@ -215,7 +249,7 @@ impl NativeCapture {
         state.publish(
             self.match_sequence,
             Telemetry {
-                local: player_telemetry(player, sample.local),
+                local: player_telemetry(player, sample.local, true),
                 allies: sample.allies.map(|allies| {
                     allies
                         .into_iter()
@@ -228,6 +262,7 @@ impl NativeCapture {
                                     protocol_points: ally.protocol_points,
                                 },
                                 ally.units,
+                                false,
                             )
                         })
                         .collect()
@@ -242,7 +277,7 @@ impl NativeCapture {
                             units: enemy
                                 .units
                                 .into_iter()
-                                .map(|unit| unit_telemetry(unit, Some(Visibility::Unknown)))
+                                .map(|unit| unit_telemetry(unit, false, Some(Visibility::Unknown)))
                                 .collect(),
                         })
                         .collect()
@@ -312,11 +347,11 @@ impl From<ra3_agent_game::Power> for Power {
     }
 }
 
-fn player_telemetry(player: Player, sample: UnitSnapshot) -> PlayerTelemetry {
+fn player_telemetry(player: Player, sample: UnitSnapshot, local: bool) -> PlayerTelemetry {
     let units = sample
         .units
         .into_iter()
-        .map(|unit| unit_telemetry(unit, None))
+        .map(|unit| unit_telemetry(unit, local, None))
         .collect();
     PlayerTelemetry {
         player,
@@ -332,11 +367,17 @@ fn player_telemetry(player: Player, sample: UnitSnapshot) -> PlayerTelemetry {
     }
 }
 
-fn unit_telemetry(unit: ra3_agent_game::Unit, local_visibility: Option<Visibility>) -> Unit {
+fn unit_telemetry(
+    unit: ra3_agent_game::Unit,
+    local: bool,
+    local_visibility: Option<Visibility>,
+) -> Unit {
     Unit {
         object: world_object(unit.object),
         weapon_mode: unit.weapon_mode,
         local_visibility,
+        native_id: (local && unit.object_id != 0 && unit.object_id != u32::MAX)
+            .then_some(unit.object_id),
         control: None,
     }
 }

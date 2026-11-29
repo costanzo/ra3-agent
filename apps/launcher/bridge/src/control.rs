@@ -2,7 +2,7 @@ use ra3_agent_game::Click;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::sound;
+use crate::{sound, unit_command::Direction};
 
 #[cfg(windows)]
 use std::sync::Arc;
@@ -30,46 +30,42 @@ impl ClientPoint {
 #[serde(untagged)]
 pub enum Command {
     Client(ClientCommand),
-    Screen(ScreenCommand),
+    MoveUnit(MoveUnitCommand),
 }
 
 impl Command {
-    pub fn clicks(self) -> (Uuid, Vec<Click>) {
+    pub fn input(self) -> (Uuid, Input) {
         match self {
-            Self::Client(command) => command.clicks(),
-            Self::Screen(ScreenCommand {
-                match_id,
-                screen_move,
-            }) => (
-                match_id,
-                vec![
-                    Click::ScreenLeft(screen_move.unit.x, screen_move.unit.y),
-                    Click::ScreenRight(screen_move.target.x, screen_move.target.y),
-                ],
-            ),
+            Self::Client(command) => command.input(),
+            Self::MoveUnit(command) => command.input(),
         }
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub enum Input {
+    Clicks(Vec<Click>),
+    MoveUnit(MoveUnit),
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ScreenCommand {
+pub struct MoveUnitCommand {
     match_id: Uuid,
-    screen_move: ScreenMove,
+    unit_move: MoveUnit,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScreenMove {
-    unit: ScreenPoint,
-    target: ScreenPoint,
+impl MoveUnitCommand {
+    pub fn input(self) -> (Uuid, Input) {
+        (self.match_id, Input::MoveUnit(self.unit_move))
+    }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScreenPoint {
-    x: i32,
-    y: i32,
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveUnit {
+    pub unit_id: u32,
+    pub direction: Direction,
 }
 
 #[derive(Deserialize)]
@@ -83,9 +79,6 @@ pub struct ClientCommand {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum UnitAction {
-    Move {
-        target: ClientPoint,
-    },
     Attack {
         target: ClientPoint,
     },
@@ -96,10 +89,10 @@ enum UnitAction {
 }
 
 impl ClientCommand {
-    fn clicks(self) -> (Uuid, Vec<Click>) {
+    fn input(self) -> (Uuid, Input) {
         let mut clicks = vec![self.unit.left()];
         match self.action {
-            UnitAction::Move { target } | UnitAction::Attack { target } => {
+            UnitAction::Attack { target } => {
                 clicks.push(target.right());
             }
             UnitAction::UseAbility { button, target } => {
@@ -107,7 +100,7 @@ impl ClientCommand {
                 clicks.extend(target.map(ClientPoint::left));
             }
         }
-        (self.match_id, clicks)
+        (self.match_id, Input::Clicks(clicks))
     }
 }
 
@@ -138,7 +131,7 @@ enum ProductionAction {
 }
 
 impl Build {
-    pub fn clicks(self) -> (Uuid, Vec<Click>) {
+    pub fn input(self) -> (Uuid, Input) {
         let mut clicks = vec![self.producer.left()];
         match self.action {
             ProductionAction::Train { button }
@@ -148,7 +141,7 @@ impl Build {
                 clicks.extend([button.left(), target.left()]);
             }
         }
-        (self.match_id, clicks)
+        (self.match_id, Input::Clicks(clicks))
     }
 }
 
@@ -167,7 +160,7 @@ struct NativeControls {
 
 #[cfg(windows)]
 pub enum Request {
-    Clicks(ClickRequest),
+    Input(InputRequest),
     Sound {
         settings: sound::Settings,
         reply: oneshot::Sender<Result<sound::Status, sound::Error>>,
@@ -175,9 +168,9 @@ pub enum Request {
 }
 
 #[cfg(windows)]
-pub struct ClickRequest {
+pub struct InputRequest {
     pub match_id: Uuid,
-    pub clicks: Vec<Click>,
+    pub input: Input,
     pub reply: oneshot::Sender<Result<(), Failure>>,
     pub _permit: OwnedSemaphorePermit,
 }
@@ -195,7 +188,7 @@ impl Controls {
         (controls, receiver)
     }
 
-    pub async fn execute(&self, match_id: Uuid, clicks: Vec<Click>) -> Result<(), Failure> {
+    pub async fn execute(&self, match_id: Uuid, input: Input) -> Result<(), Failure> {
         #[cfg(windows)]
         if let Some(native) = &self.native {
             let permit = Arc::clone(&native.available)
@@ -204,9 +197,9 @@ impl Controls {
             let (reply, result) = oneshot::channel();
             native
                 .sender
-                .try_send(Request::Clicks(ClickRequest {
+                .try_send(Request::Input(InputRequest {
                     match_id,
-                    clicks,
+                    input,
                     reply,
                     _permit: permit,
                 }))
@@ -216,7 +209,7 @@ impl Controls {
                 .unwrap_or_else(|_| Err(Failure::new(Reason::InputUnavailable)));
         }
         #[cfg(not(windows))]
-        let _ = (match_id, clicks);
+        let _ = (match_id, input);
         Err(Failure::new(Reason::UnsupportedSource))
     }
 
@@ -275,6 +268,20 @@ pub enum Reason {
     InputUnavailable,
     #[cfg(windows)]
     InputFailed,
+    #[cfg(windows)]
+    SnapshotUnavailable,
+    #[cfg(windows)]
+    UnitUnavailable,
+    #[cfg(windows)]
+    CommandUnavailable,
+    #[cfg(windows)]
+    CommandUnsupportedMatch,
+    #[cfg(windows)]
+    CommandRejected,
+    #[cfg(windows)]
+    CommandUnconfirmed,
+    #[cfg(windows)]
+    TargetUnavailable,
 }
 
 #[cfg(windows)]
@@ -286,7 +293,14 @@ impl From<ra3_agent_game::InputFailure> for Failure {
             InputError::GameNotForeground => Reason::GameNotForeground,
             InputError::InvalidPoint => Reason::InvalidPoint,
             InputError::InputBusy => Reason::InputBusy,
+            InputError::InputUnavailable => Reason::InputUnavailable,
             InputError::InputFailed => Reason::InputFailed,
+            InputError::UnitUnavailable => Reason::UnitUnavailable,
+            InputError::CommandUnavailable => Reason::CommandUnavailable,
+            InputError::CommandUnsupportedMatch => Reason::CommandUnsupportedMatch,
+            InputError::CommandRejected => Reason::CommandRejected,
+            InputError::CommandUnconfirmed => Reason::CommandUnconfirmed,
+            InputError::TargetUnavailable => Reason::TargetUnavailable,
         };
         Self {
             reason,
@@ -300,6 +314,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn moves_by_unit_id_without_sending_clicks() {
+        let payload = br#"{"matchId":"00000000-0000-0000-0000-000000000000","unitMove":{"unitId":42,"direction":"up"}}"#;
+        let axum::Json(request) = axum::Json::<Command>::from_bytes(payload).unwrap();
+        assert_eq!(
+            request.input(),
+            (
+                Uuid::nil(),
+                Input::MoveUnit(MoveUnit {
+                    unit_id: 42,
+                    direction: Direction::Up
+                }),
+            )
+        );
+    }
+
+    #[test]
     fn attacks_with_a_right_click_after_selecting_the_unit() {
         let request = Command::Client(ClientCommand {
             match_id: Uuid::nil(),
@@ -309,14 +339,13 @@ mod tests {
             },
         });
         assert_eq!(
-            request.clicks().1,
-            [Click::Left(10, 20), Click::Right(30, 40)]
+            request.input().1,
+            Input::Clicks(vec![Click::Left(10, 20), Click::Right(30, 40)])
         );
     }
 
     #[test]
-    fn moves_using_physical_screen_points_on_a_secondary_monitor() {
-        let match_id = Uuid::nil();
+    fn rejects_mouse_movement_requests() {
         let payload = br#"{
             "matchId": "00000000-0000-0000-0000-000000000000",
             "screenMove": {
@@ -324,14 +353,7 @@ mod tests {
                 "target": { "x": -600, "y": 340 }
             }
         }"#;
-        let axum::Json(request) = axum::Json::<Command>::from_bytes(payload).unwrap();
-        assert_eq!(
-            request.clicks(),
-            (
-                match_id,
-                vec![Click::ScreenLeft(-800, 240), Click::ScreenRight(-600, 340)]
-            )
-        );
+        assert!(axum::Json::<Command>::from_bytes(payload).is_err());
     }
 
     #[test]
@@ -345,12 +367,12 @@ mod tests {
             },
         };
         assert_eq!(
-            request.clicks().1,
-            [
+            request.input().1,
+            Input::Clicks(vec![
                 Click::Left(10, 20),
                 Click::Left(90, 10),
                 Click::Left(30, 40)
-            ]
+            ])
         );
     }
 }

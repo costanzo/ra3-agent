@@ -10,17 +10,18 @@ use super::{
 
 pub(super) const THING_VTABLE_RVA: usize = 0x854bb0;
 // GameLogic stores the head and tail of the active doubly linked Thing list.
-const THING_LIST: usize = 0xb4;
+pub(super) const THING_LIST: usize = 0xb4;
 pub(super) const TEMPLATE: usize = 0x04;
 pub(super) const TEMPLATE_HASH: u32 = 0x08;
 const POSITION: usize = 0x38;
-const NEXT: usize = 0x7c;
+pub(super) const NEXT: usize = 0x7c;
+pub(super) const OBJECT_ID: usize = 0xdc;
 const PREVIOUS: usize = 0xe0;
 pub(super) const MODULES: usize = 0x310;
 const BODY: usize = 0x33c;
-const OWNER: usize = 0x418;
-const THING_BYTES: usize = OWNER + 4;
-const MAX_THINGS: usize = 40_000;
+pub(super) const OWNER: usize = 0x418;
+pub(super) const THING_BYTES: usize = OWNER + 4;
+pub(super) const MAX_THINGS: usize = 40_000;
 const MAX_ROWS: usize = 100;
 
 #[derive(Debug, Default)]
@@ -40,6 +41,7 @@ pub struct WorldObject {
 
 #[derive(Debug)]
 pub struct Unit {
+    pub object_id: u32,
     pub object: WorldObject,
     pub weapon_mode: Option<&'static str>,
 }
@@ -71,6 +73,100 @@ pub(super) fn read_snapshots(
     enemy_owners: &[usize],
     map_owners: &[usize],
 ) -> io::Result<MatchObjects> {
+    let mut players: Vec<_> = owners.iter().map(|_| UnitSnapshot::default()).collect();
+    let mut enemies: Vec<_> = enemy_owners
+        .iter()
+        .map(|_| UnitSnapshot::default())
+        .collect();
+    let mut enemies_readable = true;
+    let mut map_structures = StructuresSnapshot::default();
+
+    visit_things(read, image_base, game_logic, |read, address, thing| {
+        let owner = word(thing, OWNER) as usize;
+        let player = owners.iter().position(|&address| address == owner);
+        let enemy = enemy_owners.iter().position(|&address| address == owner);
+        if player.is_none() && enemy.is_none() && owner != 0 && !map_owners.contains(&owner) {
+            return Ok(());
+        }
+
+        let Some(hash_address) = word(thing, TEMPLATE)
+            .checked_add(TEMPLATE_HASH)
+            .filter(|address| *address >= 0x10000)
+        else {
+            return Ok(());
+        };
+        let mut hash = [0; 4];
+        if let Err(error) = read(hash_address as usize, &mut hash) {
+            if player.is_some() {
+                return Err(error);
+            }
+            if enemy.is_some() {
+                enemies_readable = false;
+            }
+            return Ok(());
+        }
+        let template_hash = u32::from_le_bytes(hash);
+        if let Some(sample) = player
+            .map(|index| &mut players[index])
+            .or_else(|| enemy.map(|index| &mut enemies[index]))
+        {
+            if let Some(name) = unit_catalog::name(template_hash) {
+                sample.unit_count += 1;
+                if (enemy.is_some() || sample.units.len() < MAX_ROWS)
+                    && let Some(object) = read_object(read, thing, template_hash, name)
+                {
+                    let weapon_mode =
+                        unit_modes::read_mode(read, image_base, template_hash, address, thing);
+                    sample.units.push(Unit {
+                        object_id: word(thing, OBJECT_ID),
+                        object,
+                        weapon_mode,
+                    });
+                }
+            } else if player.is_some()
+                && let Some(name) = building_catalog::name(template_hash)
+            {
+                sample.structures.count += 1;
+                if sample.structures.buildings.len() < MAX_ROWS
+                    && let Some(object) = read_object(read, thing, template_hash, name)
+                {
+                    let production =
+                        object_details::read_production(read, image_base, word(thing, MODULES));
+                    sample
+                        .structures
+                        .buildings
+                        .push(Building { object, production });
+                }
+            }
+        } else if let Some(name) = building_catalog::map_name(template_hash) {
+            map_structures.count += 1;
+            if map_structures.buildings.len() < MAX_ROWS
+                && let Some(object) = read_object(read, thing, template_hash, name)
+            {
+                map_structures.buildings.push(Building {
+                    object,
+                    production: None,
+                });
+            }
+        }
+        Ok(())
+    })?;
+    Ok(MatchObjects {
+        players,
+        enemies: enemies_readable.then_some(enemies),
+        map_structures,
+    })
+}
+
+pub(super) fn visit_things<R>(
+    read: &mut R,
+    image_base: usize,
+    game_logic: usize,
+    mut visit: impl FnMut(&mut R, u32, &[u8]) -> io::Result<()>,
+) -> io::Result<()>
+where
+    R: FnMut(usize, &mut [u8]) -> io::Result<()>,
+{
     let vtable = image_base
         .checked_add(THING_VTABLE_RVA)
         .and_then(|address| u32::try_from(address).ok())
@@ -85,13 +181,6 @@ pub(super) fn read_snapshots(
     let mut current = word(&list, 0);
     let tail = word(&list, 4);
     let mut previous = 0;
-    let mut players: Vec<_> = owners.iter().map(|_| UnitSnapshot::default()).collect();
-    let mut enemies: Vec<_> = enemy_owners
-        .iter()
-        .map(|_| UnitSnapshot::default())
-        .collect();
-    let mut enemies_readable = true;
-    let mut map_structures = StructuresSnapshot::default();
     let mut thing = [0; THING_BYTES];
     for _ in 0..MAX_THINGS {
         if current == 0 {
@@ -107,81 +196,12 @@ pub(super) fn read_snapshots(
         }
         previous = current;
         current = word(&thing, NEXT);
-        let owner = word(&thing, OWNER) as usize;
-        let player = owners.iter().position(|&address| address == owner);
-        let enemy = enemy_owners.iter().position(|&address| address == owner);
-        if player.is_none() && enemy.is_none() && owner != 0 && !map_owners.contains(&owner) {
-            continue;
-        }
-
-        let Some(hash_address) = word(&thing, TEMPLATE)
-            .checked_add(TEMPLATE_HASH)
-            .filter(|address| *address >= 0x10000)
-        else {
-            continue;
-        };
-        let mut hash = [0; 4];
-        if let Err(error) = read(hash_address as usize, &mut hash) {
-            if player.is_some() {
-                return Err(error);
-            }
-            if enemy.is_some() {
-                enemies_readable = false;
-            }
-            continue;
-        }
-        let template_hash = u32::from_le_bytes(hash);
-        if let Some(sample) = player
-            .map(|index| &mut players[index])
-            .or_else(|| enemy.map(|index| &mut enemies[index]))
-        {
-            if let Some(name) = unit_catalog::name(template_hash) {
-                sample.unit_count += 1;
-                if (enemy.is_some() || sample.units.len() < MAX_ROWS)
-                    && let Some(object) = read_object(read, &thing, template_hash, name)
-                {
-                    let weapon_mode =
-                        unit_modes::read_mode(read, image_base, template_hash, address, &thing);
-                    sample.units.push(Unit {
-                        object,
-                        weapon_mode,
-                    });
-                }
-            } else if player.is_some()
-                && let Some(name) = building_catalog::name(template_hash)
-            {
-                sample.structures.count += 1;
-                if sample.structures.buildings.len() < MAX_ROWS
-                    && let Some(object) = read_object(read, &thing, template_hash, name)
-                {
-                    let production =
-                        object_details::read_production(read, image_base, word(&thing, MODULES));
-                    sample
-                        .structures
-                        .buildings
-                        .push(Building { object, production });
-                }
-            }
-        } else if let Some(name) = building_catalog::map_name(template_hash) {
-            map_structures.count += 1;
-            if map_structures.buildings.len() < MAX_ROWS
-                && let Some(object) = read_object(read, &thing, template_hash, name)
-            {
-                map_structures.buildings.push(Building {
-                    object,
-                    production: None,
-                });
-            }
-        }
+        visit(read, address, &thing)?;
     }
     if current != 0 || previous != tail {
         return Err(invalid_list());
     }
-    Ok(MatchObjects {
-        players,
-        enemies: enemies_readable.then_some(enemies),
-        map_structures,
-    })
+    Ok(())
 }
 
 fn read_object(
@@ -190,8 +210,7 @@ fn read_object(
     template_hash: u32,
     name: &'static str,
 ) -> Option<WorldObject> {
-    let position =
-        [POSITION, POSITION + 4, POSITION + 8].map(|offset| f32::from_bits(word(thing, offset)));
+    let position = position(thing);
     if !position.iter().all(|value| value.is_finite()) {
         return None;
     }
@@ -201,6 +220,10 @@ fn read_object(
         position,
         health: object_details::read_health(read, word(thing, BODY)),
     })
+}
+
+pub(super) fn position(thing: &[u8]) -> [f32; 3] {
+    [POSITION, POSITION + 4, POSITION + 8].map(|offset| f32::from_bits(word(thing, offset)))
 }
 
 fn invalid_list() -> io::Error {
