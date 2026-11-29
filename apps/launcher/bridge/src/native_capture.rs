@@ -12,8 +12,8 @@ use tokio::{
 use crate::{
     capture::CAPTURE_INTERVAL,
     state::{
-        BuildSupport, Building, GamePhase, GameState, Health, Player, PlayerTelemetry, Position,
-        ProductionItem, Telemetry, Unit, WorldObject,
+        BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player,
+        PlayerTelemetry, Position, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
     },
 };
 
@@ -130,6 +130,21 @@ impl NativeCapture {
                         })
                         .collect()
                 }),
+                enemies: sample.enemies.map(|enemies| {
+                    enemies
+                        .into_iter()
+                        .map(|enemy| EnemyTelemetry {
+                            player_id: enemy.id,
+                            unit_count: enemy.unit_count,
+                            // This build profile has no verified local-player visibility reader.
+                            units: enemy
+                                .units
+                                .into_iter()
+                                .map(|unit| unit_telemetry(unit, Some(Visibility::Unknown)))
+                                .collect(),
+                        })
+                        .collect()
+                }),
                 map_building_count: sample.map_structures.count,
                 map_buildings: sample
                     .map_structures
@@ -180,10 +195,7 @@ fn player_telemetry(player: Player, sample: UnitSnapshot) -> PlayerTelemetry {
     let units = sample
         .units
         .into_iter()
-        .map(|unit| Unit {
-            object: world_object(unit.object),
-            weapon_mode: unit.weapon_mode,
-        })
+        .map(|unit| unit_telemetry(unit, None))
         .collect();
     PlayerTelemetry {
         player,
@@ -196,6 +208,14 @@ fn player_telemetry(player: Player, sample: UnitSnapshot) -> PlayerTelemetry {
             .into_iter()
             .map(building)
             .collect(),
+    }
+}
+
+fn unit_telemetry(unit: ra3_agent_game::Unit, local_visibility: Option<Visibility>) -> Unit {
+    Unit {
+        object: world_object(unit.object),
+        weapon_mode: unit.weapon_mode,
+        local_visibility,
     }
 }
 

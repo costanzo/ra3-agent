@@ -183,6 +183,28 @@ components:
           description: Other players allied to the local player. Empty when there are no allies and null or absent when the roster is unavailable.
           items:
             $ref: '#/components/schemas/AllySnapshot'
+        enemies:
+          type: [array, 'null']
+          description: Hostile players as reported by the local relationship table. Empty when there are no enemies and null or absent when enemy capture is unavailable.
+          items:
+            $ref: '#/components/schemas/EnemySnapshot'
+    EnemySnapshot:
+      type: object
+      additionalProperties: false
+      required: [playerId, unitCount, units]
+      properties:
+        playerId:
+          type: integer
+          minimum: 0
+        unitCount:
+          type: integer
+          minimum: 0
+          description: Total recognized units in the game's active object list owned by this enemy.
+        units:
+          type: array
+          description: All recognized units with valid world coordinates. Visibility does not affect inclusion.
+          items:
+            $ref: '#/components/schemas/Unit'
     AllySnapshot:
       type: object
       additionalProperties: false
@@ -241,6 +263,10 @@ components:
         weaponMode:
           type: [string, 'null']
           description: Current weapon, form or deployment mode of the unit. Units with a fixed mode use the regular-mode label. Null means the mode is unavailable.
+        localVisibility:
+          type: string
+          enum: [visible, hidden, unknown]
+          description: Visibility to the local player. Currently unknown in native capture and simulated in demo. Omitted for friendly units.
     Health:
       type: object
       additionalProperties: false

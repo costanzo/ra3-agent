@@ -23,7 +23,13 @@ const coordinate = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumF
 const sampleTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
 
 type PlayerData = Snapshot | NonNullable<Snapshot['allies']>[number];
+type EnemyData = NonNullable<Snapshot['enemies']>[number];
 type Unit = Snapshot['units'][number];
+const visibilityLabels: Record<NonNullable<Unit['localVisibility']>, string> = {
+  visible: '可见',
+  hidden: '不可见',
+  unknown: '未判定',
+};
 type Building = NonNullable<Snapshot['buildings']>[number];
 type DetailTab = 'units' | 'buildings' | 'map';
 const detailTabs = { units: '单位', buildings: '建筑', map: '地图建筑' } as const;
@@ -91,20 +97,28 @@ function MatchOverview() {
 }
 
 function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; snapshot: Snapshot | null; waiting: string }) {
-  const [selectedAlly, setSelectedAlly] = useState<number | null>(null);
+  const [selectedPlayer, setSelectedPlayer] = useState<number | null>(null);
   const allies = snapshot?.allies ?? [];
-  const ally = allies.find(({ player }) => player.id === selectedAlly);
-  const selectedId = ally?.player.id ?? null;
+  const enemies = snapshot?.enemies ?? [];
+  const ally = allies.find(({ player }) => player.id === selectedPlayer);
+  const enemy = enemies.find(({ playerId }) => playerId === selectedPlayer);
+  const selectedId = enemy?.playerId ?? ally?.player.id ?? null;
   const currentCredits = ally ? ally.player.credits : snapshot?.player.credits ?? status?.localPlayerCredits;
   const unitData = ally ?? snapshot;
   const protocolPoints = unitData?.player.protocolPoints;
-  const hasTabs = allies.length > 0;
+  const unitCount = enemy?.unitCount ?? unitData?.unitCount;
+  const playerTabs = [
+    { id: null, label: '我' },
+    ...allies.map(({ player }) => ({ id: player.id, label: `玩家 ${player.id}` })),
+    ...enemies.map(({ playerId }) => ({ id: playerId, label: `敌方 ${playerId}` })),
+  ];
+  const hasTabs = playerTabs.length > 1;
 
   return (
     <>
       {hasTabs && (
         <div className="player-tabs" role="tablist" aria-label="查看玩家" onKeyDown={navigateTabs}>
-          {[null, ...allies.map(({ player }) => player.id)].map((playerId) => (
+          {playerTabs.map(({ id: playerId, label }) => (
             <button
               key={playerId ?? 'local'}
               id={playerTabId(playerId)}
@@ -114,9 +128,9 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
               aria-controls="player-panel"
               aria-selected={playerId === selectedId}
               tabIndex={playerId === selectedId ? 0 : -1}
-              onClick={() => setSelectedAlly(playerId)}
+              onClick={() => setSelectedPlayer(playerId)}
             >
-              {playerId === null ? '我' : `玩家 ${playerId}`}
+              {label}
             </button>
           ))}
         </div>
@@ -128,22 +142,26 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
         tabIndex={hasTabs ? 0 : undefined}
       >
         <Card className="metrics-panel gap-0 p-0 shadow-none">
-          <dl className="metrics">
+          <dl className="metrics" data-enemy={!!enemy}>
             <div>
               <dt>对局状态</dt>
               <dd id="phase">{status ? phases[status.gamePhase] : '—'}</dd>
             </div>
-            <div>
-              <dt>资金</dt>
-              <dd id="credits" className="number">{currentCredits == null ? '—' : counts.format(currentCredits)}</dd>
-            </div>
-            <div>
-              <dt>协议点</dt>
-              <dd id="protocol-points" className="number">{protocolPoints == null ? '—' : counts.format(protocolPoints)}</dd>
-            </div>
+            {!enemy && (
+              <>
+                <div>
+                  <dt>资金</dt>
+                  <dd id="credits" className="number">{currentCredits == null ? '—' : counts.format(currentCredits)}</dd>
+                </div>
+                <div>
+                  <dt>协议点</dt>
+                  <dd id="protocol-points" className="number">{protocolPoints == null ? '—' : counts.format(protocolPoints)}</dd>
+                </div>
+              </>
+            )}
             <div>
               <dt>单位</dt>
-              <dd id="unit-count" className="number">{unitData ? counts.format(unitData.unitCount) : '—'}</dd>
+              <dd id="unit-count" className="number">{unitCount == null ? '—' : counts.format(unitCount)}</dd>
             </div>
             <div>
               <dt>游戏构建</dt>
@@ -151,12 +169,16 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
             </div>
           </dl>
         </Card>
-        <UnitsPanel
-          snapshot={snapshot}
-          unitData={unitData}
-          label={selectedId === null ? '我的单位' : `玩家 ${selectedId} 的单位`}
-          waiting={waiting}
-        />
+        {snapshot && enemy ? (
+          <EnemyUnitsPanel key={enemy.playerId} snapshot={snapshot} enemy={enemy} />
+        ) : (
+          <UnitsPanel
+            snapshot={snapshot}
+            unitData={unitData}
+            label={selectedId === null ? '我的单位' : `玩家 ${selectedId} 的单位`}
+            waiting={waiting}
+          />
+        )}
       </div>
     </>
   );
@@ -212,12 +234,7 @@ function UnitsPanel({ snapshot, unitData, label, waiting }: {
               ))}
             </div>
           ) : <h2>战况明细</h2>}
-          {snapshot && (
-            <span id="sample-info" className="sample-info" data-stale={snapshot.freshness === 'stale'}>
-              {snapshot.freshness === 'stale' ? '快照已过期 · ' : '更新于 '}
-              {sampleTime.format(new Date(snapshot.capturedAt))}
-            </span>
-          )}
+          {snapshot && <SnapshotTime snapshot={snapshot} />}
         </CardHeader>
         {unitData ? (
           <div id="detail-panel" role="tabpanel" aria-labelledby={`detail-tab-${view}`} tabIndex={0}>
@@ -237,7 +254,49 @@ function UnitsPanel({ snapshot, unitData, label, waiting }: {
   );
 }
 
-function UnitGroups({ units, count, label }: { units: Unit[]; count: number; label: string }) {
+function SnapshotTime({ snapshot }: { snapshot: Snapshot }) {
+  return (
+    <span id="sample-info" className="sample-info" data-stale={snapshot.freshness === 'stale'}>
+      {snapshot.freshness === 'stale' ? '快照已过期 · ' : '更新于 '}
+      {sampleTime.format(new Date(snapshot.capturedAt))}
+    </span>
+  );
+}
+
+function EnemyUnitsPanel({ snapshot, enemy }: { snapshot: Snapshot; enemy: EnemyData }) {
+  const [onlyVisible, setOnlyVisible] = useState(false);
+  const units = onlyVisible ? enemy.units.filter(unit => unit.localVisibility === 'visible') : enemy.units;
+  const hasUnknownVisibility = enemy.units.some(unit => !unit.localVisibility || unit.localVisibility === 'unknown');
+
+  return (
+    <section aria-labelledby="enemy-units-heading">
+      <Card className="units gap-0 p-0 shadow-none">
+        <CardHeader className="units-header enemy-units-header">
+          <h2 id="enemy-units-heading">敌方单位</h2>
+          <div className="enemy-units-actions">
+            <label className="visibility-filter">
+              <input type="checkbox" checked={onlyVisible} onChange={event => setOnlyVisible(event.target.checked)} />
+              仅显示可见
+            </label>
+            <SnapshotTime snapshot={snapshot} />
+          </div>
+        </CardHeader>
+        {onlyVisible && units.length === 0 ? (
+          <p className="notice">{hasUnknownVisibility ? '暂无已确认可见的单位。' : '当前没有可见的敌方单位。'}</p>
+        ) : (
+          <UnitGroups units={units} count={onlyVisible ? units.length : enemy.unitCount} label="敌方单位" showVisibility />
+        )}
+      </Card>
+    </section>
+  );
+}
+
+function UnitGroups({ units, count, label, showVisibility = false }: {
+  units: Unit[];
+  count: number;
+  label: string;
+  showVisibility?: boolean;
+}) {
   if (units.length === 0) {
     return <p className="notice">{count ? '暂时没有可显示的单位坐标。' : '当前没有已识别单位。'}</p>;
   }
@@ -268,17 +327,24 @@ function UnitGroups({ units, count, label }: { units: Unit[]; count: number; lab
                     <TableRow>
                       <TableHead scope="col">血量</TableHead>
                       <TableHead scope="col" className="object-detail">当前模式</TableHead>
+                      {showVisibility && <TableHead scope="col" className="object-detail">可见性</TableHead>}
                       <TableHead scope="col">坐标</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {group.map((unit, index) => (
-                      <TableRow key={index}>
-                        <HealthCell health={unit.health} />
-                        <TableCell className="object-detail">{unit.weaponMode ?? '—'}</TableCell>
-                        <PositionCell position={unit.position} />
-                      </TableRow>
-                    ))}
+                    {group.map((unit, index) => {
+                      const visibility = unit.localVisibility ?? 'unknown';
+                      return (
+                        <TableRow key={index}>
+                          <HealthCell health={unit.health} />
+                          <TableCell className="object-detail">{unit.weaponMode ?? '—'}</TableCell>
+                          {showVisibility && (
+                            <TableCell className="object-detail" data-visibility={visibility}>{visibilityLabels[visibility]}</TableCell>
+                          )}
+                          <PositionCell position={unit.position} />
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </div>

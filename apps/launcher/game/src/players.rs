@@ -12,6 +12,7 @@ const PLAYER_VTABLE_RVA: usize = 0x862c40;
 const RELATION_MAP: usize = 0xfc;
 const MAP_BUCKETS: usize = 0x08;
 const MAX_BUCKETS: usize = 128;
+const ENEMY: u32 = 0;
 const ALLIED: u32 = 2;
 
 pub(super) fn read_protocol_points(
@@ -49,31 +50,55 @@ pub(super) struct PlayerEntry {
     pub address: usize,
 }
 
-pub(super) fn read_allies(
+#[derive(Default)]
+pub(super) struct PlayerRoster {
+    pub allies: Option<Vec<PlayerEntry>>,
+    pub enemies: Option<Vec<PlayerEntry>>,
+}
+
+pub(super) fn read_roster(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     image_base: usize,
     context: usize,
     local: PlayerEntry,
-) -> io::Result<Vec<PlayerEntry>> {
+) -> io::Result<PlayerRoster> {
     let player_vtable = checked_address(image_base, PLAYER_VTABLE_RVA)? as u32;
     if read_value(read, local.address, 0)? != player_vtable {
         return Err(invalid_roster());
     }
-    let mask = read_ally_mask(read, local.address)?;
+    let (allies, enemies) = read_relation_masks(read, local.address)?;
     let local_bit = 1 << local.id;
-    if mask & local_bit == 0 {
+    if allies & local_bit == 0 {
         return Err(invalid_roster());
     }
-    // Player zero is the neutral owner. Keep the local player out of the ally roster.
-    let mut remaining = mask & !(local_bit | 1);
-    let mut allies = Vec::new();
-    if remaining == 0 {
-        return Ok(allies);
-    }
-
+    let allies = allies & !(local_bit | 1);
+    // The map's neutral and civilian owners are not enemy players.
+    let enemies = enemies & !(local_bit | 0b11);
     let mut roster = [0; MAX_PLAYERS * 4];
-    read(checked_address(context, ROSTER)?, &mut roster)?;
+    let roster: &[u8] = if (allies | enemies) == 0
+        || read(checked_address(context, ROSTER)?, &mut roster).is_ok()
+    {
+        &roster
+    } else {
+        &[]
+    };
+    Ok(PlayerRoster {
+        allies: resolve_players(read, roster, player_vtable, allies).ok(),
+        enemies: resolve_players(read, roster, player_vtable, enemies).ok(),
+    })
+}
+
+fn resolve_players(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    roster: &[u8],
+    player_vtable: u32,
+    mut remaining: u32,
+) -> io::Result<Vec<PlayerEntry>> {
+    let mut players = Vec::new();
     for slot in roster.chunks_exact(4) {
+        if remaining == 0 {
+            break;
+        }
         let pointer = word(slot, 0);
         if !valid_pointer(pointer) {
             continue;
@@ -90,20 +115,20 @@ pub(super) fn read_allies(
         {
             return Err(invalid_roster());
         }
-        allies.push(PlayerEntry { id, address });
+        players.push(PlayerEntry { id, address });
         remaining &= !(1 << id);
     }
     if remaining != 0 {
         return Err(invalid_roster());
     }
-    allies.sort_unstable_by_key(|player| player.id);
-    Ok(allies)
+    players.sort_unstable_by_key(|player| player.id);
+    Ok(players)
 }
 
-fn read_ally_mask(
+fn read_relation_masks(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     local_player: usize,
-) -> io::Result<u32> {
+) -> io::Result<(u32, u32)> {
     let map = read_value(read, local_player, RELATION_MAP)?;
     if !valid_pointer(map) {
         return Err(invalid_roster());
@@ -125,6 +150,7 @@ fn read_ally_mask(
     let sentinel = word(&buckets, bucket_count * 4);
     let mut seen = 0u32;
     let mut allies = 0;
+    let mut enemies = 0;
     // Each chain node stores a player index, its relation, and the next node.
     for bucket in buckets[..bucket_count * 4].chunks_exact(4) {
         let mut node = word(bucket, 0);
@@ -140,8 +166,10 @@ fn read_ally_mask(
                 return Err(invalid_roster());
             }
             seen |= 1 << id;
-            if relation == ALLIED {
-                allies |= 1 << id;
+            match relation {
+                ALLIED => allies |= 1 << id,
+                ENEMY => enemies |= 1 << id,
+                _ => {}
             }
             node = word(&entry, 8);
         }
@@ -149,7 +177,7 @@ fn read_ally_mask(
     if seen.count_ones() != entry_count {
         return Err(invalid_roster());
     }
-    Ok(allies)
+    Ok((allies, enemies))
 }
 
 fn valid_pointer(pointer: u32) -> bool {
@@ -174,7 +202,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolves_allies_from_the_roster_independently_of_their_units() {
+    fn resolves_allies_and_enemies_without_including_neutral_players() {
         const IMAGE: usize = 0x400000;
         const CONTEXT: usize = 0x500000;
         const LOCAL: usize = 0x600000;
@@ -196,15 +224,34 @@ mod tests {
             write(address + PLAYER_TEAM, &[0x800000 + id * 4]);
         }
         let mut roster = [0; MAX_PLAYERS];
-        roster[..3].copy_from_slice(&[ENEMY, LOCAL, ALLY]);
+        roster[..4].copy_from_slice(&[ENEMY, LOCAL, ALLY, 0x630000]);
         write(CONTEXT + ROSTER, &roster);
         write(LOCAL + RELATION_MAP, &[MAP]);
-        write(MAP + MAP_BUCKETS, &[BUCKETS, 2, 3]);
+        write(MAP + MAP_BUCKETS, &[BUCKETS, 2, 5]);
         write(BUCKETS, &[NODES, NODES + 24, 0]);
-        write(NODES, &[2, 2, NODES + 12, 4, 0, 0, 3, 2, 0]);
+        write(
+            NODES,
+            &[
+                2,
+                2,
+                NODES + 12,
+                4,
+                0,
+                NODES + 36,
+                3,
+                2,
+                0,
+                5,
+                1,
+                NODES + 48,
+                1,
+                0,
+                0,
+            ],
+        );
 
         let read = |memory: &BTreeMap<usize, u8>| {
-            read_allies(
+            read_roster(
                 &mut |address, output| {
                     for (offset, byte) in output.iter_mut().enumerate() {
                         *byte = *memory
@@ -221,15 +268,29 @@ mod tests {
                 },
             )
         };
+        let roster = read(&memory).unwrap();
         assert_eq!(
-            read(&memory).unwrap(),
+            roster.allies.unwrap(),
             [PlayerEntry {
                 id: 3,
                 address: ALLY
             }]
         );
-        memory.insert(NODES + 28, 0);
-        assert!(read(&memory).unwrap().is_empty());
+        assert_eq!(
+            roster.enemies.unwrap(),
+            [PlayerEntry {
+                id: 4,
+                address: ENEMY
+            }]
+        );
+
+        memory.remove(&ENEMY);
+        let roster = read(&memory).unwrap();
+        assert_eq!(roster.allies.unwrap().len(), 1);
+        assert!(roster.enemies.is_none());
+
+        memory.insert(NODES + 28, 1);
+        assert!(read(&memory).unwrap().allies.unwrap().is_empty());
         memory.remove(&(NODES + 28));
         assert!(read(&memory).is_err());
     }

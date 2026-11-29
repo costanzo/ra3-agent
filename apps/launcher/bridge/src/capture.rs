@@ -3,8 +3,8 @@ use std::{sync::Arc, time::Duration};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::state::{
-    BuildSupport, Building, GamePhase, GameState, Health, Player, PlayerTelemetry, Position,
-    ProductionItem, Telemetry, Unit, WorldObject,
+    BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player, PlayerTelemetry,
+    Position, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
 };
 
 #[cfg(windows)]
@@ -91,6 +91,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                 health,
             ),
             weapon_mode,
+            local_visibility: None,
         })
         .collect::<Vec<_>>();
     let buildings = vec![
@@ -162,6 +163,20 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
     ];
+    let enemy_tanks = [Visibility::Visible, Visibility::Hidden, Visibility::Unknown]
+        .into_iter()
+        .enumerate()
+        .map(|(index, visibility)| Unit {
+            object: demo_object(
+                "TsunamiTank",
+                "海啸坦克",
+                [3800.0 + index as f64 * 180.0, 2880.0 + seconds * 1.5, 22.1],
+                (315.0 + index as f32 * 45.0, 450.0),
+            ),
+            weapon_mode: Some("常规"),
+            local_visibility: Some(visibility),
+        })
+        .collect::<Vec<_>>();
     Telemetry {
         local: PlayerTelemetry {
             player: Player {
@@ -190,6 +205,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                         (460.0, 550.0),
                     ),
                     weapon_mode: Some(if switched { "吸血光束" } else { "主炮" }),
+                    local_visibility: None,
                 }],
                 building_count: 1,
                 buildings: vec![Building {
@@ -225,11 +241,17 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                     } else {
                         "机甲形态"
                     }),
+                    local_visibility: None,
                 }],
                 building_count: 0,
                 buildings: Vec::new(),
             },
         ]),
+        enemies: Some(vec![EnemyTelemetry {
+            player_id: 5,
+            unit_count: enemy_tanks.len() as u32,
+            units: enemy_tanks,
+        }]),
         map_building_count: map_buildings.len() as u32,
         map_buildings,
     }

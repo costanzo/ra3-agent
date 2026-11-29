@@ -76,6 +76,7 @@ pub struct Telemetry {
     #[serde(flatten)]
     pub local: PlayerTelemetry,
     pub allies: Option<Vec<PlayerTelemetry>>,
+    pub enemies: Option<Vec<EnemyTelemetry>>,
     pub map_building_count: u32,
     pub map_buildings: Vec<Building>,
 }
@@ -92,6 +93,14 @@ pub struct PlayerTelemetry {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct EnemyTelemetry {
+    pub player_id: u32,
+    pub unit_count: u32,
+    pub units: Vec<Unit>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Player {
     pub id: u32,
     pub credits: Option<i32>,
@@ -104,6 +113,16 @@ pub struct Unit {
     #[serde(flatten)]
     pub object: WorldObject,
     pub weapon_mode: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_visibility: Option<Visibility>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Visibility {
+    Visible,
+    Hidden,
+    Unknown,
 }
 
 #[derive(Clone, Serialize)]
@@ -337,6 +356,7 @@ mod tests {
                 buildings: Vec::new(),
             },
             allies: Some(Vec::new()),
+            enemies: Some(Vec::new()),
             map_building_count: 0,
             map_buildings: Vec::new(),
         };

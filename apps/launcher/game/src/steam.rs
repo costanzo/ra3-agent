@@ -40,6 +40,7 @@ pub enum Observation {
 pub struct MatchUnits {
     pub local: UnitSnapshot,
     pub allies: Option<Vec<AllyUnits>>,
+    pub enemies: Option<Vec<EnemyUnits>>,
     pub map_structures: StructuresSnapshot,
 }
 
@@ -49,6 +50,13 @@ pub struct AllyUnits {
     pub credits: Option<i32>,
     pub protocol_points: Option<u32>,
     pub units: UnitSnapshot,
+}
+
+#[derive(Debug)]
+pub struct EnemyUnits {
+    pub id: u32,
+    pub unit_count: u32,
+    pub units: Vec<units::Unit>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -104,34 +112,59 @@ fn read_match_units(
         id: player.player_id,
         address: player.player,
     };
-    let allies = players::read_allies(read, image_base, player.context, local).ok();
+    let roster = players::read_roster(read, image_base, player.context, local).unwrap_or_default();
     let mut owners = vec![local.address];
-    if let Some(allies) = &allies {
-        owners.extend(allies.iter().map(|ally| ally.address));
-    }
+    owners.extend(roster.allies.iter().flatten().map(|ally| ally.address));
+    let enemy_owners: Vec<_> = roster
+        .enemies
+        .iter()
+        .flatten()
+        .map(|enemy| enemy.address)
+        .collect();
     let map_owners = players::map_owners(read, player.context);
-    let (snapshots, map_structures) =
-        units::read_snapshots(read, image_base, player.game_logic, &owners, &map_owners)?;
-    let mut snapshots = snapshots.into_iter();
-    let local_units = snapshots.next().expect("local unit snapshot");
-    let allies = allies.and_then(|allies| {
-        let samples = allies
+    let samples = units::read_snapshots(
+        read,
+        image_base,
+        player.game_logic,
+        &owners,
+        &enemy_owners,
+        &map_owners,
+    )?;
+    let mut player_samples = samples.players.into_iter();
+    let local_units = player_samples.next().expect("local unit snapshot");
+    let allies = roster.allies.as_ref().map(|allies| {
+        allies
             .iter()
-            .zip(snapshots)
+            .zip(player_samples)
             .map(|(ally, units)| AllyUnits {
                 id: ally.id,
                 credits: credits::read_balance(read, image_base, ally.address, ally.id),
                 protocol_points: players::read_protocol_points(read, ally.address),
                 units,
             })
-            .collect();
-        let latest = players::read_allies(read, image_base, player.context, local).ok();
-        (latest.as_ref() == Some(&allies)).then_some(samples)
+            .collect()
     });
+    let latest = players::read_roster(read, image_base, player.context, local).unwrap_or_default();
+    let enemies = roster
+        .enemies
+        .filter(|enemies| Some(enemies) == latest.enemies.as_ref())
+        .zip(samples.enemies)
+        .map(|(enemies, samples)| {
+            enemies
+                .into_iter()
+                .zip(samples)
+                .map(|(enemy, sample)| EnemyUnits {
+                    id: enemy.id,
+                    unit_count: sample.unit_count,
+                    units: sample.units,
+                })
+                .collect()
+        });
     Ok(MatchUnits {
         local: local_units,
-        allies,
-        map_structures,
+        allies: allies.filter(|_| roster.allies == latest.allies),
+        enemies,
+        map_structures: samples.map_structures,
     })
 }
 

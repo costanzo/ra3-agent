@@ -56,13 +56,21 @@ pub struct StructuresSnapshot {
     pub buildings: Vec<Building>,
 }
 
+#[derive(Debug)]
+pub(super) struct MatchObjects {
+    pub players: Vec<UnitSnapshot>,
+    pub enemies: Option<Vec<UnitSnapshot>>,
+    pub map_structures: StructuresSnapshot,
+}
+
 pub(super) fn read_snapshots(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     image_base: usize,
     game_logic: usize,
     owners: &[usize],
+    enemy_owners: &[usize],
     map_owners: &[usize],
-) -> io::Result<(Vec<UnitSnapshot>, StructuresSnapshot)> {
+) -> io::Result<MatchObjects> {
     let vtable = image_base
         .checked_add(THING_VTABLE_RVA)
         .and_then(|address| u32::try_from(address).ok())
@@ -77,7 +85,12 @@ pub(super) fn read_snapshots(
     let mut current = word(&list, 0);
     let tail = word(&list, 4);
     let mut previous = 0;
-    let mut samples: Vec<_> = owners.iter().map(|_| UnitSnapshot::default()).collect();
+    let mut players: Vec<_> = owners.iter().map(|_| UnitSnapshot::default()).collect();
+    let mut enemies: Vec<_> = enemy_owners
+        .iter()
+        .map(|_| UnitSnapshot::default())
+        .collect();
+    let mut enemies_readable = true;
     let mut map_structures = StructuresSnapshot::default();
     let mut thing = [0; THING_BYTES];
     for _ in 0..MAX_THINGS {
@@ -96,7 +109,8 @@ pub(super) fn read_snapshots(
         current = word(&thing, NEXT);
         let owner = word(&thing, OWNER) as usize;
         let player = owners.iter().position(|&address| address == owner);
-        if player.is_none() && owner != 0 && !map_owners.contains(&owner) {
+        let enemy = enemy_owners.iter().position(|&address| address == owner);
+        if player.is_none() && enemy.is_none() && owner != 0 && !map_owners.contains(&owner) {
             continue;
         }
 
@@ -111,14 +125,19 @@ pub(super) fn read_snapshots(
             if player.is_some() {
                 return Err(error);
             }
+            if enemy.is_some() {
+                enemies_readable = false;
+            }
             continue;
         }
         let template_hash = u32::from_le_bytes(hash);
-        if let Some(index) = player {
-            let sample = &mut samples[index];
+        if let Some(sample) = player
+            .map(|index| &mut players[index])
+            .or_else(|| enemy.map(|index| &mut enemies[index]))
+        {
             if let Some(name) = unit_catalog::name(template_hash) {
                 sample.unit_count += 1;
-                if sample.units.len() < MAX_ROWS
+                if (enemy.is_some() || sample.units.len() < MAX_ROWS)
                     && let Some(object) = read_object(read, &thing, template_hash, name)
                 {
                     let weapon_mode =
@@ -128,7 +147,9 @@ pub(super) fn read_snapshots(
                         weapon_mode,
                     });
                 }
-            } else if let Some(name) = building_catalog::name(template_hash) {
+            } else if player.is_some()
+                && let Some(name) = building_catalog::name(template_hash)
+            {
                 sample.structures.count += 1;
                 if sample.structures.buildings.len() < MAX_ROWS
                     && let Some(object) = read_object(read, &thing, template_hash, name)
@@ -156,7 +177,11 @@ pub(super) fn read_snapshots(
     if current != 0 || previous != tail {
         return Err(invalid_list());
     }
-    Ok((samples, map_structures))
+    Ok(MatchObjects {
+        players,
+        enemies: enemies_readable.then_some(enemies),
+        map_structures,
+    })
 }
 
 fn read_object(
@@ -251,6 +276,13 @@ mod tests {
     }
 
     fn snapshot(memory: &BTreeMap<usize, Vec<u8>>) -> io::Result<UnitSnapshot> {
+        match_objects(memory, &[]).map(|mut sample| sample.players.remove(0))
+    }
+
+    fn match_objects(
+        memory: &BTreeMap<usize, Vec<u8>>,
+        enemies: &[usize],
+    ) -> io::Result<MatchObjects> {
         read_snapshots(
             &mut |address, bytes| {
                 let data = memory.get(&address).ok_or(io::ErrorKind::NotFound)?;
@@ -260,9 +292,9 @@ mod tests {
             IMAGE,
             WORLD,
             &[LOCAL as usize],
+            enemies,
             &[],
         )
-        .map(|(mut samples, _)| samples.remove(0))
     }
 
     #[test]
@@ -280,6 +312,27 @@ mod tests {
         assert_eq!(sample.units[0].object.name, "维和步兵");
         assert_eq!(sample.units[0].object.position, [15.0, 25.0, 5.0]);
         assert_eq!(sample.structures.buildings[0].object.name, "新兵训练营");
+    }
+
+    #[test]
+    fn returns_all_recognized_enemy_units_without_counting_buildings() {
+        let mut things = vec![
+            (LOCAL, UNIT_TEMPLATE, 15.0),
+            (OTHER, BUILDING_TEMPLATE, 20.0),
+        ];
+        things.extend([(OTHER, UNIT_TEMPLATE, 25.0); MAX_ROWS + 2]);
+        let mut memory = fixture(&things);
+        let sample = match_objects(&memory, &[OTHER as usize]).unwrap();
+        assert_eq!(sample.players[0].unit_count, 1);
+        let enemies = sample.enemies.unwrap();
+        assert_eq!(enemies[0].unit_count as usize, MAX_ROWS + 2);
+        assert_eq!(enemies[0].units.len(), MAX_ROWS + 2);
+        assert_eq!(enemies[0].structures.count, 0);
+
+        memory.remove(&((BUILDING_TEMPLATE + TEMPLATE_HASH) as usize));
+        let sample = match_objects(&memory, &[OTHER as usize]).unwrap();
+        assert_eq!(sample.players[0].unit_count, 1);
+        assert!(sample.enemies.is_none());
     }
 
     #[test]
