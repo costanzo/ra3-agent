@@ -15,7 +15,7 @@ use crate::{
     ADDR,
     control::{Build, Command, Controls, Failure, Reason},
     orders::{Error, Receipt},
-    production,
+    production, sound,
     state::{GameState, MissingReason, Status},
     unit_command,
 };
@@ -35,6 +35,7 @@ pub fn router(game: Arc<GameState>, controls: Controls) -> Router {
     Router::new()
         .route("/v1/status", get(status))
         .route("/v1/snapshot", get(snapshot))
+        .route("/sound", get(get_sound).put(set_sound))
         .route("/v1/command", post(command))
         .route("/v1/build", post(build))
         .route("/v1/production", post(order_production))
@@ -59,6 +60,52 @@ async fn snapshot(State(state): State<HttpState>) -> Response {
         }
     };
     ([(header::CACHE_CONTROL, "no-store")], response).into_response()
+}
+
+async fn get_sound(State(state): State<HttpState>) -> impl IntoResponse {
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(state.game.sound()),
+    )
+}
+
+async fn set_sound(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    payload: Result<Json<sound::Settings>, JsonRejection>,
+) -> Response {
+    let result = if !is_local_host(&headers) {
+        Err(sound::Error::InvalidHost)
+    } else if let Ok(Json(settings)) = payload {
+        match state.game.set_demo_sound(settings) {
+            Some(result) => result,
+            None => state.controls.set_sound(settings).await,
+        }
+    } else {
+        Err(sound::Error::InvalidRequest)
+    };
+    let response = match result {
+        Ok(sound) => Json(sound).into_response(),
+        Err(reason) => {
+            let status = match reason {
+                sound::Error::InvalidHost => StatusCode::FORBIDDEN,
+                sound::Error::InvalidRequest => StatusCode::BAD_REQUEST,
+                sound::Error::SessionChanged => StatusCode::CONFLICT,
+                #[cfg(windows)]
+                sound::Error::Busy => StatusCode::CONFLICT,
+                sound::Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+                #[cfg(windows)]
+                sound::Error::WriteFailed => StatusCode::SERVICE_UNAVAILABLE,
+            };
+            (status, Json(SoundFailure { reason })).into_response()
+        }
+    };
+    ([(header::CACHE_CONTROL, "no-store")], response).into_response()
+}
+
+#[derive(Serialize)]
+struct SoundFailure {
+    reason: sound::Error,
 }
 
 async fn command(

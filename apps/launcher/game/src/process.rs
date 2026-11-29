@@ -4,16 +4,17 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_NO_MORE_FILES, FILETIME, HANDLE, INVALID_HANDLE_VALUE},
     System::{
         Diagnostics::{
-            Debug::ReadProcessMemory,
+            Debug::{FlushInstructionCache, ReadProcessMemory, WriteProcessMemory},
             ToolHelp::{
                 CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, PROCESSENTRY32W,
                 Process32FirstW, Process32NextW, TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32,
                 TH32CS_SNAPPROCESS,
             },
         },
+        Memory::{PAGE_EXECUTE_READWRITE, VirtualProtectEx},
         Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
-            QueryFullProcessImageNameW,
+            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_OPERATION,
+            PROCESS_VM_READ, PROCESS_VM_WRITE, QueryFullProcessImageNameW,
         },
     },
 };
@@ -22,6 +23,7 @@ use super::{
     build_info,
     build_info::BuildSupport,
     input::{self, Click, InputError, InputFailure},
+    sound::{Sound, SoundStatus},
     steam,
 };
 
@@ -64,6 +66,42 @@ impl GameInspection {
             .as_ref()
             .map(|game| observe_match(game, capture_units))
             .transpose()
+    }
+
+    pub fn sound(&self) -> io::Result<Option<SoundStatus>> {
+        let Some(game) = &self.readable_game else {
+            return Ok(None);
+        };
+        let (process, base) = open_game(game, PROCESS_VM_READ)?;
+        let read = |address, bytes: &mut [u8]| read_memory(&process, address, bytes);
+        Ok(Sound::read(base, &read)?.map(|sound| sound.status))
+    }
+
+    pub fn set_background_sound(&self, enabled: bool) -> io::Result<Option<SoundStatus>> {
+        let Some(game) = &self.readable_game else {
+            return Ok(None);
+        };
+        let (process, base) = open_game(
+            game,
+            PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION,
+        )?;
+        let read = |address, bytes: &mut [u8]| read_memory(&process, address, bytes);
+        let Some(mut sound) = Sound::read(base, &read)? else {
+            return Ok(None);
+        };
+        if sound.status.background_enabled != enabled {
+            let (address, opcode) = Sound::patch(enabled, base);
+            write_opcode(&process, address, opcode)?;
+            let Some(updated) = Sound::read(base, &read)? else {
+                return Ok(None);
+            };
+            sound = updated;
+        }
+        if let Some((address, gain)) = sound.settled_gain_change() {
+            write_memory(&process, address, &gain)?;
+            return Ok(Sound::read(base, &read)?.map(|sound| sound.status));
+        }
+        Ok(Some(sound.status))
     }
 
     pub fn send_clicks(
@@ -121,7 +159,16 @@ pub fn find_game() -> io::Result<Option<DetectedGame>> {
 }
 
 fn observe_match(game: &DetectedGame, capture_units: bool) -> io::Result<steam::Observation> {
-    let process = open_process(game.id, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)?;
+    let (process, image_base) = open_game(game, PROCESS_VM_READ)?;
+    steam::observe(
+        image_base,
+        |address, bytes| read_memory(&process, address, bytes),
+        capture_units,
+    )
+}
+
+fn open_game(game: &DetectedGame, access: u32) -> io::Result<(OwnedHandle, usize)> {
+    let process = open_process(game.id, PROCESS_QUERY_LIMITED_INFORMATION | access)?;
     if game.created_at.is_none()
         || creation_time(&process) != game.created_at
         || image_path(&process) != game.image
@@ -142,12 +189,7 @@ fn observe_match(game: &DetectedGame, capture_units: bool) -> io::Result<steam::
         return Err(io::Error::other("cannot locate the RA3 executable image"));
     }
 
-    let image_base = image.modBaseAddr as usize;
-    steam::observe(
-        image_base,
-        |address, bytes| read_memory(&process, address, bytes),
-        capture_units,
-    )
+    Ok((process, image.modBaseAddr as usize))
 }
 
 fn read_memory(process: &OwnedHandle, address: usize, bytes: &mut [u8]) -> io::Result<()> {
@@ -171,6 +213,57 @@ fn read_memory(process: &OwnedHandle, address: usize, bytes: &mut [u8]) -> io::R
         ));
     }
     Ok(())
+}
+
+fn write_memory(process: &OwnedHandle, address: usize, bytes: &[u8]) -> io::Result<()> {
+    let mut count = 0;
+    let written = unsafe {
+        WriteProcessMemory(
+            process.0,
+            address as *mut _,
+            bytes.as_ptr().cast(),
+            bytes.len(),
+            &mut count,
+        )
+    };
+    if written == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if count != bytes.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::WriteZero,
+            "partial game write",
+        ));
+    }
+    Ok(())
+}
+
+fn write_opcode(process: &OwnedHandle, address: usize, opcode: u8) -> io::Result<()> {
+    let mut previous = 0;
+    if unsafe {
+        VirtualProtectEx(
+            process.0,
+            address as *const _,
+            1,
+            PAGE_EXECUTE_READWRITE,
+            &mut previous,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let result = write_memory(process, address, &[opcode]).and_then(|()| {
+        if unsafe { FlushInstructionCache(process.0, address as *const _, 1) } == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    });
+    let mut unused = 0;
+    if unsafe { VirtualProtectEx(process.0, address as *const _, 1, previous, &mut unused) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    result
 }
 
 fn snapshot(flags: u32, id: u32) -> io::Result<OwnedHandle> {

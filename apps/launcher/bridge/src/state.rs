@@ -11,7 +11,7 @@ use crate::{
     demo_production::DemoProduction,
     demo_units::DemoUnits,
     orders::{Error, Receipt},
-    production, unit_command,
+    production, sound, unit_command,
 };
 
 const STALE_AFTER: Duration = Duration::from_secs(7);
@@ -111,7 +111,14 @@ pub struct EnemyTelemetry {
 pub struct Player {
     pub id: u32,
     pub credits: Option<i32>,
+    pub power: Option<Power>,
     pub protocol_points: Option<u32>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Power {
+    pub generated: u32,
+    pub consumed: u32,
 }
 
 #[derive(Clone, Serialize)]
@@ -212,6 +219,7 @@ struct State {
     build_support: BuildSupport,
     game_phase: GamePhase,
     current_match: Option<Match>,
+    sound: sound::Status,
 }
 
 pub struct GameState(RwLock<State>);
@@ -224,7 +232,44 @@ impl GameState {
             build_support: BuildSupport::Unknown,
             game_phase: GamePhase::WaitingForGame,
             current_match: None,
+            sound: match source {
+                Source::Demo => sound::Status::demo(Uuid::new_v4(), false),
+                Source::Native => sound::Status::Unavailable {
+                    reason: if cfg!(windows) {
+                        sound::Unavailable::WaitingForGame
+                    } else {
+                        sound::Unavailable::UnsupportedSource
+                    },
+                },
+            },
         }))
+    }
+
+    pub fn sound(&self) -> sound::Status {
+        self.0.read().expect("game state").sound
+    }
+
+    #[cfg(windows)]
+    pub fn set_sound(&self, status: sound::Status) {
+        self.0.write().expect("game state").sound = status;
+    }
+
+    pub fn set_demo_sound(
+        &self,
+        settings: sound::Settings,
+    ) -> Option<Result<sound::Status, sound::Error>> {
+        let mut state = self.0.write().expect("game state");
+        if state.source != Source::Demo {
+            return None;
+        }
+        let sound::Status::Ready { session_id, .. } = state.sound else {
+            return Some(Err(sound::Error::Unavailable));
+        };
+        if session_id != settings.session_id {
+            return Some(Err(sound::Error::SessionChanged));
+        }
+        state.sound = sound::Status::demo(session_id, settings.background_enabled);
+        Some(Ok(state.sound))
     }
 
     pub fn set_build(&self, build: Option<String>, support: BuildSupport) {
@@ -437,6 +482,7 @@ mod tests {
                 player: Player {
                     id: 0,
                     credits: None,
+                    power: None,
                     protocol_points: None,
                 },
                 unit_count: 0,

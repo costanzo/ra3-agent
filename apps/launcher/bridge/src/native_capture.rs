@@ -2,20 +2,22 @@ use std::{io, sync::Arc};
 
 use ra3_agent_game::{
     BuildSupport as GameBuildSupport, DetectedGame, GameInspection, LocalMatch, MatchUnits,
-    Observation, UnitSnapshot, find_game,
+    Observation, SoundOutput, UnitSnapshot, find_game,
 };
 use tokio::{
     sync::mpsc,
     task::spawn_blocking,
     time::{MissedTickBehavior, interval},
 };
+use uuid::Uuid;
 
 use crate::{
     capture::CAPTURE_INTERVAL,
-    control::{Failure, Reason, Request},
+    control::{ClickRequest, Failure, Reason, Request},
+    sound::{self, Unavailable},
     state::{
         BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player,
-        PlayerTelemetry, Position, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
+        PlayerTelemetry, Position, Power, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
     },
 };
 
@@ -32,7 +34,12 @@ pub async fn run(state: Arc<GameState>, mut requests: mpsc::Receiver<Request>) {
         let state = Arc::clone(&state);
         capture = spawn_blocking(move || {
             match request {
-                Some(request) => capture.control(&state, request),
+                Some(Request::Clicks(request)) => capture.control(&state, request),
+                Some(Request::Sound { settings, reply }) => {
+                    if !reply.is_closed() {
+                        let _ = reply.send(capture.set_sound(&state, settings));
+                    }
+                }
                 None => capture.poll(&state),
             }
             capture
@@ -50,10 +57,12 @@ struct NativeCapture {
     match_sequence: u64,
     reported_observation_error: bool,
     reported_unit_error: bool,
+    sound_session: Uuid,
+    pending_sound: Option<bool>,
 }
 
 impl NativeCapture {
-    fn control(&self, state: &GameState, request: Request) {
+    fn control(&self, state: &GameState, request: ClickRequest) {
         if request.reply.is_closed() {
             return;
         }
@@ -66,11 +75,81 @@ impl NativeCapture {
         let _ = request.reply.send(result);
     }
 
+    fn set_sound(
+        &mut self,
+        state: &GameState,
+        settings: sound::Settings,
+    ) -> Result<sound::Status, sound::Error> {
+        if self.sound_session != settings.session_id {
+            return Err(sound::Error::SessionChanged);
+        }
+        let game = self.inspection.as_ref().ok_or(sound::Error::Unavailable)?;
+        self.pending_sound = Some(settings.background_enabled);
+        let reading = game
+            .set_background_sound(settings.background_enabled)
+            .map_err(|error| {
+                eprintln!("cannot change native RA3 sound: {error}");
+                sound::Error::WriteFailed
+            })?
+            .ok_or(sound::Error::Unavailable)?;
+        let status = sound::Status::native(self.sound_session, reading);
+        state.set_sound(status);
+        Ok(status)
+    }
+
+    fn refresh_sound(&mut self, state: &GameState) {
+        let status = match &self.inspection {
+            None => sound::Status::Unavailable {
+                reason: Unavailable::WaitingForGame,
+            },
+            Some(game) if game.support == GameBuildSupport::Unsupported => {
+                sound::Status::Unavailable {
+                    reason: Unavailable::UnsupportedBuild,
+                }
+            }
+            Some(game) => match game.sound() {
+                Ok(Some(mut reading)) => {
+                    if let Some(enabled) = self.pending_sound {
+                        if reading.settled() || reading.background_enabled != enabled {
+                            self.pending_sound = None;
+                        } else if matches!(
+                            reading.output,
+                            SoundOutput::Muted | SoundOutput::Unmuted
+                        ) {
+                            self.pending_sound = None;
+                            match game.set_background_sound(enabled) {
+                                Ok(Some(updated)) => reading = updated,
+                                Ok(None) => {
+                                    state.set_sound(sound::Status::Unavailable {
+                                        reason: Unavailable::AudioNotReady,
+                                    });
+                                    return;
+                                }
+                                Err(error) => {
+                                    eprintln!("cannot finish native RA3 sound change: {error}")
+                                }
+                            }
+                        }
+                    }
+                    sound::Status::native(self.sound_session, reading)
+                }
+                Ok(None) => sound::Status::Unavailable {
+                    reason: Unavailable::AudioNotReady,
+                },
+                Err(_) => sound::Status::Unavailable {
+                    reason: Unavailable::ReadFailed,
+                },
+            },
+        };
+        state.set_sound(status);
+    }
+
     fn poll(&mut self, state: &GameState) {
         match self.observe(state) {
             Ok(Some(Observation::InMatch {
                 player: current,
                 credits,
+                power,
                 protocol_points,
                 units,
             })) => {
@@ -87,6 +166,7 @@ impl NativeCapture {
                         Player {
                             id: player_id,
                             credits,
+                            power: power.map(Power::from),
                             protocol_points,
                         },
                         sample,
@@ -144,6 +224,7 @@ impl NativeCapture {
                                 Player {
                                     id: ally.id,
                                     credits: ally.credits,
+                                    power: ally.power.map(Power::from),
                                     protocol_points: ally.protocol_points,
                                 },
                                 ally.units,
@@ -178,14 +259,23 @@ impl NativeCapture {
     }
 
     fn observe(&mut self, state: &GameState) -> io::Result<Option<Observation>> {
-        let game = find_game()?;
+        let game = find_game().inspect_err(|_| {
+            state.set_sound(sound::Status::Unavailable {
+                reason: Unavailable::ReadFailed,
+            });
+        })?;
         if self.observed_process != game {
             self.reset_match();
             self.observed_process = None;
             self.inspection = None;
+            self.sound_session = Uuid::new_v4();
+            self.pending_sound = None;
             match game.as_ref() {
                 Some(game) => {
                     state.set_build(None, BuildSupport::Unknown);
+                    state.set_sound(sound::Status::Unavailable {
+                        reason: Unavailable::AudioNotReady,
+                    });
                     let checked_game = game.inspect()?;
                     let support = match checked_game.support {
                         GameBuildSupport::Unknown => BuildSupport::Unknown,
@@ -200,6 +290,7 @@ impl NativeCapture {
             self.observed_process = game;
         }
 
+        self.refresh_sound(state);
         match self.inspection.as_ref() {
             Some(game) => game.observe_match(true),
             None => Ok(None),
@@ -209,6 +300,15 @@ impl NativeCapture {
     fn reset_match(&mut self) {
         self.current_match = None;
         self.reported_unit_error = false;
+    }
+}
+
+impl From<ra3_agent_game::Power> for Power {
+    fn from(power: ra3_agent_game::Power) -> Self {
+        Self {
+            generated: power.generated,
+            consumed: power.consumed,
+        }
     }
 }
 

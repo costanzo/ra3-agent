@@ -1,4 +1,4 @@
-//! Read the Steam TUC 1.12 player roster and the local player's relationship map.
+//! Read Steam TUC 1.12 player resources, the roster and relationship maps.
 
 use std::io;
 
@@ -10,10 +10,47 @@ pub(super) const PLAYER_TEAM: usize = 0x10;
 const ROSTER: usize = 0x30;
 const PLAYER_VTABLE_RVA: usize = 0x862c40;
 const RELATION_MAP: usize = 0xfc;
+// The Steam HUD checks this flag when choosing the player it is observing.
+const PLAYER_OBSERVER: usize = 0x106;
 const MAP_BUCKETS: usize = 0x08;
 const MAX_BUCKETS: usize = 128;
 const ENEMY: u32 = 0;
 const ALLIED: u32 = 2;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Power {
+    pub generated: u32,
+    pub consumed: u32,
+}
+
+pub(super) fn read_power(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    player: usize,
+) -> Option<Power> {
+    // The Steam HUD at RVA 0x664d9b reads the player's power record.
+    // It uses zero supply while the power shutdown list is nonempty.
+    let power = read_value(read, player, 0x74).ok()?;
+    if !valid_pointer(power) {
+        return None;
+    }
+    let shutdown_list = power.checked_add(0x20)?;
+    let mut record = [0; 0x24];
+    read(power as usize, &mut record).ok()?;
+    let head = word(&record, 0x20);
+    if !valid_pointer(head) {
+        return None;
+    }
+    let generated = if head == shutdown_list {
+        word(&record, 0x04)
+    } else {
+        0
+    };
+    let consumed = word(&record, 0x08);
+    (i32::try_from(generated).is_ok() && i32::try_from(consumed).is_ok()).then_some(Power {
+        generated,
+        consumed,
+    })
+}
 
 pub(super) fn read_protocol_points(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
@@ -110,13 +147,19 @@ fn resolve_players(
         if id as usize >= MAX_PLAYERS || remaining & (1 << id) == 0 {
             continue;
         }
-        if read_value(read, address, 0)? != player_vtable
-            || !valid_pointer(read_value(read, address, PLAYER_TEAM)?)
-        {
+        if read_value(read, address, 0)? != player_vtable {
+            return Err(invalid_roster());
+        }
+        remaining &= !(1 << id);
+        let mut observer = [0];
+        read(checked_address(address, PLAYER_OBSERVER)?, &mut observer)?;
+        if observer[0] != 0 {
+            continue;
+        }
+        if !valid_pointer(read_value(read, address, PLAYER_TEAM)?) {
             return Err(invalid_roster());
         }
         players.push(PlayerEntry { id, address });
-        remaining &= !(1 << id);
     }
     if remaining != 0 {
         return Err(invalid_roster());
@@ -202,12 +245,61 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolves_allies_and_enemies_without_including_neutral_players() {
+    fn reads_effective_power_and_distinguishes_zero_from_unavailable() {
+        const PLAYER: usize = 0x300000;
+        const POWER: u32 = 0x400000;
+        let sample = |generated: u32, consumed: u32, head: u32| {
+            let mut record = [0; 0x24];
+            for (offset, value) in [(4, generated), (8, consumed), (0x20, head)] {
+                record[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            read_power(
+                &mut |address, bytes| {
+                    match address {
+                        address if address == PLAYER + 0x74 => {
+                            bytes.copy_from_slice(&POWER.to_le_bytes());
+                        }
+                        address if address == POWER as usize => bytes.copy_from_slice(&record),
+                        _ => return Err(io::ErrorKind::NotFound.into()),
+                    }
+                    Ok(())
+                },
+                PLAYER,
+            )
+        };
+        assert_eq!(
+            sample(100, 80, POWER + 0x20),
+            Some(Power {
+                generated: 100,
+                consumed: 80
+            })
+        );
+        assert_eq!(
+            sample(100, 80, 0x500000),
+            Some(Power {
+                generated: 0,
+                consumed: 80
+            })
+        );
+        assert_eq!(
+            sample(0, 0, POWER + 0x20),
+            Some(Power {
+                generated: 0,
+                consumed: 0
+            })
+        );
+        assert_eq!(sample(100, 80, 0), None);
+        assert_eq!(sample(100, u32::MAX, POWER + 0x20), None);
+    }
+
+    #[test]
+    fn resolves_allies_and_enemies_without_neutral_players_or_observers() {
         const IMAGE: usize = 0x400000;
         const CONTEXT: usize = 0x500000;
         const LOCAL: usize = 0x600000;
         const ALLY: usize = 0x610000;
         const ENEMY: usize = 0x620000;
+        const OBSERVER: usize = 0x630000;
         const MAP: usize = 0x700000;
         const BUCKETS: usize = 0x710000;
         const NODES: usize = 0x720000;
@@ -218,16 +310,17 @@ mod tests {
                 .flat_map(|&value| (value as u32).to_le_bytes());
             memory.extend((address..).zip(bytes));
         };
-        for (id, address) in [(2, LOCAL), (3, ALLY), (4, ENEMY)] {
+        for (id, address) in [(2, LOCAL), (3, ALLY), (4, ENEMY), (6, OBSERVER)] {
             write(address, &[IMAGE + PLAYER_VTABLE_RVA]);
             write(address + PLAYER_INDEX, &[id]);
             write(address + PLAYER_TEAM, &[0x800000 + id * 4]);
+            write(address + PLAYER_OBSERVER, &[usize::from(id == 6)]);
         }
         let mut roster = [0; MAX_PLAYERS];
-        roster[..4].copy_from_slice(&[ENEMY, LOCAL, ALLY, 0x630000]);
+        roster[..4].copy_from_slice(&[ENEMY, LOCAL, ALLY, OBSERVER]);
         write(CONTEXT + ROSTER, &roster);
         write(LOCAL + RELATION_MAP, &[MAP]);
-        write(MAP + MAP_BUCKETS, &[BUCKETS, 2, 5]);
+        write(MAP + MAP_BUCKETS, &[BUCKETS, 2, 6]);
         write(BUCKETS, &[NODES, NODES + 24, 0]);
         write(
             NODES,
@@ -245,6 +338,9 @@ mod tests {
                 1,
                 NODES + 48,
                 1,
+                0,
+                NODES + 60,
+                6,
                 0,
                 0,
             ],

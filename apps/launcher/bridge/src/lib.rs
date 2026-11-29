@@ -8,6 +8,7 @@ mod http;
 mod native_capture;
 mod orders;
 mod production;
+mod sound;
 mod state;
 mod unit_command;
 

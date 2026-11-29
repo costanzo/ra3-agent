@@ -1,5 +1,5 @@
 import { net } from 'electron';
-import type { Feed, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
+import type { Feed, NativeMoveFailure, NativeMoveResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, ScreenMoveRequest, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
 const POLL_INTERVAL_MS = 500;
@@ -10,6 +10,7 @@ export class BridgeClient {
   private timer?: NodeJS.Timeout;
   private controller?: AbortController;
   private stopped = false;
+  private soundRevision = 0;
 
   constructor(private readonly onChange: (feed: Feed) => void) {}
 
@@ -33,6 +34,59 @@ export class BridgeClient {
 
   async orderUnit(order: UnitOrder): Promise<UnitOrderResult> {
     return this.sendOrder<UnitOrderReason>('/v1/unit-command', order);
+  }
+
+  async setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null> {
+    try {
+      const response = await net.fetch(`${BRIDGE_URL}/sound`, {
+        method: 'PUT',
+        redirect: 'error',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (response.headers.get('content-type')?.startsWith('application/json')) {
+        if (response.ok) {
+          const sound = await response.json() as SoundStatus;
+          if (sound.state === 'ready' && sound.sessionId === settings.sessionId) {
+            const current = this.current;
+            if (!this.stopped && current.connection === 'connected' && current.sound?.state === 'ready'
+              && current.sound.sessionId === sound.sessionId) {
+              this.soundRevision++;
+              this.current = { ...current, sound };
+              this.onChange(this.current);
+            }
+            return null;
+          }
+        } else {
+          const failure = await response.json() as { reason?: SoundFailure };
+          if (failure.reason) return failure.reason;
+        }
+      }
+    } catch {
+      // A later poll can confirm the setting if the bridge did not reply.
+    }
+    return 'request_failed';
+  }
+
+  async moveOnScreen(order: ScreenMoveRequest): Promise<NativeMoveResult> {
+    try {
+      const response = await net.fetch(`${BRIDGE_URL}/v1/command`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(order),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (response.status === 204) return { ok: true };
+      if (response.headers.get('content-type')?.startsWith('application/json')) {
+        const failure = await response.json() as { reason?: NativeMoveFailure; clicksSent?: number };
+        if (failure.reason) return { ok: false, reason: failure.reason, clicksSent: failure.clicksSent };
+      }
+    } catch {
+      // The game may have received some input before the request was interrupted.
+    }
+    return { ok: false, reason: 'request_failed' };
   }
 
   private async sendOrder<Reason extends string>(
@@ -64,10 +118,16 @@ export class BridgeClient {
 
   private async poll(): Promise<void> {
     const controller = new AbortController();
+    const soundRevision = this.soundRevision;
     this.controller = controller;
     try {
       const feed = await readFeed(controller.signal);
       if (!this.stopped) {
+        if (soundRevision !== this.soundRevision && feed.connection === 'connected' && feed.sound?.state === 'ready'
+          && this.current.connection === 'connected' && this.current.sound?.state === 'ready'
+          && this.current.sound.sessionId === feed.sound.sessionId) {
+          feed.sound = this.current.sound;
+        }
         this.current = feed;
         this.onChange(feed);
       }
@@ -81,6 +141,7 @@ export class BridgeClient {
 }
 
 async function readFeed(signal: AbortSignal): Promise<Feed> {
+  const sound = readSound(signal);
   let status: Status;
   try {
     const response = await request('/v1/status', signal);
@@ -109,10 +170,20 @@ async function readFeed(signal: AbortSignal): Promise<Feed> {
     }
     if (!snapshot && !snapshotReason) snapshotReason = 'temporarily_unavailable';
   }
-  return { connection: 'connected', status, snapshot, snapshotReason };
+  return { connection: 'connected', status, snapshot, snapshotReason, sound: await sound };
 }
 
-async function request(path: '/v1/status' | '/v1/snapshot', signal: AbortSignal): Promise<Response> {
+async function readSound(signal: AbortSignal): Promise<SoundStatus | null> {
+  try {
+    const response = await request('/sound', signal);
+    const status = response.ok ? await response.json() as SoundStatus : null;
+    return status?.state === 'ready' || status?.state === 'unavailable' ? status : null;
+  } catch {
+    return null;
+  }
+}
+
+async function request(path: '/v1/status' | '/v1/snapshot' | '/sound', signal: AbortSignal): Promise<Response> {
   const response = await net.fetch(`${BRIDGE_URL}${path}`, {
     redirect: 'error',
     headers: { Accept: 'application/json' },

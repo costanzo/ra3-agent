@@ -6,6 +6,8 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ProductionPanel } from '@/components/production-panel';
 import { UnitControlPanel } from '@/components/unit-control-panel';
+import { NativeMovePanel } from '@/components/native-move-panel';
+import { BackgroundSound } from '@/components/background-sound';
 
 const phases: Record<Status['gamePhase'], string> = {
   waiting_for_game: '等待游戏',
@@ -74,13 +76,17 @@ function MatchOverview() {
   const feed = useRa3Feed();
   const status = feed.connection === 'connected' ? feed.status : null;
   const snapshot = feed.connection === 'connected' ? feed.snapshot : null;
+  const sound = feed.connection === 'connected' ? feed.sound : null;
 
   return (
     <>
       <header className="topbar">
         <div className="brand">RA3 <span>Agent</span></div>
-        <div className="connection" id="connection" data-state={feed.connection} role="status">
-          {connections[feed.connection]}
+        <div className="topbar-controls">
+          <BackgroundSound key={sound?.state === 'ready' ? sound.sessionId : feed.connection} sound={sound} connection={feed.connection} />
+          <div className="connection" id="connection" data-state={feed.connection} role="status">
+            {connections[feed.connection]}
+          </div>
         </div>
       </header>
       <main>
@@ -107,6 +113,7 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
   const selectedId = enemy?.playerId ?? ally?.player.id ?? null;
   const currentCredits = ally ? ally.player.credits : snapshot?.player.credits ?? status?.localPlayerCredits;
   const unitData = ally ?? snapshot;
+  const power = unitData?.player.power;
   const protocolPoints = unitData?.player.protocolPoints;
   const unitCount = enemy?.unitCount ?? unitData?.unitCount;
   const playerTabs = [
@@ -156,6 +163,12 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
                   <dd id="credits" className="number">{currentCredits == null ? '—' : counts.format(currentCredits)}</dd>
                 </div>
                 <div>
+                  <dt>电力（耗电 / 供电）</dt>
+                  <dd id="power" className="power number" data-low-power={power != null && power.consumed > power.generated}>
+                    {power ? `${counts.format(power.consumed)} / ${counts.format(power.generated)}` : '—'}
+                  </dd>
+                </div>
+                <div>
                   <dt>协议点</dt>
                   <dd id="protocol-points" className="number">{protocolPoints == null ? '—' : counts.format(protocolPoints)}</dd>
                 </div>
@@ -178,6 +191,7 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
             snapshot={snapshot}
             unitData={unitData}
             localPlayer={selectedId === null}
+            source={status?.source}
             label={selectedId === null ? '我的单位' : `玩家 ${selectedId} 的单位`}
             waiting={waiting}
           />
@@ -208,10 +222,11 @@ function navigateTabs(event: KeyboardEvent<HTMLDivElement>): void {
   tabs[next]?.click();
 }
 
-function UnitsPanel({ snapshot, unitData, localPlayer, label, waiting }: {
+function UnitsPanel({ snapshot, unitData, localPlayer, source, label, waiting }: {
   snapshot: Snapshot | null;
   unitData: PlayerData | null;
   localPlayer: boolean;
+  source?: Status['source'];
   label: string;
   waiting: string;
 }) {
@@ -243,7 +258,10 @@ function UnitsPanel({ snapshot, unitData, localPlayer, label, waiting }: {
         {unitData ? (
           <div id="detail-panel" role="tabpanel" aria-labelledby={`detail-tab-${view}`} tabIndex={0}>
             {view === 'units' ? (
-              <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label} localSnapshot={localPlayer ? snapshot : null} />
+              <>
+                {source === 'native' && localPlayer && snapshot && unitData.unitCount > 0 && <NativeMovePanel snapshot={snapshot} />}
+                <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label} localSnapshot={localPlayer && source === 'demo' ? snapshot : null} />
+              </>
             ) : view === 'buildings' ? (
               <BuildingTable key={unitData.player.id} buildings={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" showProduction localSnapshot={localPlayer ? snapshot : null} />
             ) : (
@@ -364,7 +382,7 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                                 <button id={triggerId} type="button" className="unit-action-button" disabled={!control}
                                   aria-label={`操作${name}，坐标 ${formatPosition(unit.position)}`}
                                   aria-expanded={isExpanded} aria-controls={isExpanded ? panelId : undefined}
-                                  title={control ? undefined : '实盘单位操作暂不可用'}
+                                  title={control ? undefined : '该单位没有可用的演示操作'}
                                   onClick={() => setExpanded(isExpanded ? null : control?.instanceId ?? null)}>
                                   {isExpanded ? '收起' : '操作'}
                                 </button>

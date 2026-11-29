@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { feedChannels, type ProductionOrder, type ProductionResult, type UnitOrder, type UnitOrderResult } from '../feed';
+import { feedChannels, type NativeMoveResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
 import { BridgeClient } from './bridge-client';
+import { NativeMovePicker } from './native-move';
 
 const iconPath = join(__dirname, '../icon.png');
 
@@ -9,6 +10,7 @@ let window: BrowserWindow | null = null;
 const client = new BridgeClient((feed) => {
   if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
 });
+const nativeMove = new NativeMovePicker(client);
 
 function createWindow(): void {
   const current = new BrowserWindow({
@@ -29,7 +31,10 @@ function createWindow(): void {
   current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   current.webContents.on('will-navigate', (event) => event.preventDefault());
   current.on('closed', () => {
-    if (window === current) window = null;
+    if (window === current) {
+      nativeMove.cancel();
+      window = null;
+    }
   });
   window = current;
   void current.loadFile(join(__dirname, '../renderer/index.html'));
@@ -38,6 +43,13 @@ function createWindow(): void {
 void app.whenReady().then(() => {
   app.dock?.setIcon(iconPath);
   ipcMain.handle(feedChannels.get, () => client.feed);
+  ipcMain.handle(feedChannels.sound, (event, settings?: SoundSettings): Promise<SoundFailure | null> | SoundFailure => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
+      || typeof settings?.sessionId !== 'string' || typeof settings.backgroundEnabled !== 'boolean') {
+      return 'invalid_request';
+    }
+    return client.setBackgroundSound({ sessionId: settings.sessionId, backgroundEnabled: settings.backgroundEnabled });
+  });
   ipcMain.handle(feedChannels.production, (event, order: ProductionOrder): Promise<ProductionResult> | ProductionResult => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
       return { ok: false, reason: 'invalid_request' };
@@ -50,6 +62,17 @@ void app.whenReady().then(() => {
     }
     return client.orderUnit(order);
   });
+  ipcMain.handle(feedChannels.pickMove, (event, matchId: string): Promise<NativeMoveResult> | NativeMoveResult => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame || typeof matchId !== 'string') {
+      return { ok: false, reason: 'invalid_request' };
+    }
+    return nativeMove.pick(matchId);
+  });
+  ipcMain.handle(feedChannels.cancelMove, (event, matchId: string) => {
+    if (event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame && typeof matchId === 'string') {
+      nativeMove.cancel(matchId);
+    }
+  });
   createWindow();
   client.start();
   app.on('activate', () => {
@@ -57,7 +80,10 @@ void app.whenReady().then(() => {
   });
 });
 
-app.on('before-quit', () => client.stop());
+app.on('before-quit', () => {
+  nativeMove.cancel();
+  client.stop();
+});
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });

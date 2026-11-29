@@ -27,12 +27,12 @@ flowchart LR
         Main["Electron 主进程"]
         Preload["preload"]
         Renderer["渲染进程"]
-        Main -->|只读 IPC| Preload
+        Main -->|IPC| Preload
         Preload -->|window.ra3| Renderer
     end
 
     Game -->|Windows 只读对局与单位采集| Reader
-    Reader -->|Windows 前台鼠标输入| Game
+    Reader -->|前台鼠标输入与后台声音控制| Game
     Demo --> Capture
     HTTP -->|127.0.0.1:38133 · HTTP JSON| Main
 ```
@@ -45,8 +45,8 @@ flowchart LR
 | --- | --- | --- |
 | `apps/launcher/cli/` | 解析启动模式，定位同目录的动态库，调用 Bridge 入口并处理退出信号。 | [CLI 入口](apps/launcher/cli/src/main.rs) |
 | `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native_capture.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/http.rs) |
-| `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建，并从只读内存解析对局、本地玩家和单位。 | [进程访问](apps/launcher/game/src/process.rs) · [对局识别](apps/launcher/game/src/steam.rs) · [单位读取](apps/launcher/game/src/units.rs) |
-| `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露只读 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](apps/desktop/src/main/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
+| `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建、采集对局数据，并读取和控制当前游戏进程的后台声音。 | [进程访问](apps/launcher/game/src/process.rs) · [对局识别](apps/launcher/game/src/steam.rs) · [后台声音](apps/launcher/game/src/sound.rs) |
+| `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](apps/desktop/src/main/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
 | `contracts/` | 以 OpenAPI 3.1 定义 HTTP 路由、字段、响应码和示例。 | [OpenAPI 契约](contracts/openapi.yaml) |
 
 ### Rust workspace 与加载边界
@@ -74,16 +74,17 @@ Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次
 
 ## HTTP 与 Electron
 
-Bridge 在本地回环地址提供状态、快照与两条操作接口，响应带 `Cache-Control: no-store`。Windows 原生采集任务串行处理操作请求，通过 Game 库将客户区坐标转换为前台窗口点击。操作期间重新核对游戏与对局身份，生产及升级由原版界面处理。[HTTP 路由](apps/launcher/bridge/src/http.rs) · [Windows 输入](apps/launcher/game/src/input.rs)
+Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Cache-Control: no-store`。Windows 原生采集任务串行处理操作请求，通过 Game 库将客户区坐标转换为前台窗口点击。操作期间重新核对游戏与对局身份，生产及升级由原版界面处理。[HTTP 路由](apps/launcher/bridge/src/http.rs) · [Windows 输入](apps/launcher/game/src/input.rs)
 
 | 接口 | 响应 |
 | --- | --- |
 | `GET /v1/status` | 返回 `200`，包含数据来源、构建及兼容状态、对局阶段、快照状态、当前对局 ID、已识别的本地玩家 ID，以及可用的本地玩家金额。 |
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
+| `GET /sound`、`PUT /sound` | 读取失焦音频状态，或使用当前 `sessionId` 更新后台声音设置。 |
 | `POST /v1/command` | 选择单位并提交移动、攻击或技能操作。点击送达 Windows 后返回 `204`。 |
 | `POST /v1/build` | 选择生产者并点击原版生产、建造、放置或升级按钮。点击送达 Windows 后返回 `204`。 |
 
-Electron 主进程先读取 `/v1/status`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束一秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配两次响应，避免对局切换时展示另一场的快照。状态请求失败时标记启动器断连，单独的快照请求失败则保留已连接状态。[HTTP 客户端](apps/desktop/src/main/bridge-client.ts)
+Electron 主进程并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 500 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](apps/desktop/src/main/bridge-client.ts)
 
 preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.onFeedChanged()` 订阅后续更新。React 用 `useState` 保存一份最新战况，用 `useEffect` 建立和释放 IPC 订阅。渲染进程启用沙箱和上下文隔离，并区分启动器断连、已连接但暂无快照，以及有数据但快照已过期等状态。[主进程](apps/desktop/src/main/index.ts) · [preload](apps/desktop/src/preload.ts) · [界面状态](apps/desktop/src/renderer/index.tsx)
 

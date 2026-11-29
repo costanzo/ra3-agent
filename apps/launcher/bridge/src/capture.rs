@@ -4,7 +4,7 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use crate::state::{
     BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player, PlayerTelemetry,
-    Position, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
+    Position, Power, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
 };
 use crate::{demo_production::BARRACKS_IDS, demo_units};
 
@@ -187,6 +187,10 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
             player: Player {
                 id: DEMO_PLAYER_ID,
                 credits: Some(8_300 + (cycle_ms * 75 / 1_000) as i32),
+                power: Some(Power {
+                    generated: if cycle_ms < 12_000 { 100 } else { 200 },
+                    consumed: if cycle_ms < 8_000 { 80 } else { 120 },
+                }),
                 protocol_points: Some(2 + cycle_ms / 12_000),
             },
             unit_count: units.len() as u32,
@@ -199,6 +203,10 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                 player: Player {
                     id: 3,
                     credits: Some(6_200 + (cycle_ms * 50 / 1_000) as i32),
+                    power: Some(Power {
+                        generated: 150,
+                        consumed: 100,
+                    }),
                     protocol_points: Some(1),
                 },
                 unit_count: 1,
@@ -236,6 +244,10 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                 player: Player {
                     id: 4,
                     credits: Some(4_900),
+                    power: Some(Power {
+                        generated: 0,
+                        consumed: 0,
+                    }),
                     protocol_points: Some(0),
                 },
                 unit_count: 1,

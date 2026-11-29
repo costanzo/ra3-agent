@@ -2,6 +2,8 @@ use ra3_agent_game::Click;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::sound;
+
 #[cfg(windows)]
 use std::sync::Arc;
 #[cfg(windows)]
@@ -25,8 +27,54 @@ impl ClientPoint {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+pub enum Command {
+    Client(ClientCommand),
+    Screen(ScreenCommand),
+}
+
+impl Command {
+    pub fn clicks(self) -> (Uuid, Vec<Click>) {
+        match self {
+            Self::Client(command) => command.clicks(),
+            Self::Screen(ScreenCommand {
+                match_id,
+                screen_move,
+            }) => (
+                match_id,
+                vec![
+                    Click::ScreenLeft(screen_move.unit.x, screen_move.unit.y),
+                    Click::ScreenRight(screen_move.target.x, screen_move.target.y),
+                ],
+            ),
+        }
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Command {
+pub struct ScreenCommand {
+    match_id: Uuid,
+    screen_move: ScreenMove,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScreenMove {
+    unit: ScreenPoint,
+    target: ScreenPoint,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScreenPoint {
+    x: i32,
+    y: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClientCommand {
     match_id: Uuid,
     unit: ClientPoint,
     action: UnitAction,
@@ -47,8 +95,8 @@ enum UnitAction {
     },
 }
 
-impl Command {
-    pub fn clicks(self) -> (Uuid, Vec<Click>) {
+impl ClientCommand {
+    fn clicks(self) -> (Uuid, Vec<Click>) {
         let mut clicks = vec![self.unit.left()];
         match self.action {
             UnitAction::Move { target } | UnitAction::Attack { target } => {
@@ -118,7 +166,16 @@ struct NativeControls {
 }
 
 #[cfg(windows)]
-pub struct Request {
+pub enum Request {
+    Clicks(ClickRequest),
+    Sound {
+        settings: sound::Settings,
+        reply: oneshot::Sender<Result<sound::Status, sound::Error>>,
+    },
+}
+
+#[cfg(windows)]
+pub struct ClickRequest {
     pub match_id: Uuid,
     pub clicks: Vec<Click>,
     pub reply: oneshot::Sender<Result<(), Failure>>,
@@ -147,12 +204,12 @@ impl Controls {
             let (reply, result) = oneshot::channel();
             native
                 .sender
-                .try_send(Request {
+                .try_send(Request::Clicks(ClickRequest {
                     match_id,
                     clicks,
                     reply,
                     _permit: permit,
-                })
+                }))
                 .map_err(|_| Failure::new(Reason::InputUnavailable))?;
             return result
                 .await
@@ -161,6 +218,26 @@ impl Controls {
         #[cfg(not(windows))]
         let _ = (match_id, clicks);
         Err(Failure::new(Reason::UnsupportedSource))
+    }
+
+    pub async fn set_sound(
+        &self,
+        settings: sound::Settings,
+    ) -> Result<sound::Status, sound::Error> {
+        #[cfg(windows)]
+        if let Some(native) = &self.native {
+            let (reply, response) = oneshot::channel();
+            native
+                .sender
+                .try_send(Request::Sound { settings, reply })
+                .map_err(|error| match error {
+                    mpsc::error::TrySendError::Full(_) => sound::Error::Busy,
+                    mpsc::error::TrySendError::Closed(_) => sound::Error::Unavailable,
+                })?;
+            return response.await.unwrap_or(Err(sound::Error::Unavailable));
+        }
+        let _ = settings;
+        Err(sound::Error::Unavailable)
     }
 }
 
@@ -224,16 +301,36 @@ mod tests {
 
     #[test]
     fn attacks_with_a_right_click_after_selecting_the_unit() {
-        let request = Command {
+        let request = Command::Client(ClientCommand {
             match_id: Uuid::nil(),
             unit: ClientPoint { x: 10, y: 20 },
             action: UnitAction::Attack {
                 target: ClientPoint { x: 30, y: 40 },
             },
-        };
+        });
         assert_eq!(
             request.clicks().1,
             [Click::Left(10, 20), Click::Right(30, 40)]
+        );
+    }
+
+    #[test]
+    fn moves_using_physical_screen_points_on_a_secondary_monitor() {
+        let match_id = Uuid::nil();
+        let payload = br#"{
+            "matchId": "00000000-0000-0000-0000-000000000000",
+            "screenMove": {
+                "unit": { "x": -800, "y": 240 },
+                "target": { "x": -600, "y": 340 }
+            }
+        }"#;
+        let axum::Json(request) = axum::Json::<Command>::from_bytes(payload).unwrap();
+        assert_eq!(
+            request.clicks(),
+            (
+                match_id,
+                vec![Click::ScreenLeft(-800, 240), Click::ScreenRight(-600, 340)]
+            )
         );
     }
 

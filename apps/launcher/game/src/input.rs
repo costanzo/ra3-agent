@@ -1,8 +1,10 @@
-/// A click in physical pixels relative to the game window's client area.
+/// A click in physical pixels in the game client or on the Windows desktop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Click {
     Left(u16, u16),
     Right(u16, u16),
+    ScreenLeft(i32, i32),
+    ScreenRight(i32, i32),
 }
 
 #[cfg(windows)]
@@ -16,7 +18,7 @@ mod windows {
 
     use windows_sys::Win32::{
         Foundation::{HWND, POINT, RECT},
-        Graphics::Gdi::ClientToScreen,
+        Graphics::Gdi::{ClientToScreen, ScreenToClient},
         UI::{
             HiDpi::{
                 DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -130,12 +132,23 @@ mod windows {
     }
 
     fn screen_point(window: HWND, size: (i32, i32), click: Click) -> Result<POINT, InputError> {
-        let (Click::Left(x, y) | Click::Right(x, y)) = click;
-        let mut point = POINT {
-            x: i32::from(x),
-            y: i32::from(y),
+        let mut point = match click {
+            Click::Left(x, y) | Click::Right(x, y) => POINT {
+                x: i32::from(x),
+                y: i32::from(y),
+            },
+            Click::ScreenLeft(x, y) | Click::ScreenRight(x, y) => {
+                let mut point = POINT { x, y };
+                if unsafe { ScreenToClient(window, &mut point) } == 0 {
+                    return Err(InputError::GameNotForeground);
+                }
+                point
+            }
         };
-        if point.x >= size.0 || point.y >= size.1 || client_size(window)? != size {
+        if !(0..size.0).contains(&point.x)
+            || !(0..size.1).contains(&point.y)
+            || client_size(window)? != size
+        {
             return Err(InputError::InvalidPoint);
         }
         if unsafe { ClientToScreen(window, &mut point) } == 0 {
@@ -163,8 +176,10 @@ mod windows {
 
     fn click_mouse(click: Click) -> Result<(), InputError> {
         let (down, up) = match click {
-            Click::Left(..) => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
-            Click::Right(..) => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+            Click::Left(..) | Click::ScreenLeft(..) => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+            Click::Right(..) | Click::ScreenRight(..) => {
+                (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
+            }
         };
         let send = |flags| {
             let event = INPUT {

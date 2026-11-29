@@ -4,7 +4,7 @@ use std::io;
 
 use super::{
     credits,
-    players::{self, MAX_PLAYERS, PLAYER_INDEX, PLAYER_TEAM, PlayerEntry},
+    players::{self, MAX_PLAYERS, PLAYER_INDEX, PLAYER_TEAM, PlayerEntry, Power},
     units::{self, StructuresSnapshot, UnitSnapshot},
 };
 
@@ -31,6 +31,7 @@ pub enum Observation {
     InMatch {
         player: LocalMatch,
         credits: Option<i32>,
+        power: Option<Power>,
         protocol_points: Option<u32>,
         units: Option<io::Result<MatchUnits>>,
     },
@@ -48,6 +49,7 @@ pub struct MatchUnits {
 pub struct AllyUnits {
     pub id: u32,
     pub credits: Option<i32>,
+    pub power: Option<Power>,
     pub protocol_points: Option<u32>,
     pub units: UnitSnapshot,
 }
@@ -88,6 +90,7 @@ pub fn observe(
         return Ok(observation);
     };
     let credits = credits::read_balance(&mut read, image_base, player.player, player.player_id);
+    let power = players::read_power(&mut read, player.player);
     let protocol_points = players::read_protocol_points(&mut read, player.player);
     let units = capture_units.then(|| read_match_units(&mut read, image_base, &player));
     match observe_once(image_base, &mut read)? {
@@ -95,6 +98,7 @@ pub fn observe(
             Ok(Observation::InMatch {
                 player,
                 credits,
+                power,
                 protocol_points,
                 units,
             })
@@ -139,6 +143,7 @@ fn read_match_units(
             .map(|(ally, units)| AllyUnits {
                 id: ally.id,
                 credits: credits::read_balance(read, image_base, ally.address, ally.id),
+                power: players::read_power(read, ally.address),
                 protocol_points: players::read_protocol_points(read, ally.address),
                 units,
             })
@@ -208,6 +213,7 @@ fn observe_once(
             map_path,
         },
         credits: None,
+        power: None,
         protocol_points: None,
         units: None,
     })
@@ -300,7 +306,7 @@ mod tests {
         let observation = observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes));
         assert!(matches!(
             observation,
-            Ok(Observation::InMatch { player, credits: None, protocol_points: None, units: None }) if player.player_id == 0
+            Ok(Observation::InMatch { player, credits: None, power: None, protocol_points: None, units: None }) if player.player_id == 0
         ));
 
         put_word(&mut memory, IMAGE + GAME_LOGIC, 0);

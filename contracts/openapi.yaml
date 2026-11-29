@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: RA3 Agent
   version: 0.1.0
-  description: Local Red Alert 3 telemetry and foreground player input.
+  description: Local Red Alert 3 telemetry, background audio control and foreground player input.
 servers:
   - url: http://127.0.0.1:38133
 paths:
@@ -97,6 +97,42 @@ paths:
                 captureUnavailable:
                   value:
                     reason: capture_unavailable
+  /sound:
+    get:
+      operationId: getSound
+      summary: Read the background sound setting and the game's focus-fader state.
+      responses:
+        '200':
+          description: Current sound status, including when the game or its audio engine is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoundStatus'
+    put:
+      operationId: setSound
+      summary: Enable or disable sound when the game is in the background.
+      description: Uses the session ID returned by GET /sound. The setting lasts for the running game process. Demo mode simulates this control.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SoundSettings'
+      responses:
+        '200':
+          description: Applied setting and current fader state, which may still be transitioning.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoundReady'
+        '400':
+          $ref: '#/components/responses/SoundFailure'
+        '403':
+          $ref: '#/components/responses/SoundFailure'
+        '409':
+          $ref: '#/components/responses/SoundFailure'
+        '503':
+          $ref: '#/components/responses/SoundFailure'
   /v1/command:
     post:
       operationId: commandUnit
@@ -203,6 +239,12 @@ paths:
           $ref: '#/components/responses/UnitOrderFailure'
 components:
   responses:
+    SoundFailure:
+      description: The request could not update the sound setting.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SoundFailure'
     UnitOrderFailure:
       description: The unit command could not be applied.
       content:
@@ -222,6 +264,51 @@ components:
           schema:
             $ref: '#/components/schemas/InputFailure'
   schemas:
+    SoundStatus:
+      oneOf:
+        - $ref: '#/components/schemas/SoundReady'
+        - $ref: '#/components/schemas/SoundUnavailable'
+    SoundReady:
+      type: object
+      required: [state, sessionId, backgroundEnabled, output]
+      properties:
+        state:
+          const: ready
+        sessionId:
+          type: string
+          format: uuid
+        backgroundEnabled:
+          type: boolean
+        output:
+          description: State of the focus gain inside the game mixer.
+          type: string
+          enum: [unmuted, muted, fading_in, fading_out]
+    SoundUnavailable:
+      type: object
+      required: [state, reason]
+      properties:
+        state:
+          const: unavailable
+        reason:
+          type: string
+          enum: [waiting_for_game, unsupported_source, unsupported_build, audio_not_ready, read_failed]
+    SoundSettings:
+      type: object
+      additionalProperties: false
+      required: [sessionId, backgroundEnabled]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        backgroundEnabled:
+          type: boolean
+    SoundFailure:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [invalid_host, invalid_request, session_changed, unavailable, busy, write_failed]
     UnitOrder:
       type: object
       additionalProperties: false
@@ -317,6 +404,33 @@ components:
         x: { type: integer, minimum: 0, maximum: 65535 }
         y: { type: integer, minimum: 0, maximum: 65535 }
     CommandRequest:
+      oneOf:
+        - $ref: '#/components/schemas/ClientCommandRequest'
+        - $ref: '#/components/schemas/ScreenMoveRequest'
+    ScreenMoveRequest:
+      type: object
+      additionalProperties: false
+      required: [matchId, screenMove]
+      properties:
+        matchId: { type: string, format: uuid }
+        screenMove:
+          type: object
+          additionalProperties: false
+          required: [unit, target]
+          properties:
+            unit:
+              $ref: '#/components/schemas/ScreenPoint'
+            target:
+              $ref: '#/components/schemas/ScreenPoint'
+    ScreenPoint:
+      type: object
+      additionalProperties: false
+      required: [x, y]
+      description: Physical Windows desktop pixels. Both points must be inside the foreground game window's client area.
+      properties:
+        x: { type: integer, format: int32 }
+        y: { type: integer, format: int32 }
+    ClientCommandRequest:
       type: object
       additionalProperties: false
       required: [matchId, unit, action]
@@ -525,10 +639,28 @@ components:
         credits:
           type: [integer, 'null']
           description: The player's balance at capture time, or null when unavailable.
+        power:
+          anyOf:
+            - $ref: '#/components/schemas/Power'
+            - type: 'null'
+          description: The player's base power at capture time, or null when unavailable.
         protocolPoints:
           type: [integer, 'null']
           minimum: 0
           description: Available protocol points at capture time, or null when unavailable.
+    Power:
+      type: object
+      additionalProperties: false
+      required: [generated, consumed]
+      properties:
+        generated:
+          type: integer
+          minimum: 0
+          description: Effective power supply, including shutdown effects.
+        consumed:
+          type: integer
+          minimum: 0
+          description: Power demand.
     Unit:
       type: object
       additionalProperties: false

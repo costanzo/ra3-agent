@@ -1,4 +1,4 @@
-//! Game discovery, match observation and player input.
+//! Game discovery, match observation, sound control and player input.
 
 #[cfg(windows)]
 mod build_info;
@@ -13,6 +13,8 @@ mod object_details;
 mod players;
 #[cfg(windows)]
 mod process;
+#[cfg(windows)]
+mod sound;
 #[cfg(any(windows, test))]
 mod steam;
 #[cfg(any(windows, test))]
@@ -30,7 +32,11 @@ pub use input::{InputError, InputFailure};
 #[cfg(windows)]
 pub use object_details::{Health, ProductionItem};
 #[cfg(windows)]
+pub use players::Power;
+#[cfg(windows)]
 pub use process::{DetectedGame, GameInspection, find_game};
+#[cfg(windows)]
+pub use sound::{SoundOutput, SoundStatus};
 #[cfg(windows)]
 pub use steam::{LocalMatch, MatchUnits, Observation};
 #[cfg(windows)]
