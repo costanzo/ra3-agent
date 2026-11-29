@@ -1,0 +1,78 @@
+template	slug	name	english	category	description	ability	effect
+AlliedScoutInfantry	attack-dog	警犬	Attack Dog	infantry	快速侦察，能识破伪装并近身扑倒步兵。	超声吠叫	暂时震慑周围的敌方步兵。
+AlliedAntiInfantryInfantry	peacekeeper	维和步兵	Peacekeeper	infantry	使用近距离威力较强的霰弹枪，适合巷战和清除驻军。	防暴盾牌	举盾加强防护并停止射击，可以冲入敌方驻军建筑。
+AlliedAntiVehicleInfantry	javelin-soldier	标枪导弹兵	Javelin Soldier	infantry	使用肩射导弹对付装甲和空中目标。	激光锁定	瞄准单个目标，完成锁定后提高导弹发射频率。
+AlliedEngineer	allied-engineer	盟军工程师	Allied Engineer	infantry	可以占领建筑、修复己方建筑并在水上移动。	医疗帐篷	部署医疗帐篷，为附近步兵恢复生命值。
+AlliedInfiltrationInfantry	spy	间谍	Spy	infantry	渗透敌方建筑，效果取决于建筑类型，可伪装成步兵。	贿赂	花费资金收买附近符合条件的敌方单位。
+AlliedCommandoTech1	tanya	谭雅	Tanya	infantry	两栖突击兵，对步兵射击，对载具和建筑可近身安装炸药。	时间腰带	把谭雅的位置和生命状态回溯到几秒前。
+AlliedMiner	prospector	盟军采矿车	Prospector	support	往返矿脉和精炼厂，也可以开辟新的建造区域。	部署指挥中心	牺牲采矿车，在当前位置部署前哨指挥中心。
+AlliedAntiInfantryVehicle	riptide-acv	激流 ACV	Riptide ACV	vehicle	两栖步兵运输车，陆上用机枪，水上可用鱼雷。	卸载乘员	让运输车里的步兵离开载具。
+AlliedAntiAirVehicleTech1	multigunner-ifv	多功能步兵战车	Multigunner IFV	vehicle	空车使用导弹，载入一名步兵后会换用与乘员类型对应的武器或维修设备。	载员武器与卸载	乘员为工程师时可以维修载具。卸载乘员后恢复默认武器。
+AlliedAntiVehicleVehicleTech1	guardian-tank	守护者坦克	Guardian Tank	vehicle	盟军主战坦克，可用主炮攻击地面目标，也能支援集火。	目标指示器	切换到标定模式，使受到标定的敌方目标承受更多伤害。
+AlliedAntiStructureVehicle	athena-cannon	雅典娜炮	Athena Cannon	vehicle	远程攻城单位，引导卫星光束攻击地面上的目标。	宙斯之盾	展开防护场，为附近己方单位抵挡攻击。
+AlliedAntiVehicleVehicleTech3	mirage-tank	幻影坦克	Mirage Tank	vehicle	可以伪装的高级坦克，使用光谱武器攻击地面目标。	幻影力场	展开伪装场，掩护附近友军。
+AlliedMCV	allied-mcv	盟军基地车	Allied MCV	support	可在陆地和水上移动，抵达合适位置后展开建造场。	展开建造场	在合法地形上展开，也可从建造场收起为基地车。
+AlliedAntiNavalScout	dolphin	海豚	Dolphin	naval	高速水面侦察单位，用声波攻击航线上的目标。	跳跃	向前跃出水面，用于越过障碍或脱离危险水域。
+AlliedAntiAirShip	hydrofoil	水翼船	Hydrofoil	naval	为舰队提供高速防空，也能压制敌人的武器。	武器干扰	切换为干扰模式，使目标暂时无法使用武器。
+AlliedAntiNavyShipTech1	assault-destroyer	突击驱逐舰	Assault Destroyer	naval	两栖战舰，可驶上陆地，用舰炮支援正面推进。	黑洞装甲	吸引附近敌方火力并提高自身抗打击能力。
+AlliedAntiStructureShip	aircraft-carrier	航空母舰	Aircraft Carrier	naval	放出舰载无人机轰炸远处的地面与水面目标。	断电导弹	向目标区域发射电磁脉冲，使受影响的单位或建筑暂时失效。
+AlliedAntiGroundAircraft	vindicator	维和轰炸机	Vindicator	air	从机场起飞，向地面或水面目标投弹，再返航补给。	快速返航	命令轰炸机加速返回机场。
+AlliedFighterAircraft	apollo-fighter	阿波罗战斗机	Apollo Fighter	air	用于争夺制空权的战斗机，需要回机场补充弹药。	快速返航	命令战斗机加速返回机场。
+AlliedSupportAircraft	cryocopter	冷冻直升机	Cryocopter	air	用冷冻光束逐步冻结目标，为其他部队创造攻击机会。	收缩光束	暂时缩小目标，改变其移动和作战能力。
+AlliedBomberAircraft	century-bomber	世纪轰炸机	Century Bomber	air	进行大范围轰炸，也可搭载步兵执行空降。	空降	在指定位置投放机舱中的步兵。
+SovietScoutInfantry	war-bear	战熊	War Bear	infantry	两栖侦察单位，能识破伪装，并用近身攻击对付步兵。	震慑咆哮	短暂震慑附近敌方步兵。
+SovietAntiInfantryInfantry	conscript	动员兵	Conscript	infantry	低成本步兵，适合成群作战，也能切换到燃烧瓶。	燃烧瓶	切换到投掷武器，可清除驻扎在建筑里的敌军。
+SovietAntiVehicleInfantry	flak-trooper	防空步兵	Flak Trooper	infantry	用肩扛高射炮对付飞机，并可换用磁性地雷反装甲。	磁性地雷	改用近距离反装甲武器，对接近的载具造成伤害。
+SovietEngineer	combat-engineer	战斗工程师	Combat Engineer	infantry	可占领和修复建筑，自带手枪并能乘小艇渡水。	建造战斗碉堡	花费资金建造供步兵驻扎的碉堡。
+SovietHeavyAntiVehicleInfantry	tesla-trooper	磁暴步兵	Tesla Trooper	infantry	重装步兵，使用电弧攻击载具，也能为磁暴线圈充能。	电磁干扰	让附近的载具停摆，磁暴步兵在持续干扰时停止常规攻击。
+SovietCommandoTech1	natasha	娜塔莎	Natasha	infantry	远程狙击步兵，也能呼叫空袭打击重型目标。	狙击驾驶员	击毙敌方地面载具乘员，让可以被夺取的载具留在战场上。
+SovietMiner	soviet-ore-collector	苏联采矿车	Soviet Ore Collector	support	重装采矿载具，在矿脉和精炼厂之间运输矿石。	反应装甲	加强自身防护，在装甲模式下行动变慢。
+SovietSurveyor	sputnik	史普尼克勘探车	Sputnik	support	两栖勘探载具，用于把苏联建造范围延伸到新的位置。	部署前哨站	将勘探车展开为前哨站，提供当地建造范围。
+SovietScoutVehicle	terror-drone	恐怖机器人	Terror Drone	vehicle	可钻入敌方载具并从内部破坏，也能在水上活动。	静滞射线	切换到控制模式，固定目标载具，为其他单位争取时间。
+SovietAntiInfantryVehicle	sickle	镰刀机甲	Sickle	vehicle	使用多挺机枪对付步兵，能跳过障碍或突然接近目标。	跳跃	跳向指定位置，落地时能打击落点附近的步兵。
+SovietAntiAirShip	bullfrog	牛蛙载具	Bullfrog	vehicle	两栖防空与运兵载具，可以从岸上保护水面部队。	人间大炮	把搭乘的步兵弹射到指定区域，乘员随后使用降落伞着陆。
+SovietAntiVehicleVehicleTech1	hammer-tank	铁锤坦克	Hammer Tank	vehicle	苏联主战坦克，主炮对付载具，副模式可以通过吸血光束作战。	吸血光束	驻停后吸取目标的生命。摧毁符合条件的载具时可取得其武器。
+SovietAntiStructureVehicle	v4-rocket-launcher	V4 火箭发射车	V4 Rocket Launcher	vehicle	远程火箭可打击建筑，也可切换弹头牵制密集部队。	集束弹头	以更分散的落点覆盖一片区域。
+SovietAntiVehicleVehicleTech3	apocalypse-tank	天启坦克	Apocalypse Tank	vehicle	使用双联主炮的重型坦克，近身时也能碾压或研磨载具。	磁力鱼叉	牵引地面目标进行近距离研磨，面对更重的目标时自身会被拉过去。
+SovietMCV	soviet-mcv	苏联基地车	Soviet MCV	support	两栖重型基地车，展开后负责建造苏联基地。	展开建造场	在合适的位置展开，建造场也可重新收起。
+SovietAntiNavyShipTech1	stingray	电鳐快艇	Stingray	naval	能驶上陆地的电击快艇，适合沿水路突击。	电弧扩散	释放一圈电击，攻击水中靠近快艇的目标。
+SovietAntiNavyShipTech2	akula-sub	阿库拉潜艇	Akula Sub	naval	用鱼雷打击舰船和其他水中目标，潜航能减少暴露。	超级鱼雷	发射沿直线前进的重型鱼雷，可以打击航线上的目标。
+SovietAntiStructureShip	dreadnought	无畏级战舰	Dreadnought	naval	用远程导弹从海上打击建筑和地面单位。	牺牲发射	加快导弹发射速度，但持续使用会损耗舰体生命。
+SovietAntiGroundAircraft	twinblade	双刃直升机	Twinblade	air	用机炮、火箭攻击地面目标，也能运送步兵或一辆载具。	卸载乘员	在可降落地点卸下搭载的地面部队。
+SovietFighterAircraft	mig-fighter	米格战斗机	MiG Fighter	air	从机场起飞的截击机，导弹适合对付空中目标。	快速返航	加速回到机场补充弹药并脱离战斗。
+SovietBomberAircraft	kirov-airship	基洛夫空艇	Kirov Airship	air	低速重型空艇，飞到目标上空投下高威力炸弹。	加力推进	以持续消耗自身生命为代价提高飞行速度。
+JapanScoutInfantry	burst-drone	爆裂无人机	Burst Drone	infantry	可飞行的侦察无人机，可以附着到载具上并拖慢目标。	自爆	引爆已经附着的无人机，对目标造成伤害。
+JapanAntiInfantryInfantry	imperial-warrior	帝国武士	Imperial Warrior	infantry	使用步枪的基础步兵，也可以拔刀突击敌方步兵。	武士刀冲锋	把远程射击切换为近身突击，可用来清除驻军。
+JapanAntiVehicleInfantry	tankbuster	坦克杀手	Tankbuster	infantry	使用等离子武器打击地面载具与建筑。	掘地	钻入地面掩体以减少暴露和被碾压的风险。
+JapanEngineer	imperial-engineer	帝国工程师	Imperial Engineer	infantry	能占领建筑、修复己方建筑并渡水。	冲刺	短时间提高移动速度，便于穿过危险地带或抢占建筑。
+JapanInfiltrationInfantry	shinobi	忍者	Shinobi	infantry	以手里剑近距离消灭步兵，也可渗透敌方建筑。	烟雾弹	在脚下释放烟雾，扰乱附近敌方步兵，便于接近或脱离。
+JapanAntiVehicleInfantryTech3	rocket-angel	火箭天使	Rocket Angel	infantry	飞行步兵，使用火箭攻击目标，也能在空中控制敌方载具。	瘫痪鞭	切换到控制武器，压制选中的目标。
+JapanCommandoTech1	yuriko-omega	欧米茄百合子	Yuriko Omega	infantry	以念动力攻击步兵、载具和飞行器，可以在水上移动。	灵能爆发	近距离释放冲击，打击周围敌方步兵。
+JapanMiner	imperial-ore-collector	帝国采矿车	Imperial Ore Collector	support	两栖采矿车，可以在运输矿石和自卫之间切换。	武装模式	展开武器进行自卫，切回采矿模式后继续运矿。
+JapanLightTransportVehicle	sudden-transport	迅雷运输艇	Sudden Transport	vehicle	两栖步兵运输艇，可以伪装成敌方载具接近目标。	伪装	选取目标载具作为外观，借伪装把步兵运到敌后。
+JapanAntiInfantryVehicle	mecha-tengu	天狗机甲	Mecha Tengu / Jet Tengu	vehicle	地面机甲用于反步兵，升空后成为对空战机。	变形	在地面机甲与喷气天狗战机之间切换，随形态更换武器和移动方式。
+JapanAntiVehicleVehicleTech1	tsunami-tank	海啸坦克	Tsunami Tank	vehicle	升阳帝国的两栖主战坦克，可从陆路或水路接近目标。	纳米装甲	提高自身防护和移动速度，并逐渐恢复生命值。期间暂停常规射击。
+JapanAntiAirVehicleTech1	striker-vx	打击者 VX	Striker-VX / Chopper-VX	vehicle	地面形态使用防空导弹，直升机形态使用对地武器。	变形	在对空的步行载具与打击地面目标的直升机之间切换。
+JapanAntiVehicleVehicleTech3	king-oni	鬼王机甲	King Oni	vehicle	使用双眼光束的重型机甲，可以用冲撞穿过敌军阵线。	猛牛冲撞	冲向目标位置，撞击路径上的敌军。
+JapanAntiStructureVehicle	wave-force-artillery	波能坦克	Wave-Force Artillery	vehicle	需要蓄能的远程攻城武器，光束能贯穿路径上的目标。	提前发射	在完全蓄能前释放光束，缩短等待并降低本次攻击威力。
+JapanMCV	imperial-mcv	帝国基地车	Imperial MCV	support	两栖基地车，展开后可生产部署建筑的纳米核心。	展开建造场	在可建造地点展开，建造场也可再收起为基地车。
+JapanNavyScoutShip	yari-mini-sub	长枪迷你潜艇	Yari Mini-Sub	naval	廉价快速的潜艇，适合侦察和袭击水面船只。	自爆突袭	驾驶潜艇撞向指定目标，引爆潜艇。
+JapanAntiAirShip	sea-wing	海翼	Sea-Wing / Sky-Wing	naval	潜航时可从水面提供防空，飞行时可攻击地面目标。	变形	在对空潜艇海翼和对地飞行器天翼之间切换。
+JapanAntiVehicleShip	naginata-cruiser	薙刀巡洋舰	Naginata Cruiser	naval	以鱼雷对付水面目标的主力战舰。	扇形鱼雷	向前方呈扇形发射一组鱼雷，适合打击成群舰艇。
+JapanAntiStructureShip	shogun-battleship	将军战舰	Shogun Battleship	naval	用重型舰炮轰击远处的海上与陆上目标。	撞击速度	短距离加速并撞击航线上的船只。
+JapanPowerPlantEgg	generator-core	电厂核心	Instant Generator Core	core	可移动的两栖核心，部署后成为发电设施。	展开电厂	在合适地点部署电厂，为基地提供电力。
+JapanBarracksEgg	dojo-core	道场核心	Instant Dojo Core	core	可移动的两栖核心，部署后成为帝国步兵生产设施。	展开道场	在合法位置部署道场，可以在前线训练步兵。
+JapanRefineryEgg	refinery-core	矿厂核心	Ore Refinery Core	core	可移动的两栖核心，用于在矿脉旁建立经济设施。	展开矿厂	部署为矿石精炼厂，接收采矿车运回的矿石。
+JapanWarFactoryEgg	mecha-bay-core	机甲工厂核心	Mecha Bay Core	core	可移动的两栖核心，负责建立帝国的载具生产设施。	展开机甲工厂	部署机甲工厂后，可以生产地面载具及部分可变形单位。
+JapanNavalYardEgg	imperial-docks-core	船坞核心	Imperial Docks Core	core	可移动的两栖核心，用于建立水上生产设施。	展开船坞	在可建造水面部署帝国船坞，解锁舰艇生产。
+JapanTechStructureEgg	nanotech-mainframe-core	纳米科技核心	Nanotech Mainframe Core	core	可移动的两栖核心，展开后提供高阶科技条件。	展开纳米科技主机	部署科技建筑，满足升阳帝国部分高阶解锁条件。
+JapanBaseDefenseEgg	defender-vx-core	防卫者核心	Defender-VX Core	core	可移动的两栖核心，展开后成为可切换目标类型的防御设施。	展开防卫者 VX	在需要防守的位置部署武器平台。
+JapanBaseDefenseAdvancedEgg	wave-force-tower-core	波能塔核心	Wave-Force Tower Core	core	可移动的两栖核心，可部署帝国的重型固定防御。	展开波能塔	部署波能塔，用远程光束防守地面通道。
+JapanSuperWeaponEgg	nanoswarm-hive-core	纳米虫群核心	Nanoswarm Hive Core	core	可移动的两栖核心，展开后提供纳米虫群能力。	展开纳米虫群巢	部署建筑后可在充能完成时生成纳米虫群防护场。
+JapanSuperWeaponAdvancedEgg	psionic-decimator-core	超能波毁灭装置核心	Psionic Decimator Core	core	可移动的两栖核心，用于部署帝国的进攻型超级武器。	展开超能波毁灭装置	部署后等待充能，可对选定区域发动灵能打击。
+SovietAntiVehicleVehicleTech2	tesla-tank	磁暴坦克	Tesla Tank	campaign	战役中的磁暴战车，以电弧打击敌军。	电磁干扰	切换到干扰模式瘫痪附近载具。
+AlliedAttackDrone	carrier-drone	舰载无人机	Carrier Aircraft	spawned	航空母舰释放的攻击无人机，以舰载导弹打击目标。		
+JapanMechaKing	shogun-executioner	将军刽子手	Shogun Executioner	campaign	升阳帝国战役中的巨型两栖机甲，使用多把巨剑攻击地面目标。	扫荡冲击波	把巨剑插入地面，向周围释放冲击波。
+JapanRadarShip	radar-boat	帝国雷达艇	Radar Boat	campaign	原版战役中出现的雷达舰艇。		
+AlliedSupersonicBomber	artemis-bomber	阿耳忒弥斯轰炸机	Artemis Bomber	spawned	盟军通过外科手术式打击协议呼叫的高速支援轰炸机。		
+SovietSupportBomber	badger-bomber	獾式轰炸机	Badger Bomber	spawned	苏联支援机，娜塔莎可以标定目标并呼叫轰炸。		

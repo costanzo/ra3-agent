@@ -1,0 +1,133 @@
+---
+import Layout from '../../layouts/SiteLayout.astro';
+import { categories, factions, number, regularCount, route, unitRoute, units } from '../../data/catalog';
+---
+<Layout active="units" title="单位图鉴" description="查询盟军、苏联和升阳帝国单位的价格、血量、武器和特殊技能。">
+  <section class="shell catalogue">
+    <div class="page-heading">
+      <h1>单位图鉴</h1>
+      <p>原版 1.12 · {regularCount} 种可生产单位与纳米核心，另收录 {units.length - regularCount} 种战役与伴生单位</p>
+    </div>
+    <form class="catalog-filters grid items-end gap-3" id="unit-filters" role="search" hidden>
+      <div class="search-field">
+        <label for="unit-search">搜索单位</label>
+        <input id="unit-search" type="search" name="q" placeholder="单位名称或技能" autocomplete="off" />
+      </div>
+      <div>
+        <label for="unit-faction">阵营</label>
+        <select id="unit-faction" name="faction">
+          <option value="">全部阵营</option>
+          {Object.entries(factions).map(([key, faction]) => <option value={key}>{faction.name}</option>)}
+        </select>
+      </div>
+      <div>
+        <label for="unit-category">类型</label>
+        <select id="unit-category" name="category">
+          <option value="">全部类型</option>
+          {Object.entries(categories).map(([key, label]) => <option value={key}>{label}</option>)}
+        </select>
+      </div>
+    </form>
+    <div class="catalog-tools flex items-center justify-between gap-3 text-sm text-muted">
+      <p id="unit-count" role="status" aria-live="polite">共 {units.length} 项</p>
+      <a class="text-link" href={route('sources/')}>版本与数据来源</a>
+    </div>
+    <div id="unit-empty" class="empty-state rounded-xl border border-line bg-panel p-8" hidden>
+      <p>没有找到符合条件的单位。</p>
+      <button type="reset" form="unit-filters" class="button button-secondary">清除筛选</button>
+    </div>
+    <div class="unit-table-wrap overflow-clip rounded-xl border border-line" id="unit-results">
+      <table class="unit-table w-full border-collapse text-left">
+        <thead class="bg-raised text-muted">
+          <tr><th scope="col">单位</th><th scope="col">阵营</th><th scope="col">类型</th><th scope="col">价格</th><th scope="col">生命值</th></tr>
+        </thead>
+        <tbody class="bg-panel">
+          {units.map((unit) => (
+            <tr
+              data-unit
+              data-faction={unit.faction}
+              data-category={unit.category}
+              data-search={[unit.name, unit.english, unit.ability, unit.description, unit.template, factions[unit.faction].name].join(' ').toLocaleLowerCase()}
+            >
+              <th scope="row">
+                <a href={unitRoute(unit.slug)} class="unit-link grid no-underline">
+                  <span>{unit.name}</span>
+                  <span class="row-english text-muted" lang="en">{unit.english}</span>
+                </a>
+              </th>
+              <td>
+                <span class="faction-label" data-faction={unit.faction}>{factions[unit.faction].name}</span>
+                <span class="mobile-category">{categories[unit.category]}</span>
+              </td>
+              <td class="category-cell text-muted">{categories[unit.category]}</td>
+              <td class="tabular-nums">{number(unit.production.length ? unit.forms[0].price : null)}</td>
+              <td class="tabular-nums">{number(unit.forms[0].health)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</Layout>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>('#unit-filters')!;
+  const search = form.elements.namedItem('q') as HTMLInputElement;
+  const faction = form.elements.namedItem('faction') as HTMLSelectElement;
+  const category = form.elements.namedItem('category') as HTMLSelectElement;
+  const count = document.querySelector('#unit-count')!;
+  const empty = document.querySelector<HTMLElement>('#unit-empty')!;
+  const results = document.querySelector<HTMLElement>('#unit-results')!;
+  const rows = [...results.querySelectorAll<HTMLTableRowElement>('[data-unit]')];
+
+  function readLocation() {
+    const params = new URLSearchParams(window.location.search);
+    search.value = params.get('q') ?? '';
+    for (const select of [faction, category]) {
+      const value = params.get(select.name);
+      select.value = [...select.options].some((option) => option.value === value) ? value! : '';
+    }
+  }
+
+  function render(updateLocation = false) {
+    const query = search.value.trim().toLocaleLowerCase();
+    const words = query.split(/\s+/).filter(Boolean);
+    let visible = 0;
+    for (const row of rows) {
+      const matches = (!faction.value || row.dataset.faction === faction.value)
+        && (!category.value || row.dataset.category === category.value)
+        && words.every((word) => row.dataset.search?.includes(word));
+      row.hidden = !matches;
+      visible += Number(matches);
+    }
+    count.textContent = `共 ${visible} 项`;
+    results.hidden = visible === 0;
+    empty.hidden = visible !== 0;
+
+    if (updateLocation) {
+      const url = new URL(window.location.href);
+      for (const field of [search, faction, category]) {
+        const value = field.value.trim();
+        if (value) url.searchParams.set(field.name, value);
+        else url.searchParams.delete(field.name);
+      }
+      if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+    }
+  }
+
+  function restore() {
+    readLocation();
+    render();
+  }
+
+  restore();
+  form.hidden = false;
+  form.addEventListener('input', () => render(true));
+  form.addEventListener('change', () => render(true));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    render(true);
+  });
+  form.addEventListener('reset', () => requestAnimationFrame(() => render(true)));
+  window.addEventListener('popstate', restore);
+</script>

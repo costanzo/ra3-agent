@@ -1,0 +1,181 @@
+---
+import Layout from '../../layouts/SiteLayout.astro';
+import {
+  categories, conditions, damageTypes, factions, formName, number, producerName,
+  requirementLabel, route, sourceUrl, targetLabels, unitRoute, units,
+} from '../../data/catalog';
+import type { Unit } from '../../data/catalog';
+
+export function getStaticPaths() {
+  return units.map((unit) => ({ params: { slug: unit.slug }, props: { unit } }));
+}
+
+interface Props { unit: Unit }
+const { unit } = Astro.props;
+const mainForm = unit.forms[0];
+const faction = factions[unit.faction];
+const producers = [...new Set(unit.production.map(({ building }) => producerName(building, unit.faction)))];
+const movement = mainForm.speeds.filter(({ condition }) => condition === 'NORMAL' || condition === 'SUPERSONIC');
+const speedValues = [...new Set(movement.map(({ value }) => value))].sort((a, b) => a - b);
+const speed = speedValues.length > 1 ? `${number(speedValues[0])}–${number(speedValues.at(-1))}` : number(speedValues[0]);
+const specialOrigins: Record<string, string> = {
+  'carrier-drone': '由航空母舰释放',
+  'artemis-bomber': '外科手术式打击协议',
+  'badger-bomber': '娜塔莎呼叫的空袭',
+};
+const conditionalWeapons = unit.weapons.filter(({ id }) => id.startsWith('Leech_') || id.startsWith('AAAVT1_'));
+const standardWeapons = unit.weapons.filter((weapon) => !conditionalWeapons.includes(weapon));
+const timings: Record<string, string> = { firing: '开火', reload: '装填', windup: '准备', between: '间隔' };
+
+function timeRange([min, max]: (number | null)[]) {
+  return min != null && max != null && min !== max ? `${number(min)}–${number(max)} 秒` : `${number(min ?? max)} 秒`;
+}
+function speedLabel(condition: string, locomotor: string) {
+  if (condition === 'NORMAL' && /water/i.test(locomotor)) return '水面';
+  return conditions[condition] ?? condition;
+}
+---
+
+<Layout active="units" title={unit.name} description={unit.description}>
+  <article class="shell unit-article">
+    <nav class="breadcrumbs flex items-center text-muted" aria-label="当前位置">
+      <a href={route('units/')}>单位图鉴</a>
+      <span>/</span>
+      <a href={route(`units/?faction=${unit.faction}`)}>{faction.name}</a>
+    </nav>
+    <header class="unit-heading" data-faction={unit.faction}>
+      <h1>{unit.name}</h1>
+      <p class="unit-english" lang="en">{unit.english}</p>
+      <p class="lede">{unit.description}</p>
+    </header>
+    <dl class="unit-stats grid rounded-xl border border-line bg-panel tabular-nums">
+      <div><dt>价格</dt><dd>{number(producers.length ? mainForm.price : null)}</dd></div>
+      <div><dt>生命值</dt><dd>{number(mainForm.health)}</dd></div>
+      <div><dt>训练时间</dt><dd>{number(producers.length ? mainForm.buildSeconds : null)}{producers.length > 0 && mainForm.buildSeconds != null && <small> 秒</small>}</dd></div>
+      <div><dt>移动速度</dt><dd>{speed}</dd></div>
+      <div><dt>视野</dt><dd>{number(mainForm.sight)}</dd></div>
+    </dl>
+    <div class="unit-body grid items-start">
+      <div class="min-w-0">
+        {unit.ability && (
+          <section id="ability" class="unit-section">
+            <h2>特殊技能</h2>
+            <div class="ability">
+              <h3>{unit.ability}</h3>
+              <p>{unit.effect}</p>
+              {unit.powers.length === 1 && unit.powers[0].reload != null && (
+                <dl class="ability-cooldown"><dt>冷却</dt><dd>{number(unit.powers[0].reload)} 秒</dd></dl>
+              )}
+              {unit.powers.length > 1 && (
+                <details>
+                  <summary>技能参数</summary>
+                  <ul class="data-list">
+                    {unit.powers.map((power) => (
+                      <li>
+                        {power.path ? <a href={sourceUrl(power.path)}>{power.id}</a> : <span>{power.id}</span>}
+                        {power.reload != null && <span>{number(power.reload)} 秒</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          </section>
+        )}
+        <section id="weapons" class="unit-section">
+          <h2>武器与伤害</h2>
+          {unit.weapons.length ? (
+            <>
+              <p class="section-note">武器名称右侧显示各组件的基础伤害。实际扣血还受目标装甲、弹头和技能影响。</p>
+              <div class="weapon-list grid">
+                {[...standardWeapons, ...conditionalWeapons].map((weapon, index) => (
+                  <details class="weapon" open={index === 0}>
+                    <summary>
+                      <span>
+                        <strong>{weapon.label}</strong>
+                        {weapon.modes.length > 0 && <small>{weapon.modes.map((mode) => conditions[mode] ?? mode).join(' · ')}</small>}
+                      </span>
+                      <span class="weapon-value">
+                        {weapon.damage.length ? weapon.damage.map(({ value }) => number(value)).join(' / ') : '—'}
+                      </span>
+                    </summary>
+                    <div class="weapon-body">
+                      <dl>
+                        <div><dt>射程</dt><dd>{number(weapon.range)}</dd></div>
+                        <div><dt>目标</dt><dd>{targetLabels(weapon.targets) || '—'}</dd></div>
+                        {weapon.clip != null && weapon.clip > 0 && <div><dt>弹匣</dt><dd>{number(weapon.clip)}</dd></div>}
+                        {Object.entries(weapon.timings).map(([key, values]) => <div><dt>{timings[key]}</dt><dd>{timeRange(values)}</dd></div>)}
+                      </dl>
+                      {weapon.damage.length > 0 && (
+                        <ul class="damage-list" aria-label="伤害组件">
+                          {weapon.damage.map((damage) => (
+                            <li>
+                              <span>{damage.type ? (damageTypes[damage.type] ?? damage.type) : '伤害'}</span>
+                              <strong>{number(damage.value)}</strong>
+                              {damage.radius != null && damage.radius > 0 && <small>半径 {number(damage.radius)}</small>}
+                              {weapon.delayed && <small>引爆时</small>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <a class="source-code" href={sourceUrl(weapon.path)}>{weapon.id}</a>
+                    </div>
+                  </details>
+                ))}
+              </div>
+            </>
+          ) : <p class="section-note">没有可列出的独立武器数据。</p>}
+          {unit.slug === 'aircraft-carrier' && <p><a class="text-link" href={unitRoute('carrier-drone')}>查看舰载无人机的导弹数据</a></p>}
+          {unit.slug === 'carrier-drone' && <p><a class="text-link" href={unitRoute('aircraft-carrier')}>查看航空母舰</a></p>}
+        </section>
+        <section id="forms" class="unit-section">
+          <h2>形态与装甲</h2>
+          {unit.forms.map((form) => (
+            <details class="form-details" open={form.id === mainForm.id}>
+              <summary>{formName(unit, form.id)}</summary>
+              <div class="form-body">
+                <dl class="form-stats">
+                  {unit.forms.length > 1 && (
+                    <>
+                      <div><dt>生命值</dt><dd>{number(form.health)}</dd></div>
+                      <div><dt>视野</dt><dd>{number(form.sight)}</dd></div>
+                      {form.requirements.length > 0 && <div><dt>科技与条件</dt><dd>{form.requirements.map(requirementLabel).join('、')}</dd></div>}
+                    </>
+                  )}
+                  {form.shroudRange != null && <div><dt>探图距离</dt><dd>{number(form.shroudRange)}</dd></div>}
+                  {form.speeds.map(({ value, condition, locomotor }) => (
+                    <div><dt>速度 · {speedLabel(condition, locomotor)}</dt><dd>{number(value)}</dd></div>
+                  ))}
+                </dl>
+                {form.armors.map((armor) => (
+                  <div class="armor">
+                    <h3>承伤比例 · {conditions[armor.condition] ?? armor.condition}</h3>
+                    <dl>
+                      {Object.entries(armor.damage).map(([type, value]) => (
+                        <div><dt>{damageTypes[type] ?? type}</dt><dd>{value == null ? '—' : `${number(value)}%`}</dd></div>
+                      ))}
+                      {armor.default != null && <div><dt>其他类型</dt><dd>{number(armor.default)}%</dd></div>}
+                    </dl>
+                  </div>
+                ))}
+                <a class="source-code" href={sourceUrl(form.path)}>{form.id}</a>
+              </div>
+            </details>
+          ))}
+        </section>
+      </div>
+      <aside class="unit-aside rounded-xl border border-line bg-panel">
+        <h2>单位档案</h2>
+        <dl>
+          <div><dt>阵营</dt><dd><a href={route(`units/?faction=${unit.faction}`)} class="faction-label" data-faction={unit.faction}>{faction.name}</a></dd></div>
+          <div><dt>类型</dt><dd>{categories[unit.category]}</dd></div>
+          <div><dt>获取方式</dt><dd>{producers.join('、') || specialOrigins[unit.slug] || '战役'}</dd></div>
+          {unit.forms.length === 1 && producers.length > 0 && mainForm.requirements.length > 0 && (
+            <div><dt>科技与条件</dt><dd>{mainForm.requirements.map(requirementLabel).join('、')}</dd></div>
+          )}
+        </dl>
+        <a class="text-link" href={route('sources/')}>版本与数值口径</a>
+      </aside>
+    </div>
+  </article>
+</Layout>

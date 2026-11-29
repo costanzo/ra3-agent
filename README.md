@@ -27,6 +27,7 @@ npm --prefix apps/desktop start
 | --- | --- |
 | `apps/launcher/` | Rust workspace，包含启动器 `cli/`、本地 HTTP 服务 `bridge/` 和游戏接入库 `game/` |
 | `apps/desktop/` | Electron、React 和 shadcn/ui 界面 |
+| `apps/site/` | Astro 项目站和红色警戒 3 三阵营单位图鉴，[本地运行与部署说明](apps/site/README.md) |
 | `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义状态、快照、指挥和生产接口 |
 
 ## 致谢

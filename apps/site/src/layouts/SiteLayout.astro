@@ -1,0 +1,56 @@
+---
+import { github, route } from '../data/catalog';
+import '../styles/site.css';
+
+interface Props {
+  title?: string;
+  description: string;
+  active?: 'home' | 'units' | 'guide';
+}
+const { title, description, active } = Astro.props;
+const fullTitle = title ? `${title} · RA3 Agent` : 'RA3 Agent · 红色警戒 3 战况查看器';
+const navigation = [
+  { id: 'home', label: '项目介绍', path: '' },
+  { id: 'units', label: '单位图鉴', path: 'units/' },
+  { id: 'guide', label: '安装指南', path: 'guide/' },
+] as const;
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#111410" />
+    <title>{fullTitle}</title>
+    <link rel="icon" href={route('ra3-agent.webp')} type="image/webp" />
+    <link rel="canonical" href={Astro.url.href} />
+  </head>
+  <body>
+    <a class="skip-link" href="#content">跳到内容</a>
+    <header class="topbar">
+      <div class="shell topbar-inner flex items-center">
+        <a href={route()} class="brand inline-flex items-center gap-2.5 font-bold whitespace-nowrap no-underline">
+          <img src={route('ra3-agent.webp')} width="34" height="34" alt="" />
+          <span>RA3 Agent</span>
+        </a>
+        <nav class="flex items-center" aria-label="主导航">
+          {navigation.map(({ id, label, path }) => (
+            <a href={route(path)} aria-current={active === id ? 'page' : undefined}>{label}</a>
+          ))}
+        </nav>
+        <a class="repository-link" href={github}>GitHub</a>
+      </div>
+    </header>
+    <main id="content">
+      <slot />
+    </main>
+    <footer class="shell footer flex items-center justify-between gap-4 border-t border-line text-sm text-muted">
+      <span>RA3 Agent</span>
+      <div class="flex gap-5">
+        <a href={route('sources/')}>数据来源</a>
+        <a href={github}>项目仓库</a>
+      </div>
+    </footer>
+  </body>
+</html>

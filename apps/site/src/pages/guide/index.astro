@@ -1,0 +1,32 @@
+---
+import Layout from '../../layouts/SiteLayout.astro';
+import { github, route } from '../../data/catalog';
+---
+<Layout active="guide" title="安装指南" description="在 Windows 上启动 RA3 Agent，或不用启动游戏运行演示模式。">
+  <article class="shell article">
+    <h1>安装指南</h1>
+    <p class="lede">原生模式运行在 Windows，支持项目已验证的 Steam TUC 1.12 构建。演示模式可以在没有启动游戏的电脑上运行。</p>
+    <div class="actions flex flex-wrap gap-3">
+      <a class="button button-primary" href="#from-source">从源码启动</a>
+      <a class="button button-secondary" href={`${github}/blob/main/apps/README.md`}>完整启动说明</a>
+    </div>
+    <section id="from-source">
+      <h2>从源码启动</h2>
+      <p>安装 Rust 和 Node.js 22.12 或更高版本，克隆仓库后在根目录构建。</p>
+      <pre><code>cargo build --locked --manifest-path apps/launcher/Cargo.toml --workspace</code></pre>
+      <p>在 Steam 的游戏启动选项设置 <code>-runver 1.12</code>，启动红色警戒 3，再在 Windows PowerShell 中运行启动器。</p>
+      <pre><code>{String.raw`& .\apps\launcher\target\debug\ra3-agent-launcher.exe --native`}</code></pre>
+      <p>另开一个终端，在仓库根目录构建并启动桌面端。</p>
+      <pre><code>{`npm --prefix apps/desktop ci
+npm --prefix apps/desktop run build
+npm --prefix apps/desktop start`}</code></pre>
+    </section>
+    <section>
+      <h2>运行演示</h2>
+      <p>启动器使用 <code>--demo</code> 时会循环经过菜单、载入、对局、快照过期和退局。桌面端启动方式相同。</p>
+      <pre><code>./apps/launcher/target/debug/ra3-agent-launcher --demo</code></pre>
+      <p>Windows PowerShell 使用 <code>{String.raw`& .\apps\launcher\target\debug\ra3-agent-launcher.exe --demo`}</code>。</p>
+    </section>
+    <a class="text-link" href={route('units/')}>浏览单位图鉴</a>
+  </article>
+</Layout>
