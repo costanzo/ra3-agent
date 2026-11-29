@@ -1,6 +1,6 @@
 # RA3 Agent 项目架构
 
-RA3 Agent 是红色警戒 3 的只读战况查看器。Rust 启动器加载 Bridge，Bridge 管理游戏状态和最新快照，通过本地 HTTP 提供查询。Electron 负责轮询接口并展示结果。Windows 原生模式为匹配的 Steam TUC 1.12 构建探测对局和本地玩家，采集可识别的己方单位与资金。
+RA3 Agent 显示红色警戒 3 战况，并在 Windows 上支持通过本地 HTTP 向前台对局提交鼠标操作。Rust 启动器加载 Bridge，Bridge 管理游戏状态和最新快照。Electron 负责轮询和展示。Windows 原生模式为匹配的 Steam TUC 1.12 构建探测对局和本地玩家，采集可识别的单位与资金。
 
 ## 进程与数据流
 
@@ -19,6 +19,8 @@ flowchart LR
         Reader -->|返回对局观测| Capture
         Capture -->|更新| State
         State -->|读取当前状态与快照| HTTP
+        HTTP -->|提交操作| Capture
+        Capture -->|核对对局并发送操作| Reader
     end
 
     subgraph Desktop["Electron 桌面应用"]
@@ -30,6 +32,7 @@ flowchart LR
     end
 
     Game -->|Windows 只读对局与单位采集| Reader
+    Reader -->|Windows 前台鼠标输入| Game
     Demo --> Capture
     HTTP -->|127.0.0.1:38133 · HTTP JSON| Main
 ```
@@ -71,12 +74,14 @@ Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次
 
 ## HTTP 与 Electron
 
-Bridge 在本地回环地址提供两个只读 JSON 接口，响应带 `Cache-Control: no-store`。HTTP 请求读取共享状态，采集频率由 Bridge 自己控制。[HTTP 路由](apps/launcher/bridge/src/http.rs)
+Bridge 在本地回环地址提供状态、快照与两条操作接口，响应带 `Cache-Control: no-store`。Windows 原生采集任务串行处理操作请求，通过 Game 库将客户区坐标转换为前台窗口点击。操作期间重新核对游戏与对局身份，生产及升级由原版界面处理。[HTTP 路由](apps/launcher/bridge/src/http.rs) · [Windows 输入](apps/launcher/game/src/input.rs)
 
 | 接口 | 响应 |
 | --- | --- |
 | `GET /v1/status` | 返回 `200`，包含数据来源、构建及兼容状态、对局阶段、快照状态、当前对局 ID、已识别的本地玩家 ID，以及可用的本地玩家金额。 |
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
+| `POST /v1/command` | 选择单位并提交移动、攻击或技能操作。点击送达 Windows 后返回 `204`。 |
+| `POST /v1/build` | 选择生产者并点击原版生产、建造、放置或升级按钮。点击送达 Windows 后返回 `204`。 |
 
 Electron 主进程先读取 `/v1/status`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束一秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配两次响应，避免对局切换时展示另一场的快照。状态请求失败时标记启动器断连，单独的快照请求失败则保留已连接状态。[HTTP 客户端](apps/desktop/src/main/bridge-client.ts)
 

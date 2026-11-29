@@ -1,5 +1,6 @@
 pub mod abi;
 mod capture;
+mod control;
 mod http;
 #[cfg(windows)]
 mod native_capture;
@@ -44,16 +45,30 @@ async fn serve(source: Source, stopped: StopRequested) -> Result<(), Box<dyn Err
         .await
         .map_err(|error| format!("cannot listen on {ADDR}: {error}"))?;
     let state = Arc::new(GameState::new(source));
-    let mut capture = match source {
-        Source::Native => tokio::spawn(capture::native(Arc::clone(&state))),
-        Source::Demo => tokio::spawn(capture::demo(Arc::clone(&state))),
+    let (controls, mut capture) = match source {
+        #[cfg(windows)]
+        Source::Native => {
+            let (controls, requests) = control::Controls::native();
+            let capture = tokio::spawn(native_capture::run(Arc::clone(&state), requests));
+            (controls, capture)
+        }
+        #[cfg(not(windows))]
+        Source::Native => (
+            control::Controls::default(),
+            tokio::spawn(std::future::pending::<()>()),
+        ),
+        Source::Demo => (
+            control::Controls::default(),
+            tokio::spawn(capture::demo(Arc::clone(&state))),
+        ),
     };
     println!("RA3 Agent bridge listening at http://{ADDR}");
-    let server = axum::serve(listener, http::router(state)).with_graceful_shutdown(async move {
-        while stopped() == 0 {
-            sleep(Duration::from_millis(100)).await;
-        }
-    });
+    let server =
+        axum::serve(listener, http::router(state, controls)).with_graceful_shutdown(async move {
+            while stopped() == 0 {
+                sleep(Duration::from_millis(100)).await;
+            }
+        });
 
     tokio::select! {
         result = server => {

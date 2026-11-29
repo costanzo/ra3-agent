@@ -18,7 +18,12 @@ use windows_sys::Win32::{
     },
 };
 
-use super::{build_info, build_info::BuildSupport, steam};
+use super::{
+    build_info,
+    build_info::BuildSupport,
+    input::{self, Click, InputError, InputFailure},
+    steam,
+};
 
 const GAME_IMAGE: &str = "ra3_1.12.game";
 
@@ -59,6 +64,23 @@ impl GameInspection {
             .as_ref()
             .map(|game| observe_match(game, capture_units))
             .transpose()
+    }
+
+    pub fn send_clicks(
+        &self,
+        expected: &steam::LocalMatch,
+        clicks: &[Click],
+    ) -> Result<(), InputFailure> {
+        let game = self.readable_game.as_ref().ok_or(InputFailure {
+            reason: InputError::MatchChanged,
+            clicks_sent: 0,
+        })?;
+        input::send_clicks(game.id, clicks, || {
+            matches!(
+                observe_match(game, false),
+                Ok(steam::Observation::InMatch { player, .. }) if &player == expected
+            )
+        })
     }
 }
 

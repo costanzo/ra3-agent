@@ -1,6 +1,6 @@
 # RA3 Agent
 
-红色警戒 3 的只读战况查看器。Electron 显示对局状态、己方资金和单位坐标，Rust Bridge 通过本地 HTTP 提供状态与快照。
+红色警戒 3 战况查看器。Electron 显示对局状态、己方资金和单位坐标。Rust Bridge 通过本地 HTTP 提供查询，并支持向 Windows 前台游戏窗口发送指挥和生产操作。
 
 ## 快速开始
 
@@ -25,9 +25,9 @@ npm --prefix apps/desktop start
 
 | 目录 | 内容 |
 | --- | --- |
-| `apps/launcher/` | Rust workspace，包含启动器 `cli/`、本地 HTTP 服务 `bridge/` 和游戏读取库 `game/` |
+| `apps/launcher/` | Rust workspace，包含启动器 `cli/`、本地 HTTP 服务 `bridge/` 和游戏接入库 `game/` |
 | `apps/desktop/` | Electron、React 和 shadcn/ui 界面 |
-| `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义 `GET /v1/status` 和 `GET /v1/snapshot` |
+| `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义状态、快照、指挥和生产接口 |
 
 ## 致谢
 

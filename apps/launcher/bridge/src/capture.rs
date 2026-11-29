@@ -7,18 +7,10 @@ use crate::state::{
     Position, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
 };
 
-#[cfg(windows)]
-pub use super::native_capture::run as native;
-
 pub(super) const CAPTURE_INTERVAL: Duration = Duration::from_millis(500);
 
 const DEMO_PLAYER_ID: u32 = 2;
 const DEMO_CYCLE_MS: u128 = 44_000;
-
-#[cfg(not(windows))]
-pub async fn native(_state: Arc<GameState>) {
-    std::future::pending().await
-}
 
 pub async fn demo(state: Arc<GameState>) {
     state.set_build(Some("demo-ra3".into()), BuildSupport::Supported);

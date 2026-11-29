@@ -1,6 +1,6 @@
 # RA3 Agent 首版
 
-Rust 启动器加载同目录的 Bridge 动态库，在 `127.0.0.1:38133` 提供只读 HTTP。Electron 展示连接状态、游戏构建、资金、协议点和对局对象。接口契约见 [OpenAPI](../contracts/openapi.yaml)。
+Rust 启动器加载同目录的 Bridge 动态库，在 `127.0.0.1:38133` 提供本地 HTTP。Electron 展示连接状态、游戏构建、资金、协议点和对局对象。[OpenAPI](../contracts/openapi.yaml)
 
 ## 跑演示
 
@@ -41,3 +41,16 @@ curl -i http://127.0.0.1:38133/v1/snapshot
 在 Windows 游戏中从菜单依次进入单机遭遇战、退出、重开，观察 `/v1/status`。进局时应返回本地玩家 ID，退局后应清空该 ID，重开后应出现新的 `matchId`。进局后可将状态中的资金与游戏界面核对。
 
 组队时，在「对局概览」上方选择「我」或队友标签，即可切换资金、协议点和战况明细。明细区可切换单位、建筑和地图建筑。单位表显示血量和当前模式，涵盖三阵营的武器切换、形态转换、部署和步兵战车的载员武器。固定模式显示「常规」，读取不到时显示「—」。建筑表显示血量和可读取的生产队列。各玩家视图共用一份地图建筑快照，包含未占领的钻油塔、前线哨塔和车库等。接口在 `/v1/snapshot` 的 `allies` 中返回队友数据。
+
+## 指挥和生产接口
+
+在受支持的 Windows 原生对局中，把 RA3 保持在前台，并使用默认的鼠标控制。向 `http://127.0.0.1:38133` 发送 JSON，`matchId` 取自 `/v1/status`。坐标使用游戏窗口**客户区左上角为原点的物理像素**。`button` 指选中单位或建筑后游戏内按钮的位置，应按当前镜头、分辨率和界面取值。
+
+| 接口 | 请求示例 |
+| --- | --- |
+| `POST /v1/command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unit":{"x":320,"y":240},"action":{"type":"move","target":{"x":500,"y":340}}}` |
+| `POST /v1/build` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","producer":{"x":360,"y":260},"action":{"type":"train","button":{"x":1050,"y":400}}}` |
+
+`move`、`attack` 左键选单位后右键目标。`use_ability` 选单位后左键技能按钮，定点技能额外传 `target`。`train`、`queue_structure`、`research_upgrade` 选中生产者后点击相应按钮。`place_structure` 点击建筑按钮并点选 `target`，例如盟军完工后放置，或苏联开始施工前选址。帝国纳米核心用 `train` 生产，随后用 `move` 和 `use_ability` 移动和展开。
+
+`204` 表示点击已交给 Windows。游戏处理选中、命令是否合法、生产队列和扣款，可以通过游戏画面和快照确认实际结果。如果过程被打断，错误响应的 `clicksSent` 表示已经完成的点击数。`--demo` 和非 Windows 原生模式返回 `501`。 [完整请求和响应定义](../contracts/openapi.yaml)

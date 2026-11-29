@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: RA3 Agent
   version: 0.1.0
-  description: Read-only Red Alert 3 telemetry served on the local machine.
+  description: Local Red Alert 3 telemetry and foreground player input.
 servers:
   - url: http://127.0.0.1:38133
 paths:
@@ -97,8 +97,143 @@ paths:
                 captureUnavailable:
                   value:
                     reason: capture_unavailable
+  /v1/command:
+    post:
+      operationId: commandUnit
+      summary: Select a unit and send a player command through the game window.
+      description: Requires a supported Windows native match and the game window in the foreground.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommandRequest'
+      responses:
+        '204':
+          description: Windows received all clicks. The game decides if the command is valid.
+        '400':
+          $ref: '#/components/responses/InputFailure'
+        '403':
+          $ref: '#/components/responses/InputFailure'
+        '409':
+          $ref: '#/components/responses/InputFailure'
+        '422':
+          $ref: '#/components/responses/InputFailure'
+        '501':
+          $ref: '#/components/responses/InputFailure'
+        '503':
+          $ref: '#/components/responses/InputFailure'
+  /v1/build:
+    post:
+      operationId: orderProduction
+      summary: Select a producer and click the game's production or upgrade control.
+      description: The game applies its own cost, prerequisites, queue and placement rules. Requires a supported Windows native match and foreground game window.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildRequest'
+      responses:
+        '204':
+          description: Windows received all clicks. Check the game or snapshot to observe the result.
+        '400':
+          $ref: '#/components/responses/InputFailure'
+        '403':
+          $ref: '#/components/responses/InputFailure'
+        '409':
+          $ref: '#/components/responses/InputFailure'
+        '422':
+          $ref: '#/components/responses/InputFailure'
+        '501':
+          $ref: '#/components/responses/InputFailure'
+        '503':
+          $ref: '#/components/responses/InputFailure'
 components:
+  responses:
+    InputFailure:
+      description: Input was rejected or interrupted. Earlier clicks may already have been sent.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/InputFailure'
   schemas:
+    ClientPoint:
+      type: object
+      additionalProperties: false
+      required: [x, y]
+      description: Physical pixels relative to the top-left of the current game window's client area.
+      properties:
+        x: { type: integer, minimum: 0, maximum: 65535 }
+        y: { type: integer, minimum: 0, maximum: 65535 }
+    CommandRequest:
+      type: object
+      additionalProperties: false
+      required: [matchId, unit, action]
+      properties:
+        matchId: { type: string, format: uuid }
+        unit:
+          $ref: '#/components/schemas/ClientPoint'
+        action:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [type, target]
+              properties:
+                type: { type: string, enum: [move, attack] }
+                target:
+                  $ref: '#/components/schemas/ClientPoint'
+            - type: object
+              additionalProperties: false
+              required: [type, button]
+              properties:
+                type: { type: string, const: use_ability }
+                button:
+                  $ref: '#/components/schemas/ClientPoint'
+                target:
+                  description: Optional point to click after the ability enters targeting mode.
+                  anyOf:
+                    - $ref: '#/components/schemas/ClientPoint'
+                    - type: 'null'
+    BuildRequest:
+      type: object
+      additionalProperties: false
+      required: [matchId, producer, action]
+      properties:
+        matchId: { type: string, format: uuid }
+        producer:
+          $ref: '#/components/schemas/ClientPoint'
+        action:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [type, button]
+              properties:
+                type: { type: string, enum: [train, queue_structure, research_upgrade] }
+                button:
+                  $ref: '#/components/schemas/ClientPoint'
+            - type: object
+              additionalProperties: false
+              required: [type, button, target]
+              properties:
+                type: { type: string, const: place_structure }
+                button:
+                  $ref: '#/components/schemas/ClientPoint'
+                target:
+                  $ref: '#/components/schemas/ClientPoint'
+    InputFailure:
+      type: object
+      additionalProperties: false
+      required: [reason, clicksSent]
+      properties:
+        reason:
+          type: string
+          enum: [invalid_request, invalid_host, unsupported_source, match_changed, game_not_foreground, invalid_point, input_busy, input_unavailable, input_failed]
+        clicksSent:
+          type: integer
+          minimum: 0
+          maximum: 2
+          description: Number of completed mouse clicks before the failure.
     Status:
       type: object
       additionalProperties: false

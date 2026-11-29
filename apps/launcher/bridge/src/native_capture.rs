@@ -5,28 +5,36 @@ use ra3_agent_game::{
     Observation, UnitSnapshot, find_game,
 };
 use tokio::{
+    sync::mpsc,
     task::spawn_blocking,
     time::{MissedTickBehavior, interval},
 };
 
 use crate::{
     capture::CAPTURE_INTERVAL,
+    control::{Failure, Reason, Request},
     state::{
         BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player,
         PlayerTelemetry, Position, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
     },
 };
 
-pub async fn run(state: Arc<GameState>) {
+pub async fn run(state: Arc<GameState>, mut requests: mpsc::Receiver<Request>) {
     let mut clock = interval(CAPTURE_INTERVAL);
     clock.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     let mut capture = NativeCapture::default();
     loop {
-        clock.tick().await;
+        let request = tokio::select! {
+            request = requests.recv(), if !requests.is_closed() => request,
+            _ = clock.tick() => None,
+        };
         let state = Arc::clone(&state);
         capture = spawn_blocking(move || {
-            capture.poll(&state);
+            match request {
+                Some(request) => capture.control(&state, request),
+                None => capture.poll(&state),
+            }
             capture
         })
         .await
@@ -45,6 +53,19 @@ struct NativeCapture {
 }
 
 impl NativeCapture {
+    fn control(&self, state: &GameState, request: Request) {
+        if request.reply.is_closed() {
+            return;
+        }
+        let result = match (&self.inspection, &self.current_match) {
+            (Some(game), Some(current)) if state.match_id() == Some(request.match_id) => game
+                .send_clicks(current, &request.clicks)
+                .map_err(Failure::from),
+            _ => Err(Failure::new(Reason::MatchChanged)),
+        };
+        let _ = request.reply.send(result);
+    }
+
     fn poll(&mut self, state: &GameState) {
         match self.observe(state) {
             Ok(Some(Observation::InMatch {

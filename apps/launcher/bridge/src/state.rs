@@ -292,6 +292,16 @@ impl GameState {
         }
     }
 
+    #[cfg(windows)]
+    pub fn match_id(&self) -> Option<Uuid> {
+        self.0
+            .read()
+            .expect("game state")
+            .current_match
+            .as_ref()
+            .map(|current| current.id)
+    }
+
     pub fn snapshot(&self) -> Result<Snapshot, MissingReason> {
         let state = self.0.read().expect("game state");
         if let Some((snapshot, accepted)) = state

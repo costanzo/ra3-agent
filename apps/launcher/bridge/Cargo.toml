@@ -9,10 +9,8 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 axum.workspace = true
+ra3-agent-game.workspace = true
 serde.workspace = true
 time.workspace = true
 tokio.workspace = true
 uuid.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-ra3-agent-game.workspace = true
