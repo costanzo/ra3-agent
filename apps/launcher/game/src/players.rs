@@ -9,6 +9,8 @@ pub(super) const PLAYER_INDEX: usize = 0x20;
 pub(super) const PLAYER_TEAM: usize = 0x10;
 const ROSTER: usize = 0x30;
 const PLAYER_VTABLE_RVA: usize = 0x862c40;
+// Steam's player setup copies the primary packed ARGB color into this field.
+const PLAYER_COLOR: usize = 0x80;
 const RELATION_MAP: usize = 0xfc;
 // The Steam HUD checks this flag when choosing the player it is observing.
 const PLAYER_OBSERVER: usize = 0x106;
@@ -21,6 +23,14 @@ const ALLIED: u32 = 2;
 pub struct Power {
     pub generated: u32,
     pub consumed: u32,
+}
+
+pub(super) fn read_color(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    player: usize,
+) -> Option<u32> {
+    let argb = read_value(read, player, PLAYER_COLOR).ok()?;
+    (argb >> 24 != 0).then_some(argb & 0x00ff_ffff)
 }
 
 pub(super) fn read_power(

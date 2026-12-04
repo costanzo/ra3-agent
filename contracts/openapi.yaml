@@ -622,6 +622,8 @@ components:
         playerId:
           type: integer
           minimum: 0
+        color:
+          $ref: '#/components/schemas/PlayerColor'
         unitCount:
           type: integer
           minimum: 0
@@ -663,6 +665,8 @@ components:
         id:
           type: integer
           minimum: 0
+        color:
+          $ref: '#/components/schemas/PlayerColor'
         credits:
           type: [integer, 'null']
           description: The player's balance at capture time, or null when unavailable.
@@ -675,6 +679,10 @@ components:
           type: [integer, 'null']
           minimum: 0
           description: Available protocol points at capture time, or null when unavailable.
+    PlayerColor:
+      type: string
+      pattern: '^#[0-9A-Fa-f]{6}$'
+      description: Assigned player RGB color, as #RRGGBB. Omitted when unavailable.
     Power:
       type: object
       additionalProperties: false

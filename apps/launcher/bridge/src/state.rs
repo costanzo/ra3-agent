@@ -102,6 +102,8 @@ pub struct PlayerTelemetry {
 #[serde(rename_all = "camelCase")]
 pub struct EnemyTelemetry {
     pub player_id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     pub unit_count: u32,
     pub units: Vec<Unit>,
 }
@@ -110,6 +112,8 @@ pub struct EnemyTelemetry {
 #[serde(rename_all = "camelCase")]
 pub struct Player {
     pub id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     pub credits: Option<i32>,
     pub power: Option<Power>,
     pub protocol_points: Option<u32>,
@@ -515,6 +519,7 @@ mod tests {
         let telemetry = Telemetry {
             local: PlayerTelemetry {
                 player: Player {
+                    color: None,
                     id: 0,
                     credits: None,
                     power: None,

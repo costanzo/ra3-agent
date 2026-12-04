@@ -116,17 +116,17 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
   const protocolPoints = unitData?.player.protocolPoints;
   const unitCount = enemy?.unitCount ?? unitData?.unitCount;
   const playerTabs = [
-    { id: null, label: '我' },
-    ...allies.map(({ player }) => ({ id: player.id, label: `玩家 ${player.id}` })),
-    ...enemies.map(({ playerId }) => ({ id: playerId, label: `敌方 ${playerId}` })),
+    { id: null, label: '我', color: snapshot?.player.color },
+    ...allies.map(({ player }) => ({ id: player.id, label: `玩家 ${player.id}`, color: player.color })),
+    ...enemies.map(({ playerId, color }) => ({ id: playerId, label: `敌方 ${playerId}`, color })),
   ];
-  const hasTabs = playerTabs.length > 1;
+  const hasTabs = playerTabs.length > 1 || !!snapshot?.player.color;
 
   return (
     <>
       {hasTabs && (
         <div className="player-tabs" role="tablist" aria-label="查看玩家" onKeyDown={navigateTabs}>
-          {playerTabs.map(({ id: playerId, label }) => (
+          {playerTabs.map(({ id: playerId, label, color }) => (
             <button
               key={playerId ?? 'local'}
               id={playerTabId(playerId)}
@@ -138,6 +138,7 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
               tabIndex={playerId === selectedId ? 0 : -1}
               onClick={() => setSelectedPlayer(playerId)}
             >
+              {color && <span className="player-color" style={{ backgroundColor: color }} aria-hidden="true" />}
               {label}
             </button>
           ))}

@@ -182,6 +182,7 @@ impl NativeCapture {
         match self.observe(state) {
             Ok(Some(Observation::InMatch {
                 player: current,
+                color,
                 credits,
                 power,
                 protocol_points,
@@ -199,6 +200,7 @@ impl NativeCapture {
                         state,
                         Player {
                             id: player_id,
+                            color: rgb_hex(color),
                             credits,
                             power: power.map(Power::from),
                             protocol_points,
@@ -257,6 +259,7 @@ impl NativeCapture {
                             player_telemetry(
                                 Player {
                                     id: ally.id,
+                                    color: rgb_hex(ally.color),
                                     credits: ally.credits,
                                     power: ally.power.map(Power::from),
                                     protocol_points: ally.protocol_points,
@@ -272,6 +275,7 @@ impl NativeCapture {
                         .into_iter()
                         .map(|enemy| EnemyTelemetry {
                             player_id: enemy.id,
+                            color: rgb_hex(enemy.color),
                             unit_count: enemy.unit_count,
                             // This build profile has no verified local-player visibility reader.
                             units: enemy
@@ -345,6 +349,10 @@ impl From<ra3_agent_game::Power> for Power {
             consumed: power.consumed,
         }
     }
+}
+
+fn rgb_hex(color: Option<u32>) -> Option<String> {
+    color.map(|rgb| format!("#{rgb:06X}"))
 }
 
 fn player_telemetry(player: Player, sample: UnitSnapshot, local: bool) -> PlayerTelemetry {

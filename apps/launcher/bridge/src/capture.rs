@@ -188,6 +188,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         local: PlayerTelemetry {
             player: Player {
                 id: DEMO_PLAYER_ID,
+                color: Some("#324BC8".into()),
                 credits: Some(8_300 + (cycle_ms * 75 / 1_000) as i32),
                 power: Some(Power {
                     generated: if cycle_ms < 12_000 { 100 } else { 200 },
@@ -204,6 +205,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
             PlayerTelemetry {
                 player: Player {
                     id: 3,
+                    color: Some("#F0D719".into()),
                     credits: Some(6_200 + (cycle_ms * 50 / 1_000) as i32),
                     power: Some(Power {
                         generated: 150,
@@ -246,6 +248,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
             PlayerTelemetry {
                 player: Player {
                     id: 4,
+                    color: Some("#E17314".into()),
                     credits: Some(4_900),
                     power: Some(Power {
                         generated: 0,
@@ -276,6 +279,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         ]),
         enemies: Some(vec![EnemyTelemetry {
             player_id: 5,
+            color: Some("#E61414".into()),
             unit_count: enemy_tanks.len() as u32,
             units: enemy_tanks,
         }]),

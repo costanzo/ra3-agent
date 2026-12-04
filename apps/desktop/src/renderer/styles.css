@@ -116,6 +116,19 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 }
 .player-tab:hover { background: var(--row-hover); color: var(--text); }
 .player-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent); }
+.player-tabs .player-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.player-color {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  outline: 1px solid color-mix(in srgb, var(--text) 36%, transparent);
+}
 .player-tab:focus-visible, #player-panel:focus-visible, #detail-panel:focus-visible,
 .production-queue summary:focus-visible, .unit-group-trigger:focus-visible {
   outline: 2px solid var(--accent);
