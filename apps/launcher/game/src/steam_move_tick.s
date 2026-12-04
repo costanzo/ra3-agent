@@ -54,6 +54,20 @@
     jne 7f
     cmp dword ptr [eax + {object_owner}], edx
     jne 7f
+    cmp dword ptr [ebx + {action}], {stance_action}
+    je .Lstance
+    cmp dword ptr [ebx + {action}], {mode_action}
+    je .Lmode
+    cmp dword ptr [ebx + {action}], {power_on_self}
+    je .Lpower
+    cmp dword ptr [ebx + {action}], {power_on_location}
+    je .Lpower
+    cmp dword ptr [ebx + {action}], {power_on_object}
+    je .Lpower
+    cmp dword ptr [ebx + {action}], {unload_action}
+    je .Lunload
+    cmp dword ptr [ebx + {action}], {move_action}
+    jne 7f
     mov ecx, dword ptr [eax + {ai}]
     test ecx, ecx
     jz 7f
@@ -68,11 +82,200 @@
     sub esp, 512
     fxsave [esp]
     push 0                         // Player command source.
-    lea eax, [ebx + {target}]
+    lea eax, [ebx + {args}]
     push eax
     call edx                       // Verified thiscall, callee removes both arguments.
+    jmp .Lrestore
+
+.Lstance:
+    mov ecx, dword ptr [eax + {stances}]
+    test ecx, ecx
+    jz 7f
+    mov edx, dword ptr [ebx + {stance_vtable}]
+    cmp dword ptr [ecx], edx
+    jne 7f
+    cmp dword ptr [ecx + {module_object}], eax
+    jne 7f
+    mov edx, dword ptr [ebx + {args}]
+    cmp edx, 3
+    ja 7f
+    cmp dword ptr [ecx + {stance_value}], edx
+    je .Laccepted
+    mov edi, esp
+    and esp, -16
+    sub esp, 512
+    fxsave [esp]
+    push edx
+    call dword ptr [ebx + {stance_function}]
+    jmp .Lrestore
+
+.Lmode:
+    mov edx, dword ptr [ebx + {args} + 20]
+    cmp edx, 1
+    ja 7f
+    xor ecx, ecx
+    test dword ptr [eax + {toggle_status_word}], {toggle_status_mask}
+    setne cl
+    cmp ecx, edx
+    je .Laccepted
+
+.Lpower:
+    mov esi, eax
+    mov ecx, dword ptr [ebx + {power_registry}]
+    mov ecx, dword ptr [ecx]
+    test ecx, ecx
+    jz 7f
+    mov edi, esp
+    and esp, -16
+    sub esp, 528
+    fxsave [esp]
+    mov dword ptr [esp + 512], 0    // Current object target, if any.
+    push dword ptr [ebx + {args}]
+    call dword ptr [ebx + {power_lookup}]
+    test eax, eax
+    jz .Lrestore_rejected
+    mov ebp, eax
+    mov eax, dword ptr [ebp + {power_data}]
+    test eax, eax
+    jz .Lrestore_rejected
+    mov edx, dword ptr [ebx + {args} + 4]
+    cmp dword ptr [eax + {power_type}], edx
+    jne .Lrestore_rejected
+    mov eax, dword ptr [eax + {asset_name}]
+    test eax, eax
+    jz .Lrestore_rejected
+    mov edx, dword ptr [ebx + {args}]
+    cmp dword ptr [eax + {asset_hash}], edx
+    jne .Lrestore_rejected
+    push ebp
+    mov ecx, esi
+    call dword ptr [ebx + {find_unit_power}]
+    test eax, eax
+    jz .Lrestore_rejected
+    mov ecx, eax
+    mov edx, dword ptr [ecx]
+    call dword ptr [edx + {power_ready_slot}]
+    fld1                           // Match the engine order's readiness check.
+    fcomip st(0), st(1)
+    fstp st(0)
+    ja .Lrestore_rejected
+    jp .Lrestore_rejected
+    mov ecx, dword ptr [ebx + {power_manager}]
+    mov ecx, dword ptr [ecx]
+    test ecx, ecx
+    jz .Lrestore_rejected
+    cmp dword ptr [ebx + {action}], {power_on_object}
+    je .Lpower_object
+    cmp dword ptr [ebx + {action}], {power_on_location}
+    je .Lpower_location
+    push 1
+    push ebp
+    push esi
+    call dword ptr [ebx + {can_power_function}]
+    jmp .Lpower_validated
+
+.Lpower_object:
+    mov eax, dword ptr [ebx + {logic}]
+    mov eax, dword ptr [eax + {thing_list}]
+    mov edx, {max_things}
+.Lfind_target:
+    test eax, eax
+    jz .Lrestore_rejected
+    push ecx
+    mov ecx, dword ptr [ebx + {args} + 8]
+    cmp dword ptr [eax + {object_id}], ecx
+    pop ecx
+    je .Ltarget_found
+    mov eax, dword ptr [eax + {next}]
+    dec edx
+    jnz .Lfind_target
+    jmp .Lrestore_rejected
+.Ltarget_found:
+    cmp eax, esi
+    je .Lrestore_rejected
+    mov edx, dword ptr [ebx + {thing_vtable}]
+    cmp dword ptr [eax], edx
+    jne .Lrestore_rejected
+    mov dword ptr [esp + 512], eax
+    push 1
+    push ebp
+    push eax
+    push esi
+    call dword ptr [ebx + {can_power_object}]
+    jmp .Lpower_validated
+
+.Lpower_location:
+    lea eax, [ebx + {args} + 8]
+    push 1
+    push 0
+    push ebp
+    cmp dword ptr [ebx + {args} + 4], 1
+    jne .Lwithout_angle
+    push dword ptr [ebx + {args} + 20]
+    push eax
+    push esi
+    call dword ptr [ebx + {can_power_angle}]
+    jmp .Lpower_validated
+.Lwithout_angle:
+    push eax
+    push esi
+    call dword ptr [ebx + {can_power_location}]
+
+.Lpower_validated:
+    test al, al
+    jz .Lrestore_rejected
+    mov eax, 0x7f7fffff            // Engine sentinel for no target angle.
+    xor ecx, ecx
+    mov edx, dword ptr [esp + 512]
+    cmp dword ptr [ebx + {action}], {power_on_location}
+    jne .Ldispatch_power
+    lea ecx, [ebx + {args} + 8]
+    cmp dword ptr [ebx + {args} + 4], 1
+    jne .Ldispatch_power
+    mov eax, dword ptr [ebx + {args} + 20]
+.Ldispatch_power:
+    push eax
+    push 0
+    push ecx
+    push edx
+    push 0                         // Use the normal availability rules.
+    push 0                         // Player command source.
+    push ebp
+    mov ecx, esi
+    call dword ptr [ebx + {power_function}]
+    jmp .Lrestore
+
+.Lunload:
+    test dword ptr [eax + {occupied_word}], {occupied_mask}
+    jz 7f
+    mov esi, eax
+    mov edi, esp
+    and esp, -16
+    sub esp, 512
+    fxsave [esp]
+    mov ecx, esi
+    call dword ptr [ebx + {get_contain}]
+    test eax, eax
+    jz .Lrestore_rejected
+    cmp dword ptr [eax - {contain_owner}], esi
+    jne .Lrestore_rejected
+    mov edx, dword ptr [eax]
+    mov ecx, dword ptr [ebx + {unload_passengers}]
+    cmp dword ptr [edx + {contain_unload_slot}], ecx
+    jne .Lrestore_rejected
+    push 0
+    mov ecx, eax
+    call dword ptr [ebx + {unload_passengers}]
+    jmp .Lrestore
+
+.Lrestore_rejected:
     fxrstor [esp]
     mov esp, edi
+    jmp 7f
+.Lrestore:
+    fxrstor [esp]
+    mov esp, edi
+.Laccepted:
     mov dword ptr [ebx + {state}], {accepted}
     jmp 9f
 7:

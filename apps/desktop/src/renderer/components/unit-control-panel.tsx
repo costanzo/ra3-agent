@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { NativeMoveFailure, NativeMoveRequest, Snapshot, UnitOrder, UnitOrderReason } from '../../feed';
+import type { NativeMoveRequest, NativeUnitFailure, NativeUnitOrder, Snapshot, UnitOrder, UnitOrderReason } from '../../feed';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
+import { UnitAbilityControls } from './unit-ability-controls';
 
 type Action = UnitOrder['action'];
 type Direction = NativeMoveRequest['unitMove']['direction'];
@@ -28,10 +29,10 @@ const errors: Record<UnitOrderReason, string> = {
   request_failed: '指令结果未确认，请查看单位状态后再操作。',
 };
 
-const moveErrors: Record<NativeMoveFailure, string> = {
-  invalid_host: '无法连接本地移动接口。',
-  invalid_request: '移动请求无效，请确认 Launcher 已更新。',
-  unsupported_source: '当前 Launcher 不支持后台移动，请更新并重启。',
+const nativeErrors: Record<NativeUnitFailure, string> = {
+  invalid_host: '无法连接本地单位指令接口。',
+  invalid_request: '单位指令无效，请确认 Launcher 已更新。',
+  unsupported_source: '当前 Launcher 不支持此操作，请更新并重启。',
   match_changed: '对局已切换，请重新选择单位。',
   snapshot_unavailable: '等待当前对局的最新快照后再试。',
   unit_unavailable: '该单位已不可操作。',
@@ -40,12 +41,12 @@ const moveErrors: Record<NativeMoveFailure, string> = {
   invalid_point: '移动目标无效。',
   input_busy: '已有指令正在处理，请稍后再试。',
   input_unavailable: '暂时无法读取游戏对局或单位，请稍后再试。',
-  input_failed: '发送移动指令失败。',
-  command_unavailable: '当前游戏的原生移动入口暂不可用。',
-  command_unsupported_match: '后台移动目前只支持 Steam 1.12 单机遭遇战。',
-  command_rejected: '游戏拒绝了这条移动指令。',
-  command_unconfirmed: '游戏没有确认移动。请检查游戏是否暂停，以及单位的位置。',
-  request_failed: '移动结果未确认，请查看游戏中的单位。',
+  input_failed: '发送单位指令失败。',
+  command_unavailable: '游戏指令暂不可用。如果刚更新了 Launcher，请重启游戏。',
+  command_unsupported_match: '后台单位操作支持 Steam 1.12 单机遭遇战。',
+  command_rejected: '当前单位无法执行这条指令。请检查单位状态或技能冷却。',
+  command_unconfirmed: '游戏未确认指令，请检查游戏是否暂停。',
+  request_failed: '指令结果未确认，请查看游戏中的单位。',
 };
 
 export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: {
@@ -58,11 +59,16 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const { blocked, feedback, submit } = useSnapshotOrder<UnitOrderReason>(snapshot, errors);
-  const movePending = useRef(false);
-  const [moving, setMoving] = useState(false);
-  const [moveFeedback, setMoveFeedback] = useState('');
+  const nativePending = useRef(false);
+  const [sending, setSending] = useState(false);
+  const [nativeFeedback, setNativeFeedback] = useState('');
   const stale = snapshot.freshness === 'stale';
   const control = native ? undefined : unit.control;
+  const nativeControl = native ? unit.nativeControl : undefined;
+  const stance = nativeControl?.stance ?? control?.stance;
+  const nativeMode = nativeControl?.mode;
+  const nextMode = nativeMode?.nextLabel ?? control?.alternateMode;
+  const disabled = native ? stale || sending : blocked;
 
   useEffect(() => {
     panel.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -73,24 +79,43 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
     void submit(() => window.ra3.orderUnit({ matchId: snapshot.matchId, unitId: control.instanceId, action }));
   }
 
-  async function move(direction: Direction): Promise<void> {
-    if (!native) {
-      order({ type: 'move', direction });
-      return;
-    }
+  async function orderNative(action: NativeUnitOrder['action'] | { type: 'move'; direction: Direction }): Promise<void> {
     const unitId = unit.nativeId;
-    if (movePending.current || stale || unitId === undefined) return;
-    movePending.current = true;
-    setMoving(true);
-    setMoveFeedback('');
+    if (nativePending.current || stale || unitId === undefined) return;
+    nativePending.current = true;
+    setSending(true);
+    setNativeFeedback('');
     try {
-      const result = await window.ra3.moveNativeUnit({ matchId: snapshot.matchId, unitMove: { unitId, direction } });
-        setMoveFeedback(result.ok ? '游戏已收到移动指令。' : moveErrors[result.reason] ?? moveErrors.request_failed);
+      const matchId = snapshot.matchId;
+      const result = await window.ra3.orderNativeUnit(action.type === 'move'
+        ? { matchId, unitMove: { unitId, direction: action.direction } }
+        : { matchId, unitId, action });
+      setNativeFeedback(result.ok ? '游戏已收到指令。' : nativeErrors[result.reason] ?? nativeErrors.request_failed);
     } catch {
-      setMoveFeedback(moveErrors.request_failed);
+      setNativeFeedback(nativeErrors.request_failed);
     } finally {
-      movePending.current = false;
-      setMoving(false);
+      nativePending.current = false;
+      setSending(false);
+    }
+  }
+
+  function move(direction: Direction): void {
+    const action = { type: 'move', direction } as const;
+    if (native) void orderNative(action);
+    else order(action);
+  }
+
+  function setStance(value: NonNullable<typeof stance>): void {
+    const action = { type: 'set_stance', stance: value } as const;
+    if (native) void orderNative(action);
+    else order(action);
+  }
+
+  function switchMode(): void {
+    if (nativeMode) {
+      void orderNative({ type: 'set_mode', alternate: !nativeMode.alternate });
+    } else {
+      order({ type: 'switch_mode' });
     }
   }
 
@@ -103,36 +128,40 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
         }
       }}>
       <div className="unit-control-groups">
-        <fieldset disabled={native ? stale || moving : blocked}>
+        <fieldset disabled={disabled}>
           <legend>{native ? '按地图坐标移动' : '移动'}</legend>
           <div className="unit-control-buttons">
             {directions.map(({ direction, label, description }) => (
               <button key={direction} className="unit-action-button" type="button"
                 aria-label={`向${label}移动 100`} title={description}
-                onClick={() => void move(direction)}>{label}</button>
+                onClick={() => move(direction)}>{label}</button>
             ))}
           </div>
         </fieldset>
-        {control && <fieldset disabled={blocked}>
+        {stance && <fieldset disabled={disabled}>
           <legend>战斗姿态</legend>
           <div className="unit-control-buttons">
-            {stances.map(({ stance, label }) => (
-              <button key={stance} className="unit-action-button" type="button" aria-pressed={stance === control.stance}
-                onClick={() => order({ type: 'set_stance', stance })}>{label}</button>
+            {stances.map(({ stance: value, label }) => (
+              <button key={value} className="unit-action-button" type="button" aria-pressed={value === stance}
+                onClick={() => setStance(value)}>{label}</button>
             ))}
           </div>
         </fieldset>}
-        {control?.alternateMode && (
-          <fieldset disabled={blocked}>
+        {nextMode && (
+          <fieldset disabled={disabled}>
             <legend>单位模式</legend>
-            <button className="unit-action-button" type="button" onClick={() => order({ type: 'switch_mode' })}>
-              切换为{control.alternateMode}
+            <button className="unit-action-button" type="button" onClick={switchMode}>
+              切换为{nextMode}
             </button>
           </fieldset>
         )}
+        {!!nativeControl?.abilities?.length && (
+          <UnitAbilityControls abilities={nativeControl.abilities} unit={unit} snapshot={snapshot} disabled={disabled}
+            onUse={(abilityId, target) => void orderNative({ type: 'use_ability', abilityId, target })} />
+        )}
       </div>
       <div className="unit-control-feedback" role="status">
-        {native ? (moving ? '等待游戏确认移动…' : stale ? '快照已过期，操作暂不可用。' : moveFeedback) : feedback}
+        {native ? (sending ? '等待游戏确认…' : stale ? '快照已过期，操作暂不可用。' : nativeFeedback) : feedback}
       </div>
     </div>
   );

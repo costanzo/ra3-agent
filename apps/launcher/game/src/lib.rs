@@ -1,5 +1,6 @@
 //! Game discovery, match observation, sound control and player input.
 
+mod allied_abilities;
 #[cfg(windows)]
 mod build_info;
 #[cfg(any(windows, test))]
@@ -23,9 +24,11 @@ mod unit_catalog;
 mod unit_modes;
 #[cfg(windows)]
 mod unit_move;
+mod unit_orders;
 #[cfg(any(windows, test))]
 mod units;
 
+pub use allied_abilities::{AbilityTarget, TargetKind, TargetUnitKind};
 #[cfg(windows)]
 pub use build_info::BuildSupport;
 pub use input::Click;
@@ -41,5 +44,8 @@ pub use process::{DetectedGame, GameInspection, find_game};
 pub use sound::{SoundOutput, SoundStatus};
 #[cfg(windows)]
 pub use steam::{LocalMatch, MatchUnits, Observation};
+#[cfg(windows)]
+pub use unit_orders::NativeCapabilities;
+pub use unit_orders::{Stance, UnitOrder};
 #[cfg(windows)]
 pub use units::{Building, StructuresSnapshot, Unit, UnitSnapshot, WorldObject};

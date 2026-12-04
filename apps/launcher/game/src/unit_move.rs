@@ -1,4 +1,4 @@
-//! Steam 1.12 skirmish movement on the game's simulation thread.
+//! Steam 1.12 skirmish orders on the game's simulation thread.
 
 use std::{
     arch::global_asm,
@@ -18,24 +18,42 @@ use windows_sys::Win32::System::{
 };
 
 use super::{
+    UnitOrder,
+    allied_abilities::{self, AbilityTarget, Dispatch, TargetKind},
     input::InputError,
     process::{OwnedHandle, read_memory, replace_image_bytes, write_memory},
     steam::{self, LocalMatch, Observation, checked_address, observe_once, read_value},
-    units::{self, OBJECT_ID, OWNER, THING_BYTES, THING_VTABLE_RVA, word},
+    unit_modes, unit_orders,
+    units::{self, OBJECT_ID, OWNER, TEMPLATE, TEMPLATE_HASH, THING_BYTES, THING_VTABLE_RVA, word},
 };
 
 const TICK_SLOT: usize = 0x7f2cfc;
 const TICK_SLOT_OFFSET: usize = 0x34;
 const TICK_FUNCTION: usize = 0x139b20;
 const MOVE_FUNCTION: usize = 0x32e320;
+const STANCE_FUNCTION: usize = 0x3a25b0;
+const POWER_LOOKUP: usize = 0x477dd0;
+const FIND_UNIT_POWER: usize = 0x31c180;
+const POWER_READY_SLOT: usize = 0x0c;
+const POWER_REGISTRY: usize = 0x8b62e8;
+const POWER_MANAGER: usize = 0x8b624c;
+const CAN_POWER_FUNCTION: usize = 0x4766e0;
+const CAN_POWER_OBJECT: usize = 0x4766a0;
+const CAN_POWER_LOCATION: usize = 0x476600;
+const CAN_POWER_ANGLE: usize = 0x476650;
+const POWER_FUNCTION: usize = 0x355b10;
+const GET_CONTAIN: usize = 0x33bef0;
+const UNLOAD_PASSENGERS: usize = 0x38fc50;
+const CONTAIN_UNLOAD_SLOT: usize = 0x88;
 const CLOCK_IMPORT: usize = 0x7c71f0;
 const TICK_ENTRY: &[u8] = &[0x83, 0xec, 0x2c, 0x53, 0x55, 0x56, 0x8b, 0x35];
 const MOVE_ENTRY: &[u8] = &[
     0x56, 0x8b, 0xf1, 0x8b, 0x4e, 0x3c, 0x8b, 0x01, 0x8b, 0x50, 0x38, 0xff, 0xd2,
 ];
-const GAME_MODE: usize = 0x148;
+const STANCE_ENTRY: &[u8] = &[0x83, 0xec, 0x14, 0x53, 0x8b, 0xd9, 0x8b, 0x43, 0x08];
+const CAN_POWER_ENTRY: &[u8] = &[0x8b, 0x44, 0x24, 0x08, 0x85, 0xc0, 0x75, 0x05];
+const POWER_ENTRY: &[u8] = &[0x55, 0x56, 0x8b, 0x74, 0x24, 0x0c, 0x57, 0x56];
 const GAME_FRAME: usize = 0x50;
-const SKIRMISH: u32 = 2;
 const AI: usize = 0x374;
 const AI_STATE_MACHINE: usize = 0x3c;
 const MOVE_SLOT: usize = 0x5c;
@@ -47,9 +65,16 @@ const ACCEPTED: u32 = 3;
 const REJECTED: u32 = 4;
 const EXPIRED: u32 = 5;
 const EXPIRY_MS: u32 = 1250;
+const MOVE: u32 = 0;
+const SET_STANCE: u32 = 1;
+const SET_MODE: u32 = 2;
+const POWER_ON_SELF: u32 = 3;
+const POWER_ON_LOCATION: u32 = 4;
+const POWER_ON_OBJECT: u32 = 5;
+const UNLOAD: u32 = 6;
 
-// The code and record have separate page protections. The addresses in the final
-// four fields are fixed when the callback is installed, outside the command payload.
+// The code and record have separate page protections. Addresses after the
+// payload are fixed when the callback is installed.
 #[repr(C)]
 struct Record {
     state: u32,
@@ -59,11 +84,25 @@ struct Record {
     thing: u32,
     id: u32,
     frame: u32,
-    target: [u32; 3],
+    action: u32,
+    args: [u32; 6],
     thing_vtable: u32,
     context: u32,
     clock: u32,
     move_function: u32,
+    stance_function: u32,
+    stance_vtable: u32,
+    can_power_function: u32,
+    power_function: u32,
+    power_lookup: u32,
+    find_unit_power: u32,
+    power_registry: u32,
+    power_manager: u32,
+    can_power_object: u32,
+    can_power_location: u32,
+    can_power_angle: u32,
+    get_contain: u32,
+    unload_passengers: u32,
 }
 
 unsafe extern "C" {
@@ -82,19 +121,34 @@ global_asm!(
     thing = const offset_of!(Record, thing),
     id = const offset_of!(Record, id),
     frame = const offset_of!(Record, frame),
-    target = const offset_of!(Record, target),
+    action = const offset_of!(Record, action),
+    args = const offset_of!(Record, args),
     thing_vtable = const offset_of!(Record, thing_vtable),
     context = const offset_of!(Record, context),
     clock = const offset_of!(Record, clock),
     move_function = const offset_of!(Record, move_function),
+    stance_function = const offset_of!(Record, stance_function),
+    stance_vtable = const offset_of!(Record, stance_vtable),
+    can_power_function = const offset_of!(Record, can_power_function),
+    power_function = const offset_of!(Record, power_function),
+    power_lookup = const offset_of!(Record, power_lookup),
+    find_unit_power = const offset_of!(Record, find_unit_power),
+    power_ready_slot = const POWER_READY_SLOT,
+    power_registry = const offset_of!(Record, power_registry),
+    power_manager = const offset_of!(Record, power_manager),
+    can_power_object = const offset_of!(Record, can_power_object),
+    can_power_location = const offset_of!(Record, can_power_location),
+    can_power_angle = const offset_of!(Record, can_power_angle),
+    get_contain = const offset_of!(Record, get_contain),
+    unload_passengers = const offset_of!(Record, unload_passengers),
     ready = const READY,
     running = const RUNNING,
     accepted = const ACCEPTED,
     rejected = const REJECTED,
     expired = const EXPIRED,
-    game_mode = const GAME_MODE,
+    game_mode = const unit_orders::GAME_MODE,
     game_frame = const GAME_FRAME,
-    skirmish = const SKIRMISH,
+    skirmish = const unit_orders::SKIRMISH,
     local_player = const steam::LOCAL_PLAYER,
     thing_list = const units::THING_LIST,
     max_things = const units::MAX_THINGS,
@@ -104,15 +158,35 @@ global_asm!(
     ai = const AI,
     ai_state = const AI_STATE_MACHINE,
     move_slot = const MOVE_SLOT,
+    move_action = const MOVE,
+    stance_action = const SET_STANCE,
+    mode_action = const SET_MODE,
+    power_on_self = const POWER_ON_SELF,
+    power_on_location = const POWER_ON_LOCATION,
+    power_on_object = const POWER_ON_OBJECT,
+    unload_action = const UNLOAD,
+    contain_unload_slot = const CONTAIN_UNLOAD_SLOT,
+    contain_owner = const 0x1c,
+    occupied_word = const unit_modes::OCCUPIED_STATUS_WORD,
+    occupied_mask = const unit_modes::OCCUPIED_STATUS_MASK,
+    stances = const unit_orders::STANCES,
+    stance_value = const unit_orders::STANCE_VALUE,
+    module_object = const unit_orders::MODULE_OBJECT,
+    power_data = const unit_orders::POWER_DATA,
+    power_type = const unit_orders::POWER_TYPE,
+    asset_name = const unit_orders::ASSET_NAME,
+    asset_hash = const unit_orders::ASSET_HASH,
+    toggle_status_word = const unit_modes::TOGGLE_STATUS_WORD,
+    toggle_status_mask = const unit_modes::TOGGLE_STATUS_MASK,
 );
 
-pub(super) fn move_unit(
+pub(super) fn order_unit(
     process: &OwnedHandle,
     base: usize,
     mut read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     expected: &LocalMatch,
     unit_id: u32,
-    step: [i32; 2],
+    order: UnitOrder,
     active: impl Fn() -> bool,
 ) -> Result<(), InputError> {
     let check_match = |read: &mut _| {
@@ -121,8 +195,8 @@ pub(super) fn move_unit(
         {
             return Err(InputError::MatchChanged);
         }
-        match read_value(read, expected.game_logic, GAME_MODE) {
-            Ok(SKIRMISH) => Ok(()),
+        match read_value(read, expected.game_logic, unit_orders::GAME_MODE) {
+            Ok(unit_orders::SKIRMISH) => Ok(()),
             Ok(_) => Err(InputError::CommandUnsupportedMatch),
             Err(_) => Err(InputError::InputUnavailable),
         }
@@ -151,17 +225,93 @@ pub(super) fn move_unit(
     {
         return Err(InputError::UnitUnavailable);
     }
-    let ai = word(&thing, AI) as usize;
-    let vtable = read_value(&mut read, ai, 0).map_err(|_| InputError::CommandRejected)?;
-    if read_value(&mut read, vtable as usize, MOVE_SLOT).ok() != Some(profile.move_function) {
-        return Err(InputError::CommandRejected);
-    }
-    let origin = units::position(&thing);
-    let [x, y, z] = origin;
-    let target = [x + step[0] as f32, y + step[1] as f32, z];
-    if !target.into_iter().all(f32::is_finite) || origin == target {
-        return Err(InputError::TargetUnavailable);
-    }
+    let (action, args) = match order {
+        UnitOrder::Move(step) => {
+            let ai = word(&thing, AI) as usize;
+            let vtable = read_value(&mut read, ai, 0).map_err(|_| InputError::CommandRejected)?;
+            if read_value(&mut read, vtable as usize, MOVE_SLOT).ok() != Some(profile.move_function)
+            {
+                return Err(InputError::CommandRejected);
+            }
+            let origin = units::position(&thing);
+            let [x, y, z] = origin;
+            let target = [x + step[0] as f32, y + step[1] as f32, z];
+            if !target.into_iter().all(f32::is_finite) || origin == target {
+                return Err(InputError::TargetUnavailable);
+            }
+            let [x, y, z] = target.map(f32::to_bits);
+            (MOVE, [x, y, z, 0, 0, 0])
+        }
+        UnitOrder::SetStance(stance) => {
+            unit_orders::read_stance(&mut read, base, address, &thing)
+                .ok_or(InputError::CommandRejected)?;
+            (SET_STANCE, [stance as u32, 0, 0, 0, 0, 0])
+        }
+        UnitOrder::SetMode { alternate } => {
+            let hash = read_value(
+                &mut read,
+                word(&thing, TEMPLATE) as usize,
+                TEMPLATE_HASH as usize,
+            )
+            .map_err(|_| InputError::UnitUnavailable)?;
+            let mode = unit_modes::toggle_mode(hash).ok_or(InputError::CommandRejected)?;
+            unit_orders::find_toggle(&mut read, base, address, &thing, mode)
+                .ok_or(InputError::CommandRejected)?;
+            (
+                SET_MODE,
+                [
+                    mode.power_hash,
+                    unit_orders::POWER_NO_TARGET,
+                    0,
+                    0,
+                    0,
+                    u32::from(alternate),
+                ],
+            )
+        }
+        UnitOrder::UseAbility { id, target } => {
+            let hash = read_value(
+                &mut read,
+                word(&thing, TEMPLATE) as usize,
+                TEMPLATE_HASH as usize,
+            )
+            .map_err(|_| InputError::UnitUnavailable)?;
+            let ability = allied_abilities::for_unit(hash)
+                .iter()
+                .find(|ability| ability.id == id)
+                .ok_or(InputError::CommandRejected)?;
+            let (hash, target_type) = match ability.dispatch {
+                Dispatch::Power { hash, target_type } => (hash, target_type),
+                Dispatch::Unload if target == AbilityTarget::None => (0, 0),
+                Dispatch::Unload => return Err(InputError::TargetUnavailable),
+            };
+            match (ability.target, target) {
+                (TargetKind::None, AbilityTarget::None) if hash == 0 => (UNLOAD, [0; 6]),
+                (TargetKind::None, AbilityTarget::None) => {
+                    (POWER_ON_SELF, [hash, target_type, 0, 0, 0, 0])
+                }
+                (TargetKind::Position, AbilityTarget::Position(position))
+                    if position
+                        .iter()
+                        .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0) =>
+                {
+                    let [x, y, z] = position.map(f32::to_bits);
+                    let angle = word(&thing, 0x44);
+                    if !f32::from_bits(angle).is_finite() {
+                        return Err(InputError::TargetUnavailable);
+                    }
+                    (POWER_ON_LOCATION, [hash, target_type, x, y, z, angle])
+                }
+                (
+                    TargetKind::EnemyVehicle | TargetKind::Infantry,
+                    AbilityTarget::Unit(target_id),
+                ) if target_id != 0 && target_id != u32::MAX && target_id != unit_id => {
+                    (POWER_ON_OBJECT, [hash, target_type, target_id, 0, 0, 0])
+                }
+                _ => return Err(InputError::TargetUnavailable),
+            }
+        }
+    };
     check_match(&mut read)?;
     let frame = read_value(&mut read, expected.game_logic, GAME_FRAME)
         .map_err(|_| InputError::CommandUnavailable)?;
@@ -177,17 +327,19 @@ pub(super) fn move_unit(
     write_memory(
         process,
         record + 4,
-        &words([
-            unsafe { GetTickCount() }.wrapping_add(EXPIRY_MS),
-            expected.game_logic as u32,
-            expected.player as u32,
-            address,
-            unit_id,
-            frame,
-            target[0].to_bits(),
-            target[1].to_bits(),
-            target[2].to_bits(),
-        ]),
+        &words(
+            [
+                unsafe { GetTickCount() }.wrapping_add(EXPIRY_MS),
+                expected.game_logic as u32,
+                expected.player as u32,
+                address,
+                unit_id,
+                frame,
+                action,
+            ]
+            .into_iter()
+            .chain(args),
+        ),
     )
     .map_err(|_| InputError::CommandUnavailable)?;
     write_memory(process, record, &READY.to_le_bytes())
@@ -212,6 +364,19 @@ struct Profile {
     thing_vtable: u32,
     context: u32,
     clock: u32,
+    stance_function: u32,
+    stance_vtable: u32,
+    can_power_function: u32,
+    power_function: u32,
+    power_lookup: u32,
+    find_unit_power: u32,
+    power_registry: u32,
+    power_manager: u32,
+    can_power_object: u32,
+    can_power_location: u32,
+    can_power_angle: u32,
+    get_contain: u32,
+    unload_passengers: u32,
 }
 
 impl Profile {
@@ -219,7 +384,23 @@ impl Profile {
         base: usize,
         read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     ) -> io::Result<Self> {
-        for (rva, expected) in [(TICK_FUNCTION, TICK_ENTRY), (MOVE_FUNCTION, MOVE_ENTRY)] {
+        for (rva, expected) in [
+            (TICK_FUNCTION, TICK_ENTRY),
+            (MOVE_FUNCTION, MOVE_ENTRY),
+            (STANCE_FUNCTION, STANCE_ENTRY),
+            (CAN_POWER_FUNCTION, CAN_POWER_ENTRY),
+            (POWER_LOOKUP, &[0x8b, 0x44, 0x24, 0x04, 0x6a, 0x00, 0x50]),
+            (FIND_UNIT_POWER, &[0x53, 0x8b, 0x5c, 0x24, 0x08, 0x85, 0xdb]),
+            (CAN_POWER_OBJECT, &[0x8b, 0x44, 0x24, 0x0c, 0x85, 0xc0]),
+            (CAN_POWER_LOCATION, &[0x8b, 0x44, 0x24, 0x0c, 0x85, 0xc0]),
+            (CAN_POWER_ANGLE, &[0x8b, 0x44, 0x24, 0x10, 0x85, 0xc0]),
+            (GET_CONTAIN, &[0x8b, 0x81, 0x28, 0x03, 0x00, 0x00]),
+            (
+                UNLOAD_PASSENGERS,
+                &[0x83, 0xec, 0x0c, 0x53, 0x8b, 0x5c, 0x24, 0x14],
+            ),
+            (POWER_FUNCTION, POWER_ENTRY),
+        ] {
             let mut entry = vec![0; expected.len()];
             read(checked_address(base, rva)?, &mut entry)?;
             if entry != expected {
@@ -237,6 +418,19 @@ impl Profile {
             thing_vtable: checked_address(base, THING_VTABLE_RVA)? as u32,
             context: checked_address(base, steam::PLAYER_CONTEXT)? as u32,
             clock,
+            stance_function: checked_address(base, STANCE_FUNCTION)? as u32,
+            stance_vtable: checked_address(base, unit_orders::STANCES_VTABLE)? as u32,
+            can_power_function: checked_address(base, CAN_POWER_FUNCTION)? as u32,
+            power_function: checked_address(base, POWER_FUNCTION)? as u32,
+            power_lookup: checked_address(base, POWER_LOOKUP)? as u32,
+            find_unit_power: checked_address(base, FIND_UNIT_POWER)? as u32,
+            power_registry: checked_address(base, POWER_REGISTRY)? as u32,
+            power_manager: checked_address(base, POWER_MANAGER)? as u32,
+            can_power_object: checked_address(base, CAN_POWER_OBJECT)? as u32,
+            can_power_location: checked_address(base, CAN_POWER_LOCATION)? as u32,
+            can_power_angle: checked_address(base, CAN_POWER_ANGLE)? as u32,
+            get_contain: checked_address(base, GET_CONTAIN)? as u32,
+            unload_passengers: checked_address(base, UNLOAD_PASSENGERS)? as u32,
         })
     }
 
@@ -251,9 +445,10 @@ impl Profile {
         let expected = callback_image(callback, record as u32, self.original_tick);
         let mut actual = vec![0; expected.len()];
         read(callback as usize, &mut actual)?;
-        let mut constants = [0; 16];
+        let expected_constants = self.constants();
+        let mut constants = vec![0; expected_constants.len()];
         read(record + offset_of!(Record, thing_vtable), &mut constants)?;
-        if actual != expected || constants.as_slice() != self.constants() {
+        if actual != expected || constants != expected_constants {
             return Err(io::Error::other(
                 "unknown handler in Steam simulation callback",
             ));
@@ -267,6 +462,19 @@ impl Profile {
             self.context,
             self.clock,
             self.move_function,
+            self.stance_function,
+            self.stance_vtable,
+            self.can_power_function,
+            self.power_function,
+            self.power_lookup,
+            self.find_unit_power,
+            self.power_registry,
+            self.power_manager,
+            self.can_power_object,
+            self.can_power_location,
+            self.can_power_angle,
+            self.get_contain,
+            self.unload_passengers,
         ])
     }
 

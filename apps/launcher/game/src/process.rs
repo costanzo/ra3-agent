@@ -127,11 +127,11 @@ impl GameInspection {
         })
     }
 
-    pub fn move_unit(
+    pub fn order_unit(
         &self,
         expected: &steam::LocalMatch,
         unit_id: u32,
-        step: [i32; 2],
+        order: crate::UnitOrder,
         active: impl Fn() -> bool,
     ) -> Result<(), InputFailure> {
         let game = self.readable_game.as_ref().ok_or(InputFailure {
@@ -146,13 +146,13 @@ impl GameInspection {
             reason: InputError::InputUnavailable,
             clicks_sent: 0,
         })?;
-        unit_move::move_unit(
+        unit_move::order_unit(
             &process,
             base,
             |address, bytes| read_memory(&process, address, bytes),
             expected,
             unit_id,
-            step,
+            order,
             active,
         )
         .map_err(|reason| InputFailure {

@@ -16,11 +16,15 @@ export type OrderResult<Reason extends string> =
 export type ProductionResult = OrderResult<ProductionReason>;
 export type UnitOrderResult = OrderResult<UnitOrderReason>;
 export type NativeMoveRequest = components['schemas']['NativeUnitMoveRequest'];
-export type NativeMoveFailure = components['schemas']['InputFailure']['reason']
+export type NativeUnitOrder = components['schemas']['NativeUnitOrder'];
+export type NativeAbility = components['schemas']['NativeAbility'];
+export type NativeAbilityTarget = components['schemas']['NativeAbilityTarget'];
+export type NativeUnitRequest = NativeMoveRequest | NativeUnitOrder;
+export type NativeUnitFailure = components['schemas']['InputFailure']['reason']
   | 'request_failed';
-export type NativeMoveResult =
+export type NativeUnitResult =
   | { ok: true }
-  | { ok: false; reason: NativeMoveFailure; clicksSent?: number };
+  | { ok: false; reason: NativeUnitFailure; clicksSent?: number };
 
 export type Feed =
   | { connection: 'connecting' }
@@ -39,7 +43,7 @@ export interface DesktopApi {
   setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null>;
   orderProduction(order: ProductionOrder): Promise<ProductionResult>;
   orderUnit(order: UnitOrder): Promise<UnitOrderResult>;
-  moveNativeUnit(order: NativeMoveRequest): Promise<NativeMoveResult>;
+  orderNativeUnit(order: NativeUnitRequest): Promise<NativeUnitResult>;
 }
 
 export const feedChannels = {
@@ -48,7 +52,7 @@ export const feedChannels = {
   sound: 'ra3:sound:set',
   production: 'ra3:production:order',
   unitOrder: 'ra3:unit:order',
-  nativeMove: 'ra3:native-move',
+  nativeOrder: 'ra3:unit:native-order',
 } as const;
 
 declare global {

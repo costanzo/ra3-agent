@@ -136,6 +136,12 @@ pub struct Unit {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native_id: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_kind: Option<TargetUnitKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_control: Option<unit_command::NativeCapabilities>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<unit_command::Capabilities>,
 }
 
@@ -145,6 +151,13 @@ pub enum Visibility {
     Visible,
     Hidden,
     Unknown,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetUnitKind {
+    Infantry,
+    Vehicle,
 }
 
 #[derive(Clone, Serialize)]
@@ -437,6 +450,7 @@ impl GameState {
         &self,
         match_id: Uuid,
         unit_id: u32,
+        order: &ra3_agent_game::UnitOrder,
     ) -> Result<(), crate::control::Reason> {
         use crate::control::Reason;
 
@@ -453,14 +467,53 @@ impl GameState {
         if matches!(freshness(*accepted), SnapshotState::Stale) {
             return Err(Reason::SnapshotUnavailable);
         }
-        if !sample
+        let unit = sample
             .telemetry
             .local
             .units
             .iter()
-            .any(|unit| unit.native_id == Some(unit_id))
-        {
-            return Err(Reason::UnitUnavailable);
+            .find(|unit| unit.native_id == Some(unit_id))
+            .ok_or(Reason::UnitUnavailable)?;
+        if let ra3_agent_game::UnitOrder::UseAbility { id, target } = order {
+            use crate::unit_command::AbilityTargetKind;
+            let ability = unit
+                .native_control
+                .as_ref()
+                .and_then(|control| control.abilities.iter().find(|ability| ability.id == id))
+                .ok_or(Reason::CommandRejected)?;
+            if let ra3_agent_game::AbilityTarget::Unit(target_id) = *target {
+                let enemy_units = sample
+                    .telemetry
+                    .enemies
+                    .iter()
+                    .flatten()
+                    .flat_map(|player| &player.units);
+                let target_id = Some(target_id);
+                let valid = match ability.target {
+                    AbilityTargetKind::EnemyVehicle => enemy_units.into_iter().any(|enemy| {
+                        enemy.target_id == target_id
+                            && enemy.target_kind == Some(TargetUnitKind::Vehicle)
+                    }),
+                    AbilityTargetKind::Infantry => enemy_units
+                        .chain(&sample.telemetry.local.units)
+                        .chain(
+                            sample
+                                .telemetry
+                                .allies
+                                .iter()
+                                .flatten()
+                                .flat_map(|player| &player.units),
+                        )
+                        .any(|unit| {
+                            unit.target_id == target_id
+                                && unit.target_kind == Some(TargetUnitKind::Infantry)
+                        }),
+                    _ => false,
+                };
+                if !valid {
+                    return Err(Reason::TargetUnavailable);
+                }
+            }
         }
         Ok(())
     }

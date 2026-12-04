@@ -37,6 +37,7 @@ pub fn router(game: Arc<GameState>, controls: Controls) -> Router {
         .route("/sound", get(get_sound).put(set_sound))
         .route("/v1/command", post(command))
         .route("/v1/move", post(move_unit))
+        .route("/v1/native-unit-command", post(order_native_unit))
         .route("/v1/build", post(build))
         .route("/v1/production", post(order_production))
         .route("/v1/unit-command", post(order_unit))
@@ -155,6 +156,19 @@ async fn order_production(
     order_response(&headers, payload, |order| {
         state.game.order_production(order)
     })
+}
+
+async fn order_native_unit(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    payload: Result<Json<unit_command::NativeOrder>, JsonRejection>,
+) -> Response {
+    execute(
+        &state.controls,
+        &headers,
+        payload.map(|Json(order)| order.input()),
+    )
+    .await
 }
 
 async fn order_unit(

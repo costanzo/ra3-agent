@@ -1,10 +1,10 @@
 import { net } from 'electron';
-import type { Feed, NativeMoveFailure, NativeMoveRequest, NativeMoveResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
+import type { Feed, NativeUnitFailure, NativeUnitRequest, NativeUnitResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
 const POLL_INTERVAL_MS = 500;
 const REQUEST_TIMEOUT_MS = 1250;
-const MOVE_TIMEOUT_MS = 4500;
+const UNIT_COMMAND_TIMEOUT_MS = 4500;
 
 export class BridgeClient {
   private current: Feed = { connection: 'connecting' };
@@ -70,19 +70,20 @@ export class BridgeClient {
     return 'request_failed';
   }
 
-  async moveNativeUnit(order: NativeMoveRequest, signal: AbortSignal): Promise<NativeMoveResult> {
+  async orderNativeUnit(order: NativeUnitRequest, signal: AbortSignal): Promise<NativeUnitResult> {
+    const path = 'unitMove' in order ? '/v1/move' : '/v1/native-unit-command';
     try {
-      const response = await net.fetch(`${BRIDGE_URL}/v1/move`, {
+      const response = await net.fetch(`${BRIDGE_URL}${path}`, {
         method: 'POST',
         redirect: 'error',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(order),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(MOVE_TIMEOUT_MS)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(UNIT_COMMAND_TIMEOUT_MS)]),
       });
       if (response.status === 204) return { ok: true };
       if (response.status === 404) return { ok: false, reason: 'unsupported_source' };
       if (response.headers.get('content-type')?.startsWith('application/json')) {
-        const failure = await response.json() as { reason?: NativeMoveFailure; clicksSent?: number };
+        const failure = await response.json() as { reason?: NativeUnitFailure; clicksSent?: number };
         if (failure.reason) return { ok: false, reason: failure.reason, clicksSent: failure.clicksSent };
       }
     } catch {

@@ -17,7 +17,8 @@ use crate::{
     sound::{self, Unavailable},
     state::{
         BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player,
-        PlayerTelemetry, Position, Power, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
+        PlayerTelemetry, Position, Power, ProductionItem, TargetUnitKind, Telemetry, Unit,
+        Visibility, WorldObject,
     },
 };
 
@@ -85,8 +86,8 @@ impl NativeCapture {
             Input::Clicks(clicks) => {
                 let _ = reply.send(game.send_clicks(current, &clicks).map_err(Failure::from));
             }
-            Input::MoveUnit(command) => {
-                if let Err(reason) = state.validate_native_unit(match_id, command.unit_id) {
+            Input::Unit { unit_id, order } => {
+                if let Err(reason) = state.validate_native_unit(match_id, unit_id, &order) {
                     let _ = reply.send(Err(Failure::new(reason)));
                     return;
                 }
@@ -96,12 +97,9 @@ impl NativeCapture {
                 spawn_blocking(move || {
                     let _permit = _permit;
                     let result = game
-                        .move_unit(
-                            &current,
-                            command.unit_id,
-                            command.direction.world_step(),
-                            || !reply.is_closed() && state.match_id() == Some(match_id),
-                        )
+                        .order_unit(&current, unit_id, order, || {
+                            !reply.is_closed() && state.match_id() == Some(match_id)
+                        })
                         .map_err(Failure::from);
                     let _ = reply.send(result);
                 });
@@ -380,12 +378,23 @@ fn unit_telemetry(
     local: bool,
     local_visibility: Option<Visibility>,
 ) -> Unit {
+    let valid_id = unit.object_id != 0 && unit.object_id != u32::MAX;
+    let target_kind = if valid_id && !matches!(local_visibility, Some(Visibility::Hidden)) {
+        unit.target_kind.map(|kind| match kind {
+            ra3_agent_game::TargetUnitKind::Infantry => TargetUnitKind::Infantry,
+            ra3_agent_game::TargetUnitKind::Vehicle => TargetUnitKind::Vehicle,
+        })
+    } else {
+        None
+    };
     Unit {
         object: world_object(unit.object),
         weapon_mode: unit.weapon_mode,
         local_visibility,
-        native_id: (local && unit.object_id != 0 && unit.object_id != u32::MAX)
-            .then_some(unit.object_id),
+        native_id: (local && valid_id).then_some(unit.object_id),
+        target_id: target_kind.map(|_| unit.object_id),
+        target_kind,
+        native_control: unit.native_control.map(Into::into),
         control: None,
     }
 }

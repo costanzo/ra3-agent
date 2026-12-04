@@ -223,6 +223,23 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .unit-action-button[aria-expanded="true"], .unit-action-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .unit-control-feedback { margin-top: 8px; color: var(--muted); font-size: 13px; }
 .unit-control-feedback:empty { margin: 0; }
+.unit-ability-target { display: grid; gap: 8px; margin-top: 8px; }
+.unit-ability-coordinates { display: flex; flex-wrap: wrap; gap: 6px; }
+.unit-ability-target label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.unit-ability-target input, .unit-ability-target select {
+  min-height: 32px;
+  max-width: 100%;
+  padding-inline: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #111410;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.unit-ability-coordinates input { width: 66px; }
+.unit-ability-select select { width: 238px; }
+.unit-ability-target :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .units td.building-name-cell { padding: 0; }
 .units tr[data-expanded="true"] { background: var(--row-hover); }

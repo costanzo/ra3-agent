@@ -24,12 +24,46 @@ const WEAPON_UPGRADED_02: usize = 129;
 const UNPACKING: usize = 162;
 const OVER_WATER: usize = 163;
 const CONTAINER_OCCUPIED: usize = 164;
+pub(super) const OCCUPIED_STATUS_WORD: usize = OBJECT_STATUS + CONTAINER_OCCUPIED / 32 * 4;
+pub(super) const OCCUPIED_STATUS_MASK: u32 = 1 << (CONTAINER_OCCUPIED % 32);
 const SUBMERGED: usize = 192;
 const TRANSFORMATION_TOGGLE_STATE: usize = 195;
 const UNDER_RUSH_ATTACK: usize = 205;
 const IN_SPIDER_HOLE: usize = 221;
 const USER_1: usize = 283;
 const DISGUISED: usize = 329;
+
+#[derive(Clone, Copy)]
+pub(super) struct ToggleMode {
+    pub normal: &'static str,
+    pub alternate: &'static str,
+    pub power_hash: u32,
+}
+
+pub(super) fn toggle_mode(template_hash: u32) -> Option<ToggleMode> {
+    let (normal, alternate, power_hash) = match template_hash {
+        0x139C_BC97 => ("霰弹枪", "盾牌", 0x06E5_BFEC), // SpecialPower_ToggleRiotShield
+        0x9C5D_3BB8 => ("常规导弹", "激光锁定", 0xBD94_92EB), // SpecialPower_RadarLock
+        0x07B9_1527 => ("主炮", "目标指示器", 0x35C4_96FE),
+        0x52BF_E9C5 => ("光谱炮", "幻影力场", 0x018C_29E4),
+        0x2E21_1A99 => ("防空炮", "武器干扰", 0xA685_F09C),
+        0x5AE5_34FC => ("舰炮", "黑洞装甲", 0x3E56_12C7),
+        0xE1E9_179B => ("常规", "医疗帐篷", 0x3A5A_938F),
+        _ => return None,
+    };
+    Some(ToggleMode {
+        normal,
+        alternate,
+        power_hash,
+    })
+}
+
+pub(super) fn toggle_active(thing: &[u8]) -> bool {
+    has_status(thing, GENERIC_TOGGLE_STATE)
+}
+
+pub(super) const TOGGLE_STATUS_WORD: usize = OBJECT_STATUS + GENERIC_TOGGLE_STATE / 32 * 4;
+pub(super) const TOGGLE_STATUS_MASK: u32 = 1 << (GENERIC_TOGGLE_STATE % 32);
 
 enum ModeFlag {
     Object(usize),
@@ -43,6 +77,13 @@ pub(super) fn read_mode(
     address: u32,
     thing: &[u8],
 ) -> Option<&'static str> {
+    if let Some(mode) = toggle_mode(template_hash) {
+        return Some(if toggle_active(thing) {
+            mode.alternate
+        } else {
+            mode.normal
+        });
+    }
     use ModeFlag::{Model, Object};
     let toggle = Object(GENERIC_TOGGLE_STATE);
     let transform = Object(TRANSFORMATION_TOGGLE_STATE);
@@ -50,14 +91,7 @@ pub(super) fn read_mode(
     let unpack = Object(UNPACKING);
     let (flag, normal, alternate) = match template_hash {
         // Allied units.
-        0x139C_BC97 => (toggle, "霰弹枪", "盾牌"),
-        0x9C5D_3BB8 => (toggle, "常规导弹", "激光锁定"),
-        0x07B9_1527 => (toggle, "主炮", "目标指示器"),
-        0x52BF_E9C5 => (toggle, "光谱炮", "幻影力场"),
-        0x2E21_1A99 => (toggle, "防空炮", "武器干扰"),
-        0x5AE5_34FC => (toggle, "舰炮", "黑洞装甲"),
         0xD48E_D838 => (toggle, "卫星炮", "护盾开启"),
-        0xE1E9_179B => (toggle, "常规", "医疗帐篷"),
         0x4AA5_D515 | 0x1791_E072 => (Model(DISGUISED), "常规", "伪装"),
         0xBB06_395A => {
             if !has_status(thing, CONTAINER_OCCUPIED) {

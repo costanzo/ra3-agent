@@ -189,6 +189,34 @@ paths:
           $ref: '#/components/responses/InputFailure'
         '503':
           $ref: '#/components/responses/InputFailure'
+  /v1/native-unit-command:
+    post:
+      operationId: orderNativeUnit
+      summary: Set the stance or weapon mode of one local unit, or use its ability.
+      description: Requires a fresh snapshot of a Steam 1.12 offline skirmish. Read the resulting stance or weapon mode from the next snapshots.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NativeUnitOrder'
+      responses:
+        '204':
+          description: The game engine received the order or the requested state was already active.
+        '400':
+          $ref: '#/components/responses/InputFailure'
+        '403':
+          $ref: '#/components/responses/InputFailure'
+        '409':
+          $ref: '#/components/responses/InputFailure'
+        '422':
+          $ref: '#/components/responses/InputFailure'
+        '501':
+          $ref: '#/components/responses/InputFailure'
+        '502':
+          $ref: '#/components/responses/InputFailure'
+        '503':
+          $ref: '#/components/responses/InputFailure'
   /v1/build:
     post:
       operationId: orderProduction
@@ -369,6 +397,118 @@ components:
     UnitStance:
       type: string
       enum: [aggressive, guard, hold_ground, hold_fire]
+    NativeUnitOrder:
+      type: object
+      additionalProperties: false
+      required: [matchId, unitId, action]
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        unitId:
+          type: integer
+          minimum: 1
+          maximum: 4294967294
+          description: The local unit's nativeId from the current fresh snapshot.
+        action:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [type, stance]
+              properties:
+                type:
+                  const: set_stance
+                stance:
+                  $ref: '#/components/schemas/UnitStance'
+            - type: object
+              additionalProperties: false
+              required: [type, alternate]
+              properties:
+                type:
+                  const: set_mode
+                alternate:
+                  type: boolean
+                  description: Whether the unit should enter its alternate mode.
+            - type: object
+              additionalProperties: false
+              required: [type, abilityId, target]
+              properties:
+                type:
+                  const: use_ability
+                abilityId:
+                  type: string
+                  description: An ability advertised on the selected unit in the fresh snapshot.
+                target:
+                  $ref: '#/components/schemas/NativeAbilityTarget'
+    NativeAbilityTarget:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type:
+              const: none
+        - type: object
+          additionalProperties: false
+          required: [type, x, y, z]
+          properties:
+            type:
+              const: position
+            x:
+              type: number
+              minimum: -65536
+              maximum: 65536
+            y:
+              type: number
+              minimum: -65536
+              maximum: 65536
+            z:
+              type: number
+              minimum: -65536
+              maximum: 65536
+        - type: object
+          additionalProperties: false
+          required: [type, targetId]
+          properties:
+            type:
+              const: unit
+            targetId:
+              type: integer
+              minimum: 1
+              maximum: 4294967294
+    NativeUnitControl:
+      type: object
+      additionalProperties: false
+      properties:
+        stance:
+          $ref: '#/components/schemas/UnitStance'
+        mode:
+          type: object
+          additionalProperties: false
+          required: [alternate, nextLabel]
+          properties:
+            alternate:
+              type: boolean
+              description: Whether the alternate mode is active in this snapshot.
+            nextLabel:
+              type: string
+              description: The label of the opposite mode.
+        abilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/NativeAbility'
+    NativeAbility:
+      type: object
+      additionalProperties: false
+      required: [id, label, target]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        target:
+          type: string
+          enum: [none, position, enemy_vehicle, infantry]
     UnitControl:
       type: object
       additionalProperties: false
@@ -706,6 +846,18 @@ components:
           minimum: 1
           maximum: 4294967294
           description: Game object identifier scoped to the current match. Published for local units in native capture.
+        nativeControl:
+          $ref: '#/components/schemas/NativeUnitControl'
+          description: Supported controls for a local unit in a native offline skirmish.
+        targetId:
+          type: integer
+          minimum: 1
+          maximum: 4294967294
+          description: Identifier for selecting an observed unit as the target of an ability.
+        targetKind:
+          type: string
+          enum: [infantry, vehicle]
+          description: The type of unit for an ability's object target picker.
         control:
           $ref: '#/components/schemas/UnitControl'
         typeId:

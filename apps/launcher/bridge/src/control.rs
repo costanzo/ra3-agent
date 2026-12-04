@@ -1,4 +1,4 @@
-use ra3_agent_game::Click;
+use ra3_agent_game::{Click, UnitOrder};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -45,7 +45,7 @@ impl Command {
 #[derive(Debug, PartialEq)]
 pub enum Input {
     Clicks(Vec<Click>),
-    MoveUnit(MoveUnit),
+    Unit { unit_id: u32, order: UnitOrder },
 }
 
 #[derive(Deserialize)]
@@ -57,7 +57,13 @@ pub struct MoveUnitCommand {
 
 impl MoveUnitCommand {
     pub fn input(self) -> (Uuid, Input) {
-        (self.match_id, Input::MoveUnit(self.unit_move))
+        (
+            self.match_id,
+            Input::Unit {
+                unit_id: self.unit_move.unit_id,
+                order: UnitOrder::Move(self.unit_move.direction.world_step()),
+            },
+        )
     }
 }
 
@@ -321,10 +327,10 @@ mod tests {
             request.input(),
             (
                 Uuid::nil(),
-                Input::MoveUnit(MoveUnit {
+                Input::Unit {
                     unit_id: 42,
-                    direction: Direction::Up
-                }),
+                    order: UnitOrder::Move([0, 100])
+                },
             )
         );
     }

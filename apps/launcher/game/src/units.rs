@@ -3,9 +3,12 @@
 use std::io;
 
 use super::{
+    allied_abilities::{TargetUnitKind, target_unit_kind},
     building_catalog,
     object_details::{self, Health, ProductionItem},
+    steam::read_value,
     unit_catalog, unit_modes,
+    unit_orders::{self, NativeCapabilities},
 };
 
 pub(super) const THING_VTABLE_RVA: usize = 0x854bb0;
@@ -44,6 +47,8 @@ pub struct Unit {
     pub object_id: u32,
     pub object: WorldObject,
     pub weapon_mode: Option<&'static str>,
+    pub native_control: Option<NativeCapabilities>,
+    pub target_kind: Option<TargetUnitKind>,
 }
 
 #[derive(Debug)]
@@ -80,6 +85,8 @@ pub(super) fn read_snapshots(
         .collect();
     let mut enemies_readable = true;
     let mut map_structures = StructuresSnapshot::default();
+    let skirmish =
+        read_value(read, game_logic, unit_orders::GAME_MODE).ok() == Some(unit_orders::SKIRMISH);
 
     visit_things(read, image_base, game_logic, |read, address, thing| {
         let owner = word(thing, OWNER) as usize;
@@ -121,6 +128,25 @@ pub(super) fn read_snapshots(
                         object_id: word(thing, OBJECT_ID),
                         object,
                         weapon_mode,
+                        target_kind: skirmish
+                            .then(|| {
+                                let template = word(thing, TEMPLATE) as usize;
+                                let kind_low = read_value(read, template, 0xc0).ok()?;
+                                let kind_vehicle = read_value(read, template, 0xd8).ok()?;
+                                target_unit_kind(kind_low, kind_vehicle)
+                            })
+                            .flatten(),
+                        native_control: (skirmish && player == Some(0))
+                            .then(|| {
+                                unit_orders::read_capabilities(
+                                    read,
+                                    image_base,
+                                    address,
+                                    thing,
+                                    template_hash,
+                                )
+                            })
+                            .flatten(),
                     });
                 }
             } else if player.is_some()

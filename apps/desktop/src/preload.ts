@@ -6,7 +6,7 @@ const api: DesktopApi = {
   setBackgroundSound: (settings) => ipcRenderer.invoke(feedChannels.sound, settings),
   orderProduction: (order) => ipcRenderer.invoke(feedChannels.production, order),
   orderUnit: (order) => ipcRenderer.invoke(feedChannels.unitOrder, order),
-  moveNativeUnit: (order) => ipcRenderer.invoke(feedChannels.nativeMove, order),
+  orderNativeUnit: (order) => ipcRenderer.invoke(feedChannels.nativeOrder, order),
   onFeedChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, feed: Feed) => callback(feed);
     ipcRenderer.on(feedChannels.changed, receive);
