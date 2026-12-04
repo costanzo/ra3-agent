@@ -268,6 +268,10 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .units .building-detail-row > td { padding: 0; text-align: left; }
 .building-production { padding: 16px 18px 18px; background: var(--panel); line-height: 1.45; scroll-margin-block: 24px; }
 .building-production h3 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+.building-maintenance, .building-sale-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.building-maintenance + h3, .building-maintenance + .production-note { margin-top: 14px; }
+.building-sale-confirm { color: var(--warn); font-size: 13px; }
+.unit-containment { color: var(--warn); }
 .production-list {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(5rem, 1fr) max-content 3.25rem max-content;

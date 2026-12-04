@@ -54,6 +54,22 @@
     jne 7f
     cmp dword ptr [eax + {object_owner}], edx
     jne 7f
+    cmp dword ptr [ebx + {action}], {sell_action}
+    je .Lbuilding_control
+    cmp dword ptr [ebx + {action}], {repair_action}
+    je .Lbuilding_control
+    cmp dword ptr [ebx + {action}], {queue_production}
+    je .Lproduction
+    cmp dword ptr [ebx + {action}], {place_structure}
+    je .Lproduction
+    test dword ptr [eax + {garrison_word}], {garrison_mask}
+    jnz 7f
+    mov ecx, dword ptr [eax + {container_id}]
+    test ecx, ecx
+    jz .Lunit_order
+    cmp ecx, -1
+    jne 7f
+.Lunit_order:
     cmp dword ptr [ebx + {action}], {stance_action}
     je .Lstance
     cmp dword ptr [ebx + {action}], {mode_action}
@@ -66,10 +82,6 @@
     je .Lpower
     cmp dword ptr [ebx + {action}], {unload_action}
     je .Lunload
-    cmp dword ptr [ebx + {action}], {queue_production}
-    je .Lproduction
-    cmp dword ptr [ebx + {action}], {place_structure}
-    je .Lproduction
     cmp dword ptr [ebx + {action}], {move_action}
     jne 7f
     mov ecx, dword ptr [eax + {ai}]
@@ -370,6 +382,67 @@
     call dword ptr [edx + 0x48]    // Game checks build radius, terrain and obstructions.
     test eax, eax
     jz .Lrestore_rejected
+    jmp .Lrestore
+
+.Lbuilding_control:
+    mov edx, dword ptr [eax + {object_template}]
+    test edx, edx
+    jz 7f
+    test dword ptr [edx + {structure_kind}], {structure_mask}
+    jz 7f
+    test dword ptr [eax + {building_status}], {inactive_building_mask}
+    jnz 7f
+    test dword ptr [eax + {building_flags}], {unavailable_building_mask}
+    jnz 7f
+    cmp dword ptr [ebx + {action}], {repair_action}
+    je .Lrepair
+    test dword ptr [eax + {building_status}], {cannot_be_sold}
+    jnz 7f
+    test dword ptr [edx + {unsaleable_kind}], {unsaleable_mask}
+    jnz 7f
+    mov ecx, dword ptr [ebx + {sell_manager}]
+    mov ecx, dword ptr [ecx]
+    test ecx, ecx
+    jz 7f
+    mov edx, dword ptr [ebx + {sell_vtable}]
+    cmp dword ptr [ecx], edx
+    jne 7f
+    mov edi, esp
+    and esp, -16
+    sub esp, 512
+    fxsave [esp]
+    push eax
+    call dword ptr [ebx + {sell_function}]
+    jmp .Lrestore
+
+.Lrepair:
+    mov ecx, dword ptr [eax + {repair_module}]
+    test ecx, ecx
+    jz 7f
+    mov edx, dword ptr [ebx + {repair_vtable}]
+    cmp dword ptr [ecx], edx
+    jne 7f
+    cmp dword ptr [ecx + {module_object}], eax
+    jne 7f
+    mov edx, dword ptr [ecx + {repair_flags}]
+    and edx, 1
+    cmp edx, dword ptr [ebx + {args}]
+    je .Laccepted
+    mov edi, esp
+    and esp, -16
+    sub esp, 512
+    fxsave [esp]
+    test edx, edx
+    jnz .Lstop_repair
+    mov edx, dword ptr [eax + {object_owner}]
+    push dword ptr [edx + 0x20]     // Issuing player index.
+    push 0
+    call dword ptr [ebx + {repair_start}]
+    test al, al
+    jz .Lrestore_rejected
+    jmp .Lrestore
+.Lstop_repair:
+    call dword ptr [ebx + {repair_stop}]
     jmp .Lrestore
 
 .Lrestore_rejected:

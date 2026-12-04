@@ -17,8 +17,8 @@ use crate::{
     production::{QueueState, TrainingOption},
     sound::{self, Unavailable},
     state::{
-        BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player,
-        PlayerTelemetry, Position, Power, ProductionItem, TargetUnitKind, Telemetry, Unit,
+        BuildSupport, Building, BuildingControl, EnemyTelemetry, GamePhase, GameState, Health,
+        Player, PlayerTelemetry, Position, Power, ProductionItem, TargetUnitKind, Telemetry, Unit,
         Visibility, WorldObject,
     },
 };
@@ -415,6 +415,10 @@ fn unit_telemetry(
     Unit {
         object: world_object(unit.object),
         weapon_mode: unit.weapon_mode,
+        containment: unit.containment.map(|state| match state {
+            ra3_agent_game::Containment::Transported => "transported",
+            ra3_agent_game::Containment::Garrisoned => "garrisoned",
+        }),
         local_visibility,
         native_id: (local && valid_id).then_some(unit.object_id),
         target_id: target_kind.map(|_| unit.object_id),
@@ -457,6 +461,10 @@ fn building(building: ra3_agent_game::Building) -> Building {
         instance_id: (building.object_id != 0 && building.object_id != u32::MAX)
             .then(|| building.object_id.to_string()),
         trainable,
+        native_control: building.control.map(|control| BuildingControl {
+            can_sell: control.can_sell,
+            repairing: control.repairing,
+        }),
         production: building.production.map(|queue| {
             queue
                 .into_iter()

@@ -286,6 +286,8 @@ pub enum Reason {
     #[cfg(windows)]
     UnitUnavailable,
     #[cfg(windows)]
+    UnitContained,
+    #[cfg(windows)]
     CommandUnavailable,
     #[cfg(windows)]
     CommandUnsupportedMatch,

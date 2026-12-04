@@ -116,6 +116,7 @@ impl DemoProduction {
                     }),
                 },
                 weapon_mode: None,
+                containment: None,
                 local_visibility: None,
                 native_id: None,
                 target_id: None,
@@ -149,7 +150,9 @@ impl DemoProduction {
                 }
                 queue.extend((0..count).map(|_| Job::new(unit.clone())));
             }
-            Action::Build { .. } | Action::Place { .. } => return Err(Error::UnsupportedSource),
+            Action::Build { .. } | Action::Place { .. } | Action::Sell | Action::Repair { .. } => {
+                return Err(Error::UnsupportedSource);
+            }
             Action::Pause { item_id } => {
                 let job = queue
                     .front_mut()
@@ -232,6 +235,7 @@ mod tests {
             },
             production: Some(Vec::new()),
             trainable: None,
+            native_control: None,
         };
         let batch = || Action::TrainFive {
             type_id: OPTIONS[0].type_id.to_string(),

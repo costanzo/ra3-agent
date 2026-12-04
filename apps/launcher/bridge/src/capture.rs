@@ -79,6 +79,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                     health,
                 ),
                 weapon_mode,
+                containment: None,
                 local_visibility: None,
                 native_id: None,
                 target_id: None,
@@ -94,6 +95,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         Building {
             instance_id: None,
             trainable: None,
+            native_control: None,
             object: demo_object(
                 "AlliedConstructionYard",
                 "盟军建造场",
@@ -105,6 +107,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         Building {
             instance_id: Some(BARRACKS_IDS[0].into()),
             trainable: None,
+            native_control: None,
             object: demo_object(
                 "AlliedBarracks",
                 "新兵训练营",
@@ -116,6 +119,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         Building {
             instance_id: Some(BARRACKS_IDS[1].into()),
             trainable: None,
+            native_control: None,
             object: demo_object(
                 "AlliedBarracks",
                 "新兵训练营",
@@ -127,6 +131,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         Building {
             instance_id: None,
             trainable: None,
+            native_control: None,
             object: demo_object(
                 "AlliedRefinery",
                 "盟军矿石精炼厂",
@@ -140,6 +145,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         Building {
             instance_id: None,
             trainable: None,
+            native_control: None,
             object: demo_object(
                 "OilDerrick",
                 "钻油塔",
@@ -151,6 +157,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         Building {
             instance_id: None,
             trainable: None,
+            native_control: None,
             object: demo_object(
                 "ObservationPostTechStructure",
                 "前线哨塔",
@@ -162,6 +169,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
         Building {
             instance_id: None,
             trainable: None,
+            native_control: None,
             object: demo_object(
                 "GarageTechStructure",
                 "车库",
@@ -182,6 +190,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                 (315.0 + index as f32 * 45.0, 450.0),
             ),
             weapon_mode: Some("常规"),
+            containment: None,
             local_visibility: Some(visibility),
             native_id: None,
             target_id: None,
@@ -228,6 +237,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                         (460.0, 550.0),
                     ),
                     weapon_mode: Some(if switched { "吸血光束" } else { "主炮" }),
+                    containment: None,
                     local_visibility: None,
                     native_id: None,
                     target_id: None,
@@ -239,6 +249,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                 buildings: vec![Building {
                     instance_id: None,
                     trainable: None,
+                    native_control: None,
                     object: demo_object(
                         "SovietWarFactory",
                         "战争工厂",
@@ -278,6 +289,7 @@ fn demo_sample(cycle_ms: u32) -> Telemetry {
                     } else {
                         "机甲形态"
                     }),
+                    containment: None,
                     local_visibility: None,
                     native_id: None,
                     target_id: None,

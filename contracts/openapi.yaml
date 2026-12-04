@@ -246,7 +246,7 @@ paths:
   /v1/production:
     post:
       operationId: manageProduction
-      summary: Queue production or place a finished structure from one building.
+      summary: Control production, placement, self-repair, or sale for a local building.
       description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space.
       requestBody:
         required: true
@@ -561,6 +561,17 @@ components:
               properties:
                 type: { type: string, enum: [pause, resume, cancel] }
                 itemId: { type: string, format: uuid }
+            - type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: { type: string, const: sell }
+            - type: object
+              additionalProperties: false
+              required: [type, enabled]
+              properties:
+                type: { type: string, const: repair }
+                enabled: { type: boolean }
     ProductionReceipt:
       $ref: '#/components/schemas/OrderReceipt'
     OrderReceipt:
@@ -671,7 +682,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_request, invalid_host, unsupported_source, match_changed, game_not_foreground, invalid_point, input_busy, input_unavailable, input_failed, snapshot_unavailable, unit_unavailable, target_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
+          enum: [invalid_request, invalid_host, unsupported_source, match_changed, game_not_foreground, invalid_point, input_busy, input_unavailable, input_failed, snapshot_unavailable, unit_unavailable, unit_contained, target_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
         clicksSent:
           type: integer
           minimum: 0
@@ -886,6 +897,10 @@ components:
         weaponMode:
           type: [string, 'null']
           description: Current weapon, form or deployment mode of the unit. Units with a fixed mode use the regular-mode label. Null means the mode is unavailable.
+        containment:
+          type: string
+          enum: [transported, garrisoned]
+          description: Unit is held by a carrier or garrison. Commands are unavailable while contained.
         localVisibility:
           type: string
           enum: [visible, hidden, unknown]
@@ -909,6 +924,15 @@ components:
         instanceId:
           type: string
           description: Building instance identifier scoped to this match, when available.
+        nativeControl:
+          type: object
+          additionalProperties: false
+          required: [canSell]
+          properties:
+            canSell: { type: boolean }
+            repairing:
+              type: boolean
+              description: Whether self-repair is active. Omitted when the building lacks self-repair control.
         typeId:
           type: string
         name:

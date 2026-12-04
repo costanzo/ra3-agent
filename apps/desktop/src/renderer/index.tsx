@@ -370,21 +370,24 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                       const isExpanded = id === expanded;
                       const triggerId = id === undefined ? undefined : `unit-trigger-${id}`;
                       const panelId = `unit-panel-${id}`;
+                      const containment = unit.containment === 'garrisoned' ? '驻防中' : unit.containment ? '搭乘中' : undefined;
                       return (
                         <Fragment key={id ?? index}>
                           <TableRow data-expanded={isExpanded || undefined}>
                             <HealthCell health={unit.health} />
-                            <TableCell className="object-detail">{unit.weaponMode ?? '—'}</TableCell>
+                            <TableCell className="object-detail">
+                              {containment ? <span className="unit-containment">{containment}</span> : unit.weaponMode ?? '—'}
+                            </TableCell>
                             {showVisibility && (
                               <TableCell className="object-detail" data-visibility={visibility}>{visibilityLabels[visibility]}</TableCell>
                             )}
                             <PositionCell position={unit.position} />
                             {localSnapshot && (
                               <TableCell className="unit-action-cell">
-                                <button id={triggerId} type="button" className="unit-action-button" disabled={id === undefined}
+                                <button id={triggerId} type="button" className="unit-action-button" disabled={id === undefined || (!!containment && !isExpanded)}
                                   aria-label={`操作${name}，坐标 ${formatPosition(unit.position)}`}
                                   aria-expanded={isExpanded} aria-controls={isExpanded ? panelId : undefined}
-                                  title={id === undefined ? '该单位暂时无法操作' : undefined}
+                                  title={containment ?? (id === undefined ? '该单位暂时无法操作' : undefined)}
                                   onClick={() => setExpanded(isExpanded ? null : id ?? null)}>
                                   {isExpanded ? '收起' : '操作'}
                                 </button>
@@ -448,7 +451,7 @@ function BuildingTable({ buildings, count, label, showProduction = false, localS
         <TableBody>
           {buildings.map((building, index) => {
             const key = buildingKey(building);
-            const canExpand = !!localSnapshot && (building.production !== null || !!building.trainable?.length);
+            const canExpand = !!localSnapshot && (building.production !== null || !!building.trainable?.length || !!building.nativeControl);
             const isExpanded = canExpand && expanded === key;
             const name = building.name === '?' ? building.typeId : building.name;
             const triggerId = `building-trigger-${index}`;

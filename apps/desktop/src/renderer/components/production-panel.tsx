@@ -15,21 +15,21 @@ type ProductionRow = {
 const number = new Intl.NumberFormat('zh-CN');
 const axes = ['x', 'y', 'z'] as const;
 const errors: Record<ProductionReason, string> = {
-  invalid_host: '无法连接本地生产接口。',
-  invalid_request: '生产请求无效。',
-  unsupported_source: '当前模式的生产控制暂不可用。',
+  invalid_host: '无法连接本地建筑指令接口。',
+  invalid_request: '建筑指令无效。',
+  unsupported_source: '当前模式暂不支持这项建筑操作。',
   match_changed: '对局已切换，操作未执行。',
   snapshot_unavailable: '快照暂不可用，等待更新后再操作。',
-  building_unavailable: '这座建筑的生产控制已不可用。',
+  building_unavailable: '这座建筑已不可操作。',
   unit_unavailable: '这座建筑暂时无法生产该项目。',
   queue_changed: '队列已变化，请查看当前项目。',
   queue_full: '生产队列已满。',
   input_busy: '游戏正在处理上一条指令，请稍后重试。',
-  command_unavailable: '游戏的生产指令暂不可用。',
-  command_unsupported_match: '生产控制仅在单机遭遇战可用。',
-  command_rejected: '游戏拒绝了指令，请检查科技、队列或放置位置。',
-  command_unconfirmed: '游戏未确认指令，请查看队列后再操作。',
-  request_failed: '请求结果未确认，请查看队列后再操作。',
+  command_unavailable: '建筑指令暂不可用。',
+  command_unsupported_match: '建筑操作仅在单机遭遇战可用。',
+  command_rejected: '当前建筑无法执行这条指令。',
+  command_unconfirmed: '游戏未确认指令，请查看建筑状态后再操作。',
+  request_failed: '请求结果未确认，请查看建筑状态后再操作。',
 };
 
 export function ProductionPanel({ id, building, snapshot, onClose }: {
@@ -40,10 +40,15 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
 }) {
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const [placementType, setPlacementType] = useState<string | null>(null);
+  const [confirmSell, setConfirmSell] = useState(false);
   const placementTrigger = useRef<HTMLButtonElement | null>(null);
+  const sellTrigger = useRef<HTMLButtonElement>(null);
   const { blocked, feedback, submit } = useSnapshotOrder<ProductionReason>(snapshot, errors);
   const panel = useRef<HTMLDivElement>(null);
   const canManage = !!building.instanceId && !!building.trainable?.length;
+  const maintenance = building.instanceId ? building.nativeControl : undefined;
+  const repairing = maintenance?.repairing;
+  const fullHealth = !!building.health && building.health.current >= building.health.max;
   const rows = productionRows(building);
   const placementOpen = placementType !== null && rows.get(placementType)?.current?.state === 'ready_to_place';
 
@@ -53,8 +58,9 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
 
   function order(action: Action): void {
     const buildingId = building.instanceId;
-    if (!buildingId || blocked || !canManage) return;
+    if (!buildingId || blocked) return;
     setConfirmCancel(null);
+    setConfirmSell(false);
     void submit(() => window.ra3.orderProduction({ matchId: snapshot.matchId, buildingId, action }));
   }
 
@@ -63,16 +69,46 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
     placementTrigger.current?.focus();
   }
 
+  function cancelSale(): void {
+    setConfirmSell(false);
+    sellTrigger.current?.focus();
+  }
+
   return (
     <div ref={panel} id={id} className="building-production" role="region" aria-label={`${building.name}生产面板`}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.stopPropagation();
-        if (confirmCancel) setConfirmCancel(null);
+        if (confirmSell) cancelSale();
+        else if (confirmCancel) setConfirmCancel(null);
         else if (placementOpen) closePlacement();
         else onClose();
       }}>
-      <h3 id={`${id}-list`}>{canManage ? '生产' : '生产队列'}</h3>
+      {maintenance && (
+        <div className="building-maintenance">
+          {repairing !== undefined && (
+            <button className="production-button" type="button" disabled={blocked || (!repairing && fullHealth)}
+              title={!repairing && fullHealth ? '建筑已满血' : undefined}
+              onClick={() => order({ type: 'repair', enabled: !repairing })}>
+              {repairing ? '停止修复' : '修复'}
+            </button>
+          )}
+          {maintenance.canSell && (
+            <button ref={sellTrigger} className="production-button" data-tone="warn" type="button"
+              aria-expanded={confirmSell} disabled={blocked}
+              onClick={() => setConfirmSell(true)}>出售</button>
+          )}
+          {confirmSell && maintenance.canSell && (
+            <div className="building-sale-confirm">
+              <span>出售{building.name}？</span>
+              <button className="production-button" type="button" autoFocus onClick={cancelSale}>取消</button>
+              <button className="production-button" data-tone="warn" type="button" disabled={blocked}
+                onClick={() => order({ type: 'sell' })}>确认出售</button>
+            </div>
+          )}
+        </div>
+      )}
+      {(rows.size > 0 || building.production) && <h3 id={`${id}-list`}>{canManage ? '生产' : '生产队列'}</h3>}
       {rows.size > 0 ? (
         <ul className="production-list" data-controls={canManage} aria-labelledby={`${id}-list`}>
           {Array.from(rows, ([typeId, row]) => {
@@ -150,8 +186,8 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
             );
           })}
         </ul>
-      ) : <p className="production-note">{building.production ? '队列为空' : '生产状态暂不可用'}</p>}
-      {canManage ? (
+      ) : (!maintenance || building.production) && <p className="production-note">{building.production ? '队列为空' : '生产状态暂不可用'}</p>}
+      {canManage || maintenance ? (
         <div className="production-feedback" role="status">
           {feedback}
         </div>

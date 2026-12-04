@@ -24,6 +24,9 @@ const PREVIOUS: usize = 0xe0;
 pub(super) const MODULES: usize = 0x310;
 const BODY: usize = 0x33c;
 pub(super) const OWNER: usize = 0x418;
+pub(super) const CONTAINER_ID: usize = 0x3ec;
+pub(super) const GARRISON_WORD: usize = 0x84;
+pub(super) const GARRISON_MASK: u32 = 1 << 29;
 pub(super) const THING_BYTES: usize = OWNER + 4;
 pub(super) const MAX_THINGS: usize = 40_000;
 const MAX_ROWS: usize = 100;
@@ -50,6 +53,21 @@ pub struct Unit {
     pub weapon_mode: Option<&'static str>,
     pub native_control: Option<NativeCapabilities>,
     pub target_kind: Option<TargetUnitKind>,
+    pub containment: Option<Containment>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Containment {
+    Transported,
+    Garrisoned,
+}
+
+pub(super) fn containment(thing: &[u8]) -> Option<Containment> {
+    if word(thing, GARRISON_WORD) & GARRISON_MASK != 0 {
+        return Some(Containment::Garrisoned);
+    }
+    let container = word(thing, CONTAINER_ID);
+    (container != 0 && container != u32::MAX).then_some(Containment::Transported)
 }
 
 #[derive(Debug)]
@@ -58,6 +76,13 @@ pub struct Building {
     pub object: WorldObject,
     pub production: Option<Vec<ProductionItem>>,
     pub options: &'static [production_catalog::ProductionOption],
+    pub control: Option<BuildingControl>,
+}
+
+#[derive(Debug)]
+pub struct BuildingControl {
+    pub can_sell: bool,
+    pub repairing: Option<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -127,11 +152,13 @@ pub(super) fn read_snapshots(
                 {
                     let weapon_mode =
                         unit_modes::read_mode(read, image_base, template_hash, address, thing);
+                    let containment = containment(thing);
                     sample.units.push(Unit {
                         object_id: word(thing, OBJECT_ID),
                         object,
                         weapon_mode,
-                        target_kind: skirmish
+                        containment,
+                        target_kind: (skirmish && containment.is_none())
                             .then(|| {
                                 let template = word(thing, TEMPLATE) as usize;
                                 let kind_low = read_value(read, template, 0xc0).ok()?;
@@ -171,6 +198,11 @@ pub(super) fn read_snapshots(
                         object,
                         production,
                         options,
+                        control: (skirmish && player == Some(0))
+                            .then(|| {
+                                object_details::building_control(read, image_base, address, thing)
+                            })
+                            .flatten(),
                     });
                 }
             }
@@ -184,6 +216,7 @@ pub(super) fn read_snapshots(
                     object,
                     production: None,
                     options: &[],
+                    control: None,
                 });
             }
         }

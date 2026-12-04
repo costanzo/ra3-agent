@@ -2,12 +2,61 @@
 
 use std::io;
 
-use super::{building_catalog, steam::read_value, unit_catalog};
+use super::{
+    building_catalog,
+    steam::read_value,
+    unit_catalog,
+    units::{BuildingControl, TEMPLATE},
+};
 
 const PRODUCTION_VTABLE: usize = 0x846c38;
 pub(super) const MODULE_LIMIT: usize = 96;
 const QUEUE_LIMIT: usize = 50;
 const PLACED_STRUCTURE: usize = 0x110;
+pub(super) const REPAIR_MODULE: usize = 0x384;
+pub(super) const REPAIR_VTABLE: usize = 0x832e78;
+pub(super) const REPAIR_FLAGS: usize = 0x30;
+pub(super) const STRUCTURE_KIND: usize = 0xc0;
+pub(super) const STRUCTURE_MASK: u32 = 1 << 9;
+pub(super) const UNSALEABLE_KIND: usize = 0xd0;
+pub(super) const UNSALEABLE_MASK: u32 = 1 << 23;
+pub(super) const BUILDING_STATUS: usize = 0x80;
+pub(super) const INACTIVE_BUILDING_MASK: u32 = (1 << 0) | (1 << 2) | (1 << 21);
+pub(super) const CANNOT_BE_SOLD: u32 = 1 << 13;
+pub(super) const BUILDING_FLAGS: usize = 0x470;
+pub(super) const UNAVAILABLE_BUILDING_MASK: u32 = 1 << 8;
+
+pub(super) fn building_control(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    address: u32,
+    thing: &[u8],
+) -> Option<BuildingControl> {
+    let template = word(thing, TEMPLATE) as usize;
+    let status = word(thing, BUILDING_STATUS);
+    if status & INACTIVE_BUILDING_MASK != 0
+        || read_value(read, template, STRUCTURE_KIND).ok()? & STRUCTURE_MASK == 0
+        || read_value(read, address as usize, BUILDING_FLAGS).ok()? & UNAVAILABLE_BUILDING_MASK != 0
+    {
+        return None;
+    }
+    let can_sell = status & CANNOT_BE_SOLD == 0
+        && read_value(read, template, UNSALEABLE_KIND).ok()? & UNSALEABLE_MASK == 0;
+    let module = word(thing, REPAIR_MODULE);
+    let repairing = (|| {
+        if !valid_pointer(module)
+            || read_value(read, module as usize, 0).ok()? as usize != base + REPAIR_VTABLE
+            || read_value(read, module as usize, 8).ok()? != address
+        {
+            return None;
+        }
+        Some(read_value(read, module as usize, REPAIR_FLAGS).ok()? & 1 != 0)
+    })();
+    (can_sell || repairing.is_some()).then_some(BuildingControl {
+        can_sell,
+        repairing,
+    })
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Health {

@@ -22,6 +22,7 @@ use super::{
     ProductionOrder, UnitOrder,
     allied_abilities::{self, AbilityTarget, Dispatch, TargetKind},
     input::InputError,
+    object_details,
     process::{OwnedHandle, read_memory, replace_image_bytes, write_memory},
     production_catalog,
     steam::{self, LocalMatch, Observation, checked_address, observe_once, read_value},
@@ -53,6 +54,11 @@ const TEMPLATE_LOOKUP: usize = 0x422510;
 const GET_PRODUCER: usize = 0x355eb0;
 const PRODUCTION_INTERFACE: usize = 0x846a30;
 const EMPTY_GAME_STRING: usize = 0x8d7e04;
+const REPAIR_START: usize = 0x3c8040;
+const REPAIR_STOP: usize = 0x3966d0;
+const SELL_MANAGER: usize = 0x8e0d6c;
+const SELL_VTABLE: usize = 0x7f5cc0;
+const SELL_FUNCTION: usize = 0x18f9c0;
 const TICK_ENTRY: &[u8] = &[0x83, 0xec, 0x2c, 0x53, 0x55, 0x56, 0x8b, 0x35];
 const MOVE_ENTRY: &[u8] = &[
     0x56, 0x8b, 0xf1, 0x8b, 0x4e, 0x3c, 0x8b, 0x01, 0x8b, 0x50, 0x38, 0xff, 0xd2,
@@ -81,12 +87,19 @@ const POWER_ON_OBJECT: u32 = 5;
 const UNLOAD: u32 = 6;
 const QUEUE_PRODUCTION: u32 = 7;
 const PLACE_STRUCTURE: u32 = 8;
+const SELL: u32 = 9;
+const SET_REPAIR: u32 = 10;
 // Previous Steam callback used a fixed single-unit argument. The fingerprint
 // covers that entire callback with the two process-specific addresses zeroed.
 const SINGLE_QUEUE_CALLBACK_SIZE: usize = 1224;
 const SINGLE_QUEUE_CALLBACK_SHA256: [u8; 32] = [
     0x05, 0x8f, 0xd2, 0xdd, 0xa0, 0xcc, 0xcd, 0xa9, 0xd4, 0x82, 0x3b, 0xa2, 0xee, 0x73, 0x4f, 0xd7,
     0x1b, 0xc1, 0x9e, 0x9a, 0xcd, 0x82, 0x94, 0x47, 0x11, 0xd6, 0x7f, 0x44, 0xe2, 0x67, 0x39, 0xf2,
+];
+const BATCH_QUEUE_CALLBACK_SIZE: usize = 1229;
+const BATCH_QUEUE_CALLBACK_SHA256: [u8; 32] = [
+    0xe8, 0xf4, 0xb5, 0x88, 0xd1, 0x67, 0x67, 0x85, 0xc5, 0x5a, 0xc6, 0x98, 0xaa, 0x94, 0x9d, 0x96,
+    0x0e, 0xa8, 0x34, 0x00, 0x5f, 0x6c, 0x94, 0xb6, 0xcc, 0x59, 0xc4, 0x3e, 0xf5, 0x0e, 0x4a, 0x4e,
 ];
 
 pub(super) enum Order {
@@ -129,6 +142,12 @@ struct Record {
     get_producer: u32,
     production_interface: u32,
     empty_game_string: u32,
+    repair_start: u32,
+    repair_stop: u32,
+    repair_vtable: u32,
+    sell_manager: u32,
+    sell_vtable: u32,
+    sell_function: u32,
 }
 
 unsafe extern "C" {
@@ -172,6 +191,12 @@ global_asm!(
     get_producer = const offset_of!(Record, get_producer),
     production_interface = const offset_of!(Record, production_interface),
     empty_game_string = const offset_of!(Record, empty_game_string),
+    repair_start = const offset_of!(Record, repair_start),
+    repair_stop = const offset_of!(Record, repair_stop),
+    repair_vtable = const offset_of!(Record, repair_vtable),
+    sell_manager = const offset_of!(Record, sell_manager),
+    sell_vtable = const offset_of!(Record, sell_vtable),
+    sell_function = const offset_of!(Record, sell_function),
     ready = const READY,
     running = const RUNNING,
     accepted = const ACCEPTED,
@@ -200,6 +225,22 @@ global_asm!(
     unload_action = const UNLOAD,
     queue_production = const QUEUE_PRODUCTION,
     place_structure = const PLACE_STRUCTURE,
+    sell_action = const SELL,
+    repair_action = const SET_REPAIR,
+    container_id = const units::CONTAINER_ID,
+    garrison_word = const units::GARRISON_WORD,
+    garrison_mask = const units::GARRISON_MASK,
+    repair_module = const object_details::REPAIR_MODULE,
+    repair_flags = const object_details::REPAIR_FLAGS,
+    structure_kind = const object_details::STRUCTURE_KIND,
+    structure_mask = const object_details::STRUCTURE_MASK,
+    unsaleable_kind = const object_details::UNSALEABLE_KIND,
+    unsaleable_mask = const object_details::UNSALEABLE_MASK,
+    building_status = const object_details::BUILDING_STATUS,
+    inactive_building_mask = const object_details::INACTIVE_BUILDING_MASK,
+    cannot_be_sold = const object_details::CANNOT_BE_SOLD,
+    building_flags = const object_details::BUILDING_FLAGS,
+    unavailable_building_mask = const object_details::UNAVAILABLE_BUILDING_MASK,
     contain_unload_slot = const CONTAIN_UNLOAD_SLOT,
     contain_owner = const 0x1c,
     occupied_word = const unit_modes::OCCUPIED_STATUS_WORD,
@@ -259,6 +300,9 @@ pub(super) fn dispatch(
         || word(&thing, OWNER) as usize != expected.player
     {
         return Err(InputError::UnitUnavailable);
+    }
+    if matches!(&order, Order::Unit(_)) && units::containment(&thing).is_some() {
+        return Err(InputError::CommandRejected);
     }
     let (action, args) = match order {
         Order::Unit(UnitOrder::Move(step)) => {
@@ -346,6 +390,19 @@ pub(super) fn dispatch(
                 _ => return Err(InputError::TargetUnavailable),
             }
         }
+        Order::Production(ProductionOrder::Sell | ProductionOrder::Repair { .. }) => {
+            let control = object_details::building_control(&mut read, base, address, &thing)
+                .ok_or(InputError::CommandRejected)?;
+            match order {
+                Order::Production(ProductionOrder::Sell) if control.can_sell => (SELL, [0; 6]),
+                Order::Production(ProductionOrder::Repair { enabled })
+                    if control.repairing.is_some() =>
+                {
+                    (SET_REPAIR, [u32::from(enabled), 0, 0, 0, 0, 0])
+                }
+                _ => return Err(InputError::CommandRejected),
+            }
+        }
         Order::Production(order) => {
             let producer_hash = read_value(
                 &mut read,
@@ -356,6 +413,7 @@ pub(super) fn dispatch(
             let hash = match order {
                 ProductionOrder::Queue { template_hash, .. }
                 | ProductionOrder::Place { template_hash, .. } => template_hash,
+                _ => unreachable!("building maintenance has its own command path"),
             };
             let option = production_catalog::options(producer_hash)
                 .iter()
@@ -381,6 +439,7 @@ pub(super) fn dispatch(
                     (PLACE_STRUCTURE, [hash, producer_hash, x, y, z, angle])
                 }
                 ProductionOrder::Place { .. } => return Err(InputError::TargetUnavailable),
+                _ => unreachable!("building maintenance has its own command path"),
             }
         }
     };
@@ -458,6 +517,12 @@ struct Profile {
     get_producer: u32,
     production_interface: u32,
     empty_game_string: u32,
+    repair_start: u32,
+    repair_stop: u32,
+    repair_vtable: u32,
+    sell_manager: u32,
+    sell_vtable: u32,
+    sell_function: u32,
 }
 
 impl Profile {
@@ -482,6 +547,12 @@ impl Profile {
             ),
             (POWER_FUNCTION, POWER_ENTRY),
             (TEMPLATE_LOOKUP, &[0x83, 0xec, 0x08, 0x56, 0x8d, 0x71, 0x28]),
+            (REPAIR_START, &[0x83, 0xec, 0x3c, 0x56, 0x57, 0x8b, 0xf9]),
+            (REPAIR_STOP, &[0x56, 0x8b, 0xf1, 0xf6, 0x46, 0x30, 0x01]),
+            (
+                SELL_FUNCTION,
+                &[0x83, 0xec, 0x28, 0x55, 0x56, 0x8b, 0x74, 0x24, 0x34],
+            ),
             (
                 GET_PRODUCER,
                 &[0x51, 0x56, 0x8b, 0xf1, 0x83, 0xbe, 0x10, 0x03],
@@ -522,6 +593,12 @@ impl Profile {
             get_producer: checked_address(base, GET_PRODUCER)? as u32,
             production_interface: checked_address(base, PRODUCTION_INTERFACE)? as u32,
             empty_game_string: checked_address(base, EMPTY_GAME_STRING)? as u32,
+            repair_start: checked_address(base, REPAIR_START)? as u32,
+            repair_stop: checked_address(base, REPAIR_STOP)? as u32,
+            repair_vtable: checked_address(base, object_details::REPAIR_VTABLE)? as u32,
+            sell_manager: checked_address(base, SELL_MANAGER)? as u32,
+            sell_vtable: checked_address(base, SELL_VTABLE)? as u32,
+            sell_function: checked_address(base, SELL_FUNCTION)? as u32,
         })
     }
 
@@ -534,23 +611,33 @@ impl Profile {
         // A Launcher restart can reuse this game's already installed callback.
         let record = checked_address(callback as usize, PAGE)?;
         let expected = callback_image(callback, record as u32, self.original_tick);
-        let mut actual = vec![0; expected.len().max(SINGLE_QUEUE_CALLBACK_SIZE)];
+        let mut actual = vec![0; expected.len().max(BATCH_QUEUE_CALLBACK_SIZE)];
         read(callback as usize, &mut actual)?;
         let expected_constants = self.constants();
         let mut constants = vec![0; expected_constants.len()];
         read(record + offset_of!(Record, thing_vtable), &mut constants)?;
-        if constants == expected_constants {
-            if actual.starts_with(&expected) {
-                return Ok(record);
-            }
-            if is_single_queue_callback(
-                &mut actual[..SINGLE_QUEUE_CALLBACK_SIZE],
-                callback,
-                record as u32,
-                self.original_tick,
-            ) {
-                return self.install(process, callback);
-            }
+        if constants == expected_constants && actual.starts_with(&expected) {
+            return Ok(record);
+        }
+        let previous_constants_size =
+            offset_of!(Record, repair_start) - offset_of!(Record, thing_vtable);
+        if constants[..previous_constants_size] == expected_constants[..previous_constants_size]
+            && [
+                (SINGLE_QUEUE_CALLBACK_SIZE, SINGLE_QUEUE_CALLBACK_SHA256),
+                (BATCH_QUEUE_CALLBACK_SIZE, BATCH_QUEUE_CALLBACK_SHA256),
+            ]
+            .iter()
+            .any(|(size, hash)| {
+                is_previous_callback(
+                    &actual[..*size],
+                    callback,
+                    record as u32,
+                    self.original_tick,
+                    hash,
+                )
+            })
+        {
+            return self.install(process, callback);
         }
         Err(io::Error::other(
             "unknown handler in Steam simulation callback",
@@ -581,6 +668,12 @@ impl Profile {
             self.get_producer,
             self.production_interface,
             self.empty_game_string,
+            self.repair_start,
+            self.repair_stop,
+            self.repair_vtable,
+            self.sell_manager,
+            self.sell_vtable,
+            self.sell_function,
         ])
     }
 
@@ -650,15 +743,24 @@ impl Profile {
     }
 }
 
-fn is_single_queue_callback(code: &mut [u8], callback: u32, record: u32, original: u32) -> bool {
+fn is_previous_callback(
+    code: &[u8],
+    callback: u32,
+    record: u32,
+    original: u32,
+    expected: &[u8; 32],
+) -> bool {
     let tail = code.len() - 4;
     let return_offset = original.wrapping_sub(callback.wrapping_add(code.len() as u32));
     if code[3..7] != record.to_le_bytes() || code[tail..] != return_offset.to_le_bytes() {
         return false;
     }
-    code[3..7].fill(0);
-    code[tail..].fill(0);
-    Sha256::digest(code)[..] == SINGLE_QUEUE_CALLBACK_SHA256
+    let mut hash = Sha256::new();
+    hash.update(&code[..3]);
+    hash.update([0; 4]);
+    hash.update(&code[7..tail]);
+    hash.update([0; 4]);
+    hash.finalize()[..] == expected[..]
 }
 
 fn callback_image(callback: u32, record: u32, original: u32) -> Vec<u8> {

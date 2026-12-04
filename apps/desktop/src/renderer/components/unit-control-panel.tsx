@@ -37,6 +37,7 @@ const nativeErrors: Record<NativeUnitFailure, string> = {
   snapshot_unavailable: '等待当前对局的最新快照后再试。',
   unit_unavailable: '该单位已不可操作。',
   target_unavailable: '该单位的目标坐标暂不可用。',
+  unit_contained: '该单位在载具或建筑内，离开后可操作。',
   game_not_foreground: 'Launcher 仍在使用旧版移动方式，请更新并重启。',
   invalid_point: '移动目标无效。',
   input_busy: '已有指令正在处理，请稍后再试。',
@@ -68,20 +69,21 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
   const stance = nativeControl?.stance ?? control?.stance;
   const nativeMode = nativeControl?.mode;
   const nextMode = nativeMode?.nextLabel ?? control?.alternateMode;
-  const disabled = native ? stale || sending : blocked;
+  const contained = !!unit.containment;
+  const disabled = contained || (native ? stale || sending : blocked);
 
   useEffect(() => {
     panel.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, []);
 
   function order(action: Action): void {
-    if (!control) return;
+    if (!control || contained) return;
     void submit(() => window.ra3.orderUnit({ matchId: snapshot.matchId, unitId: control.instanceId, action }));
   }
 
   async function orderNative(action: NativeUnitOrder['action'] | { type: 'move'; direction: Direction }): Promise<void> {
     const unitId = unit.nativeId;
-    if (nativePending.current || stale || unitId === undefined) return;
+    if (nativePending.current || stale || contained || unitId === undefined) return;
     nativePending.current = true;
     setSending(true);
     setNativeFeedback('');
@@ -161,7 +163,7 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
         )}
       </div>
       <div className="unit-control-feedback" role="status">
-        {native ? (sending ? '等待游戏确认…' : stale ? '快照已过期，操作暂不可用。' : nativeFeedback) : feedback}
+        {contained ? nativeErrors.unit_contained : native ? (sending ? '等待游戏确认…' : stale ? '快照已过期，操作暂不可用。' : nativeFeedback) : feedback}
       </div>
     </div>
   );

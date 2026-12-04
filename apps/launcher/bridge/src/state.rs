@@ -132,6 +132,8 @@ pub struct Unit {
     pub object: WorldObject,
     pub weapon_mode: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub containment: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub local_visibility: Option<Visibility>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native_id: Option<u32>,
@@ -170,6 +172,16 @@ pub struct Building {
     pub production: Option<Vec<ProductionItem>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trainable: Option<Vec<production::TrainingOption>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_control: Option<BuildingControl>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildingControl {
+    pub can_sell: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repairing: Option<bool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -414,6 +426,30 @@ impl GameState {
             .find(|building| building.instance_id.as_deref() == Some(building_id))
             .ok_or(Reason::UnitUnavailable)?;
         let id = building_id.parse().map_err(|_| Reason::UnitUnavailable)?;
+        match action {
+            Action::Sell => {
+                let control = building
+                    .native_control
+                    .as_ref()
+                    .ok_or(Reason::CommandRejected)?;
+                return if control.can_sell {
+                    Ok((id, ProductionOrder::Sell))
+                } else {
+                    Err(Reason::CommandRejected)
+                };
+            }
+            Action::Repair { enabled } => {
+                let control = building
+                    .native_control
+                    .as_ref()
+                    .ok_or(Reason::CommandRejected)?;
+                if control.repairing.is_none() {
+                    return Err(Reason::CommandRejected);
+                }
+                return Ok((id, ProductionOrder::Repair { enabled }));
+            }
+            _ => {}
+        }
         let batch = matches!(action, Action::TrainFive { .. });
         let (type_id, structure, position) = match action {
             Action::Train { type_id } | Action::TrainFive { type_id } => (type_id, false, None),
@@ -581,6 +617,9 @@ impl GameState {
             .iter()
             .find(|unit| unit.native_id == Some(unit_id))
             .ok_or(Reason::UnitUnavailable)?;
+        if unit.containment.is_some() {
+            return Err(Reason::UnitContained);
+        }
         if let ra3_agent_game::UnitOrder::UseAbility { id, target } = order {
             use crate::unit_command::AbilityTargetKind;
             let ability = unit

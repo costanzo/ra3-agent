@@ -52,10 +52,16 @@ pub use steam::{LocalMatch, MatchUnits, Observation};
 pub use unit_orders::NativeCapabilities;
 pub use unit_orders::{Stance, UnitOrder};
 #[cfg(windows)]
-pub use units::{Building, StructuresSnapshot, Unit, UnitSnapshot, WorldObject};
+pub use units::{
+    Building, BuildingControl, Containment, StructuresSnapshot, Unit, UnitSnapshot, WorldObject,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ProductionOrder {
+    Sell,
+    Repair {
+        enabled: bool,
+    },
     Queue {
         template_hash: u32,
         batch: bool,

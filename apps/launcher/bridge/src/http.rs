@@ -273,6 +273,7 @@ fn failure_response(failure: Failure) -> Response {
         | Reason::InputBusy
         | Reason::SnapshotUnavailable
         | Reason::UnitUnavailable
+        | Reason::UnitContained
         | Reason::CommandUnsupportedMatch => StatusCode::CONFLICT,
         #[cfg(windows)]
         Reason::InvalidPoint | Reason::TargetUnavailable | Reason::CommandRejected => {
