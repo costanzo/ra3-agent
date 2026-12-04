@@ -7,6 +7,7 @@ use super::{building_catalog, steam::read_value, unit_catalog};
 const PRODUCTION_VTABLE: usize = 0x846c38;
 pub(super) const MODULE_LIMIT: usize = 96;
 const QUEUE_LIMIT: usize = 50;
+const PLACED_STRUCTURE: usize = 0x110;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Health {
@@ -19,6 +20,9 @@ pub struct ProductionItem {
     pub template_hash: u32,
     pub name: Option<&'static str>,
     pub progress: Option<f32>,
+    pub active: bool,
+    pub paused: bool,
+    pub ready_to_place: bool,
 }
 
 pub(super) fn read_health(
@@ -74,6 +78,7 @@ fn read_queue(
     let mut node = read_value(read, module, 0x34).ok()?;
     let tail = read_value(read, module, 0x38).ok()?;
     let mut previous = 0;
+    let mut active = true;
     for _ in 0..128 {
         if node == 0 {
             return (previous == tail).then_some(());
@@ -84,7 +89,7 @@ fn read_queue(
         if !valid_pointer(node) {
             return None;
         }
-        let mut entry = [0; 0x5c];
+        let mut entry = [0; 0x66];
         read(node as usize, &mut entry).ok()?;
         if word(&entry, 0x58) != previous {
             return None;
@@ -97,16 +102,26 @@ fn read_queue(
                 }
                 let template_hash = read_value(read, template as usize, 0x08).ok()?;
                 let progress = f32::from_bits(word(&entry, 0x1c));
+                let paused = entry[0x64] != 0;
+                let structure_name = building_catalog::name(template_hash);
                 items.push(ProductionItem {
                     template_hash,
-                    name: unit_catalog::name(template_hash)
-                        .or_else(|| building_catalog::name(template_hash)),
+                    name: unit_catalog::name(template_hash).or(structure_name),
                     progress: (0.0..=100.0).contains(&progress).then_some(progress),
+                    active,
+                    paused,
+                    ready_to_place: active
+                        && !paused
+                        && entry[0x65] == 0
+                        && progress == 100.0
+                        && structure_name.is_some()
+                        && read_value(read, module, PLACED_STRUCTURE).ok() == Some(0),
                 });
             }
             2 => {} // Upgrades are separate from unit and structure production.
             _ => return None,
         }
+        active = false;
         previous = node;
         node = word(&entry, 0x54);
     }

@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     capture::CAPTURE_INTERVAL,
     control::{Failure, Input, InputRequest, Reason, Request},
+    production::{QueueState, TrainingOption},
     sound::{self, Unavailable},
     state::{
         BuildSupport, Building, EnemyTelemetry, GamePhase, GameState, Health, Player,
@@ -98,6 +99,30 @@ impl NativeCapture {
                     let _permit = _permit;
                     let result = game
                         .order_unit(&current, unit_id, order, || {
+                            !reply.is_closed() && state.match_id() == Some(match_id)
+                        })
+                        .map_err(Failure::from);
+                    let _ = reply.send(result);
+                });
+            }
+            Input::Production {
+                building_id,
+                action,
+            } => {
+                let (building_id, order) =
+                    match state.prepare_native_production(match_id, &building_id, action) {
+                        Ok(order) => order,
+                        Err(reason) => {
+                            let _ = reply.send(Err(Failure::new(reason)));
+                            return;
+                        }
+                    };
+                let game = game.clone();
+                let current = current.clone();
+                spawn_blocking(move || {
+                    let _permit = _permit;
+                    let result = game
+                        .order_production(&current, building_id, order, || {
                             !reply.is_closed() && state.match_id() == Some(match_id)
                         })
                         .map_err(Failure::from);
@@ -413,10 +438,25 @@ fn world_object(object: ra3_agent_game::WorldObject) -> WorldObject {
 }
 
 fn building(building: ra3_agent_game::Building) -> Building {
+    let trainable = (!building.options.is_empty()).then(|| {
+        building
+            .options
+            .iter()
+            .filter_map(|option| {
+                Some(TrainingOption {
+                    type_id: format!("0x{:08X}", option.template_hash).into(),
+                    name: option.name()?,
+                    cost: option.base_cost,
+                    structure: option.structure.then_some(true),
+                })
+            })
+            .collect()
+    });
     Building {
         object: world_object(building.object),
-        instance_id: None,
-        trainable: None,
+        instance_id: (building.object_id != 0 && building.object_id != u32::MAX)
+            .then(|| building.object_id.to_string()),
+        trainable,
         production: building.production.map(|queue| {
             queue
                 .into_iter()
@@ -425,7 +465,15 @@ fn building(building: ra3_agent_game::Building) -> Building {
                     type_id: format!("0x{:08X}", item.template_hash),
                     name: item.name,
                     progress: item.progress,
-                    state: None,
+                    state: Some(if !item.active {
+                        QueueState::Queued
+                    } else if item.paused {
+                        QueueState::Paused
+                    } else if item.ready_to_place {
+                        QueueState::ReadyToPlace
+                    } else {
+                        QueueState::Producing
+                    }),
                 })
                 .collect()
         }),

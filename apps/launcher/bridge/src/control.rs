@@ -2,7 +2,7 @@ use ra3_agent_game::{Click, UnitOrder};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{sound, unit_command::Direction};
+use crate::{production, sound, unit_command::Direction};
 
 #[cfg(windows)]
 use std::sync::Arc;
@@ -45,7 +45,14 @@ impl Command {
 #[derive(Debug, PartialEq)]
 pub enum Input {
     Clicks(Vec<Click>),
-    Unit { unit_id: u32, order: UnitOrder },
+    Unit {
+        unit_id: u32,
+        order: UnitOrder,
+    },
+    Production {
+        building_id: String,
+        action: production::Action,
+    },
 }
 
 #[derive(Deserialize)]

@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use sha2::{Digest, Sha256};
 use windows_sys::Win32::System::{
     Diagnostics::Debug::FlushInstructionCache,
     Memory::{
@@ -18,10 +19,11 @@ use windows_sys::Win32::System::{
 };
 
 use super::{
-    UnitOrder,
+    ProductionOrder, UnitOrder,
     allied_abilities::{self, AbilityTarget, Dispatch, TargetKind},
     input::InputError,
     process::{OwnedHandle, read_memory, replace_image_bytes, write_memory},
+    production_catalog,
     steam::{self, LocalMatch, Observation, checked_address, observe_once, read_value},
     unit_modes, unit_orders,
     units::{self, OBJECT_ID, OWNER, TEMPLATE, TEMPLATE_HASH, THING_BYTES, THING_VTABLE_RVA, word},
@@ -46,6 +48,11 @@ const GET_CONTAIN: usize = 0x33bef0;
 const UNLOAD_PASSENGERS: usize = 0x38fc50;
 const CONTAIN_UNLOAD_SLOT: usize = 0x88;
 const CLOCK_IMPORT: usize = 0x7c71f0;
+const TEMPLATE_REGISTRY: usize = 0x8ebde8;
+const TEMPLATE_LOOKUP: usize = 0x422510;
+const GET_PRODUCER: usize = 0x355eb0;
+const PRODUCTION_INTERFACE: usize = 0x846a30;
+const EMPTY_GAME_STRING: usize = 0x8d7e04;
 const TICK_ENTRY: &[u8] = &[0x83, 0xec, 0x2c, 0x53, 0x55, 0x56, 0x8b, 0x35];
 const MOVE_ENTRY: &[u8] = &[
     0x56, 0x8b, 0xf1, 0x8b, 0x4e, 0x3c, 0x8b, 0x01, 0x8b, 0x50, 0x38, 0xff, 0xd2,
@@ -72,6 +79,20 @@ const POWER_ON_SELF: u32 = 3;
 const POWER_ON_LOCATION: u32 = 4;
 const POWER_ON_OBJECT: u32 = 5;
 const UNLOAD: u32 = 6;
+const QUEUE_PRODUCTION: u32 = 7;
+const PLACE_STRUCTURE: u32 = 8;
+// Previous Steam callback used a fixed single-unit argument. The fingerprint
+// covers that entire callback with the two process-specific addresses zeroed.
+const SINGLE_QUEUE_CALLBACK_SIZE: usize = 1224;
+const SINGLE_QUEUE_CALLBACK_SHA256: [u8; 32] = [
+    0x05, 0x8f, 0xd2, 0xdd, 0xa0, 0xcc, 0xcd, 0xa9, 0xd4, 0x82, 0x3b, 0xa2, 0xee, 0x73, 0x4f, 0xd7,
+    0x1b, 0xc1, 0x9e, 0x9a, 0xcd, 0x82, 0x94, 0x47, 0x11, 0xd6, 0x7f, 0x44, 0xe2, 0x67, 0x39, 0xf2,
+];
+
+pub(super) enum Order {
+    Unit(UnitOrder),
+    Production(ProductionOrder),
+}
 
 // The code and record have separate page protections. Addresses after the
 // payload are fixed when the callback is installed.
@@ -103,6 +124,11 @@ struct Record {
     can_power_angle: u32,
     get_contain: u32,
     unload_passengers: u32,
+    template_registry: u32,
+    template_lookup: u32,
+    get_producer: u32,
+    production_interface: u32,
+    empty_game_string: u32,
 }
 
 unsafe extern "C" {
@@ -141,6 +167,11 @@ global_asm!(
     can_power_angle = const offset_of!(Record, can_power_angle),
     get_contain = const offset_of!(Record, get_contain),
     unload_passengers = const offset_of!(Record, unload_passengers),
+    template_registry = const offset_of!(Record, template_registry),
+    template_lookup = const offset_of!(Record, template_lookup),
+    get_producer = const offset_of!(Record, get_producer),
+    production_interface = const offset_of!(Record, production_interface),
+    empty_game_string = const offset_of!(Record, empty_game_string),
     ready = const READY,
     running = const RUNNING,
     accepted = const ACCEPTED,
@@ -155,6 +186,8 @@ global_asm!(
     next = const units::NEXT,
     object_id = const OBJECT_ID,
     object_owner = const OWNER,
+    object_template = const TEMPLATE,
+    template_hash = const TEMPLATE_HASH,
     ai = const AI,
     ai_state = const AI_STATE_MACHINE,
     move_slot = const MOVE_SLOT,
@@ -165,6 +198,8 @@ global_asm!(
     power_on_location = const POWER_ON_LOCATION,
     power_on_object = const POWER_ON_OBJECT,
     unload_action = const UNLOAD,
+    queue_production = const QUEUE_PRODUCTION,
+    place_structure = const PLACE_STRUCTURE,
     contain_unload_slot = const CONTAIN_UNLOAD_SLOT,
     contain_owner = const 0x1c,
     occupied_word = const unit_modes::OCCUPIED_STATUS_WORD,
@@ -180,13 +215,13 @@ global_asm!(
     toggle_status_mask = const unit_modes::TOGGLE_STATUS_MASK,
 );
 
-pub(super) fn order_unit(
+pub(super) fn dispatch(
     process: &OwnedHandle,
     base: usize,
     mut read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     expected: &LocalMatch,
-    unit_id: u32,
-    order: UnitOrder,
+    object_id: u32,
+    order: Order,
     active: impl Fn() -> bool,
 ) -> Result<(), InputError> {
     let check_match = |read: &mut _| {
@@ -202,15 +237,15 @@ pub(super) fn order_unit(
         }
     };
     check_match(&mut read)?;
-    let mut unit = None;
+    let mut object = None;
     units::visit_things(&mut read, base, expected.game_logic, |_, address, thing| {
-        if word(thing, OBJECT_ID) == unit_id && word(thing, OWNER) as usize == expected.player {
-            unit = Some(address);
+        if word(thing, OBJECT_ID) == object_id && word(thing, OWNER) as usize == expected.player {
+            object = Some(address);
         }
         Ok(())
     })
     .map_err(|_| InputError::InputUnavailable)?;
-    let address = unit.ok_or(InputError::UnitUnavailable)?;
+    let address = object.ok_or(InputError::UnitUnavailable)?;
     let profile = Profile::read(base, &mut read).map_err(|_| InputError::CommandUnavailable)?;
     if read_value(&mut read, expected.game_logic, 0).ok()
         != Some((profile.slot - TICK_SLOT_OFFSET) as u32)
@@ -220,13 +255,13 @@ pub(super) fn order_unit(
     let mut thing = [0; THING_BYTES];
     read(address as usize, &mut thing).map_err(|_| InputError::UnitUnavailable)?;
     if word(&thing, 0) != profile.thing_vtable
-        || word(&thing, OBJECT_ID) != unit_id
+        || word(&thing, OBJECT_ID) != object_id
         || word(&thing, OWNER) as usize != expected.player
     {
         return Err(InputError::UnitUnavailable);
     }
     let (action, args) = match order {
-        UnitOrder::Move(step) => {
+        Order::Unit(UnitOrder::Move(step)) => {
             let ai = word(&thing, AI) as usize;
             let vtable = read_value(&mut read, ai, 0).map_err(|_| InputError::CommandRejected)?;
             if read_value(&mut read, vtable as usize, MOVE_SLOT).ok() != Some(profile.move_function)
@@ -242,12 +277,12 @@ pub(super) fn order_unit(
             let [x, y, z] = target.map(f32::to_bits);
             (MOVE, [x, y, z, 0, 0, 0])
         }
-        UnitOrder::SetStance(stance) => {
+        Order::Unit(UnitOrder::SetStance(stance)) => {
             unit_orders::read_stance(&mut read, base, address, &thing)
                 .ok_or(InputError::CommandRejected)?;
             (SET_STANCE, [stance as u32, 0, 0, 0, 0, 0])
         }
-        UnitOrder::SetMode { alternate } => {
+        Order::Unit(UnitOrder::SetMode { alternate }) => {
             let hash = read_value(
                 &mut read,
                 word(&thing, TEMPLATE) as usize,
@@ -269,7 +304,7 @@ pub(super) fn order_unit(
                 ],
             )
         }
-        UnitOrder::UseAbility { id, target } => {
+        Order::Unit(UnitOrder::UseAbility { id, target }) => {
             let hash = read_value(
                 &mut read,
                 word(&thing, TEMPLATE) as usize,
@@ -305,19 +340,60 @@ pub(super) fn order_unit(
                 (
                     TargetKind::EnemyVehicle | TargetKind::Infantry,
                     AbilityTarget::Unit(target_id),
-                ) if target_id != 0 && target_id != u32::MAX && target_id != unit_id => {
+                ) if target_id != 0 && target_id != u32::MAX && target_id != object_id => {
                     (POWER_ON_OBJECT, [hash, target_type, target_id, 0, 0, 0])
                 }
                 _ => return Err(InputError::TargetUnavailable),
+            }
+        }
+        Order::Production(order) => {
+            let producer_hash = read_value(
+                &mut read,
+                word(&thing, TEMPLATE) as usize,
+                TEMPLATE_HASH as usize,
+            )
+            .map_err(|_| InputError::UnitUnavailable)?;
+            let hash = match order {
+                ProductionOrder::Queue { template_hash, .. }
+                | ProductionOrder::Place { template_hash, .. } => template_hash,
+            };
+            let option = production_catalog::options(producer_hash)
+                .iter()
+                .find(|option| option.template_hash == hash)
+                .ok_or(InputError::CommandRejected)?;
+            match order {
+                ProductionOrder::Queue { batch, .. } if !batch || !option.structure => (
+                    QUEUE_PRODUCTION,
+                    [hash, producer_hash, u32::from(batch), 0, 0, 0],
+                ),
+                ProductionOrder::Queue { .. } => return Err(InputError::CommandRejected),
+                ProductionOrder::Place { position, .. }
+                    if option.structure
+                        && position
+                            .iter()
+                            .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0) =>
+                {
+                    let angle = word(&thing, 0x44);
+                    if !f32::from_bits(angle).is_finite() {
+                        return Err(InputError::TargetUnavailable);
+                    }
+                    let [x, y, z] = position.map(f32::to_bits);
+                    (PLACE_STRUCTURE, [hash, producer_hash, x, y, z, angle])
+                }
+                ProductionOrder::Place { .. } => return Err(InputError::TargetUnavailable),
             }
         }
     };
     check_match(&mut read)?;
     let frame = read_value(&mut read, expected.game_logic, GAME_FRAME)
         .map_err(|_| InputError::CommandUnavailable)?;
-    let record = profile
-        .record(process)
-        .map_err(|_| InputError::CommandUnavailable)?;
+    let record = profile.record(process).map_err(|error| {
+        if error.kind() == io::ErrorKind::WouldBlock {
+            InputError::InputBusy
+        } else {
+            InputError::CommandUnavailable
+        }
+    })?;
     match read_value(&mut read, record, 0).map_err(|_| InputError::CommandUnavailable)? {
         IDLE | ACCEPTED | REJECTED | EXPIRED => {}
         READY | RUNNING => return Err(InputError::InputBusy),
@@ -333,7 +409,7 @@ pub(super) fn order_unit(
                 expected.game_logic as u32,
                 expected.player as u32,
                 address,
-                unit_id,
+                object_id,
                 frame,
                 action,
             ]
@@ -377,6 +453,11 @@ struct Profile {
     can_power_angle: u32,
     get_contain: u32,
     unload_passengers: u32,
+    template_registry: u32,
+    template_lookup: u32,
+    get_producer: u32,
+    production_interface: u32,
+    empty_game_string: u32,
 }
 
 impl Profile {
@@ -400,6 +481,11 @@ impl Profile {
                 &[0x83, 0xec, 0x0c, 0x53, 0x8b, 0x5c, 0x24, 0x14],
             ),
             (POWER_FUNCTION, POWER_ENTRY),
+            (TEMPLATE_LOOKUP, &[0x83, 0xec, 0x08, 0x56, 0x8d, 0x71, 0x28]),
+            (
+                GET_PRODUCER,
+                &[0x51, 0x56, 0x8b, 0xf1, 0x83, 0xbe, 0x10, 0x03],
+            ),
         ] {
             let mut entry = vec![0; expected.len()];
             read(checked_address(base, rva)?, &mut entry)?;
@@ -431,6 +517,11 @@ impl Profile {
             can_power_angle: checked_address(base, CAN_POWER_ANGLE)? as u32,
             get_contain: checked_address(base, GET_CONTAIN)? as u32,
             unload_passengers: checked_address(base, UNLOAD_PASSENGERS)? as u32,
+            template_registry: checked_address(base, TEMPLATE_REGISTRY)? as u32,
+            template_lookup: checked_address(base, TEMPLATE_LOOKUP)? as u32,
+            get_producer: checked_address(base, GET_PRODUCER)? as u32,
+            production_interface: checked_address(base, PRODUCTION_INTERFACE)? as u32,
+            empty_game_string: checked_address(base, EMPTY_GAME_STRING)? as u32,
         })
     }
 
@@ -438,22 +529,32 @@ impl Profile {
         let read = &mut |address, bytes: &mut [u8]| read_memory(process, address, bytes);
         let callback = read_value(read, self.slot, 0)?;
         if callback == self.original_tick {
-            return self.install(process);
+            return self.install(process, callback);
         }
         // A Launcher restart can reuse this game's already installed callback.
         let record = checked_address(callback as usize, PAGE)?;
         let expected = callback_image(callback, record as u32, self.original_tick);
-        let mut actual = vec![0; expected.len()];
+        let mut actual = vec![0; expected.len().max(SINGLE_QUEUE_CALLBACK_SIZE)];
         read(callback as usize, &mut actual)?;
         let expected_constants = self.constants();
         let mut constants = vec![0; expected_constants.len()];
         read(record + offset_of!(Record, thing_vtable), &mut constants)?;
-        if actual != expected || constants != expected_constants {
-            return Err(io::Error::other(
-                "unknown handler in Steam simulation callback",
-            ));
+        if constants == expected_constants {
+            if actual.starts_with(&expected) {
+                return Ok(record);
+            }
+            if is_single_queue_callback(
+                &mut actual[..SINGLE_QUEUE_CALLBACK_SIZE],
+                callback,
+                record as u32,
+                self.original_tick,
+            ) {
+                return self.install(process, callback);
+            }
         }
-        Ok(record)
+        Err(io::Error::other(
+            "unknown handler in Steam simulation callback",
+        ))
     }
 
     fn constants(&self) -> Vec<u8> {
@@ -475,10 +576,15 @@ impl Profile {
             self.can_power_angle,
             self.get_contain,
             self.unload_passengers,
+            self.template_registry,
+            self.template_lookup,
+            self.get_producer,
+            self.production_interface,
+            self.empty_game_string,
         ])
     }
 
-    fn install(&self, process: &OwnedHandle) -> io::Result<usize> {
+    fn install(&self, process: &OwnedHandle, previous_callback: u32) -> io::Result<usize> {
         let pages = unsafe {
             VirtualAllocEx(
                 process.0,
@@ -511,10 +617,22 @@ impl Profile {
             }
             let mut previous = [0; 4];
             read_memory(process, self.slot, &mut previous)?;
-            if u32::from_le_bytes(previous) != self.original_tick {
+            if u32::from_le_bytes(previous) != previous_callback {
                 return Err(io::Error::other(
                     "Steam simulation callback changed during setup",
                 ));
+            }
+            if previous_callback != self.original_tick {
+                let previous_record = checked_address(previous_callback as usize, PAGE)?;
+                match read_value(
+                    &mut |address, bytes| read_memory(process, address, bytes),
+                    previous_record,
+                    0,
+                )? {
+                    IDLE | ACCEPTED | REJECTED | EXPIRED => {}
+                    READY | RUNNING => return Err(io::ErrorKind::WouldBlock.into()),
+                    _ => return Err(io::Error::other("unexpected Steam command state")),
+                }
             }
             Ok(record)
         };
@@ -530,6 +648,17 @@ impl Profile {
         replace_image_bytes(process, self.slot, &(callback as u32).to_le_bytes())?;
         Ok(record)
     }
+}
+
+fn is_single_queue_callback(code: &mut [u8], callback: u32, record: u32, original: u32) -> bool {
+    let tail = code.len() - 4;
+    let return_offset = original.wrapping_sub(callback.wrapping_add(code.len() as u32));
+    if code[3..7] != record.to_le_bytes() || code[tail..] != return_offset.to_le_bytes() {
+        return false;
+    }
+    code[3..7].fill(0);
+    code[tail..].fill(0);
+    Sha256::digest(code)[..] == SINGLE_QUEUE_CALLBACK_SHA256
 }
 
 fn callback_image(callback: u32, record: u32, original: u32) -> Vec<u8> {

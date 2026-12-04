@@ -134,6 +134,31 @@ impl GameInspection {
         order: crate::UnitOrder,
         active: impl Fn() -> bool,
     ) -> Result<(), InputFailure> {
+        self.dispatch_order(expected, unit_id, unit_move::Order::Unit(order), active)
+    }
+
+    pub fn order_production(
+        &self,
+        expected: &steam::LocalMatch,
+        building_id: u32,
+        order: crate::ProductionOrder,
+        active: impl Fn() -> bool,
+    ) -> Result<(), InputFailure> {
+        self.dispatch_order(
+            expected,
+            building_id,
+            unit_move::Order::Production(order),
+            active,
+        )
+    }
+
+    fn dispatch_order(
+        &self,
+        expected: &steam::LocalMatch,
+        object_id: u32,
+        order: unit_move::Order,
+        active: impl Fn() -> bool,
+    ) -> Result<(), InputFailure> {
         let game = self.readable_game.as_ref().ok_or(InputFailure {
             reason: InputError::MatchChanged,
             clicks_sent: 0,
@@ -146,12 +171,12 @@ impl GameInspection {
             reason: InputError::InputUnavailable,
             clicks_sent: 0,
         })?;
-        unit_move::order_unit(
+        unit_move::dispatch(
             &process,
             base,
             |address, bytes| read_memory(&process, address, bytes),
             expected,
-            unit_id,
+            object_id,
             order,
             active,
         )

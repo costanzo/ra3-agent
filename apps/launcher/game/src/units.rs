@@ -6,6 +6,7 @@ use super::{
     allied_abilities::{TargetUnitKind, target_unit_kind},
     building_catalog,
     object_details::{self, Health, ProductionItem},
+    production_catalog,
     steam::read_value,
     unit_catalog, unit_modes,
     unit_orders::{self, NativeCapabilities},
@@ -53,8 +54,10 @@ pub struct Unit {
 
 #[derive(Debug)]
 pub struct Building {
+    pub object_id: u32,
     pub object: WorldObject,
     pub production: Option<Vec<ProductionItem>>,
+    pub options: &'static [production_catalog::ProductionOption],
 }
 
 #[derive(Debug, Default)]
@@ -158,10 +161,17 @@ pub(super) fn read_snapshots(
                 {
                     let production =
                         object_details::read_production(read, image_base, word(thing, MODULES));
-                    sample
-                        .structures
-                        .buildings
-                        .push(Building { object, production });
+                    let options = if skirmish && player == Some(0) && production.is_some() {
+                        production_catalog::options(template_hash)
+                    } else {
+                        &[]
+                    };
+                    sample.structures.buildings.push(Building {
+                        object_id: word(thing, OBJECT_ID),
+                        object,
+                        production,
+                        options,
+                    });
                 }
             }
         } else if let Some(name) = building_catalog::map_name(template_hash) {
@@ -170,8 +180,10 @@ pub(super) fn read_snapshots(
                 && let Some(object) = read_object(read, thing, template_hash, name)
             {
                 map_structures.buildings.push(Building {
+                    object_id: word(thing, OBJECT_ID),
                     object,
                     production: None,
+                    options: &[],
                 });
             }
         }

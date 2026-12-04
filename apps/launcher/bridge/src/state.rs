@@ -268,6 +268,10 @@ impl GameState {
         self.0.read().expect("game state").sound
     }
 
+    pub fn source(&self) -> Source {
+        self.0.read().expect("game state").source
+    }
+
     #[cfg(windows)]
     pub fn set_sound(&self, status: sound::Status) {
         self.0.write().expect("game state").sound = status;
@@ -375,6 +379,109 @@ impl GameState {
                 .find(|building| building.instance_id.as_deref() == Some(&order.building_id))
                 .ok_or(Error::BuildingUnavailable)?;
             demo.production.order(building, order.action)
+        })
+    }
+
+    #[cfg(windows)]
+    pub fn prepare_native_production(
+        &self,
+        match_id: Uuid,
+        building_id: &str,
+        action: production::Action,
+    ) -> Result<(u32, ra3_agent_game::ProductionOrder), crate::control::Reason> {
+        use crate::control::Reason;
+        use production::{Action, QueueState};
+        use ra3_agent_game::ProductionOrder;
+
+        let state = self.0.read().expect("game state");
+        let current = state
+            .current_match
+            .as_ref()
+            .filter(|current| current.id == match_id)
+            .ok_or(Reason::MatchChanged)?;
+        let (sample, accepted) = current
+            .snapshot
+            .as_ref()
+            .ok_or(Reason::SnapshotUnavailable)?;
+        if matches!(freshness(*accepted), SnapshotState::Stale) {
+            return Err(Reason::SnapshotUnavailable);
+        }
+        let building = sample
+            .telemetry
+            .local
+            .buildings
+            .iter()
+            .find(|building| building.instance_id.as_deref() == Some(building_id))
+            .ok_or(Reason::UnitUnavailable)?;
+        let id = building_id.parse().map_err(|_| Reason::UnitUnavailable)?;
+        let batch = matches!(action, Action::TrainFive { .. });
+        let (type_id, structure, position) = match action {
+            Action::Train { type_id } | Action::TrainFive { type_id } => (type_id, false, None),
+            Action::Build { type_id } => (type_id, true, None),
+            Action::Place { type_id, position } => {
+                let target = [position.x, position.y, position.z];
+                if !target
+                    .iter()
+                    .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0)
+                {
+                    return Err(Reason::InvalidRequest);
+                }
+                (type_id, true, Some(target))
+            }
+            _ => return Err(Reason::UnsupportedSource),
+        };
+        let option = building
+            .trainable
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|option| {
+                option.type_id == type_id && option.structure.unwrap_or(false) == structure
+            })
+            .ok_or(Reason::CommandRejected)?;
+        let template_hash = option
+            .type_id
+            .strip_prefix("0x")
+            .and_then(|hash| u32::from_str_radix(hash, 16).ok())
+            .ok_or(Reason::CommandUnavailable)?;
+        let order = if let Some(position) = position {
+            let ready = building
+                .production
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .any(|item| {
+                    item.type_id == type_id && matches!(item.state, Some(QueueState::ReadyToPlace))
+                });
+            if !ready {
+                return Err(Reason::CommandRejected);
+            }
+            ProductionOrder::Place {
+                template_hash,
+                position,
+            }
+        } else {
+            ProductionOrder::Queue {
+                template_hash,
+                batch,
+            }
+        };
+        Ok((id, order))
+    }
+
+    pub fn next_production_snapshot(&self, match_id: Uuid) -> Result<Receipt, Error> {
+        let state = self.0.read().expect("game state");
+        let current = state
+            .current_match
+            .as_ref()
+            .filter(|current| current.id == match_id)
+            .ok_or(Error::MatchChanged)?;
+        let (sample, _) = current
+            .snapshot
+            .as_ref()
+            .ok_or(Error::SnapshotUnavailable)?;
+        Ok(Receipt {
+            sequence: sample.sequence + 1,
         })
     }
 

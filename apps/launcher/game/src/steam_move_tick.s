@@ -66,6 +66,10 @@
     je .Lpower
     cmp dword ptr [ebx + {action}], {unload_action}
     je .Lunload
+    cmp dword ptr [ebx + {action}], {queue_production}
+    je .Lproduction
+    cmp dword ptr [ebx + {action}], {place_structure}
+    je .Lproduction
     cmp dword ptr [ebx + {action}], {move_action}
     jne 7f
     mov ecx, dword ptr [eax + {ai}]
@@ -266,6 +270,106 @@
     push 0
     mov ecx, eax
     call dword ptr [ebx + {unload_passengers}]
+    jmp .Lrestore
+
+.Lproduction:
+    mov ecx, dword ptr [eax + {object_template}]
+    test ecx, ecx
+    jz 7f
+    mov edx, dword ptr [ebx + {args} + 4]
+    cmp dword ptr [ecx + {template_hash}], edx
+    jne 7f
+    mov esi, eax
+    mov ecx, dword ptr [ebx + {template_registry}]
+    mov ecx, dword ptr [ecx]
+    test ecx, ecx
+    jz 7f
+    mov edi, esp
+    and esp, -16
+    sub esp, 528
+    fxsave [esp]
+    push dword ptr [ebx + {args}]
+    call dword ptr [ebx + {template_lookup}]
+    test eax, eax
+    jz .Lrestore_rejected
+    mov edx, dword ptr [ebx + {args}]
+    cmp dword ptr [eax + {template_hash}], edx
+    jne .Lrestore_rejected
+    mov ebp, eax
+    mov eax, dword ptr [ebp + 0x14]
+    test eax, eax
+    jz .Lrestore_rejected
+    push dword ptr [eax + 0x130]    // Template's production queue type.
+    mov ecx, esi
+    call dword ptr [ebx + {get_producer}]
+    test eax, eax
+    jz .Lrestore_rejected
+    mov edx, dword ptr [ebx + {production_interface}]
+    cmp dword ptr [eax], edx
+    jne .Lrestore_rejected
+    cmp dword ptr [eax - 0x1c], esi
+    jne .Lrestore_rejected
+    mov esi, eax
+    cmp dword ptr [ebx + {action}], {place_structure}
+    je .Lplace_structure
+
+    // Normal unit/structure queue commands use the producer's eligibility
+    // checks and insert through ProductionUpdate.
+    mov ecx, esi
+    push ebp
+    call dword ptr [edx + 0x90]
+    test al, al
+    jnz .Lrestore_rejected
+    mov ecx, esi
+    mov edx, dword ptr [esi]
+    push ebp
+    call dword ptr [edx]
+    test eax, eax
+    jnz .Lrestore_rejected
+    mov eax, dword ptr [esi + 0x1c]
+    mov dword ptr [esp + 512], eax
+    mov ecx, esi
+    mov edx, dword ptr [esi]
+    push 0
+    push 0
+    push 0
+    push 0
+    push 0
+    push dword ptr [ebx + {empty_game_string}]
+    push dword ptr [ebx + {args} + 8]  // Native queue modifier: 0 = one, 1 = five.
+    push ebp
+    call dword ptr [edx + 0x24]
+    mov eax, dword ptr [esp + 512]
+    cmp dword ptr [esi + 0x1c], eax
+    jbe .Lrestore_rejected
+    jmp .Lrestore
+
+.Lplace_structure:
+    test dword ptr [ebp + 0xc0], 0x200
+    jz .Lrestore_rejected
+    mov ecx, esi
+    call dword ptr [edx + 0x44]    // Is there a finished structure ready to place?
+    test al, al
+    jz .Lrestore_rejected
+    mov ecx, esi
+    mov edx, dword ptr [esi]
+    call dword ptr [edx + 0x78]
+    test eax, eax
+    jz .Lrestore_rejected
+    cmp dword ptr [eax + 0x0c], 1
+    jne .Lrestore_rejected
+    cmp dword ptr [eax + 0x10], ebp
+    jne .Lrestore_rejected
+    lea eax, [ebx + {args} + 8]
+    lea edx, [ebx + {args} + 20]
+    mov ecx, esi
+    push 1
+    push edx
+    push eax
+    mov edx, dword ptr [esi]
+    call dword ptr [edx + 0x48]    // Game checks build radius, terrain and obstructions.
+    test eax, eax
+    jz .Lrestore_rejected
     jmp .Lrestore
 
 .Lrestore_rejected:

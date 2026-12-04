@@ -4,7 +4,7 @@ import type { Feed, NativeUnitFailure, NativeUnitRequest, NativeUnitResult, Orde
 const BRIDGE_URL = 'http://127.0.0.1:38133';
 const POLL_INTERVAL_MS = 500;
 const REQUEST_TIMEOUT_MS = 1250;
-const UNIT_COMMAND_TIMEOUT_MS = 4500;
+const COMMAND_TIMEOUT_MS = 4500;
 
 export class BridgeClient {
   private current: Feed = { connection: 'connecting' };
@@ -30,7 +30,7 @@ export class BridgeClient {
   }
 
   async orderProduction(order: ProductionOrder): Promise<ProductionResult> {
-    return this.sendOrder<ProductionReason>('/v1/production', order);
+    return this.sendOrder<ProductionReason>('/v1/production', order, COMMAND_TIMEOUT_MS);
   }
 
   async orderUnit(order: UnitOrder): Promise<UnitOrderResult> {
@@ -78,7 +78,7 @@ export class BridgeClient {
         redirect: 'error',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(order),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(UNIT_COMMAND_TIMEOUT_MS)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(COMMAND_TIMEOUT_MS)]),
       });
       if (response.status === 204) return { ok: true };
       if (response.status === 404) return { ok: false, reason: 'unsupported_source' };
@@ -95,6 +95,7 @@ export class BridgeClient {
   private async sendOrder<Reason extends string>(
     path: '/v1/production' | '/v1/unit-command',
     order: ProductionOrder | UnitOrder,
+    timeout = REQUEST_TIMEOUT_MS,
   ): Promise<OrderResult<Reason>> {
     try {
       const response = await net.fetch(`${BRIDGE_URL}${path}`, {
@@ -102,7 +103,7 @@ export class BridgeClient {
         redirect: 'error',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(order),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeout),
       });
       if (response.headers.get('content-type')?.startsWith('application/json')) {
         if (response.ok) {

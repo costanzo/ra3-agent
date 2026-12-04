@@ -18,4 +18,14 @@ pub enum Error {
     ModeUnavailable,
     QueueChanged,
     QueueFull,
+    #[cfg(windows)]
+    InputBusy,
+    #[cfg(windows)]
+    CommandUnavailable,
+    #[cfg(windows)]
+    CommandUnsupportedMatch,
+    #[cfg(windows)]
+    CommandRejected,
+    #[cfg(windows)]
+    CommandUnconfirmed,
 }

@@ -15,7 +15,7 @@ use crate::{
     control::{Build, Command, Controls, Failure, Input, MoveUnitCommand, Reason},
     orders::{Error, Receipt},
     production, sound,
-    state::{GameState, MissingReason, Status},
+    state::{GameState, MissingReason, Source, Status},
     unit_command,
 };
 
@@ -153,8 +153,28 @@ async fn order_production(
     headers: HeaderMap,
     payload: Result<Json<production::Order>, JsonRejection>,
 ) -> Response {
-    order_response(&headers, payload, |order| {
-        state.game.order_production(order)
+    if !is_local_host(&headers) {
+        return order_result(Err(Error::InvalidHost));
+    }
+    let Ok(Json(order)) = payload else {
+        return order_result(Err(Error::InvalidRequest));
+    };
+    if state.game.source() == Source::Demo {
+        return order_result(state.game.order_production(order));
+    }
+    let result = state
+        .controls
+        .execute(
+            order.match_id,
+            Input::Production {
+                building_id: order.building_id,
+                action: order.action,
+            },
+        )
+        .await;
+    order_result(match result {
+        Ok(()) => state.game.next_production_snapshot(order.match_id),
+        Err(failure) => Err(production::command_error(failure.reason)),
     })
 }
 
@@ -191,6 +211,10 @@ fn order_response<T>(
     } else {
         Err(Error::InvalidRequest)
     };
+    order_result(result)
+}
+
+fn order_result(result: Result<Receipt, Error>) -> Response {
     let response = match result {
         Ok(receipt) => Json(receipt).into_response(),
         Err(reason) => {
@@ -198,6 +222,10 @@ fn order_response<T>(
                 Error::InvalidHost => StatusCode::FORBIDDEN,
                 Error::InvalidRequest => StatusCode::BAD_REQUEST,
                 Error::UnsupportedSource => StatusCode::NOT_IMPLEMENTED,
+                #[cfg(windows)]
+                Error::CommandUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+                #[cfg(windows)]
+                Error::CommandUnconfirmed => StatusCode::BAD_GATEWAY,
                 _ => StatusCode::CONFLICT,
             };
             (status, Json(OrderFailure { reason })).into_response()

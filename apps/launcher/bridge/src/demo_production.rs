@@ -14,14 +14,16 @@ const MAX_QUEUE: usize = 50;
 const TICKS_TO_TRAIN: i32 = 20;
 const OPTIONS: [TrainingOption; 2] = [
     TrainingOption {
-        type_id: "Peacekeeper",
+        type_id: std::borrow::Cow::Borrowed("Peacekeeper"),
         name: "维和步兵",
         cost: 200,
+        structure: None,
     },
     TrainingOption {
-        type_id: "JavelinSoldier",
+        type_id: std::borrow::Cow::Borrowed("JavelinSoldier"),
         name: "标枪导弹兵",
         cost: 300,
+        structure: None,
     },
 ];
 
@@ -76,8 +78,8 @@ impl DemoProduction {
                     self.spent += cost;
                     job.ticks += 1;
                     if job.ticks == TICKS_TO_TRAIN {
+                        let job = queue.pop_front().expect("active production job");
                         self.trained.push((index, job.unit));
-                        queue.pop_front();
                     }
                 }
             }
@@ -92,12 +94,12 @@ impl DemoProduction {
                 self.write_queue(index, building);
             }
         }
-        for (instance, &(index, unit)) in self.trained.iter().enumerate() {
+        for (instance, (index, unit)) in self.trained.iter().enumerate() {
             let Some(building) = sample
                 .local
                 .buildings
                 .iter()
-                .find(|building| building.instance_id.as_deref() == Some(BARRACKS_IDS[index]))
+                .find(|building| building.instance_id.as_deref() == Some(BARRACKS_IDS[*index]))
             else {
                 continue;
             };
@@ -105,7 +107,7 @@ impl DemoProduction {
             position.x += 45.0;
             let mut trained = Unit {
                 object: WorldObject {
-                    type_id: unit.type_id.into(),
+                    type_id: unit.type_id.to_string(),
                     name: unit.name.into(),
                     position,
                     health: Some(Health {
@@ -131,16 +133,23 @@ impl DemoProduction {
         let index = barracks_index(building).ok_or(Error::BuildingUnavailable)?;
         let queue = &mut self.queues[index];
         match action {
-            Action::Train { type_id } => {
+            Action::Train { ref type_id } | Action::TrainFive { ref type_id } => {
                 let unit = OPTIONS
                     .iter()
-                    .find(|unit| unit.type_id == type_id)
+                    .find(|unit| unit.type_id == type_id.as_str())
                     .ok_or(Error::UnitUnavailable)?;
-                if queue.len() == MAX_QUEUE {
+                let requested = if matches!(action, Action::TrainFive { .. }) {
+                    5
+                } else {
+                    1
+                };
+                let count = requested.min(MAX_QUEUE - queue.len());
+                if count == 0 {
                     return Err(Error::QueueFull);
                 }
-                queue.push_back(Job::new(*unit));
+                queue.extend((0..count).map(|_| Job::new(unit.clone())));
             }
+            Action::Build { .. } | Action::Place { .. } => return Err(Error::UnsupportedSource),
             Action::Pause { item_id } => {
                 let job = queue
                     .front_mut()
@@ -184,7 +193,7 @@ impl DemoProduction {
                     };
                     ProductionItem {
                         id: Some(job.id),
-                        type_id: job.unit.type_id.into(),
+                        type_id: job.unit.type_id.to_string(),
                         name: Some(job.unit.name),
                         progress: Some(job.ticks as f32 * 100.0 / TICKS_TO_TRAIN as f32),
                         state: Some(state),
@@ -199,4 +208,55 @@ fn barracks_index(building: &Building) -> Option<usize> {
     BARRACKS_IDS
         .iter()
         .position(|id| building.instance_id.as_deref() == Some(*id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Position;
+
+    #[test]
+    fn trains_five_with_distinct_queue_items_and_respects_capacity() {
+        let mut demo = DemoProduction::default();
+        let mut barracks = Building {
+            instance_id: Some(BARRACKS_IDS[1].into()),
+            object: WorldObject {
+                type_id: "AlliedBarracks".into(),
+                name: "新兵训练营".into(),
+                position: Position {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                health: None,
+            },
+            production: Some(Vec::new()),
+            trainable: None,
+        };
+        let batch = || Action::TrainFive {
+            type_id: OPTIONS[0].type_id.to_string(),
+        };
+        demo.order(&mut barracks, batch()).unwrap();
+        let queue = barracks.production.as_ref().unwrap();
+        assert_eq!(queue.len(), 5);
+        let ids: std::collections::HashSet<_> = queue.iter().map(|item| item.id.unwrap()).collect();
+        assert_eq!(ids.len(), 5);
+
+        demo.order(
+            &mut barracks,
+            Action::Train {
+                type_id: OPTIONS[0].type_id.to_string(),
+            },
+        )
+        .unwrap();
+        assert_eq!(barracks.production.as_ref().unwrap().len(), 6);
+        for _ in 0..9 {
+            demo.order(&mut barracks, batch()).unwrap();
+        }
+        assert_eq!(barracks.production.as_ref().unwrap().len(), MAX_QUEUE);
+        assert!(matches!(
+            demo.order(&mut barracks, batch()),
+            Err(Error::QueueFull)
+        ));
+    }
 }

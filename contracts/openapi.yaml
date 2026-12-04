@@ -246,8 +246,8 @@ paths:
   /v1/production:
     post:
       operationId: manageProduction
-      summary: Order unit training or manage the active item of one building's queue.
-      description: The building and queue identifiers are scoped to a match. Currently available in demo mode.
+      summary: Queue production or place a finished structure from one building.
+      description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space.
       requestBody:
         required: true
         content:
@@ -256,7 +256,7 @@ paths:
               $ref: '#/components/schemas/ProductionOrder'
       responses:
         '200':
-          description: The snapshot sequence that first contains the result.
+          description: The minimum snapshot sequence to wait for after an accepted order.
           content:
             application/json:
               schema:
@@ -266,6 +266,10 @@ paths:
         '403':
           $ref: '#/components/responses/ProductionFailure'
         '409':
+          $ref: '#/components/responses/ProductionFailure'
+        '502':
+          $ref: '#/components/responses/ProductionFailure'
+        '503':
           $ref: '#/components/responses/ProductionFailure'
         '501':
           $ref: '#/components/responses/ProductionFailure'
@@ -541,8 +545,16 @@ components:
               additionalProperties: false
               required: [type, typeId]
               properties:
-                type: { type: string, const: train }
+                type: { type: string, enum: [train, train_five, build] }
                 typeId: { type: string }
+            - type: object
+              additionalProperties: false
+              required: [type, typeId, position]
+              properties:
+                type: { type: string, const: place }
+                typeId: { type: string }
+                position:
+                  $ref: '#/components/schemas/Position'
             - type: object
               additionalProperties: false
               required: [type, itemId]
@@ -564,7 +576,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full]
+          enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     ClientPoint:
       type: object
       additionalProperties: false
@@ -915,7 +927,7 @@ components:
             $ref: '#/components/schemas/ProductionItem'
         trainable:
           type: array
-          description: Units offered by this producer. Omitted when instance-based production control is unavailable.
+          description: Units and structures offered by this producer. Omitted when instance-based production control is unavailable.
           items:
             $ref: '#/components/schemas/TrainingOption'
     ProductionItem:
@@ -924,7 +936,7 @@ components:
       required: [typeId, name, progress]
       properties:
         id: { type: string, format: uuid }
-        state: { type: string, enum: [queued, producing, paused, waiting_for_funds] }
+        state: { type: string, enum: [queued, producing, paused, waiting_for_funds, ready_to_place] }
         typeId:
           type: string
         name:
@@ -940,7 +952,13 @@ components:
       properties:
         typeId: { type: string }
         name: { type: string }
-        cost: { type: integer, minimum: 0 }
+        cost:
+          type: integer
+          minimum: 0
+          description: The base production cost before match modifiers.
+        structure:
+          type: boolean
+          description: True for a structure that must be placed once its queue item is ready.
     Position:
       type: object
       additionalProperties: false

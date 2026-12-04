@@ -261,7 +261,7 @@ function UnitsPanel({ snapshot, unitData, localPlayer, source, label, waiting }:
               <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label}
                 localSnapshot={localPlayer ? snapshot : null} native={source === 'native'} />
             ) : view === 'buildings' ? (
-              <BuildingTable key={unitData.player.id} buildings={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" showProduction localSnapshot={localPlayer ? snapshot : null} />
+              <BuildingTable key={`${snapshot?.matchId}/${unitData.player.id}`} buildings={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" showProduction localSnapshot={localPlayer ? snapshot : null} />
             ) : (
               <BuildingTable buildings={snapshot?.mapBuildings} count={snapshot?.mapBuildingCount} label="地图建筑" />
             )}
@@ -448,15 +448,16 @@ function BuildingTable({ buildings, count, label, showProduction = false, localS
         <TableBody>
           {buildings.map((building, index) => {
             const key = buildingKey(building);
-            const isExpanded = !!localSnapshot && expanded === key;
+            const canExpand = !!localSnapshot && (building.production !== null || !!building.trainable?.length);
+            const isExpanded = canExpand && expanded === key;
             const name = building.name === '?' ? building.typeId : building.name;
             const triggerId = `building-trigger-${index}`;
             const panelId = `building-panel-${index}`;
             return (
               <Fragment key={key}>
                 <TableRow data-expanded={isExpanded || undefined}>
-                  <TableCell className={localSnapshot ? 'building-name-cell' : undefined} title={building.typeId}>
-                    {localSnapshot ? (
+                  <TableCell className={canExpand ? 'building-name-cell' : undefined} title={building.typeId}>
+                    {canExpand ? (
                       <button id={triggerId} type="button" className="building-trigger" aria-expanded={isExpanded}
                         aria-controls={isExpanded ? panelId : undefined}
                         aria-label={`${name}，坐标 ${formatPosition(building.position)}`}
