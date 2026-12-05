@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { agentChannels } from '../agent-api';
+import { parseOpeningPlan } from '../opening-plan';
 import { feedChannels, type Feed, type NativeAbilityTarget, type NativeUnitFailure, type NativeUnitRequest, type NativeUnitResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
 import { BridgeClient } from './bridge-client';
 import { readFrame, sendIntent } from './agent/bridge-adapter';
@@ -127,6 +128,15 @@ void app.whenReady().then(() => {
       || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
     if (enabled) agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
     return agent.setScouting(enabled, matchId);
+  });
+  ipcMain.handle(agentChannels.opening, (event, value: unknown, matchId: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
+      || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (value === null) return agent.setOpening(null, matchId);
+    const plan = parseOpeningPlan(value);
+    if (!plan) return agent.status;
+    agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    return agent.setOpening(plan, matchId);
   });
   ipcMain.handle(feedChannels.sound, (event, settings?: SoundSettings): Promise<SoundFailure | null> | SoundFailure => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame

@@ -1,6 +1,7 @@
 import type { Feed, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../../feed';
 import type { BridgeClient } from '../bridge-client';
 import type { Intent, Submission } from './commands';
+import { openingKind, readConstruction } from './construction-adapter';
 import { controllableUnit, type Frame, type InfantryKind, type Producer, type ProductionView, type Soldier } from './world';
 
 const MAX_SAMPLE_AGE_MS = 2500;
@@ -85,11 +86,13 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Fr
     .map(unit => ({ position: unit.position, health: unit.health ?? undefined })));
   const production = readProduction(snapshot);
   const canUseNative = nativeAvailable && status.buildSupport === 'supported';
+  const construction = status.source === 'native' && status.buildSupport === 'supported' ? readConstruction(snapshot) : undefined;
   return {
     matchId,
-    world: { matchId, sequence: snapshot.sequence, capturedAt, soldiers, dedicatedScouts, infantryRoster, visibleEnemies, production },
+    world: { matchId, sequence: snapshot.sequence, capturedAt, soldiers, dedicatedScouts, infantryRoster, visibleEnemies, production, construction },
     canControl: demo || (canUseNative && (soldiers.size > 0 || dedicatedScouts.size > 0)),
     canTrain: (demo || canUseNative) && [...production.producers.values()].some(producer => producer.options.size > 0),
+    canBuild: canUseNative && !!construction?.yards.size,
   };
 }
 
@@ -102,13 +105,25 @@ export async function sendIntent(
   const frame = readFrame(feed, now, nativeAvailable);
   if (!frame.world || frame.matchId !== intent.matchId || frame.world.sequence !== intent.sequence) return { kind: 'busy' };
   if ('buildingId' in intent) {
-    if (!frame.canTrain) return { kind: 'unavailable' };
-    if (frame.world.production?.producers.get(intent.buildingId)?.queue?.length !== 0) return { kind: 'busy' };
-    const building = feed.snapshot?.buildings?.find(building => building.instanceId === intent.buildingId);
-    const type = building?.trainable?.find(option => !option.structure && INFANTRY.get(option.typeId) === intent.action.kind);
+    const { action, buildingId, matchId } = intent;
+    const building = feed.snapshot?.buildings?.find(building => building.instanceId === buildingId);
+    const type = building?.trainable?.find(option => action.type === 'train'
+      ? !option.structure && INFANTRY.get(option.typeId) === action.kind
+      : option.structure && openingKind(option.typeId) === action.kind);
     if (!type) return { kind: 'rejected' };
+    if (action.type === 'train') {
+      if (!frame.canTrain) return { kind: 'unavailable' };
+      if (frame.world.production?.producers.get(buildingId)?.queue?.length !== 0) return { kind: 'busy' };
+    } else {
+      if (!frame.canBuild) return { kind: 'unavailable' };
+      const yard = frame.world.construction?.yards.get(buildingId);
+      if (!yard || (action.type === 'build' ? yard.queue.length !== 0
+        : !yard.queue.some(item => item.kind === action.kind && item.ready))) return { kind: 'busy' };
+    }
     const result = await client.orderProduction({
-      matchId: intent.matchId, buildingId: intent.buildingId, action: { type: 'train', typeId: type.typeId },
+      matchId, buildingId, action: action.type === 'place'
+        ? { type: action.type, typeId: type.typeId, position: action.position }
+        : { type: action.type, typeId: type.typeId },
     });
     return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
   }

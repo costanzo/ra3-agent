@@ -1,3 +1,5 @@
+import type { OpeningKind, WorldPoint } from '../../opening-plan';
+
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Position = Readonly<{ x: number; y: number }>;
 export type Health = Readonly<{ current: number; max: number }>;
@@ -20,6 +22,7 @@ export interface WorldView {
   readonly infantryRoster?: ReadonlySet<string>;
   readonly visibleEnemies: readonly { readonly position: Position; readonly health?: Health }[];
   readonly production?: ProductionView;
+  readonly construction?: ConstructionView;
 }
 
 export function controllableUnit(world: WorldView, id: string): Soldier | undefined {
@@ -40,8 +43,21 @@ export interface ProductionView {
   readonly producers: ReadonlyMap<string, Producer>;
 }
 
+export interface ConstructionYard {
+  readonly id: string;
+  readonly position: WorldPoint;
+  readonly costs: ReadonlyMap<OpeningKind, number>;
+  readonly queue: readonly { readonly kind: OpeningKind | null; readonly ready: boolean }[];
+}
+
+export interface ConstructionView {
+  readonly complete: boolean;
+  readonly yards: ReadonlyMap<string, ConstructionYard>;
+  readonly owned: readonly { readonly kind: OpeningKind; readonly position: WorldPoint }[];
+}
+
 export type Frame =
-  | { matchId: string; world: WorldView; canControl: boolean; canTrain: boolean }
+  | { matchId: string; world: WorldView; canControl: boolean; canTrain: boolean; canBuild: boolean }
   | {
       matchId: string | null;
       world: null;

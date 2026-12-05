@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentStatus, ReinforcementStatus, ScoutingStatus } from '../../agent-api';
+import { OpeningControls } from './opening-controls';
 
 const reasons: Record<AgentStatus['reason'], string> = {
   disconnected: '等待启动器',
@@ -32,6 +33,7 @@ const reinforcementStates: Record<ReinforcementStatus['state'], string> = {
   waiting_for_queue: '等待训练营空闲',
   no_producer: '暂无可用的自动训练营',
   data_unavailable: '等待完整的生产数据',
+  waiting_for_opening: '为开局建造预留资金',
   pending: '等待训练队列确认',
   unknown: '训练结果未确认，补员已暂停',
   unavailable: '本局暂不可自动训练',
@@ -154,6 +156,8 @@ export function AgentControls() {
         <div className="agent-detail agent-task-detail" role="status"
           data-error={scouting.state === 'blocked' || scouting.state === 'lost'}>{scoutingReport(scouting, mode === 'observe')}</div>
       )}
+      {status && <OpeningControls key={status.matchId} status={status.opening} disabled={pending}
+        onPlan={plan => void updateStatus(id => window.ra3.setAgentOpening(plan, id))} />}
     </section>
   );
 }

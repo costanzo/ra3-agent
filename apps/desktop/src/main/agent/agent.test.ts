@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Feed, ProductionOrder, Snapshot } from '../../feed';
+import { openingSteps, parseOpeningPlan, type OpeningKind, type OpeningPlan, type WorldPoint } from '../../opening-plan';
 import { readFrame, sendIntent } from './bridge-adapter';
 import { assessCombat } from './combat-evaluator';
 import { CommandGate, type Intent, type Submission } from './commands';
+import { OpeningRun } from './opening';
 import { planReinforcements } from './production';
 import { AgentRuntime } from './runtime';
 import { ScoutPatrol } from './scout';
@@ -18,8 +20,8 @@ function world(sequence: number, secondX = 25, matchId = 'one'): WorldView {
   return { matchId, sequence, capturedAt: sequence * 500, soldiers: new Map(units.map(unit => [unit.id, unit])), visibleEnemies: [] };
 }
 
-function ready(sample: WorldView): Frame {
-  return { matchId: sample.matchId, world: sample, canControl: true, canTrain: !!sample.production };
+function ready(sample: WorldView): Extract<Frame, { world: WorldView }> {
+  return { matchId: sample.matchId, world: sample, canControl: true, canTrain: !!sample.production, canBuild: !!sample.construction };
 }
 
 test('observation proposes a move, then active mode waits for its effect', async () => {
@@ -411,4 +413,160 @@ test('scouting stops on an unconfirmed step and resets on the next match', async
   runtime.receive(ready(withDog(1, 'two')));
   assert.equal(runtime.status.scouting.state, 'idle');
   assert.equal(runtime.status.mode, 'paused');
+});
+
+const opening: OpeningPlan = {
+  yardId: '42',
+  locations: {
+    power_plant: { x: 200, y: 100, z: 10 },
+    barracks: { x: 350, y: 100, z: 10 },
+    refinery: { x: 500, y: 100, z: 10 },
+  },
+};
+
+function constructionWorld(
+  sequence: number,
+  queue: readonly { kind: OpeningKind | null; ready: boolean }[] = [],
+  owned: readonly { kind: OpeningKind; position: WorldPoint }[] = [],
+): WorldView {
+  const sample = productionWorld(sequence);
+  return {
+    ...sample,
+    soldiers: new Map(),
+    construction: {
+      complete: true, owned,
+      yards: new Map([['42', {
+        id: '42', position: { x: 100, y: 100, z: 10 }, queue,
+        costs: new Map([['power_plant', 800], ['barracks', 500], ['refinery', 2000]]),
+      }]]),
+    },
+  };
+}
+
+test('opening configuration requires finite coordinates and distinct ground positions', () => {
+  assert.deepEqual(parseOpeningPlan(opening), opening);
+  assert.equal(parseOpeningPlan({ ...opening, locations: { ...opening.locations, refinery: { x: Infinity, y: 1, z: 2 } } }), undefined);
+  assert.equal(parseOpeningPlan({
+    ...opening, locations: { ...opening.locations, refinery: { ...opening.locations.barracks, z: 5 } },
+  }), undefined);
+  assert.equal(parseOpeningPlan({ ...opening, locations: {} }), undefined);
+});
+
+test('saving for an opening refinery delays discretionary training', () => {
+  const sent: Intent[] = [];
+  const runtime = new AgentRuntime(intent => { sent.push(intent); return undefined; }, () => {});
+  const owned = openingSteps.slice(0, 2).map(({ kind }) => ({ kind, position: opening.locations[kind] }));
+  runtime.receive(ready(constructionWorld(1, [], owned)));
+  runtime.setReinforcements(true, 'one');
+  runtime.setOpening(opening, 'one');
+  runtime.setMode('control', 'one');
+  assert.equal(runtime.status.opening.state, 'waiting_for_funds');
+  assert.equal(runtime.status.reinforcement.state, 'waiting_for_opening');
+  assert.deepEqual(sent, []);
+});
+
+test('opening waits for funds, skips existing milestones and holds while another item occupies the yard', () => {
+  const planner = new OpeningRun(opening);
+  const sample = constructionWorld(1);
+  assert.equal(planner.step({ ...sample, production: { ...sample.production!, credits: 999 } }).state, 'waiting_for_funds');
+  const ownPower = [{ kind: 'power_plant', position: opening.locations.power_plant }] as const;
+  assert.equal(planner.step(constructionWorld(2, [{ kind: null, ready: true }], ownPower)).state, 'waiting_for_queue');
+  const next = planner.step(constructionWorld(3));
+  assert.deepEqual(next.intent?.action, { type: 'build', kind: 'barracks' });
+});
+
+test('opening waits for its queue receipt, ready-to-place and observed placement before advancing', async () => {
+  const sent: Intent[] = [];
+  const runtime = new AgentRuntime(async intent => {
+    sent.push(intent);
+    return { kind: 'submitted', sequence: intent.sequence + 2 };
+  }, () => {}, () => 0);
+  const emit = (sequence: number, queue?: Parameters<typeof constructionWorld>[1], owned?: Parameters<typeof constructionWorld>[2]) => {
+    runtime.receive({ ...ready(constructionWorld(sequence, queue, owned)), canControl: false, canTrain: false });
+  };
+  emit(1);
+  assert.equal(runtime.setOpening(opening, 'old').opening.configured, false);
+  runtime.setOpening(opening, 'one');
+  assert.equal(runtime.setMode('observe', 'one').opening.state, 'ready_to_build');
+  assert.equal(sent.length, 0);
+  runtime.setMode('control', 'one');
+  emit(2);
+  await Promise.resolve();
+  assert.deepEqual(sent[0].action, { type: 'build', kind: 'power_plant' });
+  emit(3, [{ kind: 'power_plant', ready: true }]);
+  assert.equal(sent.length, 1);
+  emit(4, [{ kind: 'power_plant', ready: false }]);
+  assert.equal(runtime.status.opening.state, 'building');
+  emit(5, [{ kind: 'power_plant', ready: true }]);
+  await Promise.resolve();
+  assert.deepEqual(sent[1].action, { type: 'place', kind: 'power_plant', position: opening.locations.power_plant });
+  emit(6, []);
+  emit(7, [], [{ kind: 'power_plant', position: { x: 1000, y: 3000, z: 10 } }]);
+  assert.equal(sent.length, 2);
+  emit(8, [], [{ kind: 'power_plant', position: opening.locations.power_plant }]);
+  assert.deepEqual(sent[2].action, { type: 'build', kind: 'barracks' });
+});
+
+test('manual yard control and uncertain opening orders prevent repeated placement', async () => {
+  let now = 0;
+  const sent: Intent[] = [];
+  const runtime = new AgentRuntime(async intent => { sent.push(intent); return { kind: 'unknown' }; }, () => {}, () => now);
+  const emit = (sequence: number) => runtime.receive(ready(constructionWorld(sequence, [{ kind: 'power_plant', ready: true }])));
+  emit(1);
+  runtime.setOpening(opening, 'one');
+  runtime.takeOverProduction('one', opening.yardId);
+  runtime.setMode('control', 'one');
+  assert.equal(runtime.status.opening.state, 'manual');
+  assert.equal(sent.length, 0);
+
+  runtime.setOpening(null, 'one');
+  runtime.setOpening(opening, 'one');
+  emit(2);
+  assert.equal(sent.length, 1);
+  await Promise.resolve();
+  now = 3600;
+  emit(3);
+  emit(4);
+  assert.equal(runtime.status.opening.state, 'unknown');
+  assert.equal(sent.length, 1);
+  runtime.receive(ready({ ...constructionWorld(1), matchId: 'two' }));
+  assert.equal(runtime.status.opening.configured, false);
+});
+
+test('adapter translates native structure commands and submits placement only from a ready queue', async () => {
+  const types = ['0x89B86E3D', '0x509BD329', '0x8ECE261C'] as const;
+  const snapshot: Snapshot = {
+    matchId: 'one', sequence: 2, capturedAt: new Date(500).toISOString(), freshness: 'fresh',
+    player: { id: 1, credits: 3000 }, unitCount: 0, units: [],
+    buildings: [{
+      instanceId: '42', typeId: '0x61A093F6', name: 'Yard', position: { x: 0, y: 0, z: 10 },
+      health: null, production: [], trainable: types.map(typeId => ({ typeId, name: typeId, cost: 800, structure: true })),
+    }],
+  };
+  const feed: Feed = {
+    connection: 'connected', sound: null, snapshotReason: null, snapshot,
+    status: { source: 'native', gameBuild: 'Steam', buildSupport: 'supported', gamePhase: 'in_match',
+      snapshotState: 'fresh', matchId: 'one' },
+  };
+  const orders: ProductionOrder[] = [];
+  const client = {
+    feed,
+    async orderUnit() { throw new Error('wrong action'); },
+    async orderNativeUnit() { throw new Error('wrong action'); },
+    async orderProduction(order: ProductionOrder) {
+      orders.push(order);
+      return { ok: true, receipt: { sequence: snapshot.sequence + 1 } } as const;
+    },
+  };
+  const intent = { matchId: 'one', sequence: 2, buildingId: '42', action: { type: 'build', kind: 'power_plant' } } as const;
+  const place = { ...intent, action: { ...intent.action, type: 'place', position: opening.locations.power_plant } } as const;
+  assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'unavailable' });
+  assert.deepEqual(await sendIntent(client, place, 750, true), { kind: 'busy' });
+  assert.deepEqual(await sendIntent(client, intent, 750, true), { kind: 'submitted', sequence: 3 });
+  snapshot.buildings![0].production = [{ typeId: types[0], name: 'Power', progress: 100, state: 'ready_to_place' }];
+  assert.deepEqual(await sendIntent(client, place, 750, true), { kind: 'submitted', sequence: 3 });
+  assert.deepEqual(orders.map(order => order.action), [
+    { type: 'build', typeId: types[0] },
+    { type: 'place', typeId: types[0], position: opening.locations.power_plant },
+  ]);
 });

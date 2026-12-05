@@ -1,5 +1,6 @@
 import type { components } from './generated/openapi';
 import type { AgentMode, AgentStatus } from './agent-api';
+import type { OpeningPlan } from './opening-plan';
 
 export type Status = components['schemas']['Status'];
 export type Snapshot = components['schemas']['Snapshot'];
@@ -50,6 +51,7 @@ export interface DesktopApi {
   setAgentMode(mode: AgentMode, matchId: string | null): Promise<AgentStatus>;
   setAgentReinforcements(enabled: boolean, matchId: string | null): Promise<AgentStatus>;
   setAgentScouting(enabled: boolean, matchId: string | null): Promise<AgentStatus>;
+  setAgentOpening(plan: OpeningPlan | null, matchId: string | null): Promise<AgentStatus>;
 }
 
 export const feedChannels = {
