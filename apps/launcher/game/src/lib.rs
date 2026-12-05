@@ -1,73 +1,31 @@
 //! Game discovery, match observation, sound control and player input.
 
-mod allied_abilities;
+#[cfg(any(windows, test))]
+mod catalogs;
+#[cfg(any(windows, test))]
+mod memory;
+mod model;
 #[cfg(windows)]
-mod build_info;
+mod platform;
 #[cfg(any(windows, test))]
-mod building_catalog;
-#[cfg(any(windows, test))]
-mod credits;
-mod input;
-#[cfg(any(windows, test))]
-mod object_details;
-#[cfg(any(windows, test))]
-mod players;
+mod profiles;
 #[cfg(windows)]
-mod process;
-#[cfg(any(windows, test))]
-mod production_catalog;
-#[cfg(windows)]
-mod sound;
-#[cfg(any(windows, test))]
-mod steam;
-#[cfg(any(windows, test))]
-mod unit_catalog;
-#[cfg(any(windows, test))]
-mod unit_modes;
-#[cfg(windows)]
-mod unit_move;
-mod unit_orders;
-#[cfg(any(windows, test))]
-mod units;
+mod session;
 
-pub use allied_abilities::{AbilityTarget, TargetKind, TargetUnitKind};
 #[cfg(windows)]
-pub use build_info::BuildSupport;
-pub use input::Click;
-#[cfg(windows)]
-pub use input::{InputError, InputFailure};
-#[cfg(windows)]
-pub use object_details::{Health, ProductionItem};
-#[cfg(windows)]
-pub use players::Power;
-#[cfg(windows)]
-pub use process::{DetectedGame, GameInspection, find_game};
-#[cfg(windows)]
-pub use production_catalog::ProductionOption;
-#[cfg(windows)]
-pub use sound::{SoundOutput, SoundStatus};
-#[cfg(windows)]
-pub use steam::{LocalMatch, MatchUnits, Observation};
-#[cfg(windows)]
-pub use unit_orders::NativeCapabilities;
-pub use unit_orders::{Stance, UnitOrder};
-#[cfg(windows)]
-pub use units::{
-    Building, BuildingControl, Containment, StructuresSnapshot, Unit, UnitSnapshot, WorldObject,
+pub use model::ProductionOption;
+pub use model::{
+    AbilityTarget, Click, ProductionOrder, Stance, TargetKind, TargetUnitKind, UnitOrder,
 };
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ProductionOrder {
-    Sell,
-    Repair {
-        enabled: bool,
-    },
-    Queue {
-        template_hash: u32,
-        batch: bool,
-    },
-    Place {
-        template_hash: u32,
-        position: [f32; 3],
-    },
-}
+#[cfg(windows)]
+pub use model::{
+    Building, BuildingControl, Containment, Health, InputError, InputFailure, LocalMatch,
+    MatchUnits, NativeCapabilities, Observation, Power, ProductionItem, SoundOutput, SoundStatus,
+    StructuresSnapshot, Unit, UnitSnapshot, WorldObject,
+};
+#[cfg(windows)]
+pub use platform::windows::process::{DetectedGame, find_game};
+#[cfg(windows)]
+pub use profiles::steam_tuc_112::build_info::BuildSupport;
+#[cfg(windows)]
+pub use session::GameInspection;

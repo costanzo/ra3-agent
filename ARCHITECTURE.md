@@ -44,8 +44,8 @@ flowchart LR
 | 模块 | 职责 | 实现 |
 | --- | --- | --- |
 | `apps/launcher/cli/` | 解析启动模式，定位同目录的动态库，调用 Bridge 入口并处理退出信号。 | [CLI 入口](apps/launcher/cli/src/main.rs) |
-| `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native_capture.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/http.rs) |
-| `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建、采集对局数据，并读取和控制当前游戏进程的后台声音。 | [进程访问](apps/launcher/game/src/process.rs) · [对局识别](apps/launcher/game/src/steam.rs) · [后台声音](apps/launcher/game/src/sound.rs) |
+| `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native/runtime.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/api/http.rs) |
+| `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建、采集对局数据，并读取和控制当前游戏进程的后台声音。 | [进程访问](apps/launcher/game/src/platform/windows/process.rs) · [对局识别](apps/launcher/game/src/profiles/steam_tuc_112/observation.rs) · [后台声音](apps/launcher/game/src/profiles/steam_tuc_112/sound.rs) |
 | `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](apps/desktop/src/main/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
 | `contracts/` | 以 OpenAPI 3.1 定义 HTTP 路由、字段、响应码和示例。 | [OpenAPI 契约](contracts/openapi.yaml) |
 
@@ -53,7 +53,34 @@ flowchart LR
 
 `apps/launcher/` 是 workspace 根目录。三个成员 `cli`、`bridge` 和 `game` 各自持有清单和源码，共用根目录的 `Cargo.lock`。依赖版本统一写在根清单的 `[workspace.dependencies]`，成员通过 `workspace = true` 继承。Windows 上的编译依赖方向为 `cli → bridge → game`。[workspace 清单](apps/launcher/Cargo.toml)
 
-CLI 通过 Cargo 路径依赖获得 Bridge 的入口签名、模式常量和符号名。Bridge 同时产出 Rust 库 `rlib` 和动态库 `cdylib`。运行时 CLI 使用 `libloading` 打开可执行文件旁边的动态库，通过 C ABI 调用 `ra3_agent_bridge_run_v1`。Bridge 在 Tokio 运行时中运行采集任务和 Axum 服务。收到 Ctrl+C 时，CLI 通过回调通知 Bridge，Bridge 关闭 HTTP 服务并终止采集任务。[共享 ABI](apps/launcher/bridge/src/abi.rs) · [Bridge 生命周期](apps/launcher/bridge/src/lib.rs)
+CLI 通过 Cargo 路径依赖获得 Bridge 的入口签名、模式常量和符号名。Bridge 同时产出 Rust 库 `rlib` 和动态库 `cdylib`。运行时 CLI 使用 `libloading` 打开可执行文件旁边的动态库，通过 C ABI 调用 `ra3_agent_bridge_run_v1`。Bridge 在 Tokio 运行时中运行采集任务和 Axum 服务。收到 Ctrl+C 时，CLI 通过回调通知 Bridge，Bridge 关闭 HTTP 服务并终止采集任务。[共享 ABI](apps/launcher/bridge/src/abi.rs) · [Bridge 生命周期](apps/launcher/bridge/src/runtime.rs)
+
+### Rust 内部边界
+
+Bridge 的启动与关闭由 `runtime.rs` 装配。HTTP 处理器调用 `CommandService`，由命令服务选择演示后端或原生请求通道，并生成生产回执。原生通道用一个并发许可覆盖命令执行期间，持续采集的任务可以同时检查对局是否已经变化。
+
+| Bridge 模块 | 职责 |
+| --- | --- |
+| `api/` | HTTP 路由、请求解析、响应模型和序列化。 |
+| `commands/` | 命令服务、串行请求通道、快照校验和错误转换。 |
+| `state.rs` | 对局身份、快照序号、新鲜度、状态发布与受锁保护的更新入口。 |
+| `native/` | 原生进程会话与轮询、Game 到 HTTP 模型的转换、声音会话状态。 |
+| `demo/` | 演示循环、生产队列与单位操作模拟。 |
+
+演示后端独立保存模拟状态。采样和命令执行都先取得模拟锁，再取得状态锁，以同一顺序更新模拟与快照。切局后首份有效样本重建模拟状态，旧对局请求和过期快照在进入更新回调前被拒绝。命令回执递增快照序号，快照的新鲜度继续依据采样时间。
+
+| Game 模块 | 职责 |
+| --- | --- |
+| `session.rs` | 协调进程身份、构建校验、观测和操作，提供现有公开接口。 |
+| `model/` | 观测、单位、建筑、能力、命令和错误类型。 |
+| `platform/windows/` | Windows 进程发现、句柄、内存访问和前台鼠标输入。 |
+| `memory.rs` | 32 位地址校验、指针检查和字节解析。 |
+| `catalogs/` | 单位、建筑、生产选项与盟军技能元数据。 |
+| `profiles/steam_tuc_112/` | 已验证构建的内存布局、对局读取、能力读取、声音实现和命令执行。 |
+
+构建内的 `commands/` 将执行流程、参数编码、引擎入口校验和回调安装分别放在 `mod.rs`、`encoding.rs`、`profile.rs`、`callback.rs`。共享命令状态与动作编号定义在 `protocol.rs`，汇编保存在同目录的 `command_callback.s`。回调记录布局、操作编号和引擎地址共同构成与游戏进程通信的约定，修改时需要一起核对。
+
+Game 模型独立于平台和构建实现。Windows 平台模块使用模型定义的操作类型，游戏会话层组合平台模块与具体构建。Bridge 使用 Game crate 的公开接口，并通过原生映射模块生成 HTTP 数据。
 
 ## 数据来源与状态
 
@@ -62,11 +89,11 @@ CLI 通过 Cargo 路径依赖获得 Bridge 的入口签名、模式常量和符�
 | `--native`（默认） | Windows 进程列表、PE 头及匹配构建中的游戏数据。 | 每轮采集按 500 毫秒定时，识别到本地玩家后尝试采集单位。其他平台下保持 `waiting_for_game`。 |
 | `--demo` | Bridge 内部生成的玩家与单位样本。 | 循环展示菜单、载入、对局和退局。演示对局中每 500 毫秒发布样本，随后暂停发布以呈现过期状态。 |
 
-构建指纹由 PE 头中的机器类型、时间戳、映像大小和入口地址组成。Game 库还检查完整文件的 SHA-256，仅对匹配的 Steam TUC 1.12 构建启用对局探测。它用对局、脚本引擎、地图和本地玩家信号交叉检查，连续读取两次一致时向 Bridge 返回对局结果。[构建指纹](apps/launcher/game/src/build_info.rs)
+构建指纹由 PE 头中的机器类型、时间戳、映像大小和入口地址组成。Game 库还检查完整文件的 SHA-256，仅对匹配的 Steam TUC 1.12 构建启用对局探测。它用对局、脚本引擎、地图和本地玩家信号交叉检查，连续读取两次一致时向 Bridge 返回对局结果。[构建指纹](apps/launcher/game/src/profiles/steam_tuc_112/build_info.rs)
 
-资金读取参考 Ra3-Copilot 的 Steam 版读取位置。Game 库沿本地玩家的资源列表读取第一项，校验 `Money` 类型和玩家归属，并按游戏界面的规则计算显示金额。可用金额随对局状态发送，退局或读取结果不明确时清除。[Game 资金读取](apps/launcher/game/src/credits.rs) · [参考项目](https://github.com/ProbiusOfficial/Ra3-Copilot)
+资金读取参考 Ra3-Copilot 的 Steam 版读取位置。Game 库沿本地玩家的资源列表读取第一项，校验 `Money` 类型和玩家归属，并按游戏界面的规则计算显示金额。可用金额随对局状态发送，退局或读取结果不明确时清除。[Game 资金读取](apps/launcher/game/src/profiles/steam_tuc_112/credits.rs) · [参考项目](https://github.com/ProbiusOfficial/Ra3-Copilot)
 
-Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次对局的 `Thing` 对象链表，按本地玩家和队友归属筛选单位。每位玩家最多返回 100 条坐标有效的记录。模板清单由 EA Mod SDK v3 的三阵营常规单位、部分变体和帝国移动核心整理。Bridge 在后台线程采集，采集前后核对对局身份和队友名单。可用的队友资金和单位随同一份快照发布。[玩家关系](apps/launcher/game/src/players.rs) · [单位读取](apps/launcher/game/src/units.rs) · [EA Mod SDK v3](https://www.cnclabs.com/downloads/details/1513/)
+Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次对局的 `Thing` 对象链表，按本地玩家和队友归属筛选单位。每位玩家最多返回 100 条坐标有效的记录。模板清单由 EA Mod SDK v3 的三阵营常规单位、部分变体和帝国移动核心整理。Bridge 在后台线程采集，采集前后核对对局身份和队友名单。可用的队友资金和单位随同一份快照发布。[玩家关系](apps/launcher/game/src/profiles/steam_tuc_112/players.rs) · [单位读取](apps/launcher/game/src/profiles/steam_tuc_112/units.rs) · [EA Mod SDK v3](https://www.cnclabs.com/downloads/details/1513/)
 
 `GameState` 是启动器进程中的共享状态。Bridge 的采集任务写入，HTTP 处理器读取。它保存当前对局及其最后一份快照。每场新对局分配一个 UUID（`matchId`），首份样本的 `sequence` 为 1，后续每发布一份样本递增一次。退出或切换对局时清空旧快照。
 
@@ -74,14 +101,14 @@ Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次
 
 ## HTTP 与 Electron
 
-Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Cache-Control: no-store`。Windows 原生采集任务串行处理操作请求，通过 Game 库将客户区坐标转换为前台窗口点击。操作期间重新核对游戏与对局身份，生产及升级由原版界面处理。[HTTP 路由](apps/launcher/bridge/src/http.rs) · [Windows 输入](apps/launcher/game/src/input.rs)
+Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Cache-Control: no-store`。Windows 原生请求通道限制同一时刻执行一个游戏操作。坐标请求通过 Game 库转换为前台窗口点击，按对象 ID 的请求使用已验证构建的模拟线程回调。操作期间持续核对游戏与对局身份。[HTTP 路由](apps/launcher/bridge/src/api/http.rs) · [Windows 输入](apps/launcher/game/src/platform/windows/input.rs)
 
 | 接口 | 响应 |
 | --- | --- |
 | `GET /v1/status` | 返回 `200`，包含数据来源、构建及兼容状态、对局阶段、快照状态、当前对局 ID、已识别的本地玩家 ID，以及可用的本地玩家金额。 |
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
 | `GET /sound`、`PUT /sound` | 读取失焦音频状态，或使用当前 `sessionId` 更新后台声音设置。 |
-| `POST /v1/move` | 使用己方单位的 `nativeId` 和地图方向。Game 验证 Steam 1.12 的引擎入口和单机遭遇战模式。首次移动时安装仅处理移动的回调，随游戏进程结束释放。回调在模拟线程重新核对单位归属，执行限时指令并确认引擎调用。 |
+| `POST /v1/move` | 使用己方单位的 `nativeId` 和地图方向。Game 验证 Steam 1.12 的引擎入口和单机遭遇战模式。首次执行时安装命令回调，随游戏进程结束释放。回调在模拟线程重新核对单位归属，执行限时指令并确认引擎调用。 |
 | `POST /v1/command` | 发送客户区坐标攻击或技能指令，也接受按 ID 的移动请求。 |
 | `POST /v1/build` | 选择生产者并点击原版生产、建造、放置或升级按钮。点击送达 Windows 后返回 `204`。 |
 | `POST /v1/unit-command` | 演示模式按单位实例执行方向移动、设置姿态或切换模式。回执提供等待后续快照的序号。 |

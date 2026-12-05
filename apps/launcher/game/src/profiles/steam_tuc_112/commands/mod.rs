@@ -1,0 +1,128 @@
+mod callback;
+mod encoding;
+mod profile;
+mod protocol;
+
+use super::{
+    capabilities as unit_orders,
+    layout::{OBJECT_ID, OWNER, THING_BYTES},
+    observation as steam, units,
+};
+use crate::{
+    memory::{read_value, word},
+    model::{InputError, LocalMatch, Observation, ProductionOrder, UnitOrder},
+    platform::windows::process::{OwnedHandle, write_memory},
+};
+use callback::words;
+use profile::{GAME_FRAME, Profile, TICK_SLOT_OFFSET};
+use protocol::*;
+use std::{
+    io,
+    thread::sleep,
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::System::SystemInformation::GetTickCount;
+
+pub(crate) enum Order {
+    Unit(UnitOrder),
+    Production(ProductionOrder),
+}
+
+pub(crate) fn dispatch(
+    process: &OwnedHandle,
+    base: usize,
+    mut read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    expected: &LocalMatch,
+    object_id: u32,
+    order: Order,
+    active: impl Fn() -> bool,
+) -> Result<(), InputError> {
+    let check_match = |read: &mut _| {
+        if !active()
+            || !matches!(steam::observe_once(base, read), Ok(Observation::InMatch { player, .. }) if &player == expected)
+        {
+            return Err(InputError::MatchChanged);
+        }
+        match read_value(read, expected.game_logic, unit_orders::GAME_MODE) {
+            Ok(unit_orders::SKIRMISH) => Ok(()),
+            Ok(_) => Err(InputError::CommandUnsupportedMatch),
+            Err(_) => Err(InputError::InputUnavailable),
+        }
+    };
+    check_match(&mut read)?;
+    let mut object = None;
+    units::visit_things(&mut read, base, expected.game_logic, |_, address, thing| {
+        if word(thing, OBJECT_ID) == object_id && word(thing, OWNER) as usize == expected.player {
+            object = Some(address);
+        }
+        Ok(())
+    })
+    .map_err(|_| InputError::InputUnavailable)?;
+    let address = object.ok_or(InputError::UnitUnavailable)?;
+    let profile = Profile::read(base, &mut read).map_err(|_| InputError::CommandUnavailable)?;
+    if read_value(&mut read, expected.game_logic, 0).ok()
+        != Some((profile.slot - TICK_SLOT_OFFSET) as u32)
+    {
+        return Err(InputError::CommandUnavailable);
+    }
+    let mut thing = [0; THING_BYTES];
+    read(address as usize, &mut thing).map_err(|_| InputError::UnitUnavailable)?;
+    if word(&thing, 0) != profile.thing_vtable
+        || word(&thing, OBJECT_ID) != object_id
+        || word(&thing, OWNER) as usize != expected.player
+    {
+        return Err(InputError::UnitUnavailable);
+    }
+    if matches!(&order, Order::Unit(_)) && units::containment(&thing).is_some() {
+        return Err(InputError::CommandRejected);
+    }
+    let (action, args) =
+        encoding::encode(&mut read, base, address, object_id, &thing, &profile, order)?;
+    check_match(&mut read)?;
+    let frame = read_value(&mut read, expected.game_logic, GAME_FRAME)
+        .map_err(|_| InputError::CommandUnavailable)?;
+    let record = profile.record(process).map_err(|error| {
+        if error.kind() == io::ErrorKind::WouldBlock {
+            InputError::InputBusy
+        } else {
+            InputError::CommandUnavailable
+        }
+    })?;
+    match read_value(&mut read, record, 0).map_err(|_| InputError::CommandUnavailable)? {
+        IDLE | ACCEPTED | REJECTED | EXPIRED => {}
+        READY | RUNNING => return Err(InputError::InputBusy),
+        _ => return Err(InputError::CommandUnavailable),
+    }
+    check_match(&mut read)?;
+    write_memory(
+        process,
+        record + 4,
+        &words(
+            [
+                unsafe { GetTickCount() }.wrapping_add(EXPIRY_MS),
+                expected.game_logic as u32,
+                expected.player as u32,
+                address,
+                object_id,
+                frame,
+                action,
+            ]
+            .into_iter()
+            .chain(args),
+        ),
+    )
+    .map_err(|_| InputError::CommandUnavailable)?;
+    write_memory(process, record, &READY.to_le_bytes())
+        .map_err(|_| InputError::CommandUnconfirmed)?;
+
+    let started = Instant::now();
+    while active() && started.elapsed() < Duration::from_millis(u64::from(EXPIRY_MS) + 250) {
+        match read_value(&mut read, record, 0) {
+            Ok(ACCEPTED) => return Ok(()),
+            Ok(REJECTED) => return Err(InputError::CommandRejected),
+            Ok(READY | RUNNING) => sleep(Duration::from_millis(10)),
+            _ => break,
+        }
+    }
+    Err(InputError::CommandUnconfirmed)
+}

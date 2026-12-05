@@ -1,0 +1,95 @@
+use super::{Ability, Stance, TargetUnitKind};
+
+#[derive(Debug, Default)]
+pub struct UnitSnapshot {
+    pub unit_count: u32,
+    pub units: Vec<Unit>,
+    pub structures: StructuresSnapshot,
+}
+
+#[derive(Debug)]
+pub struct WorldObject {
+    pub template_hash: u32,
+    pub name: &'static str,
+    pub position: [f32; 3],
+    pub health: Option<Health>,
+}
+
+#[derive(Debug)]
+pub struct Unit {
+    pub object_id: u32,
+    pub object: WorldObject,
+    pub weapon_mode: Option<&'static str>,
+    pub native_control: Option<NativeCapabilities>,
+    pub target_kind: Option<TargetUnitKind>,
+    pub containment: Option<Containment>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Containment {
+    Transported,
+    Garrisoned,
+}
+
+#[derive(Debug)]
+pub struct Building {
+    pub object_id: u32,
+    pub object: WorldObject,
+    pub production: Option<Vec<ProductionItem>>,
+    pub options: &'static [ProductionOption],
+    pub control: Option<BuildingControl>,
+}
+
+#[derive(Debug)]
+pub struct BuildingControl {
+    pub can_sell: bool,
+    pub repairing: Option<bool>,
+}
+
+#[derive(Debug, Default)]
+pub struct StructuresSnapshot {
+    pub count: u32,
+    pub buildings: Vec<Building>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Health {
+    pub current: f32,
+    pub max: f32,
+}
+
+#[derive(Debug)]
+pub struct ProductionItem {
+    pub template_hash: u32,
+    pub name: Option<&'static str>,
+    pub progress: Option<f32>,
+    pub active: bool,
+    pub paused: bool,
+    pub ready_to_place: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Power {
+    pub generated: u32,
+    pub consumed: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct NativeCapabilities {
+    pub stance: Option<Stance>,
+    pub mode: Option<NativeMode>,
+    pub abilities: &'static [Ability],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct NativeMode {
+    pub alternate: bool,
+    pub next_label: &'static str,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ProductionOption {
+    pub template_hash: u32,
+    pub base_cost: i32,
+    pub structure: bool,
+}

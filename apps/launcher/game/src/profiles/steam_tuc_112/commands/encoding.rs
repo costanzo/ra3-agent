@@ -1,0 +1,157 @@
+use super::super::{
+    capabilities as unit_orders,
+    layout::{TEMPLATE, TEMPLATE_HASH},
+    object_details, unit_modes, units,
+};
+use super::{
+    Order,
+    profile::{AI, MOVE_SLOT, Profile},
+    protocol::*,
+};
+use crate::{
+    catalogs::{allied_abilities, production as production_catalog},
+    memory::{read_value, word},
+    model::{
+        AbilityDispatch as Dispatch, AbilityTarget, InputError, ProductionOrder, TargetKind,
+        UnitOrder,
+    },
+};
+use std::io;
+
+pub(super) fn encode(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    address: u32,
+    object_id: u32,
+    thing: &[u8],
+    profile: &Profile,
+    order: Order,
+) -> Result<(u32, [u32; 6]), InputError> {
+    Ok(match order {
+        Order::Unit(UnitOrder::Move(step)) => {
+            let ai = word(thing, AI) as usize;
+            let vtable = read_value(read, ai, 0).map_err(|_| InputError::CommandRejected)?;
+            if read_value(read, vtable as usize, MOVE_SLOT).ok() != Some(profile.move_function) {
+                return Err(InputError::CommandRejected);
+            }
+            let origin = units::position(thing);
+            let [x, y, z] = origin;
+            let target = [x + step[0] as f32, y + step[1] as f32, z];
+            if !target.into_iter().all(f32::is_finite) || origin == target {
+                return Err(InputError::TargetUnavailable);
+            }
+            let [x, y, z] = target.map(f32::to_bits);
+            (MOVE, [x, y, z, 0, 0, 0])
+        }
+        Order::Unit(UnitOrder::SetStance(stance)) => {
+            unit_orders::read_stance(read, base, address, thing)
+                .ok_or(InputError::CommandRejected)?;
+            (SET_STANCE, [stance as u32, 0, 0, 0, 0, 0])
+        }
+        Order::Unit(UnitOrder::SetMode { alternate }) => {
+            let hash = read_value(read, word(thing, TEMPLATE) as usize, TEMPLATE_HASH as usize)
+                .map_err(|_| InputError::UnitUnavailable)?;
+            let mode = unit_modes::toggle_mode(hash).ok_or(InputError::CommandRejected)?;
+            unit_orders::find_toggle(read, base, address, thing, mode)
+                .ok_or(InputError::CommandRejected)?;
+            (
+                SET_MODE,
+                [
+                    mode.power_hash,
+                    unit_orders::POWER_NO_TARGET,
+                    0,
+                    0,
+                    0,
+                    u32::from(alternate),
+                ],
+            )
+        }
+        Order::Unit(UnitOrder::UseAbility { id, target }) => {
+            let hash = read_value(read, word(thing, TEMPLATE) as usize, TEMPLATE_HASH as usize)
+                .map_err(|_| InputError::UnitUnavailable)?;
+            let ability = allied_abilities::for_unit(hash)
+                .iter()
+                .find(|ability| ability.id == id)
+                .ok_or(InputError::CommandRejected)?;
+            let (hash, target_type) = match ability.dispatch {
+                Dispatch::Power { hash, target_type } => (hash, target_type),
+                Dispatch::Unload if target == AbilityTarget::None => (0, 0),
+                Dispatch::Unload => return Err(InputError::TargetUnavailable),
+            };
+            match (ability.target, target) {
+                (TargetKind::None, AbilityTarget::None) if hash == 0 => (UNLOAD, [0; 6]),
+                (TargetKind::None, AbilityTarget::None) => {
+                    (POWER_ON_SELF, [hash, target_type, 0, 0, 0, 0])
+                }
+                (TargetKind::Position, AbilityTarget::Position(position))
+                    if position
+                        .iter()
+                        .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0) =>
+                {
+                    let [x, y, z] = position.map(f32::to_bits);
+                    let angle = word(thing, 0x44);
+                    if !f32::from_bits(angle).is_finite() {
+                        return Err(InputError::TargetUnavailable);
+                    }
+                    (POWER_ON_LOCATION, [hash, target_type, x, y, z, angle])
+                }
+                (
+                    TargetKind::EnemyVehicle | TargetKind::Infantry,
+                    AbilityTarget::Unit(target_id),
+                ) if target_id != 0 && target_id != u32::MAX && target_id != object_id => {
+                    (POWER_ON_OBJECT, [hash, target_type, target_id, 0, 0, 0])
+                }
+                _ => return Err(InputError::TargetUnavailable),
+            }
+        }
+        Order::Production(ProductionOrder::Sell | ProductionOrder::Repair { .. }) => {
+            let control = object_details::building_control(read, base, address, thing)
+                .ok_or(InputError::CommandRejected)?;
+            match order {
+                Order::Production(ProductionOrder::Sell) if control.can_sell => (SELL, [0; 6]),
+                Order::Production(ProductionOrder::Repair { enabled })
+                    if control.repairing.is_some() =>
+                {
+                    (SET_REPAIR, [u32::from(enabled), 0, 0, 0, 0, 0])
+                }
+                _ => return Err(InputError::CommandRejected),
+            }
+        }
+        Order::Production(order) => {
+            let producer_hash =
+                read_value(read, word(thing, TEMPLATE) as usize, TEMPLATE_HASH as usize)
+                    .map_err(|_| InputError::UnitUnavailable)?;
+            let hash = match order {
+                ProductionOrder::Queue { template_hash, .. }
+                | ProductionOrder::Place { template_hash, .. } => template_hash,
+                _ => unreachable!("building maintenance has its own command path"),
+            };
+            let option = production_catalog::options(producer_hash)
+                .iter()
+                .find(|option| option.template_hash == hash)
+                .ok_or(InputError::CommandRejected)?;
+            match order {
+                ProductionOrder::Queue { batch, .. } if !batch || !option.structure => (
+                    QUEUE_PRODUCTION,
+                    [hash, producer_hash, u32::from(batch), 0, 0, 0],
+                ),
+                ProductionOrder::Queue { .. } => return Err(InputError::CommandRejected),
+                ProductionOrder::Place { position, .. }
+                    if option.structure
+                        && position
+                            .iter()
+                            .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0) =>
+                {
+                    let angle = word(thing, 0x44);
+                    if !f32::from_bits(angle).is_finite() {
+                        return Err(InputError::TargetUnavailable);
+                    }
+                    let [x, y, z] = position.map(f32::to_bits);
+                    (PLACE_STRUCTURE, [hash, producer_hash, x, y, z, angle])
+                }
+                ProductionOrder::Place { .. } => return Err(InputError::TargetUnavailable),
+                _ => unreachable!("building maintenance has its own command path"),
+            }
+        }
+    })
+}

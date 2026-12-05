@@ -1,0 +1,217 @@
+use super::{production, unit_command};
+use serde::Serialize;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    Native,
+    Demo,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GamePhase {
+    WaitingForGame,
+    Unknown,
+    Menu,
+    Loading,
+    InMatch,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildSupport {
+    Unknown,
+    Supported,
+    #[cfg(windows)]
+    Unsupported,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SnapshotState {
+    Pending,
+    Fresh,
+    Stale,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub(crate) source: Source,
+    pub(crate) game_build: Option<String>,
+    pub(crate) build_support: BuildSupport,
+    pub(crate) game_phase: GamePhase,
+    pub(crate) snapshot_state: SnapshotState,
+    pub(crate) match_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) local_player_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) local_player_credits: Option<i32>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub(crate) match_id: Uuid,
+    pub(crate) sequence: u64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub(crate) captured_at: OffsetDateTime,
+    pub(crate) freshness: SnapshotState,
+    #[serde(flatten)]
+    pub(crate) telemetry: Telemetry,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Telemetry {
+    #[serde(flatten)]
+    pub local: PlayerTelemetry,
+    pub allies: Option<Vec<PlayerTelemetry>>,
+    pub enemies: Option<Vec<EnemyTelemetry>>,
+    pub map_building_count: u32,
+    pub map_buildings: Vec<Building>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerTelemetry {
+    pub player: Player,
+    pub unit_count: u32,
+    pub units: Vec<Unit>,
+    pub building_count: u32,
+    pub buildings: Vec<Building>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnemyTelemetry {
+    pub player_id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    pub unit_count: u32,
+    pub units: Vec<Unit>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Player {
+    pub id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    pub credits: Option<i32>,
+    pub power: Option<Power>,
+    pub protocol_points: Option<u32>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Power {
+    pub generated: u32,
+    pub consumed: u32,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unit {
+    #[serde(flatten)]
+    pub object: WorldObject,
+    pub weapon_mode: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub containment: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_visibility: Option<Visibility>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_kind: Option<TargetUnitKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_control: Option<unit_command::NativeCapabilities>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<unit_command::Capabilities>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Visibility {
+    Visible,
+    Hidden,
+    Unknown,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetUnitKind {
+    Infantry,
+    Vehicle,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Building {
+    #[serde(flatten)]
+    pub object: WorldObject,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instance_id: Option<String>,
+    pub production: Option<Vec<ProductionItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trainable: Option<Vec<production::TrainingOption>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_control: Option<BuildingControl>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildingControl {
+    pub can_sell: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repairing: Option<bool>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionItem {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<Uuid>,
+    pub type_id: String,
+    pub name: Option<&'static str>,
+    pub progress: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<production::QueueState>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldObject {
+    pub type_id: String,
+    pub name: String,
+    pub position: Position,
+    pub health: Option<Health>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Health {
+    pub current: f32,
+    pub max: f32,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MissingReason {
+    WaitingForGame,
+    #[cfg(windows)]
+    UnsupportedBuild,
+    CaptureUnavailable,
+    NotInMatch,
+    WaitingForSample,
+}

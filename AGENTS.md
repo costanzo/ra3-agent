@@ -2,8 +2,9 @@
 
 ## 项目布局
 
-- `apps/launcher/` 是 Rust workspace，包含 `cli/`、`bridge/` 和 `game/` 三个 crate。启动器依赖 Bridge 的接口定义，运行时加载同目录的动态库。Bridge 轮询 Game、缓存对局数据，并在 `127.0.0.1:38133` 提供只读 HTTP。Windows 进程检测、构建校验和游戏内存读取集中在 Game。依赖版本统一定义在根清单的 `[workspace.dependencies]`。
-- `apps/desktop/` 是 Electron 应用。HTTP 轮询放在主进程，渲染进程通过 preload 暴露的只读 IPC 获取数据。
+- `apps/launcher/` 是 Rust workspace，包含 `cli/`、`bridge/` 和 `game/` 三个 crate。启动器依赖 Bridge 的接口定义，运行时加载同目录的动态库。Bridge 轮询 Game、缓存对局数据，并在 `127.0.0.1:38133` 提供状态与游戏操作 HTTP 接口。Windows 进程检测、构建校验和游戏内存读取集中在 Game。依赖版本统一定义在根清单的 `[workspace.dependencies]`。
+- `apps/desktop/` 是 Electron 应用。HTTP 轮询放在主进程，渲染进程通过 preload 暴露的 IPC 获取数据并提交操作。
+- Bridge 内部按 `api/`、`commands/`、`native/`、`demo/` 与 `state.rs` 分工。Game 的公开模型在 `model/`，Windows 平台访问在 `platform/windows/`，具体构建实现集中于 `profiles/steam_tuc_112/`，`session.rs` 负责组合与对外接口。
 - `contracts/openapi.yaml` 是 HTTP 契约。修改接口字段或响应时，同步更新契约、Rust 响应和 Electron 调用。桌面构建会从契约生成 TypeScript 类型。
 
 ## 开发约定

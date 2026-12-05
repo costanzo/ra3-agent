@@ -1,232 +1,17 @@
+use crate::api::{sound, telemetry::*};
 use std::{
     sync::RwLock,
     time::{Duration, Instant},
 };
-
-use serde::Serialize;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{
-    demo_production::DemoProduction,
-    demo_units::DemoUnits,
-    orders::{Error, Receipt},
-    production, sound, unit_command,
-};
-
 const STALE_AFTER: Duration = Duration::from_secs(7);
 
-#[derive(Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Source {
-    Native,
-    Demo,
-}
-
-#[derive(Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GamePhase {
-    WaitingForGame,
-    Unknown,
-    Menu,
-    Loading,
-    InMatch,
-}
-
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BuildSupport {
-    Unknown,
-    Supported,
-    #[cfg(windows)]
-    Unsupported,
-}
-
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum SnapshotState {
-    Pending,
-    Fresh,
-    Stale,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Status {
-    source: Source,
-    game_build: Option<String>,
-    build_support: BuildSupport,
-    game_phase: GamePhase,
-    snapshot_state: SnapshotState,
-    match_id: Option<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    local_player_id: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    local_player_credits: Option<i32>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Snapshot {
-    match_id: Uuid,
-    sequence: u64,
-    #[serde(with = "time::serde::rfc3339")]
-    captured_at: OffsetDateTime,
-    freshness: SnapshotState,
-    #[serde(flatten)]
-    telemetry: Telemetry,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Telemetry {
-    #[serde(flatten)]
-    pub local: PlayerTelemetry,
-    pub allies: Option<Vec<PlayerTelemetry>>,
-    pub enemies: Option<Vec<EnemyTelemetry>>,
-    pub map_building_count: u32,
-    pub map_buildings: Vec<Building>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerTelemetry {
-    pub player: Player,
-    pub unit_count: u32,
-    pub units: Vec<Unit>,
-    pub building_count: u32,
-    pub buildings: Vec<Building>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EnemyTelemetry {
-    pub player_id: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub color: Option<String>,
-    pub unit_count: u32,
-    pub units: Vec<Unit>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Player {
-    pub id: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub color: Option<String>,
-    pub credits: Option<i32>,
-    pub power: Option<Power>,
-    pub protocol_points: Option<u32>,
-}
-
-#[derive(Clone, Serialize)]
-pub struct Power {
-    pub generated: u32,
-    pub consumed: u32,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Unit {
-    #[serde(flatten)]
-    pub object: WorldObject,
-    pub weapon_mode: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub containment: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub local_visibility: Option<Visibility>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub native_id: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target_id: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target_kind: Option<TargetUnitKind>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub native_control: Option<unit_command::NativeCapabilities>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub control: Option<unit_command::Capabilities>,
-}
-
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Visibility {
-    Visible,
-    Hidden,
-    Unknown,
-}
-
-#[derive(Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TargetUnitKind {
-    Infantry,
-    Vehicle,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Building {
-    #[serde(flatten)]
-    pub object: WorldObject,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instance_id: Option<String>,
-    pub production: Option<Vec<ProductionItem>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub trainable: Option<Vec<production::TrainingOption>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub native_control: Option<BuildingControl>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BuildingControl {
-    pub can_sell: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repairing: Option<bool>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProductionItem {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<Uuid>,
-    pub type_id: String,
-    pub name: Option<&'static str>,
-    pub progress: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub state: Option<production::QueueState>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorldObject {
-    pub type_id: String,
-    pub name: String,
-    pub position: Position,
-    pub health: Option<Health>,
-}
-
-#[derive(Clone, Serialize)]
-pub struct Health {
-    pub current: f32,
-    pub max: f32,
-}
-
-#[derive(Clone, Serialize)]
-pub struct Position {
-    pub x: f64,
-    pub y: f64,
-    pub z: f64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MissingReason {
-    WaitingForGame,
-    #[cfg(windows)]
-    UnsupportedBuild,
-    CaptureUnavailable,
-    NotInMatch,
-    WaitingForSample,
+#[derive(Debug)]
+pub(crate) enum SnapshotError {
+    MatchChanged,
+    Unavailable,
 }
 
 struct Match {
@@ -235,13 +20,6 @@ struct Match {
     local_player_credits: Option<i32>,
     id: Uuid,
     snapshot: Option<(Snapshot, Instant)>,
-    demo: Option<DemoMatch>,
-}
-
-#[derive(Default)]
-struct DemoMatch {
-    production: DemoProduction,
-    units: DemoUnits,
 }
 
 struct State {
@@ -280,31 +58,8 @@ impl GameState {
         self.0.read().expect("game state").sound
     }
 
-    pub fn source(&self) -> Source {
-        self.0.read().expect("game state").source
-    }
-
-    #[cfg(windows)]
     pub fn set_sound(&self, status: sound::Status) {
         self.0.write().expect("game state").sound = status;
-    }
-
-    pub fn set_demo_sound(
-        &self,
-        settings: sound::Settings,
-    ) -> Option<Result<sound::Status, sound::Error>> {
-        let mut state = self.0.write().expect("game state");
-        if state.source != Source::Demo {
-            return None;
-        }
-        let sound::Status::Ready { session_id, .. } = state.sound else {
-            return Some(Err(sound::Error::Unavailable));
-        };
-        if session_id != settings.session_id {
-            return Some(Err(sound::Error::SessionChanged));
-        }
-        state.sound = sound::Status::demo(session_id, settings.background_enabled);
-        Some(Ok(state.sound))
     }
 
     pub fn set_build(&self, build: Option<String>, support: BuildSupport) {
@@ -345,14 +100,23 @@ impl GameState {
                 local_player_credits: credits,
                 id: Uuid::new_v4(),
                 snapshot: None,
-                demo: (state.source == Source::Demo).then(DemoMatch::default),
             });
         } else if let Some(current) = state.current_match.as_mut() {
             current.local_player_credits = credits;
         }
     }
 
-    pub fn publish(&self, source_key: u64, mut telemetry: Telemetry) {
+    #[cfg(any(windows, test))]
+    pub fn publish(&self, source_key: u64, telemetry: Telemetry) {
+        self.publish_with(source_key, telemetry, |_, _, _| {});
+    }
+
+    pub(crate) fn publish_with(
+        &self,
+        source_key: u64,
+        mut telemetry: Telemetry,
+        prepare: impl FnOnce(Uuid, bool, &mut Telemetry),
+    ) {
         let mut state = self.0.write().expect("game state");
         let Some(current) = state
             .current_match
@@ -365,12 +129,8 @@ impl GameState {
             .snapshot
             .as_ref()
             .map_or(1, |(sample, _)| sample.sequence + 1);
-        if let Some(demo) = current.demo.as_mut() {
-            demo.production
-                .tick(&mut telemetry, current.snapshot.is_some());
-            demo.units.apply(&mut telemetry.local.units);
-            current.local_player_credits = telemetry.local.player.credits;
-        }
+        prepare(current.id, current.snapshot.is_some(), &mut telemetry);
+        current.local_player_credits = telemetry.local.player.credits;
         current.snapshot = Some((
             Snapshot {
                 match_id: current.id,
@@ -383,178 +143,63 @@ impl GameState {
         ));
     }
 
-    pub fn order_production(&self, order: production::Order) -> Result<Receipt, Error> {
-        self.apply_demo_order(order.match_id, |demo, player| {
-            let building = player
-                .buildings
-                .iter_mut()
-                .find(|building| building.instance_id.as_deref() == Some(&order.building_id))
-                .ok_or(Error::BuildingUnavailable)?;
-            demo.production.order(building, order.action)
-        })
-    }
-
     #[cfg(windows)]
-    pub fn prepare_native_production(
+    pub(crate) fn with_fresh_snapshot<T>(
         &self,
         match_id: Uuid,
-        building_id: &str,
-        action: production::Action,
-    ) -> Result<(u32, ra3_agent_game::ProductionOrder), crate::control::Reason> {
-        use crate::control::Reason;
-        use production::{Action, QueueState};
-        use ra3_agent_game::ProductionOrder;
-
+        read: impl FnOnce(&Snapshot) -> T,
+    ) -> Result<T, SnapshotError> {
         let state = self.0.read().expect("game state");
         let current = state
             .current_match
             .as_ref()
             .filter(|current| current.id == match_id)
-            .ok_or(Reason::MatchChanged)?;
+            .ok_or(SnapshotError::MatchChanged)?;
         let (sample, accepted) = current
             .snapshot
             .as_ref()
-            .ok_or(Reason::SnapshotUnavailable)?;
+            .ok_or(SnapshotError::Unavailable)?;
         if matches!(freshness(*accepted), SnapshotState::Stale) {
-            return Err(Reason::SnapshotUnavailable);
+            return Err(SnapshotError::Unavailable);
         }
-        let building = sample
-            .telemetry
-            .local
-            .buildings
-            .iter()
-            .find(|building| building.instance_id.as_deref() == Some(building_id))
-            .ok_or(Reason::UnitUnavailable)?;
-        let id = building_id.parse().map_err(|_| Reason::UnitUnavailable)?;
-        match action {
-            Action::Sell => {
-                let control = building
-                    .native_control
-                    .as_ref()
-                    .ok_or(Reason::CommandRejected)?;
-                return if control.can_sell {
-                    Ok((id, ProductionOrder::Sell))
-                } else {
-                    Err(Reason::CommandRejected)
-                };
-            }
-            Action::Repair { enabled } => {
-                let control = building
-                    .native_control
-                    .as_ref()
-                    .ok_or(Reason::CommandRejected)?;
-                if control.repairing.is_none() {
-                    return Err(Reason::CommandRejected);
-                }
-                return Ok((id, ProductionOrder::Repair { enabled }));
-            }
-            _ => {}
-        }
-        let batch = matches!(action, Action::TrainFive { .. });
-        let (type_id, structure, position) = match action {
-            Action::Train { type_id } | Action::TrainFive { type_id } => (type_id, false, None),
-            Action::Build { type_id } => (type_id, true, None),
-            Action::Place { type_id, position } => {
-                let target = [position.x, position.y, position.z];
-                if !target
-                    .iter()
-                    .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0)
-                {
-                    return Err(Reason::InvalidRequest);
-                }
-                (type_id, true, Some(target))
-            }
-            _ => return Err(Reason::UnsupportedSource),
-        };
-        let option = building
-            .trainable
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .find(|option| {
-                option.type_id == type_id && option.structure.unwrap_or(false) == structure
-            })
-            .ok_or(Reason::CommandRejected)?;
-        let template_hash = option
-            .type_id
-            .strip_prefix("0x")
-            .and_then(|hash| u32::from_str_radix(hash, 16).ok())
-            .ok_or(Reason::CommandUnavailable)?;
-        let order = if let Some(position) = position {
-            let ready = building
-                .production
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .any(|item| {
-                    item.type_id == type_id && matches!(item.state, Some(QueueState::ReadyToPlace))
-                });
-            if !ready {
-                return Err(Reason::CommandRejected);
-            }
-            ProductionOrder::Place {
-                template_hash,
-                position,
-            }
-        } else {
-            ProductionOrder::Queue {
-                template_hash,
-                batch,
-            }
-        };
-        Ok((id, order))
+        Ok(read(sample))
     }
 
-    pub fn next_production_snapshot(&self, match_id: Uuid) -> Result<Receipt, Error> {
+    pub(crate) fn update_snapshot<E: From<SnapshotError>>(
+        &self,
+        match_id: Uuid,
+        apply: impl FnOnce(&mut PlayerTelemetry) -> Result<(), E>,
+    ) -> Result<u64, E> {
+        let mut state = self.0.write().expect("game state");
+        let current = state
+            .current_match
+            .as_mut()
+            .filter(|current| current.id == match_id)
+            .ok_or(SnapshotError::MatchChanged)?;
+        let (sample, accepted) = current
+            .snapshot
+            .as_mut()
+            .ok_or(SnapshotError::Unavailable)?;
+        if matches!(freshness(*accepted), SnapshotState::Stale) {
+            return Err(SnapshotError::Unavailable.into());
+        }
+        apply(&mut sample.telemetry.local)?;
+        sample.sequence += 1;
+        Ok(sample.sequence)
+    }
+
+    pub(crate) fn next_sequence(&self, match_id: Uuid) -> Result<u64, SnapshotError> {
         let state = self.0.read().expect("game state");
         let current = state
             .current_match
             .as_ref()
             .filter(|current| current.id == match_id)
-            .ok_or(Error::MatchChanged)?;
+            .ok_or(SnapshotError::MatchChanged)?;
         let (sample, _) = current
             .snapshot
             .as_ref()
-            .ok_or(Error::SnapshotUnavailable)?;
-        Ok(Receipt {
-            sequence: sample.sequence + 1,
-        })
-    }
-
-    pub fn order_unit(&self, order: unit_command::Order) -> Result<Receipt, Error> {
-        self.apply_demo_order(order.match_id, |demo, player| {
-            demo.units
-                .order(&mut player.units, order.unit_id, order.action)
-        })
-    }
-
-    fn apply_demo_order(
-        &self,
-        match_id: Uuid,
-        apply: impl FnOnce(&mut DemoMatch, &mut PlayerTelemetry) -> Result<(), Error>,
-    ) -> Result<Receipt, Error> {
-        let mut state = self.0.write().expect("game state");
-        if state.source != Source::Demo {
-            return Err(Error::UnsupportedSource);
-        }
-        let current = state
-            .current_match
-            .as_mut()
-            .filter(|current| current.id == match_id)
-            .ok_or(Error::MatchChanged)?;
-        let (sample, accepted) = current
-            .snapshot
-            .as_mut()
-            .ok_or(Error::SnapshotUnavailable)?;
-        if matches!(freshness(*accepted), SnapshotState::Stale) {
-            return Err(Error::SnapshotUnavailable);
-        }
-        let demo = current.demo.as_mut().ok_or(Error::UnsupportedSource)?;
-        apply(demo, &mut sample.telemetry.local)?;
-        sample.sequence += 1;
-        Ok(Receipt {
-            sequence: sample.sequence,
-        })
+            .ok_or(SnapshotError::Unavailable)?;
+        Ok(sample.sequence + 1)
     }
 
     pub fn status(&self) -> Status {
@@ -586,82 +231,6 @@ impl GameState {
             .current_match
             .as_ref()
             .map(|current| current.id)
-    }
-
-    #[cfg(windows)]
-    pub fn validate_native_unit(
-        &self,
-        match_id: Uuid,
-        unit_id: u32,
-        order: &ra3_agent_game::UnitOrder,
-    ) -> Result<(), crate::control::Reason> {
-        use crate::control::Reason;
-
-        let state = self.0.read().expect("game state");
-        let current = state
-            .current_match
-            .as_ref()
-            .filter(|current| current.id == match_id)
-            .ok_or(Reason::MatchChanged)?;
-        let (sample, accepted) = current
-            .snapshot
-            .as_ref()
-            .ok_or(Reason::SnapshotUnavailable)?;
-        if matches!(freshness(*accepted), SnapshotState::Stale) {
-            return Err(Reason::SnapshotUnavailable);
-        }
-        let unit = sample
-            .telemetry
-            .local
-            .units
-            .iter()
-            .find(|unit| unit.native_id == Some(unit_id))
-            .ok_or(Reason::UnitUnavailable)?;
-        if unit.containment.is_some() {
-            return Err(Reason::UnitContained);
-        }
-        if let ra3_agent_game::UnitOrder::UseAbility { id, target } = order {
-            use crate::unit_command::AbilityTargetKind;
-            let ability = unit
-                .native_control
-                .as_ref()
-                .and_then(|control| control.abilities.iter().find(|ability| ability.id == id))
-                .ok_or(Reason::CommandRejected)?;
-            if let ra3_agent_game::AbilityTarget::Unit(target_id) = *target {
-                let enemy_units = sample
-                    .telemetry
-                    .enemies
-                    .iter()
-                    .flatten()
-                    .flat_map(|player| &player.units);
-                let target_id = Some(target_id);
-                let valid = match ability.target {
-                    AbilityTargetKind::EnemyVehicle => enemy_units.into_iter().any(|enemy| {
-                        enemy.target_id == target_id
-                            && enemy.target_kind == Some(TargetUnitKind::Vehicle)
-                    }),
-                    AbilityTargetKind::Infantry => enemy_units
-                        .chain(&sample.telemetry.local.units)
-                        .chain(
-                            sample
-                                .telemetry
-                                .allies
-                                .iter()
-                                .flatten()
-                                .flat_map(|player| &player.units),
-                        )
-                        .any(|unit| {
-                            unit.target_id == target_id
-                                && unit.target_kind == Some(TargetUnitKind::Infantry)
-                        }),
-                    _ => false,
-                };
-                if !valid {
-                    return Err(Reason::TargetUnavailable);
-                }
-            }
-        }
-        Ok(())
     }
 
     pub fn snapshot(&self) -> Result<Snapshot, MissingReason> {
@@ -701,21 +270,8 @@ fn freshness(accepted: Instant) -> SnapshotState {
 mod tests {
     use super::*;
 
-    #[test]
-    fn native_match_detection_does_not_make_a_snapshot_available() {
-        let state = GameState::new(Source::Native);
-        state.begin_match(1, 0, None);
-        let status = state.status();
-        let first_match_id = status.match_id.expect("active match");
-        assert_eq!(status.local_player_id, Some(0));
-        assert!(matches!(
-            state.snapshot(),
-            Err(MissingReason::CaptureUnavailable)
-        ));
-        state.begin_match(1, 0, None);
-        assert_eq!(state.status().match_id, Some(first_match_id));
-
-        let telemetry = Telemetry {
+    fn sample() -> Telemetry {
+        Telemetry {
             local: PlayerTelemetry {
                 player: Player {
                     color: None,
@@ -733,7 +289,24 @@ mod tests {
             enemies: Some(Vec::new()),
             map_building_count: 0,
             map_buildings: Vec::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn native_match_detection_does_not_make_a_snapshot_available() {
+        let state = GameState::new(Source::Native);
+        state.begin_match(1, 0, None);
+        let status = state.status();
+        let first_match_id = status.match_id.expect("active match");
+        assert_eq!(status.local_player_id, Some(0));
+        assert!(matches!(
+            state.snapshot(),
+            Err(MissingReason::CaptureUnavailable)
+        ));
+        state.begin_match(1, 0, None);
+        assert_eq!(state.status().match_id, Some(first_match_id));
+
+        let telemetry = sample();
         state.publish(1, telemetry.clone());
         assert!(
             matches!(state.snapshot(), Ok(snapshot) if snapshot.match_id == first_match_id && snapshot.telemetry.local.player.credits.is_none())
@@ -751,6 +324,61 @@ mod tests {
         assert!(matches!(
             state.snapshot(),
             Err(MissingReason::CaptureUnavailable)
+        ));
+    }
+
+    #[test]
+    fn updating_a_snapshot_keeps_its_age_and_rejects_expired_or_previous_matches() {
+        let state = GameState::new(Source::Demo);
+        state.begin_match(1, 0, None);
+        state.publish(1, sample());
+        let match_id = state.status().match_id.unwrap();
+        let accepted = {
+            let mut inner = state.0.write().unwrap();
+            let (_, accepted) = inner
+                .current_match
+                .as_mut()
+                .unwrap()
+                .snapshot
+                .as_mut()
+                .unwrap();
+            *accepted = Instant::now() - Duration::from_secs(1);
+            *accepted
+        };
+        let sequence = state
+            .update_snapshot::<SnapshotError>(match_id, |player| {
+                player.player.credits = Some(123);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(sequence, 2);
+        let current = state.snapshot().ok().unwrap();
+        assert_eq!(current.telemetry.local.player.credits, Some(123));
+        {
+            let mut inner = state.0.write().unwrap();
+            let (_, timestamp) = inner
+                .current_match
+                .as_mut()
+                .unwrap()
+                .snapshot
+                .as_mut()
+                .unwrap();
+            assert_eq!(*timestamp, accepted);
+            *timestamp = Instant::now() - STALE_AFTER;
+        }
+        assert!(matches!(
+            state.update_snapshot::<SnapshotError>(match_id, |_| {
+                panic!("expired snapshot must not be modified")
+            }),
+            Err(SnapshotError::Unavailable)
+        ));
+        assert_eq!(state.snapshot().ok().unwrap().sequence, 2);
+        state.begin_match(2, 0, None);
+        assert!(matches!(
+            state.update_snapshot::<SnapshotError>(match_id, |_| {
+                panic!("previous match must not be modified")
+            }),
+            Err(SnapshotError::MatchChanged)
         ));
     }
 }
