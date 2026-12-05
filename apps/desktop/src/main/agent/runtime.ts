@@ -1,24 +1,45 @@
-import type { AgentMode, AgentStatus } from '../../agent-api';
-import { observedEffect, type Intent, type PendingCommand, type Submission } from './commands';
+import type { AgentMode, AgentStatus, CommandState, ReinforcementStatus, ScoutingStatus } from '../../agent-api';
+import { commandLane, observedEffect, trackCommand, type CommandLane, type Intent, type PendingCommand, type Submission } from './commands';
 import { assessCombat, type CombatEvaluator } from './combat-evaluator';
-import { decideSquad, selectSquad, type SquadMember } from './squad';
-import type { Frame } from './world';
+import { planReinforcements, type ProductionPlanner } from './production';
+import { ScoutPatrol } from './scout';
+import { decideSquad, selectSquad, updateSquad, type SquadMember } from './squad';
+import type { Frame, WorldView } from './world';
+
+interface ReinforcementSession {
+  enabled: boolean;
+  manual: Set<string>;
+  rejected: Set<string>;
+  suspended?: 'unknown' | 'unavailable';
+}
 
 interface MatchSession {
   matchId: string;
   lastSequence: number;
   members?: SquadMember[];
+  manualUnits: Set<string>;
   blocked: Set<string>;
   retreatUntil: number;
   decision?: ReturnType<typeof decideSquad>;
+  reinforcement: ReinforcementSession;
+  scouting: ScoutPatrol;
+}
+
+function startSession(matchId: string, previous?: MatchSession): MatchSession {
+  return {
+    matchId, lastSequence: 0, manualUnits: new Set(), blocked: new Set(), retreatUntil: 0,
+    reinforcement: previous?.reinforcement ?? { enabled: false, manual: new Set(), rejected: new Set() },
+    scouting: previous?.scouting ?? new ScoutPatrol(),
+  };
 }
 
 export class AgentRuntime {
   private frame: Frame = { matchId: null, world: null, reason: 'disconnected' };
   private mode: AgentMode = 'paused';
   private session?: MatchSession;
-  private pending?: PendingCommand;
+  private pending = new Map<CommandLane, PendingCommand>();
   private command: AgentStatus['command'] = null;
+  private productionCommand: ReinforcementStatus['command'] = null;
   private published?: AgentStatus;
 
   constructor(
@@ -26,6 +47,7 @@ export class AgentRuntime {
     private readonly onChange: (status: AgentStatus) => void,
     private readonly now: () => number = Date.now,
     private readonly evaluateCombat: CombatEvaluator = assessCombat,
+    private readonly planProduction: ProductionPlanner = planReinforcements,
   ) {}
 
   get status(): AgentStatus {
@@ -42,12 +64,14 @@ export class AgentRuntime {
       mode,
       matchId: frame.matchId,
       canObserve: frame.world !== null,
-      canControl: frame.world !== null && frame.canControl,
+      canControl: this.canControl,
       squadSize: decision?.size ?? 0,
       phase: decision?.phase ?? 'waiting',
       reason,
       nextAction: decision?.next?.action.type ?? null,
       command: this.command,
+      reinforcement: this.reinforcementStatus,
+      scouting: this.scoutingStatus,
     };
   }
 
@@ -70,11 +94,11 @@ export class AgentRuntime {
       return this.status;
     }
     const { frame } = this;
-    if (!frame.world || frame.matchId !== matchId || (mode === 'control' && !frame.canControl)) return this.status;
+    if (!frame.world || frame.matchId !== matchId || (mode === 'control' && !this.canControl)) return this.status;
     if (this.mode !== mode) {
       if (this.mode === 'paused' || !this.session) {
-        this.session = { matchId, lastSequence: 0, blocked: new Set(), retreatUntil: 0 };
-        if (!this.pending) this.command = null;
+        this.session = startSession(matchId, this.session);
+        if (!this.pending.has('squad')) this.command = null;
       }
       this.mode = mode;
       this.advance();
@@ -83,9 +107,57 @@ export class AgentRuntime {
     return this.status;
   }
 
+  setReinforcements(enabled: boolean, matchId: string | null): AgentStatus {
+    const { frame } = this;
+    if (enabled) {
+      if (!frame.world || frame.matchId !== matchId || !frame.canTrain) return this.status;
+      this.session ??= startSession(frame.matchId);
+    }
+    if (!this.session || (this.session.matchId !== matchId && !(matchId === null && !frame.world))) return this.status;
+    const reinforcement = this.session.reinforcement;
+    if (reinforcement.enabled === enabled) return this.status;
+    reinforcement.enabled = enabled;
+    if (enabled) {
+      reinforcement.suspended = undefined;
+      reinforcement.rejected.clear();
+      if (!this.pending.has('production')) this.productionCommand = null;
+    }
+    this.publish();
+    return this.status;
+  }
+
+  setScouting(enabled: boolean, matchId: string | null): AgentStatus {
+    const { frame } = this;
+    if (enabled) {
+      if (!frame.world || frame.matchId !== matchId || !frame.canControl || this.pending.has('scout')) return this.status;
+      this.session ??= startSession(frame.matchId);
+    }
+    if (!this.session || (this.session.matchId !== matchId && !(matchId === null && !frame.world))) return this.status;
+    const patrol = this.session.scouting;
+    if (patrol.active !== enabled) {
+      if (enabled) patrol.start();
+      else patrol.stop('stopped');
+      this.publish();
+    }
+    return this.status;
+  }
+
+  takeOverProduction(matchId: string, buildingId: string): void {
+    if (this.session?.matchId !== matchId) return;
+    this.session.reinforcement.manual.add(buildingId);
+    this.publish();
+  }
+
   takeOver(matchId: string, unitId: string): void {
     const { session, frame } = this;
-    if (!session || session.matchId !== matchId || !session.members?.some(member => member.id === unitId)) return;
+    if (!session || session.matchId !== matchId) return;
+    session.manualUnits.add(unitId);
+    if (session.scouting.assignedUnit === unitId) {
+      session.scouting.stop('manual');
+      this.publish();
+      return;
+    }
+    if (!session.members?.some(member => member.id === unitId)) return;
     session.members = session.members.filter(member => member.id !== unitId);
     if (frame.world) {
       session.decision = decideSquad(frame.world, session.members, session.retreatUntil, session.blocked, this.evaluateCombat);
@@ -98,62 +170,132 @@ export class AgentRuntime {
     const world = frame.world;
     if (!world || !session || session.matchId !== world.matchId || this.mode === 'paused'
       || world.sequence <= session.lastSequence) return;
-    const members = session.members ?? selectSquad(world);
+    const reserved = new Set(session.manualUnits);
+    if (session.scouting.assignedUnit) reserved.add(session.scouting.assignedUnit);
+    const members = session.members
+      ? updateSquad(world, session.members, reserved, session.reinforcement.enabled)
+      : selectSquad(world, reserved);
     if (members.length) session.members = members;
     session.lastSequence = world.sequence;
     const decision = decideSquad(world, members, session.retreatUntil, session.blocked, this.evaluateCombat);
     session.retreatUntil = decision.retreatUntil;
     session.decision = decision;
-    if (this.mode !== 'control' || !frame.canControl || this.pending || !decision.next) return;
-    const intent = decision.next;
-    const before = world.soldiers.get(intent.unitId);
-    if (!before) return;
+    for (const member of members) reserved.add(member.id);
+    const scout = session.scouting.step(world, reserved);
+    if (this.mode !== 'control') return;
+    const squad = frame.canControl && !this.pending.has('squad') ? decision.next : null;
+    const production = this.getProductionPlan(world);
+    const train = production.state === 'ready' ? production.intent : null;
+    const availableScout = frame.canControl && !this.pending.has('scout') ? scout : undefined;
+    const returnScout = availableScout?.reason === 'scout_return' ? availableScout : undefined;
+    const intent = decision.phase === 'retreat' ? squad ?? returnScout : returnScout ?? train ?? squad ?? availableScout;
+    if (!intent) return;
+    const pending = trackCommand(intent, world);
+    if (!pending) return;
     const result = this.send(intent);
     if (!result) return;
 
-    const pending: PendingCommand = { intent, before };
-    this.pending = pending;
-    this.command = { action: intent.action.type, state: 'sending' };
+    const lane = commandLane(intent);
+    this.pending.set(lane, pending);
+    this.setCommand(intent, 'sending');
     void result.then(
-      outcome => this.receiveResult(pending, outcome),
-      () => this.receiveResult(pending, { kind: 'unknown' }),
+      outcome => this.receiveResult(lane, pending, outcome),
+      () => this.receiveResult(lane, pending, { kind: 'unknown' }),
     );
   }
 
-  private receiveResult(pending: PendingCommand, outcome: Submission): void {
-    if (this.pending !== pending) return;
+  private receiveResult(lane: CommandLane, pending: PendingCommand, outcome: Submission): void {
+    if (this.pending.get(lane) !== pending) return;
     pending.receipt = { result: outcome, receivedAt: this.now() };
     if (outcome.kind === 'busy') {
-      this.pending = undefined;
-      this.command = null;
+      this.pending.delete(lane);
+      this.setCommand(pending.intent, null);
     } else if (outcome.kind === 'rejected' || outcome.kind === 'unavailable') {
-      this.finishCommand(pending, 'rejected');
-      if (outcome.kind === 'unavailable') this.mode = 'observe';
+      this.finishCommand(lane, pending, outcome.kind);
     } else {
-      this.command = { action: pending.intent.action.type, state: outcome.kind };
+      this.setCommand(pending.intent, outcome.kind);
       this.reconcile();
     }
     this.publish();
   }
 
   private reconcile(): void {
-    const pending = this.pending;
-    if (!pending) return;
-    const outcome = observedEffect(pending, this.frame.world, this.now());
-    if (outcome) this.finishCommand(pending, outcome);
+    const now = this.now();
+    for (const [lane, pending] of this.pending) {
+      const outcome = observedEffect(pending, this.frame.world, now);
+      if (outcome) this.finishCommand(lane, pending, outcome);
+    }
   }
 
-  private finishCommand(pending: PendingCommand, outcome: 'observed' | 'unknown' | 'rejected'): void {
-    this.pending = undefined;
-    this.command = { action: pending.intent.action.type, state: outcome };
-    if (outcome !== 'observed') this.session?.blocked.add(pending.intent.unitId);
+  private finishCommand(lane: CommandLane, pending: PendingCommand, outcome: 'observed' | 'unknown' | 'rejected' | 'unavailable'): void {
+    this.pending.delete(lane);
+    const { intent } = pending;
+    this.setCommand(intent, outcome === 'unavailable' ? 'rejected' : outcome);
+    if (!this.session || outcome === 'observed') return;
+    if ('buildingId' in intent) {
+      if (outcome === 'rejected') this.session.reinforcement.rejected.add(intent.buildingId);
+      else this.session.reinforcement.suspended = outcome;
+    } else if (lane === 'scout') {
+      if (this.session.scouting.assignedUnit === intent.unitId) this.session.scouting.stop('blocked');
+    } else {
+      this.session.blocked.add(intent.unitId);
+      if (outcome === 'unavailable') this.mode = 'observe';
+    }
+  }
+
+  private setCommand(intent: Intent, state: CommandState | null): void {
+    if ('buildingId' in intent) {
+      this.productionCommand = state ? { unit: intent.action.kind, state } : null;
+    } else if (commandLane(intent) === 'squad') {
+      this.command = state ? { action: intent.action.type, state } : null;
+    }
+  }
+
+  private get canControl(): boolean {
+    const { frame, session } = this;
+    return !!frame.world && (frame.canControl || (frame.canTrain && session?.reinforcement.enabled === true));
+  }
+
+  private get reinforcementStatus(): ReinforcementStatus {
+    const plan = this.getProductionPlan(this.frame.world);
+    return {
+      enabled: this.session?.reinforcement.enabled ?? false,
+      canEnable: this.frame.world !== null && this.frame.canTrain,
+      state: plan.state,
+      next: plan.state === 'ready' ? plan.intent.action.kind : null,
+      command: this.productionCommand,
+    };
+  }
+
+  private get scoutingStatus(): ScoutingStatus {
+    const patrol = this.session?.scouting.progress;
+    const active = patrol?.active ?? false;
+    return {
+      active,
+      state: active && (this.mode === 'paused' || !this.frame.world) ? 'paused' : patrol?.state ?? 'idle',
+      unitName: patrol?.unitName ?? null,
+      visited: patrol?.visited ?? 0,
+      returnReason: patrol?.returnReason ?? null,
+      canStart: this.frame.world !== null && this.frame.canControl && !this.pending.has('scout'),
+    };
+  }
+
+  private getProductionPlan(world: WorldView | null) {
+    const reinforcement = this.session?.reinforcement;
+    if (!reinforcement?.enabled) return { state: 'disabled' } as const;
+    if (this.mode === 'paused' || !world) return { state: 'paused' } as const;
+    if (reinforcement.suspended) return { state: reinforcement.suspended };
+    if (this.pending.has('production')) return { state: 'pending' } as const;
+    if (!this.frame.world || !this.frame.canTrain) return { state: 'no_producer' } as const;
+    return this.planProduction(world, new Set([...reinforcement.manual, ...reinforcement.rejected]));
   }
 
   private endMatch(): void {
     this.mode = 'paused';
     this.session = undefined;
-    this.pending = undefined;
+    this.pending.clear();
     this.command = null;
+    this.productionCommand = null;
   }
 
   private publish(): void {

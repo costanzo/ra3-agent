@@ -106,6 +106,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .agent-detail { color: var(--muted); font-size: 13px; }
 .agent-detail[data-error="true"] { color: var(--warn); }
 .agent-actions { flex-wrap: wrap; gap: 6px; }
+.agent-task-detail { flex-basis: 100%; }
 
 .player-tabs {
   display: flex;

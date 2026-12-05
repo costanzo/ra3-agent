@@ -116,6 +116,18 @@ void app.whenReady().then(() => {
     if (mode !== 'paused') agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
     return agent.setMode(mode, matchId);
   });
+  ipcMain.handle(agentChannels.reinforcement, (event, enabled: unknown, matchId: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
+      || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (enabled) agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    return agent.setReinforcements(enabled, matchId);
+  });
+  ipcMain.handle(agentChannels.scouting, (event, enabled: unknown, matchId: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
+      || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (enabled) agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    return agent.setScouting(enabled, matchId);
+  });
   ipcMain.handle(feedChannels.sound, (event, settings?: SoundSettings): Promise<SoundFailure | null> | SoundFailure => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || typeof settings?.sessionId !== 'string' || typeof settings.backgroundEnabled !== 'boolean') {
@@ -124,10 +136,14 @@ void app.whenReady().then(() => {
     return client.setBackgroundSound({ sessionId: settings.sessionId, backgroundEnabled: settings.backgroundEnabled });
   });
   ipcMain.handle(feedChannels.production, (event, order: ProductionOrder): Promise<ProductionResult> | ProductionResult => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
+      || typeof order?.matchId !== 'string' || typeof order.buildingId !== 'string') {
       return { ok: false, reason: 'invalid_request' };
     }
-    return commands.manual<ProductionResult>(() => client.orderProduction(order), { ok: false, reason: 'input_busy' });
+    return commands.manual<ProductionResult>(
+      () => client.orderProduction(order), { ok: false, reason: 'input_busy' },
+      () => agent.takeOverProduction(order.matchId, order.buildingId),
+    );
   });
   ipcMain.handle(feedChannels.unitOrder, (event, order: UnitOrder): Promise<UnitOrderResult> | UnitOrderResult => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {

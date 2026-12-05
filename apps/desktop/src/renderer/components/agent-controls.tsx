@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AgentMode, AgentStatus } from '../../agent-api';
+import type { AgentStatus, ReinforcementStatus, ScoutingStatus } from '../../agent-api';
 
 const reasons: Record<AgentStatus['reason'], string> = {
   disconnected: '等待启动器',
@@ -21,6 +21,48 @@ const commandStates = {
   unknown: '结果待确认',
   rejected: '已拒绝',
 };
+
+const infantryNames = { peacekeeper: '维和步兵', javelin: '标枪导弹兵' };
+const reinforcementStates: Record<ReinforcementStatus['state'], string> = {
+  disabled: '',
+  paused: '补员已暂停',
+  ready: '准备补员',
+  target_met: '兵力与在训单位已达标',
+  insufficient_funds: '等待补员资金',
+  waiting_for_queue: '等待训练营空闲',
+  no_producer: '暂无可用的自动训练营',
+  data_unavailable: '等待完整的生产数据',
+  pending: '等待训练队列确认',
+  unknown: '训练结果未确认，补员已暂停',
+  unavailable: '本局暂不可自动训练',
+};
+
+const scoutingStates: Record<ScoutingStatus['state'], string> = {
+  idle: '',
+  paused: '侦察已暂停',
+  waiting_for_unit: '侦察等待空闲单位',
+  patrolling: '正在巡逻',
+  returning: '正在返回起点',
+  unit_unavailable: '等待侦察单位观测',
+  completed: '侦察已返回',
+  stopped: '侦察已停止',
+  manual: '侦察单位已交还手动控制',
+  blocked: '侦察中止，请检查单位位置',
+  lost: '侦察中止，单位观测已丢失',
+};
+
+function scoutingReport(scout: ScoutingStatus, observing: boolean): string {
+  if (scout.state === 'patrolling') {
+    return `${scout.unitName ?? '侦察单位'} · ${observing ? '计划巡逻' : '正在巡逻'} · ${scout.visited}/3 个路点`;
+  }
+  if (scout.state === 'returning' || scout.state === 'completed') {
+    const result = scoutingStates[scout.state];
+    if (scout.returnReason === 'enemy_contact') return `发现敌军 · ${result}`;
+    if (scout.returnReason === 'low_health') return `血量过低 · ${result}`;
+    return result;
+  }
+  return scoutingStates[scout.state];
+}
 
 export function AgentControls() {
   const [status, setStatus] = useState<AgentStatus>();
@@ -47,13 +89,13 @@ export function AgentControls() {
     };
   }, []);
 
-  async function setMode(mode: AgentMode) {
+  async function updateStatus(change: (matchId: string | null) => Promise<AgentStatus>) {
     if (!status || pending) return;
     setPending(true);
     setError(false);
     const requestRevision = revision.current;
     try {
-      const next = await window.ra3.setAgentMode(mode, status.matchId);
+      const next = await change(status.matchId);
       if (revision.current === requestRevision) setStatus(next);
     } catch {
       setError(true);
@@ -64,6 +106,8 @@ export function AgentControls() {
 
   const mode = status?.mode ?? 'paused';
   const command = status?.command;
+  const reinforcement = status?.reinforcement;
+  const scouting = status?.scouting;
   const reason = status ? reasons[status.reason] : '正在读取';
   const feedback = mode === 'control' && command
     ? `${command.action === 'move' ? '移动' : '固守'}${commandStates[command.state]}`
@@ -71,6 +115,11 @@ export function AgentControls() {
       ? `计划${status.nextAction === 'move' ? '移动' : '固守'}`
       : null;
   const description = [status?.squadSize ? `${status.squadSize} 人` : null, reason, feedback].filter(Boolean).join(' · ');
+  let reinforcementText = reinforcement ? reinforcementStates[reinforcement.state] : '';
+  if (reinforcement?.next) reinforcementText = `计划训练${infantryNames[reinforcement.next]}`;
+  if (reinforcement?.command?.state === 'observed' && reinforcement.state === 'target_met') {
+    reinforcementText = `${infantryNames[reinforcement.command.unit]}已排产 · 储备达标`;
+  }
 
   return (
     <section className="agent-controls" aria-labelledby="agent-heading">
@@ -82,13 +131,29 @@ export function AgentControls() {
       </div>
       <div className="agent-actions">
         {mode !== 'paused' && (
-          <button className="agent-button" type="button" onClick={() => void setMode('paused')} disabled={pending}>暂停</button>
+          <button className="agent-button" type="button"
+            onClick={() => void updateStatus(id => window.ra3.setAgentMode('paused', id))} disabled={pending}>暂停</button>
         )}
-        <button className="agent-button" type="button" onClick={() => void setMode('observe')}
+        <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('observe', id))}
           aria-pressed={mode === 'observe'} disabled={pending || !status?.canObserve}>仅观察</button>
-        <button className="agent-button" type="button" onClick={() => void setMode('control')}
+        <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('control', id))}
           aria-pressed={mode === 'control'} disabled={pending || !status?.canControl}>自动指挥</button>
+        <button className="agent-button" type="button"
+          onClick={() => void updateStatus(id => window.ra3.setAgentReinforcements(!reinforcement?.enabled, id))}
+          aria-pressed={reinforcement?.enabled ?? false}
+          disabled={pending || (!reinforcement?.enabled && !reinforcement?.canEnable)}>自动补员</button>
+        <button className="agent-button" type="button"
+          onClick={() => void updateStatus(id => window.ra3.setAgentScouting(!scouting?.active, id))}
+          disabled={pending || (!scouting?.active && !scouting?.canStart)}>{scouting?.active ? '停止侦察' : '近程侦察'}</button>
       </div>
+      {reinforcement?.enabled && (
+        <div className="agent-detail agent-task-detail" role="status"
+          data-error={reinforcement.state === 'unknown' || reinforcement.state === 'unavailable'}>{reinforcementText}</div>
+      )}
+      {scouting && scouting.state !== 'idle' && (
+        <div className="agent-detail agent-task-detail" role="status"
+          data-error={scouting.state === 'blocked' || scouting.state === 'lost'}>{scoutingReport(scouting, mode === 'observe')}</div>
+      )}
     </section>
   );
 }

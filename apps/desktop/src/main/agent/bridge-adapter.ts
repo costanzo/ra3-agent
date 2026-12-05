@@ -1,10 +1,54 @@
-import type { Feed, NativeUnitFailure, UnitOrderReason } from '../../feed';
+import type { Feed, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../../feed';
 import type { BridgeClient } from '../bridge-client';
 import type { Intent, Submission } from './commands';
-import type { Frame, Soldier } from './world';
+import { controllableUnit, type Frame, type InfantryKind, type Producer, type ProductionView, type Soldier } from './world';
 
 const MAX_SAMPLE_AGE_MS = 2500;
-const SQUAD_TYPES = new Set(['Peacekeeper', 'JavelinSoldier', '0x139CBC97', '0x9C5D3BB8']);
+const INFANTRY = new Map<string, InfantryKind>([
+  ['Peacekeeper', 'peacekeeper'], ['0x139CBC97', 'peacekeeper'],
+  ['JavelinSoldier', 'javelin'], ['0x9C5D3BB8', 'javelin'],
+]);
+const ALLIED_SCOUT_TYPES = new Set(['AttackDog', '0xDDFC28DE']);
+
+function readProduction(snapshot: Snapshot): ProductionView {
+  const infantry = { peacekeeper: 0, javelin: 0 };
+  for (const unit of snapshot.units) {
+    const kind = INFANTRY.get(unit.typeId);
+    if (kind) ++infantry[kind];
+  }
+
+  const producers = new Map<string, Producer>();
+  let remainingQueueCost = 0;
+  let complete = snapshot.units.length === snapshot.unitCount && !!snapshot.buildings
+    && (snapshot.buildingCount ?? snapshot.buildings.length) === snapshot.buildings.length;
+  for (const building of snapshot.buildings ?? []) {
+    const types = new Map((building.trainable ?? []).map(option => [option.typeId, option]));
+    for (const item of building.production ?? []) {
+      const cost = types.get(item.typeId)?.cost;
+      if (cost !== undefined) remainingQueueCost += Math.ceil(cost * (1 - (item.progress ?? 0) / 100));
+    }
+    const queue = building.production?.map(item => INFANTRY.get(item.typeId) ?? null) ?? null;
+    if (!building.instanceId) {
+      if (queue?.some(kind => kind !== null)) complete = false;
+      continue;
+    }
+    const options = new Map<InfantryKind, number>();
+    for (const option of types.values()) {
+      const kind = INFANTRY.get(option.typeId);
+      if (kind && !option.structure) options.set(kind, option.cost);
+    }
+    if (options.size || queue?.some(kind => kind !== null)) {
+      producers.set(building.instanceId, { id: building.instanceId, options, queue });
+    }
+  }
+  return {
+    credits: snapshot.player.credits,
+    remainingQueueCost,
+    complete,
+    infantry,
+    producers,
+  };
+}
 
 export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Frame {
   if (feed.connection !== 'connected') return { matchId: null, world: null, reason: 'disconnected' };
@@ -19,33 +63,56 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Fr
 
   const demo = status.source === 'demo';
   const soldiers = new Map<string, Soldier>();
+  const dedicatedScouts = new Map<string, Soldier>();
+  let infantryRoster = snapshot.units.length === snapshot.unitCount ? new Set<string>() : undefined;
   for (const unit of snapshot.units) {
-    if (!SQUAD_TYPES.has(unit.typeId) || unit.containment) continue;
+    const infantry = INFANTRY.has(unit.typeId);
+    if (!infantry && !ALLIED_SCOUT_TYPES.has(unit.typeId)) continue;
     const id = demo ? unit.control?.instanceId : unit.nativeId?.toString();
+    if (infantry) {
+      if (id) infantryRoster?.add(id);
+      else infantryRoster = undefined;
+    }
     const control = demo ? unit.control : unit.nativeControl;
-    if (id && control) {
-      soldiers.set(id, { id, position: unit.position, health: unit.health ?? undefined, stance: control.stance });
+    if (id && control && !unit.containment) {
+      (infantry ? soldiers : dedicatedScouts).set(id, {
+        id, name: unit.name, position: unit.position, health: unit.health ?? undefined, stance: control.stance,
+      });
     }
   }
   const visibleEnemies = (snapshot.enemies ?? []).flatMap(enemy => enemy.units
     .filter(unit => unit.localVisibility === 'visible' && !unit.containment)
     .map(unit => ({ position: unit.position, health: unit.health ?? undefined })));
+  const production = readProduction(snapshot);
+  const canUseNative = nativeAvailable && status.buildSupport === 'supported';
   return {
     matchId,
-    world: { matchId, sequence: snapshot.sequence, capturedAt, soldiers, visibleEnemies },
-    canControl: demo || (nativeAvailable && status.buildSupport === 'supported' && soldiers.size > 0),
+    world: { matchId, sequence: snapshot.sequence, capturedAt, soldiers, dedicatedScouts, infantryRoster, visibleEnemies, production },
+    canControl: demo || (canUseNative && (soldiers.size > 0 || dedicatedScouts.size > 0)),
+    canTrain: (demo || canUseNative) && [...production.producers.values()].some(producer => producer.options.size > 0),
   };
 }
 
 export async function sendIntent(
-  client: Pick<BridgeClient, 'feed' | 'orderUnit' | 'orderNativeUnit'>, intent: Intent,
+  client: Pick<BridgeClient, 'feed' | 'orderUnit' | 'orderNativeUnit' | 'orderProduction'>, intent: Intent,
   now: number, nativeAvailable: boolean,
 ): Promise<Submission> {
   const { feed } = client;
   if (feed.connection !== 'connected') return { kind: 'busy' };
   const frame = readFrame(feed, now, nativeAvailable);
-  if (!frame.world || frame.matchId !== intent.matchId || frame.world.sequence !== intent.sequence
-    || !frame.world.soldiers.has(intent.unitId)) return { kind: 'busy' };
+  if (!frame.world || frame.matchId !== intent.matchId || frame.world.sequence !== intent.sequence) return { kind: 'busy' };
+  if ('buildingId' in intent) {
+    if (!frame.canTrain) return { kind: 'unavailable' };
+    if (frame.world.production?.producers.get(intent.buildingId)?.queue?.length !== 0) return { kind: 'busy' };
+    const building = feed.snapshot?.buildings?.find(building => building.instanceId === intent.buildingId);
+    const type = building?.trainable?.find(option => !option.structure && INFANTRY.get(option.typeId) === intent.action.kind);
+    if (!type) return { kind: 'rejected' };
+    const result = await client.orderProduction({
+      matchId: intent.matchId, buildingId: intent.buildingId, action: { type: 'train', typeId: type.typeId },
+    });
+    return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
+  }
+  if (!controllableUnit(frame.world, intent.unitId)) return { kind: 'busy' };
   if (!frame.canControl) return { kind: 'unavailable' };
   const { action, matchId, unitId } = intent;
   const stance = { type: 'set_stance', stance: 'hold_ground' } as const;
@@ -61,9 +128,11 @@ export async function sendIntent(
   return result.ok ? { kind: 'submitted' } : failure(result.reason);
 }
 
-function failure(reason: NativeUnitFailure | UnitOrderReason): Submission {
+function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason): Submission {
   switch (reason) {
     case 'input_busy':
+    case 'queue_changed':
+    case 'queue_full':
     case 'snapshot_unavailable':
     case 'match_changed': return { kind: 'busy' };
     case 'command_unsupported_match':

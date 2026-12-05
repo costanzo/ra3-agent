@@ -1,20 +1,21 @@
 import type { CombatEvaluator } from './combat-evaluator';
-import type { Direction, Position, Soldier, WorldView } from './world';
-import type { Intent } from './commands';
+import type { Position, Soldier, WorldView } from './world';
+import type { SquadIntent } from './commands';
+import { stepTowards } from './movement';
 
 const SLOT_OFFSETS = [0, 100, -100];
 const RECRUIT_RADIUS = 450;
-const ARRIVAL_TOLERANCE = 60;
 const RETREAT_HOLD_MS = 4000;
 
 export interface SquadMember {
   id: string;
   home: Position;
   rally: Position;
+  missing?: true;
 }
 
-export function selectSquad(world: WorldView): SquadMember[] {
-  const available = [...world.soldiers.values()];
+export function selectSquad(world: WorldView, manual?: ReadonlySet<string>): SquadMember[] {
+  const available = [...world.soldiers.values()].filter(unit => !manual?.has(unit.id));
   const leader = available[0];
   if (!leader) return [];
   const { x, y } = leader.position;
@@ -22,6 +23,27 @@ export function selectSquad(world: WorldView): SquadMember[] {
     .filter(unit => Math.hypot(unit.position.x - x, unit.position.y - y) <= RECRUIT_RADIUS)
     .slice(0, SLOT_OFFSETS.length)
     .map((unit, index) => ({ id: unit.id, home: unit.position, rally: { x: x + SLOT_OFFSETS[index], y } }));
+}
+
+export function updateSquad(
+  world: WorldView, members: SquadMember[], manual: ReadonlySet<string>, reinforce: boolean,
+): SquadMember[] {
+  const { infantryRoster } = world;
+  const assigned = new Set(members.map(member => member.id));
+  const reserves = [...world.soldiers.values()].filter(unit => !assigned.has(unit.id) && !manual.has(unit.id));
+  return members.map(member => {
+    if (!infantryRoster || infantryRoster.has(member.id)) {
+      return member.missing ? { ...member, missing: undefined } : member;
+    }
+    if (!member.missing) return { ...member, missing: true };
+    if (!reinforce) return member;
+    const index = reserves.findIndex(unit => (
+      Math.hypot(unit.position.x - member.rally.x, unit.position.y - member.rally.y) <= RECRUIT_RADIUS
+    ));
+    if (index < 0) return member;
+    const [unit] = reserves.splice(index, 1);
+    return { id: unit.id, home: unit.position, rally: member.rally };
+  });
 }
 
 export function decideSquad(
@@ -39,9 +61,9 @@ export function decideSquad(
 
   const retreating = world.capturedAt < retreatUntil;
   const eligible = present.filter(({ member }) => !blocked.has(member.id));
-  const moves: Intent[] = [];
-  const holds: Intent[] = [];
-  const intent = (unit: Soldier, reason: Intent['reason'], action: Intent['action']): Intent => ({
+  const moves: SquadIntent[] = [];
+  const holds: SquadIntent[] = [];
+  const intent = (unit: Soldier, reason: SquadIntent['reason'], action: SquadIntent['action']): SquadIntent => ({
     matchId: world.matchId, sequence: world.sequence, unitId: unit.id, reason, action,
   });
   for (const { member, unit } of eligible) {
@@ -53,12 +75,4 @@ export function decideSquad(
   }
   const phase = retreating ? 'retreat' : moves.length ? 'rally' : 'hold';
   return { phase, size: present.length, retreatUntil, next: moves[0] ?? holds[0] ?? null } as const;
-}
-
-function stepTowards(from: Position, to: Position): Direction | undefined {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) <= ARRIVAL_TOLERANCE) return;
-  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'right' : 'left';
-  return dy > 0 ? 'up' : 'down';
 }

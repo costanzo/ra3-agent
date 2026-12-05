@@ -10,6 +10,8 @@ const api: DesktopApi = {
   orderNativeUnit: (order) => ipcRenderer.invoke(feedChannels.nativeOrder, order),
   getAgentStatus: () => ipcRenderer.invoke(agentChannels.get),
   setAgentMode: (mode, matchId) => ipcRenderer.invoke(agentChannels.mode, mode, matchId),
+  setAgentReinforcements: (enabled, matchId) => ipcRenderer.invoke(agentChannels.reinforcement, enabled, matchId),
+  setAgentScouting: (enabled, matchId) => ipcRenderer.invoke(agentChannels.scouting, enabled, matchId),
   onAgentStatusChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, status: AgentStatus) => callback(status);
     ipcRenderer.on(agentChannels.changed, receive);

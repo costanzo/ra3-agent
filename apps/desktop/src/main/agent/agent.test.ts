@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Feed, Snapshot } from '../../feed';
+import type { Feed, ProductionOrder, Snapshot } from '../../feed';
 import { readFrame, sendIntent } from './bridge-adapter';
 import { assessCombat } from './combat-evaluator';
 import { CommandGate, type Intent, type Submission } from './commands';
+import { planReinforcements } from './production';
 import { AgentRuntime } from './runtime';
-import { decideSquad, selectSquad } from './squad';
-import type { Frame, Soldier, WorldView } from './world';
+import { ScoutPatrol } from './scout';
+import { decideSquad, selectSquad, updateSquad } from './squad';
+import type { Frame, InfantryKind, Soldier, WorldView } from './world';
 
 function world(sequence: number, secondX = 25, matchId = 'one'): WorldView {
   const units: Soldier[] = [
@@ -17,7 +19,7 @@ function world(sequence: number, secondX = 25, matchId = 'one'): WorldView {
 }
 
 function ready(sample: WorldView): Frame {
-  return { matchId: sample.matchId, world: sample, canControl: true };
+  return { matchId: sample.matchId, world: sample, canControl: true, canTrain: !!sample.production };
 }
 
 test('observation proposes a move, then active mode waits for its effect', async () => {
@@ -150,9 +152,263 @@ test('Bridge adapter filters hidden enemies and rejects intents from superseded 
     feed,
     async orderUnit() { ++calls; return { ok: true, receipt: { sequence: 3 } } as const; },
     async orderNativeUnit() { throw new Error('wrong source'); },
+    async orderProduction() { throw new Error('wrong action'); },
   };
   const intent = { matchId: 'one', sequence: 1, unitId: 'second', action: { type: 'hold_ground' }, reason: 'holding' } as const;
   assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'busy' });
   assert.equal(calls, 0);
   assert.deepEqual(await sendIntent(client, { ...intent, sequence: 2 }, 750, false), { kind: 'submitted', sequence: 3 });
+});
+
+function productionWorld(sequence: number, secondQueue: readonly InfantryKind[] = []): WorldView {
+  const options = new Map<InfantryKind, number>([['peacekeeper', 200], ['javelin', 300]]);
+  return {
+    ...world(sequence),
+    production: {
+      complete: true, credits: 1000, remainingQueueCost: 200,
+      infantry: { peacekeeper: 2, javelin: 2 },
+      producers: new Map([
+        ['west', { id: 'west', options, queue: ['peacekeeper'] }],
+        ['east', { id: 'east', options, queue: secondQueue }],
+      ]),
+    },
+  };
+}
+
+test('reinforcement counts existing queues, preserves the cash reserve and requires readable data', () => {
+  const sample = productionWorld(1);
+  const none = new Set<string>();
+  const plan = planReinforcements(sample, none);
+  assert.deepEqual(plan, {
+    state: 'ready',
+    intent: { matchId: 'one', sequence: 1, buildingId: 'east', action: { type: 'train', kind: 'javelin' } },
+  });
+  assert.equal(planReinforcements(productionWorld(2, ['javelin']), none).state, 'target_met');
+  assert.equal(planReinforcements(sample, new Set(['east'])).state, 'waiting_for_queue');
+  const production = sample.production!;
+  assert.equal(planReinforcements({ ...sample, production: { ...production, credits: 999 } }, none).state, 'insufficient_funds');
+  assert.equal(planReinforcements({ ...sample, production: { ...production, complete: false } }, none).state, 'data_unavailable');
+  const unreadable = { ...production.producers.get('west')!, queue: null };
+  const producers = new Map(production.producers).set('west', unreadable);
+  assert.equal(planReinforcements({ ...sample, production: { ...production, producers } }, none).state, 'data_unavailable');
+});
+
+test('production waits for the producer and receipt sequence without blocking squad decisions', async () => {
+  const sent: Intent[] = [];
+  const runtime = new AgentRuntime(async intent => {
+    sent.push(intent);
+    return { kind: 'submitted', sequence: 'buildingId' in intent ? 4 : undefined };
+  }, () => {}, () => 0);
+  runtime.receive(ready(productionWorld(1)));
+  assert.equal(runtime.status.reinforcement.enabled, false);
+  runtime.setReinforcements(true, 'one');
+  runtime.setMode('observe', 'one');
+  assert.equal(runtime.status.reinforcement.next, 'javelin');
+  assert.equal(sent.length, 0);
+  runtime.setMode('control', 'one');
+  runtime.receive(ready(productionWorld(2)));
+  await Promise.resolve();
+  assert.deepEqual(sent.map(intent => intent.action.type), ['train']);
+  runtime.receive(ready(productionWorld(3, ['javelin'])));
+  assert.deepEqual(sent.map(intent => intent.action.type), ['train', 'move']);
+  assert.equal(runtime.status.reinforcement.command?.state, 'submitted');
+  runtime.receive(ready(productionWorld(4, ['javelin'])));
+  assert.equal(runtime.status.reinforcement.command?.state, 'observed');
+  assert.equal(runtime.status.reinforcement.state, 'target_met');
+  assert.equal(sent.filter(intent => 'buildingId' in intent).length, 1);
+  runtime.receive(ready({ ...productionWorld(1), matchId: 'two' }));
+  assert.equal(runtime.status.reinforcement.enabled, false);
+});
+
+test('manual producer control and an unknown training outcome suppress automatic retries', async () => {
+  let now = 0;
+  const builds: string[] = [];
+  const runtime = new AgentRuntime(async intent => {
+    if ('buildingId' in intent) builds.push(intent.buildingId);
+    return { kind: 'unknown' };
+  }, () => {}, () => now);
+  runtime.receive(ready(productionWorld(1)));
+  runtime.setReinforcements(true, 'one');
+  runtime.takeOverProduction('one', 'east');
+  runtime.setMode('control', 'one');
+  assert.equal(runtime.status.reinforcement.state, 'waiting_for_queue');
+  const sample = productionWorld(2);
+  const production = sample.production!;
+  const producers = new Map(production.producers).set('west', { ...production.producers.get('west')!, queue: [] });
+  const idle = { ...sample, production: { ...production, producers } };
+  runtime.receive(ready(idle));
+  assert.deepEqual(builds, ['west']);
+  await Promise.resolve();
+  now = 3600;
+  runtime.receive(ready({ ...idle, sequence: 3 }));
+  runtime.receive(ready({ ...idle, sequence: 4 }));
+  assert.deepEqual(builds, ['west']);
+  assert.equal(runtime.status.reinforcement.state, 'unknown');
+  runtime.setMode('paused', null);
+  runtime.setMode('control', 'one');
+  assert.deepEqual(builds, ['west']);
+});
+
+test('native training maps the infantry goal to the advertised template and preserves the receipt', async () => {
+  const snapshot: Snapshot = {
+    matchId: 'one', sequence: 2, capturedAt: new Date(500).toISOString(), freshness: 'fresh',
+    player: { id: 1, credits: 3000 }, unitCount: 0, units: [],
+    buildings: [{
+      instanceId: '42', typeId: '0x509BD329', name: 'Barracks', position: { x: 0, y: 0, z: 0 },
+      health: null, production: [], trainable: [{ typeId: '0x9C5D3BB8', name: 'Javelin', cost: 300 }],
+    }],
+  };
+  const feed: Feed = {
+    connection: 'connected', sound: null, snapshotReason: null, snapshot,
+    status: { source: 'native', gameBuild: 'Steam', buildSupport: 'supported', gamePhase: 'in_match',
+      snapshotState: 'fresh', matchId: 'one' },
+  };
+  const orders: ProductionOrder[] = [];
+  const client = {
+    feed,
+    async orderUnit() { throw new Error('wrong action'); },
+    async orderNativeUnit() { throw new Error('wrong action'); },
+    async orderProduction(order: ProductionOrder) {
+      orders.push(order);
+      return { ok: true, receipt: { sequence: 3 } } as const;
+    },
+  };
+  const intent = { matchId: 'one', sequence: 2, buildingId: '42', action: { type: 'train', kind: 'javelin' } } as const;
+  assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'unavailable' });
+  assert.deepEqual(await sendIntent(client, intent, 750, true), { kind: 'submitted', sequence: 3 });
+  assert.deepEqual(orders, [{ matchId: 'one', buildingId: '42', action: { type: 'train', typeId: '0x9C5D3BB8' } }]);
+});
+
+test('reserves fill confirmed vacancies without replacing contained or manually controlled units', () => {
+  const start = world(1);
+  const members = selectSquad(start);
+  const soldiers = new Map(start.soldiers);
+  soldiers.delete('second');
+  for (const [id, x] of [['remote', 900], ['manual', 110], ['reserve', 155]] as const) {
+    soldiers.set(id, { id, position: { x, y: 0 }, stance: 'guard' });
+  }
+  const manual = new Set(['manual']);
+  const contained = { ...start, soldiers, infantryRoster: new Set([...soldiers.keys(), 'second']) };
+  assert.deepEqual(updateSquad(contained, members, manual, true), members);
+  const missing = { ...contained, infantryRoster: new Set(soldiers.keys()) };
+  const first = updateSquad(missing, members, manual, true);
+  assert.equal(first[1].id, 'second');
+  assert.equal(updateSquad({ ...missing, infantryRoster: undefined }, first, manual, true)[1].missing, undefined);
+  assert.equal(updateSquad(missing, first, manual, false)[1].id, 'second');
+  const replaced = updateSquad(missing, first, manual, true);
+  assert.deepEqual(replaced[1], { id: 'reserve', home: { x: 155, y: 0 }, rally: members[1].rally });
+});
+
+test('a scout prefers the dog and completes one circuit back to its starting position', () => {
+  const patrol = new ScoutPatrol();
+  const reserved = new Set(['lead', 'second']);
+  patrol.start();
+  assert.equal(patrol.step(world(1), reserved), undefined);
+  assert.equal(patrol.progress.state, 'waiting_for_unit');
+  const scoutWorld = (seq: number, x: number, y: number): WorldView => ({
+    ...world(seq),
+    soldiers: new Map(world(seq).soldiers).set('spare', { id: 'spare', position: { x: 0, y: 0 } }),
+    dedicatedScouts: new Map([['dog', { id: 'dog', name: '警犬', position: { x, y } }]]),
+  });
+  const locations = [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]];
+  const moves = locations.map(([x, y], index) => patrol.step(scoutWorld(index + 2, x, y), reserved));
+  assert.deepEqual(moves.map(move => move?.action.direction), ['right', 'up', 'left', 'down', undefined]);
+  assert.ok(moves.slice(0, 4).every(move => move?.unitId === 'dog'));
+  assert.equal(moves[3]?.reason, 'scout_return');
+  assert.equal(patrol.progress.state, 'completed');
+  assert.equal(patrol.progress.visited, 3);
+  assert.equal(patrol.assignedUnit, undefined);
+});
+
+test('a scout returns immediately on verified contact and does not resume the outbound route', () => {
+  const patrol = new ScoutPatrol();
+  patrol.start();
+  const reserved = new Set(['lead']);
+  const initial = world(1, 0);
+  assert.equal(patrol.step(initial, reserved)?.action.direction, 'right');
+  const nearby = { ...world(2, 100), visibleEnemies: [{ position: { x: 250, y: 100 } }] };
+  const retreat = patrol.step(nearby, reserved);
+  assert.equal(retreat?.action.direction, 'left');
+  assert.equal(retreat?.reason, 'scout_return');
+  assert.equal(patrol.progress.returnReason, 'enemy_contact');
+  assert.equal(patrol.step(world(3, 100), reserved)?.reason, 'scout_return');
+  patrol.step(world(4, 0), reserved);
+  assert.equal(patrol.progress.state, 'completed');
+});
+
+test('scouting recovers from a transient missing unit and expires a lost assignment', () => {
+  const patrol = new ScoutPatrol();
+  patrol.start();
+  const reserved = new Set(['lead']);
+  const missing = (seq: number) => ({ ...world(seq), soldiers: new Map() });
+  patrol.step(world(1, 0), reserved);
+  assert.equal(patrol.step(missing(2), reserved), undefined);
+  assert.equal(patrol.progress.state, 'unit_unavailable');
+  assert.equal(patrol.step(world(3, 100), reserved)?.action.direction, 'up');
+  patrol.step(missing(4), reserved);
+  patrol.step(missing(12), reserved);
+  assert.equal(patrol.progress.state, 'lost');
+  assert.equal(patrol.assignedUnit, undefined);
+});
+
+test('a scout is unavailable to fill a squad vacancy and a manual order releases only the scout', async () => {
+  const sent: Intent[] = [];
+  const runtime = new AgentRuntime(async intent => {
+    sent.push(intent);
+    return { kind: 'submitted' };
+  }, () => {}, () => 0);
+  const readyWorld = (seq: number, loseDefender = false, scoutX = 160): WorldView => {
+    const sample = productionWorld(seq, ['javelin']);
+    const soldiers = new Map(world(seq, 100).soldiers);
+    soldiers.set('third', { id: 'third', position: { x: -100, y: 0 }, stance: 'hold_ground' });
+    soldiers.set('reserve', { id: 'reserve', position: { x: scoutX, y: 0 } });
+    if (loseDefender) soldiers.delete('second');
+    return { ...sample, soldiers, infantryRoster: new Set(soldiers.keys()) };
+  };
+  runtime.receive(ready(readyWorld(1)));
+  runtime.setReinforcements(true, 'one');
+  runtime.setScouting(true, 'one');
+  runtime.setMode('observe', 'one');
+  assert.equal(runtime.status.scouting.state, 'patrolling');
+  assert.equal(runtime.status.squadSize, 3);
+  assert.equal(sent.length, 0);
+  runtime.setMode('control', 'one');
+  runtime.receive(ready(readyWorld(2, true)));
+  await Promise.resolve();
+  assert.equal(sent[0] && 'unitId' in sent[0] && sent[0].unitId, 'reserve');
+  runtime.receive(ready(readyWorld(3, true, 260)));
+  assert.equal(runtime.status.scouting.visited, 1);
+  assert.equal(runtime.status.squadSize, 2);
+  runtime.takeOver('one', 'reserve');
+  assert.equal(runtime.status.scouting.state, 'manual');
+  assert.equal(runtime.status.reinforcement.enabled, true);
+  runtime.receive(ready(readyWorld(4, true, 260)));
+  assert.equal(runtime.status.squadSize, 2);
+  assert.equal(sent.filter(intent => 'unitId' in intent && intent.unitId === 'reserve').length, 2);
+});
+
+test('scouting stops on an unconfirmed step and resets on the next match', async () => {
+  let now = 0;
+  const sent: Intent[] = [];
+  const runtime = new AgentRuntime(async intent => {
+    sent.push(intent);
+    return { kind: 'unknown' };
+  }, () => {}, () => now);
+  const withDog = (seq: number, matchId = 'one') => ({
+    ...world(seq, 100, matchId),
+    dedicatedScouts: new Map([['dog', { id: 'dog', position: { x: 0, y: 0 } }]]),
+  });
+  runtime.receive(ready(withDog(1)));
+  runtime.setScouting(true, 'one');
+  runtime.setMode('control', 'one');
+  await Promise.resolve();
+  runtime.receive({ matchId: 'one', world: null, reason: 'stale' });
+  assert.equal(runtime.status.scouting.state, 'paused');
+  now = 3600;
+  runtime.receive(ready(withDog(2)));
+  assert.equal(runtime.status.scouting.state, 'blocked');
+  assert.equal(sent.length, 1);
+  runtime.receive(ready(withDog(1, 'two')));
+  assert.equal(runtime.status.scouting.state, 'idle');
+  assert.equal(runtime.status.mode, 'paused');
 });
