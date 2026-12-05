@@ -19,6 +19,7 @@ const stances = [
   { stance: 'hold_fire', label: '停火' },
 ] as const;
 const errors: Record<UnitOrderReason, string> = {
+  input_busy: '已有指令正在处理，请稍后再试。',
   invalid_host: '无法连接本地单位指令接口。',
   invalid_request: '单位指令无效。',
   unsupported_source: '当前模式的单位操作暂不可用。',

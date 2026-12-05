@@ -7,6 +7,7 @@
   "scripts": {
     "generate:contract": "openapi-typescript ../../contracts/openapi.yaml -o src/generated/openapi.d.ts",
     "build": "npm run generate:contract && tsc --noEmit && node scripts/build.mjs && tailwindcss -i src/renderer/styles.css -o dist/renderer/styles.css",
+    "test:agent": "esbuild src/main/agent/agent.test.ts --bundle --platform=node --outfile=dist/tests/agent.test.cjs && node --test dist/tests/agent.test.cjs",
     "start": "electron ."
   },
   "devDependencies": {

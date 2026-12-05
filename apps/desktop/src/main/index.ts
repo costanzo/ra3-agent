@@ -1,15 +1,27 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { feedChannels, type NativeAbilityTarget, type NativeUnitRequest, type NativeUnitResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
+import { agentChannels } from '../agent-api';
+import { feedChannels, type Feed, type NativeAbilityTarget, type NativeUnitFailure, type NativeUnitRequest, type NativeUnitResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
 import { BridgeClient } from './bridge-client';
+import { readFrame, sendIntent } from './agent/bridge-adapter';
+import { CommandGate } from './agent/commands';
+import { AgentRuntime } from './agent/runtime';
 
 const iconPath = join(__dirname, '../icon.png');
 
 let window: BrowserWindow | null = null;
-const client = new BridgeClient((feed) => {
+const nativeAvailable = process.platform === 'win32';
+const commands = new CommandGate();
+const client: BridgeClient = new BridgeClient((feed) => {
+  agent.receive(readFrame(feed, Date.now(), nativeAvailable));
   if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
 });
-let pendingUnitCommand = false;
+const agent = new AgentRuntime(
+  intent => commands.agent(() => sendIntent(client, intent, Date.now(), nativeAvailable)),
+  status => {
+    if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
+  },
+);
 
 function parseNativeOrder(order?: NativeUnitRequest): NativeUnitRequest | undefined {
   if (!order || typeof order !== 'object' || typeof order.matchId !== 'string') return;
@@ -47,6 +59,24 @@ function parseAbilityTarget(target?: NativeAbilityTarget): NativeAbilityTarget |
     }
   }
 }
+
+function nativeOrderFailure(feed: Feed, order: NativeUnitRequest, unitId: number): NativeUnitFailure | undefined {
+  if (!nativeAvailable || feed.connection !== 'connected' || feed.status.source !== 'native'
+    || feed.status.buildSupport !== 'supported') return 'unsupported_source';
+  if (feed.status.matchId !== order.matchId) return 'match_changed';
+  if (feed.snapshot?.freshness !== 'fresh') return 'snapshot_unavailable';
+  const unit = feed.snapshot.units.find(unit => unit.nativeId === unitId);
+  if (!unit) return 'unit_unavailable';
+  if ('action' in order) {
+    const control = unit.nativeControl;
+    const action = order.action;
+    const supported = action.type === 'set_stance' ? control?.stance
+      : action.type === 'set_mode' ? control?.mode
+      : control?.abilities?.some(ability => ability.id === action.abilityId);
+    if (!supported) return 'command_rejected';
+  }
+}
+
 function createWindow(): void {
   const current = new BrowserWindow({
     title: 'RA3 Agent',
@@ -66,7 +96,10 @@ function createWindow(): void {
   current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   current.webContents.on('will-navigate', (event) => event.preventDefault());
   current.on('closed', () => {
-    if (window === current) window = null;
+    if (window === current) {
+      window = null;
+      agent.setMode('paused', null);
+    }
   });
   window = current;
   void current.loadFile(join(__dirname, '../renderer/index.html'));
@@ -75,6 +108,14 @@ function createWindow(): void {
 void app.whenReady().then(() => {
   app.dock?.setIcon(iconPath);
   ipcMain.handle(feedChannels.get, () => client.feed);
+  ipcMain.handle(agentChannels.get, () => agent.status);
+  ipcMain.handle(agentChannels.mode, (event, mode: unknown, matchId: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
+      || (mode !== 'paused' && mode !== 'observe' && mode !== 'control')
+      || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (mode !== 'paused') agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    return agent.setMode(mode, matchId);
+  });
   ipcMain.handle(feedChannels.sound, (event, settings?: SoundSettings): Promise<SoundFailure | null> | SoundFailure => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || typeof settings?.sessionId !== 'string' || typeof settings.backgroundEnabled !== 'boolean') {
@@ -86,13 +127,19 @@ void app.whenReady().then(() => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
       return { ok: false, reason: 'invalid_request' };
     }
-    return client.orderProduction(order);
+    return commands.manual<ProductionResult>(() => client.orderProduction(order), { ok: false, reason: 'input_busy' });
   });
   ipcMain.handle(feedChannels.unitOrder, (event, order: UnitOrder): Promise<UnitOrderResult> | UnitOrderResult => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
       return { ok: false, reason: 'invalid_request' };
     }
-    return client.orderUnit(order);
+    if (typeof order?.matchId !== 'string' || typeof order.unitId !== 'string') {
+      return { ok: false, reason: 'invalid_request' };
+    }
+    return commands.manual<UnitOrderResult>(
+      () => client.orderUnit(order), { ok: false, reason: 'input_busy' },
+      () => agent.takeOver(order.matchId, order.unitId),
+    );
   });
   ipcMain.handle(feedChannels.nativeOrder, async (event, payload?: NativeUnitRequest): Promise<NativeUnitResult> => {
     const current = window;
@@ -101,34 +148,21 @@ void app.whenReady().then(() => {
     }
     const order = parseNativeOrder(payload);
     if (!order) return { ok: false, reason: 'invalid_request' };
-    const feed = client.feed;
-    if (process.platform !== 'win32' || feed.connection !== 'connected' || feed.status.source !== 'native'
-      || feed.status.buildSupport !== 'supported') return { ok: false, reason: 'unsupported_source' };
-    if (feed.status.matchId !== order.matchId) return { ok: false, reason: 'match_changed' };
-    if (feed.snapshot?.freshness !== 'fresh') return { ok: false, reason: 'snapshot_unavailable' };
     const unitId = 'unitMove' in order ? order.unitMove.unitId : order.unitId;
-    const unit = feed.snapshot.units.find(unit => unit.nativeId === unitId);
-    if (!unit) return { ok: false, reason: 'unit_unavailable' };
-    if ('action' in order) {
-      const control = unit.nativeControl;
-      const action = order.action;
-      const supported = action.type === 'set_stance' ? control?.stance
-        : action.type === 'set_mode' ? control?.mode
-        : control?.abilities?.some(ability => ability.id === action.abilityId);
-      if (!supported) {
-        return { ok: false, reason: 'command_rejected' };
-      }
-    }
-    if (pendingUnitCommand) return { ok: false, reason: 'input_busy' };
-    pendingUnitCommand = true;
+    const reason = nativeOrderFailure(client.feed, order, unitId);
+    if (reason) return { ok: false, reason };
     const controller = new AbortController();
     const cancelOrder = () => controller.abort();
     current.once('closed', cancelOrder);
     try {
-      return await client.orderNativeUnit(order, controller.signal);
+      return await commands.manual<NativeUnitResult>(() => {
+        if (controller.signal.aborted) return Promise.resolve({ ok: false, reason: 'request_failed' });
+        const reason = nativeOrderFailure(client.feed, order, unitId);
+        if (reason) return Promise.resolve({ ok: false, reason });
+        return client.orderNativeUnit(order, controller.signal);
+      }, { ok: false, reason: 'input_busy' }, () => agent.takeOver(order.matchId, unitId.toString()));
     } finally {
       current.removeListener('closed', cancelOrder);
-      pendingUnitCommand = false;
     }
   });
   createWindow();
@@ -139,6 +173,7 @@ void app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  agent.setMode('paused', null);
   client.stop();
 });
 app.on('window-all-closed', () => {

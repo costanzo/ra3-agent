@@ -1,4 +1,5 @@
 import type { components } from './generated/openapi';
+import type { AgentMode, AgentStatus } from './agent-api';
 
 export type Status = components['schemas']['Status'];
 export type Snapshot = components['schemas']['Snapshot'];
@@ -9,7 +10,7 @@ export type SoundFailure = components['schemas']['SoundFailure']['reason'] | 're
 export type ProductionOrder = components['schemas']['ProductionOrder'];
 export type ProductionReason = components['schemas']['ProductionFailure']['reason'] | 'request_failed';
 export type UnitOrder = components['schemas']['UnitOrder'];
-export type UnitOrderReason = components['schemas']['UnitOrderFailure']['reason'] | 'request_failed';
+export type UnitOrderReason = components['schemas']['UnitOrderFailure']['reason'] | 'input_busy' | 'request_failed';
 export type OrderResult<Reason extends string> =
   | { ok: true; receipt: components['schemas']['OrderReceipt'] }
   | { ok: false; reason: Reason | 'request_failed' };
@@ -44,6 +45,9 @@ export interface DesktopApi {
   orderProduction(order: ProductionOrder): Promise<ProductionResult>;
   orderUnit(order: UnitOrder): Promise<UnitOrderResult>;
   orderNativeUnit(order: NativeUnitRequest): Promise<NativeUnitResult>;
+  getAgentStatus(): Promise<AgentStatus>;
+  onAgentStatusChanged(callback: (status: AgentStatus) => void): () => void;
+  setAgentMode(mode: AgentMode, matchId: string | null): Promise<AgentStatus>;
 }
 
 export const feedChannels = {

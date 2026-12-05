@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ProductionPanel } from '@/components/production-panel';
 import { UnitControlPanel } from '@/components/unit-control-panel';
 import { BackgroundSound } from '@/components/background-sound';
+import { AgentControls } from '@/components/agent-controls';
 
 const phases: Record<Status['gamePhase'], string> = {
   waiting_for_game: '等待游戏',
@@ -97,6 +98,7 @@ function MatchOverview() {
             </span>
           )}
         </div>
+        <AgentControls />
         <PlayerOverview key={status?.matchId ?? 'no-match'} status={status} snapshot={snapshot} waiting={waitingMessage(feed)} />
       </main>
     </>

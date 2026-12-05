@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { feedChannels, type DesktopApi, type Feed } from './feed';
+import { agentChannels, type AgentStatus } from './agent-api';
 
 const api: DesktopApi = {
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
@@ -7,6 +8,13 @@ const api: DesktopApi = {
   orderProduction: (order) => ipcRenderer.invoke(feedChannels.production, order),
   orderUnit: (order) => ipcRenderer.invoke(feedChannels.unitOrder, order),
   orderNativeUnit: (order) => ipcRenderer.invoke(feedChannels.nativeOrder, order),
+  getAgentStatus: () => ipcRenderer.invoke(agentChannels.get),
+  setAgentMode: (mode, matchId) => ipcRenderer.invoke(agentChannels.mode, mode, matchId),
+  onAgentStatusChanged(callback) {
+    const receive = (_event: Electron.IpcRendererEvent, status: AgentStatus) => callback(status);
+    ipcRenderer.on(agentChannels.changed, receive);
+    return () => ipcRenderer.removeListener(agentChannels.changed, receive);
+  },
   onFeedChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, feed: Feed) => callback(feed);
     ipcRenderer.on(feedChannels.changed, receive);
