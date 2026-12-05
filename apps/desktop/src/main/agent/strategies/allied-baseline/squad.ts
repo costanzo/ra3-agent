@@ -1,18 +1,10 @@
 import type { CombatEvaluator } from './combat-evaluator';
-import type { Position, Soldier, WorldView } from './world';
-import type { SquadIntent } from './commands';
-import { stepTowards } from './movement';
+import type { Soldier, SquadDecision, SquadIntent, SquadMember, WorldView } from '../../core/contracts';
+import { stepTowards } from '../../core/movement';
 
 const SLOT_OFFSETS = [0, 100, -100];
 const RECRUIT_RADIUS = 450;
 const RETREAT_HOLD_MS = 4000;
-
-export interface SquadMember {
-  id: string;
-  home: Position;
-  rally: Position;
-  missing?: true;
-}
 
 export function selectSquad(world: WorldView, manual?: ReadonlySet<string>): SquadMember[] {
   const available = [...world.soldiers.values()].filter(unit => !manual?.has(unit.id));
@@ -26,7 +18,7 @@ export function selectSquad(world: WorldView, manual?: ReadonlySet<string>): Squ
 }
 
 export function updateSquad(
-  world: WorldView, members: SquadMember[], manual: ReadonlySet<string>, reinforce: boolean,
+  world: WorldView, members: readonly SquadMember[], manual: ReadonlySet<string>, reinforce: boolean,
 ): SquadMember[] {
   const { infantryRoster } = world;
   const assigned = new Set(members.map(member => member.id));
@@ -49,7 +41,7 @@ export function updateSquad(
 export function decideSquad(
   world: WorldView, members: readonly SquadMember[], retreatUntil: number, blocked: ReadonlySet<string>,
   evaluate: CombatEvaluator,
-) {
+): SquadDecision {
   const present = members.flatMap(member => {
     const unit = world.soldiers.get(member.id);
     return unit ? [{ member, unit }] : [];

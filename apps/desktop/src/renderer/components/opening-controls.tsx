@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { OpeningStatus } from '../../agent-api';
-import { openingSteps, parseOpeningPlan, type OpeningPlan } from '../../opening-plan';
+import { parseOpeningPlan, type OpeningPlan } from '../../opening-plan';
 
 const axes = ['x', 'y', 'z'] as const;
 const coordinate = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0, useGrouping: false });
@@ -22,7 +22,7 @@ const descriptions: Record<OpeningStatus['state'], string> = {
 };
 
 function report(status: OpeningStatus): string {
-  const name = openingSteps.find(step => step.kind === status.kind)?.name;
+  const name = status.steps.find(step => step.kind === status.kind)?.name;
   const command = status.command;
   if (name && (command?.state === 'sending' || command?.state === 'submitted')) {
     return `${name} · ${command.action === 'place' ? '等待落地确认' : '等待建造队列确认'}`;
@@ -46,13 +46,13 @@ export function OpeningControls({ status, disabled, onPlan }: {
     event.preventDefault();
     if (!yard || disabled || !status.canConfigure) return;
     const fields = new FormData(event.currentTarget);
-    const locations = Object.fromEntries(openingSteps.map(({ kind }) => [
+    const locations = Object.fromEntries(status.steps.map(({ kind }) => [
       kind, Object.fromEntries(axes.map(axis => {
         const value = fields.get(`${kind}-${axis}`);
         return [axis, typeof value === 'string' && value.trim() ? Number(value) : NaN];
       })),
     ]));
-    const plan = parseOpeningPlan({ yardId: yard.id, locations });
+    const plan = parseOpeningPlan({ yardId: yard.id, locations }, status.steps);
     setInvalid(!plan);
     if (plan) onPlan(plan);
   }
@@ -92,7 +92,7 @@ export function OpeningControls({ status, disabled, onPlan }: {
                 <div className="agent-opening-coordinates">
                   <span aria-hidden="true" />
                   {axes.map(axis => <span className="agent-opening-axis" aria-hidden="true" key={axis}>{axis.toUpperCase()}</span>)}
-                  {openingSteps.map(({ kind, name }) => (
+                  {status.steps.map(({ kind, name }) => (
                     <div className="agent-opening-row" key={kind}>
                       <span>{name}</span>
                       {axes.map(axis => (

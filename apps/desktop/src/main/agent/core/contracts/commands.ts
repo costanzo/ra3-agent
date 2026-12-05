@@ -1,0 +1,44 @@
+import type { ConstructionKind, WorldPoint } from './construction';
+import type { Direction, InfantryKind } from './world';
+
+type MoveAction = { type: 'move'; direction: Direction };
+export type Action = MoveAction | { type: 'hold_ground' };
+
+export interface SquadIntent {
+  matchId: string;
+  sequence: number;
+  unitId: string;
+  action: Action;
+  reason: 'rally' | 'holding' | 'retreat';
+}
+
+export interface TrainIntent {
+  matchId: string;
+  sequence: number;
+  buildingId: string;
+  action: { type: 'train'; kind: InfantryKind };
+}
+
+export interface ConstructionIntent {
+  matchId: string;
+  sequence: number;
+  buildingId: string;
+  action: { type: 'build'; kind: ConstructionKind } | { type: 'place'; kind: ConstructionKind; position: WorldPoint };
+}
+
+export interface ScoutIntent {
+  matchId: string;
+  sequence: number;
+  unitId: string;
+  action: MoveAction;
+  reason: 'scout_patrol' | 'scout_return';
+}
+
+export type Intent = SquadIntent | TrainIntent | ConstructionIntent | ScoutIntent;
+
+export type Submission =
+  | { kind: 'submitted'; sequence?: number }
+  | { kind: 'busy' | 'rejected' | 'unavailable' | 'unknown' };
+
+export type CommandFailure = 'rejected' | 'unavailable' | 'unknown';
+export type SubmitIntent = (intent: Intent) => Promise<Submission> | undefined;

@@ -1,4 +1,4 @@
-import type { OpeningKind, WorldPoint } from '../../opening-plan';
+import type { ConstructionKind, WorldPoint } from './construction';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Position = Readonly<{ x: number; y: number }>;
@@ -46,14 +46,14 @@ export interface ProductionView {
 export interface ConstructionYard {
   readonly id: string;
   readonly position: WorldPoint;
-  readonly costs: ReadonlyMap<OpeningKind, number>;
-  readonly queue: readonly { readonly kind: OpeningKind | null; readonly ready: boolean }[];
+  readonly costs: ReadonlyMap<ConstructionKind, number>;
+  readonly queue: readonly { readonly kind: ConstructionKind | null; readonly ready: boolean }[];
 }
 
 export interface ConstructionView {
   readonly complete: boolean;
   readonly yards: ReadonlyMap<string, ConstructionYard>;
-  readonly owned: readonly { readonly kind: OpeningKind; readonly position: WorldPoint }[];
+  readonly owned: readonly { readonly kind: ConstructionKind; readonly position: WorldPoint }[];
 }
 
 export type Frame =

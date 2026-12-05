@@ -4,9 +4,9 @@ import { agentChannels } from '../agent-api';
 import { parseOpeningPlan } from '../opening-plan';
 import { feedChannels, type Feed, type NativeAbilityTarget, type NativeUnitFailure, type NativeUnitRequest, type NativeUnitResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
 import { BridgeClient } from './bridge-client';
-import { readFrame, sendIntent } from './agent/bridge-adapter';
-import { CommandGate } from './agent/commands';
-import { AgentRuntime } from './agent/runtime';
+import { readFrame, sendIntent } from './agent/adapters/bridge-adapter';
+import { CommandGate } from './agent/core/command-executor';
+import { createAgent } from './agent';
 
 const iconPath = join(__dirname, '../icon.png');
 
@@ -17,7 +17,7 @@ const client: BridgeClient = new BridgeClient((feed) => {
   agent.receive(readFrame(feed, Date.now(), nativeAvailable));
   if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
 });
-const agent = new AgentRuntime(
+const agent = createAgent(
   intent => commands.agent(() => sendIntent(client, intent, Date.now(), nativeAvailable)),
   status => {
     if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
@@ -133,9 +133,9 @@ void app.whenReady().then(() => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || (matchId !== null && typeof matchId !== 'string')) return agent.status;
     if (value === null) return agent.setOpening(null, matchId);
-    const plan = parseOpeningPlan(value);
-    if (!plan) return agent.status;
     agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    const plan = parseOpeningPlan(value, agent.status.opening.steps);
+    if (!plan) return agent.status;
     return agent.setOpening(plan, matchId);
   });
   ipcMain.handle(feedChannels.sound, (event, settings?: SoundSettings): Promise<SoundFailure | null> | SoundFailure => {

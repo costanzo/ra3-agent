@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Feed, ProductionOrder, Snapshot } from '../../feed';
-import { openingSteps, parseOpeningPlan, type OpeningKind, type OpeningPlan, type WorldPoint } from '../../opening-plan';
-import { readFrame, sendIntent } from './bridge-adapter';
-import { assessCombat } from './combat-evaluator';
-import { CommandGate, type Intent, type Submission } from './commands';
-import { OpeningRun } from './opening';
-import { planReinforcements } from './production';
-import { AgentRuntime } from './runtime';
-import { ScoutPatrol } from './scout';
-import { decideSquad, selectSquad, updateSquad } from './squad';
-import type { Frame, InfantryKind, Soldier, WorldView } from './world';
+import { parseOpeningPlan } from '../../opening-plan';
+import { readFrame, sendIntent } from './adapters/bridge-adapter';
+import { CommandGate } from './core/command-executor';
+import type { ConstructionKind, Frame, InfantryKind, Intent, OpeningPlan, Soldier, StrategyProfile,
+  Submission, WorldPoint, WorldView } from './core/contracts';
+import { OpeningRun } from './core/managers/opening';
+import { ScoutPatrol } from './core/managers/scout';
+import { StrategyManager } from './core/managers/strategy-manager';
+import { AgentRuntime } from './core/runtime';
+import { createAgent } from './index';
+import { alliedBaseline, openingSteps } from './strategies/allied-baseline';
+import { assessCombat } from './strategies/allied-baseline/combat-evaluator';
+import { planReinforcements } from './strategies/allied-baseline/production';
+import { scoutPolicy } from './strategies/allied-baseline/scout';
+import { decideSquad, selectSquad, updateSquad } from './strategies/allied-baseline/squad';
 
 function world(sequence: number, secondX = 25, matchId = 'one'): WorldView {
   const units: Soldier[] = [
@@ -28,7 +33,7 @@ test('observation proposes a move, then active mode waits for its effect', async
   const sent: Intent[] = [];
   let resolve!: (result: Submission) => void;
   const result = new Promise<Submission>(reply => { resolve = reply; });
-  const runtime = new AgentRuntime(intent => { sent.push(intent); return result; }, () => {}, () => 0);
+  const runtime = createAgent(intent => { sent.push(intent); return result; }, () => {}, () => 0);
   runtime.receive(ready(world(1)));
   assert.equal(runtime.setMode('observe', 'one').nextAction, 'move');
   runtime.receive(ready(world(2)));
@@ -49,7 +54,7 @@ test('observation proposes a move, then active mode waits for its effect', async
 
 test('manual takeover persists even after all members have been released', () => {
   const sent: Intent[] = [];
-  const runtime = new AgentRuntime(intent => { sent.push(intent); return undefined; }, () => {});
+  const runtime = createAgent(intent => { sent.push(intent); return undefined; }, () => {});
   runtime.receive(ready(world(1)));
   assert.equal(runtime.setMode('observe', 'one').squadSize, 2);
   runtime.takeOver('one', 'second');
@@ -65,7 +70,7 @@ test('stale data stops dispatch and a new match discards late feedback', async (
   let resolve!: (result: Submission) => void;
   const result = new Promise<Submission>(reply => { resolve = reply; });
   const sent: Intent[] = [];
-  const runtime = new AgentRuntime(intent => { sent.push(intent); return result; }, () => {});
+  const runtime = createAgent(intent => { sent.push(intent); return result; }, () => {});
   runtime.receive(ready(world(1)));
   runtime.setMode('control', 'one');
   runtime.receive({ matchId: 'one', world: null, reason: 'stale' });
@@ -83,7 +88,7 @@ test('stale data stops dispatch and a new match discards late feedback', async (
 test('a command with unknown effect parks its unit until the squad restarts', async () => {
   let now = 0;
   const sent: Intent[] = [];
-  const runtime = new AgentRuntime(intent => {
+  const runtime = createAgent(intent => {
     sent.push(intent);
     return Promise.resolve({ kind: 'unknown' });
   }, () => {}, () => now);
@@ -197,7 +202,7 @@ test('reinforcement counts existing queues, preserves the cash reserve and requi
 
 test('production waits for the producer and receipt sequence without blocking squad decisions', async () => {
   const sent: Intent[] = [];
-  const runtime = new AgentRuntime(async intent => {
+  const runtime = createAgent(async intent => {
     sent.push(intent);
     return { kind: 'submitted', sequence: 'buildingId' in intent ? 4 : undefined };
   }, () => {}, () => 0);
@@ -225,7 +230,7 @@ test('production waits for the producer and receipt sequence without blocking sq
 test('manual producer control and an unknown training outcome suppress automatic retries', async () => {
   let now = 0;
   const builds: string[] = [];
-  const runtime = new AgentRuntime(async intent => {
+  const runtime = createAgent(async intent => {
     if ('buildingId' in intent) builds.push(intent.buildingId);
     return { kind: 'unknown' };
   }, () => {}, () => now);
@@ -302,7 +307,7 @@ test('reserves fill confirmed vacancies without replacing contained or manually 
 });
 
 test('a scout prefers the dog and completes one circuit back to its starting position', () => {
-  const patrol = new ScoutPatrol();
+  const patrol = new ScoutPatrol(scoutPolicy);
   const reserved = new Set(['lead', 'second']);
   patrol.start();
   assert.equal(patrol.step(world(1), reserved), undefined);
@@ -323,7 +328,7 @@ test('a scout prefers the dog and completes one circuit back to its starting pos
 });
 
 test('a scout returns immediately on verified contact and does not resume the outbound route', () => {
-  const patrol = new ScoutPatrol();
+  const patrol = new ScoutPatrol(scoutPolicy);
   patrol.start();
   const reserved = new Set(['lead']);
   const initial = world(1, 0);
@@ -339,7 +344,7 @@ test('a scout returns immediately on verified contact and does not resume the ou
 });
 
 test('scouting recovers from a transient missing unit and expires a lost assignment', () => {
-  const patrol = new ScoutPatrol();
+  const patrol = new ScoutPatrol(scoutPolicy);
   patrol.start();
   const reserved = new Set(['lead']);
   const missing = (seq: number) => ({ ...world(seq), soldiers: new Map() });
@@ -355,7 +360,7 @@ test('scouting recovers from a transient missing unit and expires a lost assignm
 
 test('a scout is unavailable to fill a squad vacancy and a manual order releases only the scout', async () => {
   const sent: Intent[] = [];
-  const runtime = new AgentRuntime(async intent => {
+  const runtime = createAgent(async intent => {
     sent.push(intent);
     return { kind: 'submitted' };
   }, () => {}, () => 0);
@@ -392,7 +397,7 @@ test('a scout is unavailable to fill a squad vacancy and a manual order releases
 test('scouting stops on an unconfirmed step and resets on the next match', async () => {
   let now = 0;
   const sent: Intent[] = [];
-  const runtime = new AgentRuntime(async intent => {
+  const runtime = createAgent(async intent => {
     sent.push(intent);
     return { kind: 'unknown' };
   }, () => {}, () => now);
@@ -415,19 +420,19 @@ test('scouting stops on an unconfirmed step and resets on the next match', async
   assert.equal(runtime.status.mode, 'paused');
 });
 
-const opening: OpeningPlan = {
+const opening = {
   yardId: '42',
   locations: {
     power_plant: { x: 200, y: 100, z: 10 },
     barracks: { x: 350, y: 100, z: 10 },
     refinery: { x: 500, y: 100, z: 10 },
   },
-};
+} as const satisfies OpeningPlan;
 
 function constructionWorld(
   sequence: number,
-  queue: readonly { kind: OpeningKind | null; ready: boolean }[] = [],
-  owned: readonly { kind: OpeningKind; position: WorldPoint }[] = [],
+  queue: readonly { kind: ConstructionKind | null; ready: boolean }[] = [],
+  owned: readonly { kind: ConstructionKind; position: WorldPoint }[] = [],
 ): WorldView {
   const sample = productionWorld(sequence);
   return {
@@ -444,17 +449,17 @@ function constructionWorld(
 }
 
 test('opening configuration requires finite coordinates and distinct ground positions', () => {
-  assert.deepEqual(parseOpeningPlan(opening), opening);
-  assert.equal(parseOpeningPlan({ ...opening, locations: { ...opening.locations, refinery: { x: Infinity, y: 1, z: 2 } } }), undefined);
+  assert.deepEqual(parseOpeningPlan(opening, openingSteps), opening);
+  assert.equal(parseOpeningPlan({ ...opening, locations: { ...opening.locations, refinery: { x: Infinity, y: 1, z: 2 } } }, openingSteps), undefined);
   assert.equal(parseOpeningPlan({
     ...opening, locations: { ...opening.locations, refinery: { ...opening.locations.barracks, z: 5 } },
-  }), undefined);
-  assert.equal(parseOpeningPlan({ ...opening, locations: {} }), undefined);
+  }, openingSteps), undefined);
+  assert.equal(parseOpeningPlan({ ...opening, locations: {} }, openingSteps), undefined);
 });
 
 test('saving for an opening refinery delays discretionary training', () => {
   const sent: Intent[] = [];
-  const runtime = new AgentRuntime(intent => { sent.push(intent); return undefined; }, () => {});
+  const runtime = createAgent(intent => { sent.push(intent); return undefined; }, () => {});
   const owned = openingSteps.slice(0, 2).map(({ kind }) => ({ kind, position: opening.locations[kind] }));
   runtime.receive(ready(constructionWorld(1, [], owned)));
   runtime.setReinforcements(true, 'one');
@@ -466,7 +471,7 @@ test('saving for an opening refinery delays discretionary training', () => {
 });
 
 test('opening waits for funds, skips existing milestones and holds while another item occupies the yard', () => {
-  const planner = new OpeningRun(opening);
+  const planner = new OpeningRun(opening, openingSteps);
   const sample = constructionWorld(1);
   assert.equal(planner.step({ ...sample, production: { ...sample.production!, credits: 999 } }).state, 'waiting_for_funds');
   const ownPower = [{ kind: 'power_plant', position: opening.locations.power_plant }] as const;
@@ -477,7 +482,7 @@ test('opening waits for funds, skips existing milestones and holds while another
 
 test('opening waits for its queue receipt, ready-to-place and observed placement before advancing', async () => {
   const sent: Intent[] = [];
-  const runtime = new AgentRuntime(async intent => {
+  const runtime = createAgent(async intent => {
     sent.push(intent);
     return { kind: 'submitted', sequence: intent.sequence + 2 };
   }, () => {}, () => 0);
@@ -510,7 +515,7 @@ test('opening waits for its queue receipt, ready-to-place and observed placement
 test('manual yard control and uncertain opening orders prevent repeated placement', async () => {
   let now = 0;
   const sent: Intent[] = [];
-  const runtime = new AgentRuntime(async intent => { sent.push(intent); return { kind: 'unknown' }; }, () => {}, () => now);
+  const runtime = createAgent(async intent => { sent.push(intent); return { kind: 'unknown' }; }, () => {}, () => now);
   const emit = (sequence: number) => runtime.receive(ready(constructionWorld(sequence, [{ kind: 'power_plant', ready: true }])));
   emit(1);
   runtime.setOpening(opening, 'one');
@@ -569,4 +574,101 @@ test('adapter translates native structure commands and submits placement only fr
     { type: 'build', typeId: types[0] },
     { type: 'place', typeId: types[0], position: opening.locations.power_plant },
   ]);
+});
+
+test('an alternate strategy reorders the opening and chooses squad work before the shared production lane', async () => {
+  const created: string[] = [];
+  const sent: Intent[] = [];
+  const alternate: StrategyProfile = {
+    id: 'barracks-first',
+    version: 2,
+    create(matchId) {
+      created.push(matchId);
+      const baseline = alliedBaseline.create(matchId);
+      return {
+        ...baseline,
+        opening: [openingSteps[1], openingSteps[0]],
+        squad: {
+          ...baseline.squad,
+          decide(world, members, retreatUntil, blocked) {
+            const decision = baseline.squad.decide(world, members, retreatUntil, blocked);
+            return {
+              ...decision,
+              next: {
+                matchId: world.matchId, sequence: world.sequence, unitId: 'second',
+                action: { type: 'move', direction: 'right' }, reason: 'rally',
+              },
+            };
+          },
+        },
+        chooseAction(candidates) {
+          if (candidates.squad) return 'squad';
+          if (candidates.construction) return 'construction';
+          if (candidates.reinforcement) return 'reinforcement';
+        },
+      };
+    },
+  };
+  const runtime = new AgentRuntime(new StrategyManager([alliedBaseline, alternate], alternate.id), async intent => {
+    sent.push(intent);
+    return { kind: 'submitted' };
+  }, () => {});
+  const emit = (sequence: number, queue?: Parameters<typeof constructionWorld>[1],
+    owned?: Parameters<typeof constructionWorld>[2], matchId = 'one', training?: readonly InfantryKind[]) => {
+    const base = constructionWorld(sequence, queue, owned);
+    const yard = base.construction!.yards.get(opening.yardId)!;
+    const costs = new Map(yard.costs);
+    costs.delete('refinery');
+    runtime.receive(ready({
+      ...base,
+      matchId,
+      soldiers: world(sequence).soldiers,
+      production: productionWorld(sequence, training).production,
+      construction: { ...base.construction!, yards: new Map([[yard.id, { ...yard, costs }]]) },
+    }));
+  };
+
+  emit(1);
+  assert.deepEqual(runtime.status.strategy, { id: 'barracks-first', version: 2 });
+  assert.deepEqual(runtime.status.opening.steps.map(step => step.kind), ['barracks', 'power_plant']);
+  assert.equal(runtime.status.opening.canConfigure, true);
+  const plan = parseOpeningPlan(opening, runtime.status.opening.steps);
+  assert.ok(plan);
+  assert.equal(plan.locations.refinery, undefined);
+  runtime.setOpening(plan, 'one');
+  runtime.setReinforcements(true, 'one');
+  runtime.setMode('control', 'one');
+  assert.ok('unitId' in sent[0] && sent[0].unitId === 'second');
+
+  runtime.takeOver('one', 'second');
+  runtime.receive({ matchId: 'one', world: null, reason: 'stale' });
+  emit(0);
+  runtime.receive({ ...ready(world(2)), matchId: 'two' });
+  assert.equal(runtime.status.opening.state, 'paused');
+  assert.equal(sent.length, 1);
+  emit(2);
+  assert.deepEqual(sent[1].action, { type: 'build', kind: 'barracks' });
+  await Promise.resolve();
+  emit(3, [{ kind: 'barracks', ready: false }]);
+  assert.equal(runtime.status.opening.command?.state, 'observed');
+  assert.equal(sent[2].action.type, 'train');
+  emit(4, [{ kind: 'barracks', ready: true }]);
+  assert.equal(sent.length, 3);
+  await Promise.resolve();
+  emit(5, [{ kind: 'barracks', ready: true }], [], 'one', ['javelin']);
+  assert.equal(runtime.status.reinforcement.command?.state, 'observed');
+  assert.deepEqual(sent[3].action, { type: 'place', kind: 'barracks', position: opening.locations.barracks });
+  assert.equal(sent.filter(intent => 'unitId' in intent).length, 1);
+  await Promise.resolve();
+  emit(6, [], [{ kind: 'barracks', position: opening.locations.barracks }], 'one', ['javelin']);
+  assert.deepEqual(sent[4].action, { type: 'build', kind: 'power_plant' });
+
+  runtime.setMode('paused', null);
+  runtime.setMode('observe', 'one');
+  assert.deepEqual(created, ['one']);
+  emit(1, [], [], 'two');
+  assert.deepEqual(created, ['one', 'two']);
+  assert.equal(runtime.status.mode, 'paused');
+  assert.equal(runtime.status.opening.configured, false);
+  assert.equal(runtime.status.reinforcement.enabled, false);
 });

@@ -1,15 +1,14 @@
-import type { Snapshot } from '../../feed';
-import { openingSteps, type OpeningKind } from '../../opening-plan';
-import type { ConstructionView, ConstructionYard } from './world';
+import type { Snapshot } from '../../../feed';
+import type { ConstructionKind, ConstructionView, ConstructionYard } from '../core/contracts';
 
 const ALLIED_YARDS = new Set(['0x61A093F6', '0x3C2F364B', '0xECFE8555']);
-const STRUCTURES = new Map<string, OpeningKind>([
+const STRUCTURES = new Map<string, ConstructionKind>([
   ['0x89B86E3D', 'power_plant'], ['0x15FB0A56', 'power_plant'], ['0x261BE7D9', 'power_plant'],
   ['0x509BD329', 'barracks'], ['0x9841C73C', 'barracks'], ['0xD2F9ED39', 'barracks'],
   ['0x8ECE261C', 'refinery'], ['0xB8C56CA3', 'refinery'], ['0xD28A8AB1', 'refinery'], ['0x301A7EAE', 'refinery'],
 ]);
 
-export function openingKind(typeId: string): OpeningKind | undefined {
+export function openingKind(typeId: string): ConstructionKind | undefined {
   return STRUCTURES.get(typeId);
 }
 
@@ -21,12 +20,12 @@ export function readConstruction(snapshot: Snapshot): ConstructionView {
     const kind = openingKind(building.typeId);
     if (kind) owned.push({ kind, position: building.position });
     if (!building.instanceId || !ALLIED_YARDS.has(building.typeId) || !building.production) continue;
-    const costs = new Map<OpeningKind, number>();
+    const costs = new Map<ConstructionKind, number>();
     for (const option of building.trainable ?? []) {
       const kind = openingKind(option.typeId);
       if (kind && option.structure) costs.set(kind, option.cost);
     }
-    if (costs.size !== openingSteps.length) continue;
+    if (!costs.size) continue;
     const queue = building.production.map(item => ({
       kind: openingKind(item.typeId) ?? null,
       ready: item.state === 'ready_to_place',

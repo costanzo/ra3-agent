@@ -1,4 +1,4 @@
-import type { Health, Soldier, WorldView } from './world';
+import type { Health, Soldier, WorldView } from '../../core/contracts';
 
 const THREAT_RADIUS = 350;
 const LOW_HEALTH = 0.30;

@@ -55,7 +55,7 @@ const scoutingStates: Record<ScoutingStatus['state'], string> = {
 
 function scoutingReport(scout: ScoutingStatus, observing: boolean): string {
   if (scout.state === 'patrolling') {
-    return `${scout.unitName ?? '侦察单位'} · ${observing ? '计划巡逻' : '正在巡逻'} · ${scout.visited}/3 个路点`;
+    return `${scout.unitName ?? '侦察单位'} · ${observing ? '计划巡逻' : '正在巡逻'} · ${scout.visited}/${scout.waypointCount} 个路点`;
   }
   if (scout.state === 'returning' || scout.state === 'completed') {
     const result = scoutingStates[scout.state];

@@ -1,8 +1,7 @@
-import type { Feed, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../../feed';
-import type { BridgeClient } from '../bridge-client';
-import type { Intent, Submission } from './commands';
+import type { Feed, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../../../feed';
+import type { BridgeClient } from '../../bridge-client';
 import { openingKind, readConstruction } from './construction-adapter';
-import { controllableUnit, type Frame, type InfantryKind, type Producer, type ProductionView, type Soldier } from './world';
+import { controllableUnit, type Frame, type InfantryKind, type Intent, type Producer, type ProductionView, type Soldier, type Submission } from '../core/contracts';
 
 const MAX_SAMPLE_AGE_MS = 2500;
 const INFANTRY = new Map<string, InfantryKind>([

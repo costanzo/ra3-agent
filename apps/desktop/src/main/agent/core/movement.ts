@@ -1,4 +1,4 @@
-import type { Direction, Position } from './world';
+import type { Direction, Position } from './contracts';
 
 // The Bridge moves 100 units at a time. Accept positions within half a step plus a margin.
 const ARRIVAL_TOLERANCE = 60;

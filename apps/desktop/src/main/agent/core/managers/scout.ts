@@ -1,36 +1,22 @@
-import type { ScoutIntent } from './commands';
-import { stepTowards } from './movement';
-import { controllableUnit, type Position, type Soldier, type WorldView } from './world';
+import { controllableUnit, type Position, type ScoutIntent, type ScoutPolicy, type ScoutProgress,
+  type ScoutReturnReason, type ScoutState, type Soldier, type WorldView } from '../contracts';
+import { stepTowards } from '../movement';
 
-const STEP = 100;
-const CONTACT_RADIUS = 300;
-const MAX_DISTANCE_FROM_START = 300;
-const WITHDRAW_HEALTH_RATIO = 0.4;
 const UNIT_OBSERVATION_TIMEOUT_MS = 4000;
-
-type ScoutState = 'idle' | 'waiting_for_unit' | 'patrolling' | 'returning' | 'unit_unavailable'
-  | 'completed' | 'stopped' | 'manual' | 'blocked' | 'lost';
-type ReturnReason = 'route_complete' | 'enemy_contact' | 'low_health';
-
-export interface ScoutProgress {
-  active: boolean;
-  state: ScoutState;
-  unitName: string | null;
-  visited: number;
-  returnReason: ReturnReason | null;
-}
 
 interface Route {
   unit: Soldier;
   points: readonly Position[];
   visited: number;
-  returnReason: ReturnReason | null;
+  returnReason: ScoutReturnReason | null;
   unavailableSince?: number;
 }
 
 export class ScoutPatrol {
   private route?: Route;
   private state: ScoutState = 'idle';
+
+  constructor(private readonly policy: ScoutPolicy) {}
 
   get active(): boolean {
     return this.state === 'waiting_for_unit' || this.state === 'patrolling'
@@ -47,6 +33,7 @@ export class ScoutPatrol {
       state: this.state,
       unitName: this.route?.unit.name ?? null,
       visited: this.route?.visited ?? 0,
+      waypointCount: this.route?.points.length ?? 0,
       returnReason: this.route?.returnReason ?? null,
     };
   }
@@ -63,14 +50,12 @@ export class ScoutPatrol {
   step(world: WorldView, reserved: ReadonlySet<string>): ScoutIntent | undefined {
     if (!this.active) return;
     if (!this.route) {
-      const candidates = [...(world.dedicatedScouts?.values() ?? []), ...world.soldiers.values()];
-      const unit = candidates.find(candidate => !reserved.has(candidate.id)
-        && (!candidate.health || candidate.health.current > candidate.health.max * WITHDRAW_HEALTH_RATIO));
+      const id = this.policy.select(world, reserved);
+      const unit = id && !reserved.has(id) ? controllableUnit(world, id) : undefined;
       if (!unit) return;
-      const { x, y } = unit.position;
       this.route = {
         unit,
-        points: [{ x: x + STEP, y }, { x: x + STEP, y: y + STEP }, { x, y: y + STEP }],
+        points: this.policy.waypoints(unit.position),
         visited: 0,
         returnReason: null,
       };
@@ -83,20 +68,12 @@ export class ScoutPatrol {
       return;
     }
     route.unavailableSince = undefined;
-    if (Math.hypot(unit.position.x - route.unit.position.x, unit.position.y - route.unit.position.y) > MAX_DISTANCE_FROM_START) {
+    if (Math.hypot(unit.position.x - route.unit.position.x, unit.position.y - route.unit.position.y) > this.policy.maxDistanceFromStart) {
       this.stop('blocked');
       return;
     }
 
-    if (!route.returnReason) {
-      if (world.visibleEnemies.some(enemy => (
-        Math.hypot(enemy.position.x - unit.position.x, enemy.position.y - unit.position.y) <= CONTACT_RADIUS
-      ))) {
-        route.returnReason = 'enemy_contact';
-      } else if (unit.health && unit.health.current <= unit.health.max * WITHDRAW_HEALTH_RATIO) {
-        route.returnReason = 'low_health';
-      }
-    }
+    route.returnReason ??= this.policy.withdraw(unit, world);
 
     while (!route.returnReason && route.visited < route.points.length) {
       const direction = stepTowards(unit.position, route.points[route.visited]);

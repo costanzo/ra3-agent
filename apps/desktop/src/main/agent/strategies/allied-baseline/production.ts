@@ -1,15 +1,8 @@
-import type { TrainIntent } from './commands';
-import type { InfantryKind, WorldView } from './world';
+import type { InfantryKind, ProductionPlanner } from '../../core/contracts';
 
 const TARGET: Readonly<Record<InfantryKind, number>> = { peacekeeper: 3, javelin: 3 };
 const TRAINING_ORDER: readonly InfantryKind[] = ['peacekeeper', 'javelin'];
 const CASH_RESERVE = 500;
-
-export type ReinforcementPlan =
-  | { state: 'ready'; intent: TrainIntent }
-  | { state: 'target_met' | 'insufficient_funds' | 'waiting_for_queue' | 'no_producer' | 'data_unavailable' };
-
-export type ProductionPlanner = (world: WorldView, excluded: ReadonlySet<string>) => ReinforcementPlan;
 
 export const planReinforcements: ProductionPlanner = (world, excluded) => {
   const production = world.production;
