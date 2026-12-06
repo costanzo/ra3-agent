@@ -1,4 +1,4 @@
-use std::{io, sync::Arc};
+use std::{io, sync::Arc, time::Instant};
 
 use ra3_agent_game::{
     BuildSupport as GameBuildSupport, DetectedGame, GameInspection, LocalMatch, MatchUnits,
@@ -13,6 +13,7 @@ use tokio::{
 use super::{
     mapping::{building, player_telemetry, rgb_hex, unit_telemetry},
     sound::NativeSound,
+    visibility::EnemyVisibility,
 };
 use crate::{
     api::{
@@ -66,6 +67,7 @@ struct NativeRuntime {
     match_sequence: u64,
     reported_observation_error: bool,
     reported_unit_error: bool,
+    enemy_visibility: EnemyVisibility,
     sound: NativeSound,
 }
 
@@ -232,7 +234,7 @@ impl NativeRuntime {
     }
 
     fn publish_units(&mut self, state: &GameState, player: Player, result: io::Result<MatchUnits>) {
-        let sample = match result {
+        let mut sample = match result {
             Ok(sample) => sample,
             Err(error) => {
                 if !self.reported_unit_error {
@@ -243,6 +245,10 @@ impl NativeRuntime {
             }
         };
         self.reported_unit_error = false;
+        self.enemy_visibility.update(
+            sample.enemies.as_deref_mut().unwrap_or_default(),
+            Instant::now(),
+        );
         state.publish(
             self.match_sequence,
             Telemetry {
@@ -277,11 +283,16 @@ impl NativeRuntime {
                             color: rgb_hex(enemy.color),
                             faction: enemy.faction.map(Into::into),
                             unit_count: enemy.unit_count,
-                            // This build profile has no verified local-player visibility reader.
                             units: enemy
                                 .units
                                 .into_iter()
-                                .map(|unit| unit_telemetry(unit, false, Some(Visibility::Unknown)))
+                                .map(|unit| {
+                                    let visibility = unit
+                                        .local_visibility
+                                        .map(Visibility::from)
+                                        .unwrap_or(Visibility::Unknown);
+                                    unit_telemetry(unit, false, Some(visibility))
+                                })
                                 .collect(),
                             building_count: enemy.structures.count,
                             buildings: enemy
@@ -345,5 +356,6 @@ impl NativeRuntime {
     fn reset_match(&mut self) {
         self.current_match = None;
         self.reported_unit_error = false;
+        self.enemy_visibility = EnemyVisibility::default();
     }
 }

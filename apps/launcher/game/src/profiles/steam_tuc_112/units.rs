@@ -97,6 +97,9 @@ pub(super) fn read_snapshots(
                 if (enemy.is_some() || sample.units.len() < MAX_ROWS)
                     && let Some(object) = read_object(read, thing, template_hash, name)
                 {
+                    let local_visibility = enemy.and_then(|_| {
+                        object_details::read_local_visibility(read, address, thing, local_player_id)
+                    });
                     let weapon_mode =
                         unit_modes::read_mode(read, image_base, template_hash, address, thing);
                     let containment = containment(thing);
@@ -104,6 +107,7 @@ pub(super) fn read_snapshots(
                         object_id,
                         faction,
                         object,
+                        local_visibility,
                         weapon_mode,
                         containment,
                         container_id: {
@@ -155,7 +159,7 @@ pub(super) fn read_snapshots(
                         object_id: word(thing, OBJECT_ID),
                         object,
                         local_visibility: enemy.and_then(|_| {
-                            object_details::read_building_visibility(
+                            object_details::read_local_visibility(
                                 read,
                                 address,
                                 thing,
@@ -473,6 +477,37 @@ mod tests {
         let sample = match_objects(&memory, &[OTHER as usize]).unwrap();
         assert_eq!(sample.players[0].unit_count, 1);
         assert!(sample.enemies.is_none());
+    }
+
+    #[test]
+    fn samples_local_player_shroud_for_enemy_units() {
+        use crate::model::Visibility;
+
+        let mut memory = fixture(&[
+            (LOCAL, UNIT_TEMPLATE, 15.0),
+            (OTHER, UNIT_TEMPLATE, 25.0),
+            (OTHER, UNIT_TEMPLATE, 35.0),
+            (OTHER, UNIT_TEMPLATE, 45.0),
+        ]);
+        for (index, state) in [1u32, 2, 3, 0].into_iter().enumerate() {
+            let thing = address(index);
+            let record = 0x800000 + index as u32 * 0x100;
+            memory.get_mut(&thing).unwrap()[0x9c..0xa0].copy_from_slice(&record.to_le_bytes());
+            let mut states = [0; 0x24 / 4 + super::super::players::MAX_PLAYERS];
+            states[1] = thing as u32 + 0x64;
+            states[0x24 / 4 + 2] = state;
+            states[0x24 / 4 + 4] = 1;
+            memory.insert(record as usize, words(&states));
+        }
+
+        let sample = match_objects(&memory, &[OTHER as usize]).unwrap();
+        assert_eq!(sample.players[0].units[0].local_visibility, None);
+        let [visible, hidden, unknown] = &sample.enemies.unwrap()[0].units[..] else {
+            panic!("expected three enemy units");
+        };
+        assert_eq!(visible.local_visibility, Some(Visibility::Visible));
+        assert_eq!(hidden.local_visibility, Some(Visibility::Hidden));
+        assert_eq!(unknown.local_visibility, None);
     }
 
     #[test]

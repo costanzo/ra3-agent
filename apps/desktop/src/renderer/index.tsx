@@ -349,9 +349,11 @@ function EnemyOverview({ snapshot, enemy, unitNames }: {
   snapshot: Snapshot; enemy: EnemyData; unitNames?: readonly NamedUnit[];
 }) {
   const [view, setView] = useState<DetailTab>('units');
-  const [onlyVisible, setOnlyVisible] = useState(false);
-  const units = onlyVisible ? enemy.units.filter(unit => unit.localVisibility === 'visible') : enemy.units;
-  const hasUnknownVisibility = enemy.units.some(unit => !unit.localVisibility || unit.localVisibility === 'unknown');
+  const [showAllByView, setShowAllByView] = useState<Partial<Record<DetailTab, boolean>>>({});
+  const showAll = showAllByView[view] ?? false;
+  const units = showAll ? enemy.units : enemy.units.filter(unit => unit.localVisibility === 'visible');
+  const buildings = showAll ? enemy.buildings : enemy.buildings?.filter(building => building.localVisibility === 'visible');
+  const noVisibleRows = !showAll && (view === 'buildings' ? buildings?.length === 0 : units.length === 0);
 
   return (
     <section aria-label="敌方战况">
@@ -359,22 +361,24 @@ function EnemyOverview({ snapshot, enemy, unitNames }: {
         <CardHeader className="units-header">
           <DetailTabs views={enemyDetailViews} view={view} onChange={setView} />
           <div className="enemy-detail-actions">
-            {view === 'units' && (
-              <label className="visibility-filter">
-                <input type="checkbox" checked={onlyVisible} onChange={event => setOnlyVisible(event.target.checked)} />
-                仅显示可见
-              </label>
-            )}
+            <label className="visibility-filter">
+              <input type="checkbox" aria-controls="detail-panel" checked={showAll} onChange={event => {
+                const checked = event.currentTarget.checked;
+                setShowAllByView(current => ({ ...current, [view]: checked }));
+              }} />
+              显示全部
+            </label>
             <SnapshotTime snapshot={snapshot} />
           </div>
         </CardHeader>
         <div id="detail-panel" role="tabpanel" aria-labelledby={`detail-tab-${view}`} tabIndex={0}>
-          {view === 'buildings' ? (
-            <BuildingTable buildings={enemy.buildings} count={enemy.buildingCount} label="敌方建筑" showVisibility />
-          ) : onlyVisible && units.length === 0 ? (
-            <p className="notice">{hasUnknownVisibility ? '暂无已确认可见的单位。' : '当前没有可见的敌方单位。'}</p>
+          {noVisibleRows ? (
+            <p className="notice">当前没有可见的敌方{detailTabs[view]}。</p>
+          ) : view === 'buildings' ? (
+            <BuildingTable buildings={buildings} count={showAll ? enemy.buildingCount : buildings?.length}
+              label="敌方建筑" showVisibility />
           ) : (
-            <UnitGroups units={units} count={onlyVisible ? units.length : enemy.unitCount}
+            <UnitGroups units={units} count={showAll ? enemy.unitCount : units.length}
               label="敌方单位" unitNames={unitNames} showVisibility />
           )}
         </div>

@@ -17,7 +17,7 @@ const SHROUD_RECORD: usize = 0x9c;
 const SHROUD_OWNER_INTERFACE: u32 = 0x64;
 const SHROUD_STATES: usize = 0x24;
 
-pub(super) fn read_building_visibility(
+pub(super) fn read_local_visibility(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     address: u32,
     thing: &[u8],
@@ -37,7 +37,7 @@ pub(super) fn read_building_visibility(
         return None;
     }
     // The shroud update (RVA 0x721650) marks full or partial sight as 1/2.
-    // Fogged and unexplored footprints are 3/4. Zero is pending recomputation.
+    // Fogged and unexplored areas are 3/4. Zero is pending recomputation.
     match word(&bytes, SHROUD_STATES + player * 4) {
         1 | 2 => Some(Visibility::Visible),
         3 | 4 => Some(Visibility::Hidden),
@@ -299,19 +299,13 @@ mod tests {
                     .copy_from_slice(&state.to_le_bytes());
                 Ok(())
             };
-            assert_eq!(
-                read_building_visibility(&mut read, THING, &thing, 2),
-                expected
-            );
-            assert_eq!(
-                read_building_visibility(&mut read, THING + 4, &thing, 2),
-                None
-            );
+            assert_eq!(read_local_visibility(&mut read, THING, &thing, 2), expected);
+            assert_eq!(read_local_visibility(&mut read, THING + 4, &thing, 2), None);
         }
 
         let mut unreadable = |_, _: &mut [u8]| Err(io::ErrorKind::NotFound.into());
         assert_eq!(
-            read_building_visibility(&mut unreadable, THING, &thing, 2),
+            read_local_visibility(&mut unreadable, THING, &thing, 2),
             None
         );
     }

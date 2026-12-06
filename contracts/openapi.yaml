@@ -1017,7 +1017,7 @@ components:
         localVisibility:
           type: string
           enum: [visible, hidden, unknown]
-          description: Visibility to the local player. Currently unknown in native capture and simulated in demo. Omitted for friendly units.
+          description: Shroud visibility to the local player. Native capture can retain the last confirmed state for up to 400 ms while the current state is unavailable. Hidden includes fogged and unexplored areas. Unknown indicates no usable state. Omitted for friendly units.
     UnitIdentity:
       type: object
       additionalProperties: false

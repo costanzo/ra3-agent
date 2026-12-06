@@ -20,6 +20,15 @@ impl From<ra3_agent_game::Faction> for Faction {
     }
 }
 
+impl From<ra3_agent_game::Visibility> for Visibility {
+    fn from(visibility: ra3_agent_game::Visibility) -> Self {
+        match visibility {
+            ra3_agent_game::Visibility::Visible => Self::Visible,
+            ra3_agent_game::Visibility::Hidden => Self::Hidden,
+        }
+    }
+}
+
 impl From<ra3_agent_game::Protocol> for Protocol {
     fn from(protocol: ra3_agent_game::Protocol) -> Self {
         use ra3_agent_game::ProtocolState as GameState;
@@ -178,12 +187,7 @@ pub(super) fn building(building: ra3_agent_game::Building) -> Building {
     });
     Building {
         object: world_object(building.object),
-        local_visibility: building
-            .local_visibility
-            .map(|visibility| match visibility {
-                ra3_agent_game::Visibility::Visible => Visibility::Visible,
-                ra3_agent_game::Visibility::Hidden => Visibility::Hidden,
-            }),
+        local_visibility: building.local_visibility.map(Into::into),
         instance_id: (building.object_id != 0 && building.object_id != u32::MAX)
             .then(|| building.object_id.to_string()),
         trainable,

@@ -29,6 +29,7 @@ pub struct Unit {
     pub object_id: u32,
     pub faction: Faction,
     pub object: WorldObject,
+    pub local_visibility: Option<Visibility>,
     pub weapon_mode: Option<&'static str>,
     pub native_control: Option<NativeCapabilities>,
     pub target_kind: Option<TargetUnitKind>,
