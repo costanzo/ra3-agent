@@ -24,6 +24,7 @@ import { decideSquad, selectSquad, updateSquad } from './strategies/allied-basel
 import { CommandJournal, manualCommandResult } from '../command-journal';
 import { describeAgent, describeManual } from '../command-labels';
 import { MatchRoster } from '../match-roster';
+import { normalizeCallsign, spokenNumber, squadNames, unitNames } from '../roster-names';
 
 function world(sequence: number, secondX = 25, matchId = 'one'): WorldView {
   const units: Soldier[] = [
@@ -908,6 +909,44 @@ function rosterFeed(snapshot: Snapshot, source: 'demo' | 'native' = 'demo'): Fee
       snapshotState: snapshot.freshness, matchId: snapshot.matchId } };
 }
 
+test('each faction has 100 names with unique normalized names and aliases', () => {
+  const known = new Set<string>();
+  for (const [faction, entries] of Object.entries(unitNames)) {
+    assert.equal(entries.length, 100, faction);
+    for (const [name, alias] of entries) {
+      for (const value of [name, alias]) {
+        const normalized = normalizeCallsign(value);
+        assert.ok(normalized, `Empty name or alias in ${faction}`);
+        assert.ok(!known.has(normalized), `Duplicate callsign ${value} in ${faction}`);
+        known.add(normalized);
+      }
+    }
+  }
+});
+
+test('each faction uses 50 distinct squad callsigns before cycling through them with new sequence numbers', () => {
+  const known = new Set<string>();
+  for (const faction of ['allies', 'soviet', 'japan'] as const) {
+    const names = squadNames[faction];
+    assert.equal(names.length, 50, faction);
+    const roster = new MatchRoster(() => {});
+    roster.receive(rosterFeed(rosterSnapshot(1, [rosterUnit('member', { control: { instanceId: 'member', stance: 'guard' } })],
+      { player: { id: 1, credits: 3000, faction } })), true, false);
+    for (const [index, name] of names.entries()) {
+      const normalized = normalizeCallsign(name);
+      assert.ok(normalized && !known.has(normalized), `Invalid or duplicate squad callsign ${name}`);
+      known.add(normalized);
+      roster.syncSquad('one', `squad-${index + 1}`, ['member']);
+    }
+    assert.deepEqual(roster.view.squads.map(squad => squad.name), names.map((name, index) => `${name}${spokenNumber(index + 1)}队`));
+    roster.syncSquad('one', 'squad-51', ['member']);
+    const next = roster.resolve('one', `${names[0]}五十一队`, 1);
+    assert.ok(next.ok && next.kind === 'squad');
+    assert.equal(next.squad.id, 'squad-51');
+    assert.equal(roster.view.squads[0].name, `${names[0]}一队`);
+  }
+});
+
 test('roster uses faction names for visible units of each player and resolves only eligible local actors', () => {
   const jack = rosterUnit('jack-unit', { control: { instanceId: 'jack-unit', stance: 'guard' } });
   const miller = rosterUnit('miller-unit', { containment: 'garrisoned', control: { instanceId: 'miller-unit', stance: 'guard' } });
@@ -944,9 +983,9 @@ test('roster uses faction names for visible units of each player and resolves on
   assert.equal(roster.view.squads[0]?.membershipVersion, 2);
   assert.deepEqual(roster.resolve('one', '鹰眼一队', 1), { ok: false, reason: 'no_available_members' });
   roster.syncSquad('one', 'second', ['jack-unit']);
-  const second = roster.resolve('one', '鹰眼两队', 1);
+  const second = roster.resolve('one', '游隼两队', 1);
   assert.ok(second.ok && second.kind === 'squad');
-  assert.equal(second.squad.name, '鹰眼二队');
+  assert.equal(second.squad.name, '游隼二队');
 });
 
 test('native roster names units outside the detail limit without granting controls and keeps identity through ownership changes', () => {
@@ -977,19 +1016,20 @@ test('roster keeps departed names reserved until match end and blocks commands a
   const roster = new MatchRoster(() => {});
   const unit = (i: number) => rosterUnit(`unit-${i}`, { control: { instanceId: `unit-${i}`, stance: 'guard' } });
   roster.receive(rosterFeed(rosterSnapshot(1, [unit(1)])), true, false);
-  roster.receive(rosterFeed(rosterSnapshot(2, Array.from({ length: 16 }, (_, i) => unit(i + 2)))), true, false);
+  roster.receive(rosterFeed(rosterSnapshot(2, Array.from({ length: 100 }, (_, i) => unit(i + 2)))), true, false);
   assert.deepEqual(roster.resolve('one', '杰克', 2), { ok: false, reason: 'unit_unavailable' });
-  assert.equal(roster.labelForUnit('one', 'unit-17'), '杰克二号 · 维和步兵');
+  assert.deepEqual(roster.view.units.slice(0, 100).map(entry => entry.name), unitNames.allies.map(([name]) => name));
+  assert.equal(roster.labelForUnit('one', 'unit-101'), '杰克二号 · 维和步兵');
   const resolved = roster.resolve('one', '杰克 2 号', 2);
   assert.ok(resolved.ok && resolved.kind === 'unit');
-  assert.equal(resolved.unit.id, 'unit-17');
+  assert.equal(resolved.unit.id, 'unit-101');
 
-  roster.receive(rosterFeed(rosterSnapshot(2, [unit(17)], { freshness: 'stale' })), false, false);
+  roster.receive(rosterFeed(rosterSnapshot(2, [unit(101)], { freshness: 'stale' })), false, false);
   assert.deepEqual(roster.resolve('one', '杰克二号', 2), { ok: false, reason: 'snapshot_unavailable' });
   assert.equal(roster.labelForUnit('one', 'unit-1'), '杰克 · 维和步兵');
-  const next = rosterSnapshot(1, [unit(17)], { matchId: 'two' });
+  const next = rosterSnapshot(1, [unit(101)], { matchId: 'two' });
   roster.receive(rosterFeed(next), true, false);
-  assert.equal(roster.labelForUnit('two', 'unit-17'), '杰克 · 维和步兵');
+  assert.equal(roster.labelForUnit('two', 'unit-101'), '杰克 · 维和步兵');
   assert.deepEqual(roster.resolve('one', '杰克二号', 2), { ok: false, reason: 'match_changed' });
   const feed = rosterFeed(next);
   assert.ok(feed.connection === 'connected');

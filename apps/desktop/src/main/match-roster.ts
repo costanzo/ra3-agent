@@ -118,9 +118,13 @@ export class MatchRoster {
     } else {
       const faction = this.playerFaction;
       if (!faction || !memberIds.length) return;
+      const pool = squadNames[faction];
       let number = this.squadCounters.get(faction) ?? 0;
       let name: string;
-      do { name = `${squadNames[faction]}${spokenNumber(++number)}队`; } while (!this.reserve([name], { kind: 'squad', id }));
+      do {
+        const prefix = pool[number % pool.length];
+        name = `${prefix}${spokenNumber(++number)}队`;
+      } while (!this.reserve([name], { kind: 'squad', id }));
       this.squadCounters.set(faction, number);
       this.squads.set(id, { id, name, faction, memberIds: [...memberIds], membershipVersion: 1 });
     }

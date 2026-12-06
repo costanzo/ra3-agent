@@ -1,27 +1,14 @@
 import type { Faction } from '../feed';
+import squadNamePools from './squad-name-pools.json';
+import unitNamePools from './unit-name-pools.json';
 
-export const unitNames = {
-  allies: [
-    ['杰克', 'Jack'], ['米勒', 'Miller'], ['丹尼尔', 'Daniel'], ['奥利弗', 'Oliver'],
-    ['泰勒', 'Taylor'], ['凯文', 'Kevin'], ['诺亚', 'Noah'], ['格蕾丝', 'Grace'],
-    ['奥斯卡', 'Oscar'], ['哈珀', 'Harper'], ['罗根', 'Logan'], ['塞琳娜', 'Selena'],
-    ['威廉', 'William'], ['汉娜', 'Hannah'], ['伊森', 'Ethan'], ['迪伦', 'Dylan'],
-  ],
-  soviet: [
-    ['伊万', 'Ivan'], ['鲍里斯', 'Boris'], ['德米特里', 'Dmitri'], ['谢尔盖', 'Sergei'],
-    ['阿列克谢', 'Alexei'], ['安娜', 'Anna'], ['瓦西里', 'Vasili'], ['叶莲娜', 'Elena'],
-    ['彼得', 'Pyotr'], ['格里戈里', 'Grigori'], ['索菲娅', 'Sofia'], ['玛丽娜', 'Marina'],
-    ['尼古拉', 'Nikolai'], ['奥列格', 'Oleg'], ['娜佳', 'Nadya'], ['塔季扬娜', 'Tatyana'],
-  ],
-  japan: [
-    ['健太', 'Kenta'], ['直树', 'Naoki'], ['拓海', 'Takumi'], ['春香', 'Haruka'],
-    ['悠斗', 'Yuto'], ['隆司', 'Takashi'], ['美咲', 'Misaki'], ['彩香', 'Ayaka'],
-    ['浩一', 'Koichi'], ['梨花', 'Rika'], ['智也', 'Tomoya'], ['沙织', 'Saori'],
-    ['慎吾', 'Shingo'], ['麻衣', 'Mai'], ['慧子', 'Keiko'], ['亮介', 'Ryosuke'],
-  ],
-} as const satisfies Record<Faction, readonly (readonly [string, string])[]>;
+export const unitNames: Record<Faction, readonly (readonly [string, string])[]> = {
+  allies: Object.entries(unitNamePools.allies),
+  soviet: Object.entries(unitNamePools.soviet),
+  japan: Object.entries(unitNamePools.japan),
+};
 
-export const squadNames: Record<Faction, string> = { allies: '鹰眼', soviet: '雪熊', japan: '白鹤' };
+export const squadNames: Record<Faction, readonly string[]> = squadNamePools;
 const chineseDigits = '零一二三四五六七八九';
 const variants: Record<string, string> = { 两: '二', 幺: '一', 〇: '零' };
 const units: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
