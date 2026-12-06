@@ -105,6 +105,28 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .agent-info h2 { font-size: 14px; }
 .agent-detail { color: var(--muted); font-size: 13px; }
 .agent-detail[data-error="true"] { color: var(--warn); }
+.agent-squad {
+  flex-basis: 100%;
+  padding: 7px 0 2px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.agent-squad > summary, .roster-extra > summary, .unit-identifier > summary { cursor: pointer; }
+.agent-squad > summary > span { margin-inline-start: 10px; color: var(--muted); }
+.agent-squad ul, .roster-extra ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-squad li > span { margin-inline-start: 6px; color: var(--muted); }
+.agent-squad p { margin: 7px 0 0; color: var(--muted); }
+.agent-squad summary:focus-visible, .roster-extra summary:focus-visible, .unit-identifier summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .agent-actions { flex-wrap: wrap; gap: 6px; }
 .agent-task-detail { flex-basis: 100%; }
 .agent-opening {
@@ -317,8 +339,19 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .queue-item .object-portrait { inline-size: 24px; }
 
 .units td.unit-action-cell { padding-block: 5px; }
+.units td.unit-name { font-weight: 600; }
+.roster-extra { padding: 12px 18px; border-top: 1px solid var(--line); font-size: 13px; }
 .units .unit-control-row > td { padding: 0; text-align: left; }
 .unit-control { padding: 12px 18px 15px; background: var(--panel); scroll-margin-block: 24px; }
+.unit-control-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 10px;
+}
+.unit-identifier { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .unit-control-groups { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 .unit-control fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .unit-control legend { margin: 0 0 7px; padding: 0; font-weight: 600; font-size: 13px; }

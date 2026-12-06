@@ -1,10 +1,19 @@
-use super::{Ability, Stance, TargetUnitKind};
+use super::{Ability, Faction, Stance, TargetUnitKind};
 
 #[derive(Debug, Default)]
 pub struct UnitSnapshot {
     pub unit_count: u32,
     pub units: Vec<Unit>,
+    pub unit_roster: Vec<UnitIdentity>,
     pub structures: StructuresSnapshot,
+}
+
+#[derive(Debug)]
+pub struct UnitIdentity {
+    pub object_id: u32,
+    pub template_hash: u32,
+    pub name: &'static str,
+    pub faction: Faction,
 }
 
 #[derive(Debug)]
@@ -18,6 +27,7 @@ pub struct WorldObject {
 #[derive(Debug)]
 pub struct Unit {
     pub object_id: u32,
+    pub faction: Faction,
     pub object: WorldObject,
     pub weapon_mode: Option<&'static str>,
     pub native_control: Option<NativeCapabilities>,

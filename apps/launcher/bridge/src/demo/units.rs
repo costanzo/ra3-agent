@@ -82,6 +82,7 @@ pub fn configure(unit: &mut Unit, id: String) {
     if let Some((default, _)) = modes {
         unit.weapon_mode.get_or_insert(default);
     }
+    unit.observation_id = Some(id.clone());
     unit.control = Some(Capabilities {
         instance_id: id,
         stance: Stance::Guard,

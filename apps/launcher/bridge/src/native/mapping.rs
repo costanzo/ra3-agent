@@ -2,7 +2,8 @@ use crate::api::{
     production::{QueueState, TrainingOption},
     telemetry::{
         Building, BuildingControl, Faction, Health, Player, PlayerTelemetry, Position, Power,
-        ProductionItem, Protocol, ProtocolState, TargetUnitKind, Unit, Visibility, WorldObject,
+        ProductionItem, Protocol, ProtocolState, TargetUnitKind, Unit, UnitIdentity, Visibility,
+        WorldObject,
     },
     unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities, NativeMode, Stance},
 };
@@ -88,6 +89,18 @@ pub(super) fn player_telemetry(
         player,
         unit_count: sample.unit_count,
         units,
+        unit_roster: Some(
+            sample
+                .unit_roster
+                .into_iter()
+                .map(|entry| UnitIdentity {
+                    observation_id: entry.object_id.to_string(),
+                    type_id: format!("0x{:08X}", entry.template_hash),
+                    name: entry.name,
+                    faction: entry.faction.into(),
+                })
+                .collect(),
+        ),
         building_count: sample.structures.count,
         buildings: sample
             .structures
@@ -121,6 +134,9 @@ pub(super) fn unit_telemetry(
         }),
         unload_container_id: None,
         local_visibility,
+        observation_id: (valid_id && matches!(local_visibility, None | Some(Visibility::Visible)))
+            .then(|| unit.object_id.to_string()),
+        faction: Some(unit.faction.into()),
         native_id: (local && valid_id).then_some(unit.object_id),
         target_id: target_kind.map(|_| unit.object_id),
         target_kind,

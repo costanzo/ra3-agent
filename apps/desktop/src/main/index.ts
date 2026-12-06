@@ -13,6 +13,8 @@ import { CommandJournal, manualCommandResult } from './command-journal';
 import { describeAgent, describeManual } from './command-labels';
 import { registerScriptHandlers } from './strategy-scripts/ipc';
 import { ScriptLibrary } from './strategy-scripts/library';
+import { MatchRoster } from './match-roster';
+import { unitRosterChannels } from '../unit-roster';
 
 const iconPath = join(__dirname, '../icon.png');
 
@@ -23,21 +25,29 @@ const commands = new CommandGate();
 const journal = new CommandJournal(change => {
   if (window && !window.isDestroyed()) window.webContents.send(commandHistoryChannels.changed, change);
 });
+const roster = new MatchRoster(view => {
+  if (window && !window.isDestroyed()) window.webContents.send(unitRosterChannels.changed, view);
+});
+const unitLabel = (matchId: string, unitId: string) => roster.labelForUnit(matchId, unitId);
 const agentEntries = new WeakMap<Intent, number>();
 const client: BridgeClient = new BridgeClient((feed) => {
+  const frame = readFrame(feed, Date.now(), nativeAvailable);
+  roster.receive(feed, frame.world !== null, nativeAvailable);
   if (feed.connection === 'connected') journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
-  agent.receive(readFrame(feed, Date.now(), nativeAvailable));
+  agent.receive(frame);
+  syncAgentSquad();
   if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
 });
 const agent = createAgent(
   intent => commands.agent(() => sendIntent(client, intent, Date.now(), nativeAvailable)),
   status => {
+    syncAgentSquad();
     if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
   },
   undefined,
   (intent, update) => {
     if (update.state === 'sending') {
-      const id = journal.add(describeAgent(intent, currentSnapshot()), update);
+      const id = journal.add(describeAgent(intent, currentSnapshot(), unitLabel), update);
       if (id !== undefined) agentEntries.set(intent, id);
     } else {
       journal.update(agentEntries.get(intent), update);
@@ -45,6 +55,16 @@ const agent = createAgent(
   },
   () => scriptLibrary?.defaultScript() ?? null,
 );
+
+function syncAgentSquad(): void {
+  const membership = agent.squadMembership;
+  if (membership) roster.syncSquad(membership.matchId, 'defense', membership.memberIds);
+}
+
+function takeOverUnit(matchId: string, unitId: string): void {
+  agent.takeOver(matchId, unitId);
+  syncAgentSquad();
+}
 
 function currentSnapshot() {
   return client.feed.connection === 'connected' ? client.feed.snapshot : null;
@@ -56,7 +76,7 @@ type ManualResult = ProductionResult | HudOrderResult | UnitOrderResult | Native
 async function recordManual<T extends ManualResult>(
   order: ManualOrder, run: () => Promise<T>, busy: T, takeOver?: () => void, preflight?: () => T | undefined,
 ): Promise<T> {
-  const id = journal.add(describeManual(order, currentSnapshot()), { state: 'queued' });
+  const id = journal.add(describeManual(order, currentSnapshot(), unitLabel), { state: 'queued' });
   let started = false;
   try {
     const result = await commands.manual(() => {
@@ -166,6 +186,20 @@ void app.whenReady().then(async () => {
     event => event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame,
     () => readFrame(client.feed, Date.now(), nativeAvailable));
   ipcMain.handle(feedChannels.get, () => client.feed);
+  ipcMain.handle(unitRosterChannels.get, event => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('Invalid unit roster request');
+    }
+    return roster.view;
+  });
+  ipcMain.handle(unitRosterChannels.resolve, (event, matchId: unknown, name: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
+      || typeof matchId !== 'string' || typeof name !== 'string' || !name.trim() || name.length > 80) {
+      return { ok: false, reason: 'unknown_name' };
+    }
+    const frame = readFrame(client.feed, Date.now(), nativeAvailable);
+    return roster.resolve(matchId, name, frame.matchId === matchId ? frame.world?.sequence : undefined);
+  });
   ipcMain.handle(commandHistoryChannels.get, (event, query?: CommandHistoryQuery) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
       throw new Error('Invalid command history request');
@@ -243,7 +277,7 @@ void app.whenReady().then(async () => {
     }
     return recordManual<UnitOrderResult>(order,
       () => client.orderUnit(order), { ok: false, reason: 'input_busy' },
-      () => agent.takeOver(order.matchId, order.unitId),
+      () => takeOverUnit(order.matchId, order.unitId),
     );
   });
   ipcMain.handle(feedChannels.nativeOrder, async (event, payload?: NativeUnitRequest): Promise<NativeUnitResult> => {
@@ -256,7 +290,7 @@ void app.whenReady().then(async () => {
     const unitId = 'unitMove' in order ? order.unitMove.unitId : order.unitId;
     const reason = nativeOrderFailure(client.feed, order, unitId);
     if (reason) {
-      journal.add(describeManual(order, currentSnapshot()), {
+      journal.add(describeManual(order, currentSnapshot(), unitLabel), {
         state: 'not_sent',
         reason: reason === 'snapshot_unavailable' && currentSnapshot()?.freshness === 'stale' ? 'snapshot_stale' : reason,
       });
@@ -267,7 +301,7 @@ void app.whenReady().then(async () => {
     current.once('closed', cancelOrder);
     try {
       return await recordManual<NativeUnitResult>(order, () => client.orderNativeUnit(order, controller.signal),
-        { ok: false, reason: 'input_busy' }, () => agent.takeOver(order.matchId, unitId.toString()), () => {
+        { ok: false, reason: 'input_busy' }, () => takeOverUnit(order.matchId, unitId.toString()), () => {
           if (controller.signal.aborted) return { ok: false, reason: 'request_failed' };
           const reason = nativeOrderFailure(client.feed, order, unitId);
           if (reason) return { ok: false, reason };

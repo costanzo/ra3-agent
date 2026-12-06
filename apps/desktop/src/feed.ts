@@ -4,6 +4,7 @@ import type { CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery } fr
 import type { ScriptActivation, ScriptActivationResult, ScriptDraft, ScriptLibrarySnapshot, ScriptPreview,
   ScriptSaveResult, ScriptValidation } from './strategy-script';
 import type { OpeningPlan } from './opening-plan';
+import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 
 export type Status = components['schemas']['Status'];
 export type Snapshot = components['schemas']['Snapshot'];
@@ -50,6 +51,9 @@ export type Feed =
 export interface DesktopApi {
   getFeed(): Promise<Feed>;
   onFeedChanged(callback: (feed: Feed) => void): () => void;
+  getUnitRoster(): Promise<UnitRosterView>;
+  onUnitRosterChanged(callback: (roster: UnitRosterView) => void): () => void;
+  resolveOrderTarget(matchId: string, name: string): Promise<NamedOrderTarget>;
   setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null>;
   orderProduction(order: ProductionOrder): Promise<ProductionResult>;
   orderHud(order: HudOrder): Promise<HudOrderResult>;

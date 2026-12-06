@@ -6,7 +6,9 @@ use crate::{
         production as production_catalog, units as unit_catalog,
     },
     memory::{read_value, word},
-    model::{Building, Containment, StructuresSnapshot, Unit, UnitSnapshot, WorldObject},
+    model::{
+        Building, Containment, StructuresSnapshot, Unit, UnitIdentity, UnitSnapshot, WorldObject,
+    },
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -81,8 +83,17 @@ pub(super) fn read_snapshots(
             .map(|index| &mut players[index])
             .or_else(|| enemy.map(|index| &mut enemies[index]))
         {
-            if let Some(name) = unit_catalog::name(template_hash) {
+            if let Some((name, faction)) = unit_catalog::template(template_hash) {
                 sample.unit_count += 1;
+                let object_id = word(thing, OBJECT_ID);
+                if player.is_some() && object_id != 0 && object_id != u32::MAX {
+                    sample.unit_roster.push(UnitIdentity {
+                        object_id,
+                        template_hash,
+                        name,
+                        faction,
+                    });
+                }
                 if (enemy.is_some() || sample.units.len() < MAX_ROWS)
                     && let Some(object) = read_object(read, thing, template_hash, name)
                 {
@@ -90,7 +101,8 @@ pub(super) fn read_snapshots(
                         unit_modes::read_mode(read, image_base, template_hash, address, thing);
                     let containment = containment(thing);
                     sample.units.push(Unit {
-                        object_id: word(thing, OBJECT_ID),
+                        object_id,
+                        faction,
                         object,
                         weapon_mode,
                         containment,
@@ -362,6 +374,7 @@ mod tests {
                 (NEXT, next as u32),
                 (PREVIOUS, previous as u32),
                 (OWNER, owner),
+                (OBJECT_ID, index as u32 + 1),
                 (POSITION, x.to_bits()),
                 (POSITION + 4, 25.0f32.to_bits()),
                 (POSITION + 8, 5.0f32.to_bits()),
@@ -414,6 +427,10 @@ mod tests {
         let sample = snapshot(&fixture(&things)).unwrap();
         assert_eq!(sample.unit_count, MAX_ROWS as u32 + 3);
         assert_eq!(sample.units.len(), MAX_ROWS);
+        assert_eq!(sample.unit_roster.len(), MAX_ROWS + 3);
+        assert_eq!(sample.unit_roster[0].object_id, 3);
+        assert_eq!(sample.unit_roster[0].faction, crate::model::Faction::Allies);
+        assert_eq!(sample.unit_roster.last().unwrap().name, "维和步兵");
         assert_eq!(sample.units[0].object.template_hash, PEACEKEEPER);
         assert_eq!(sample.units[0].object.name, "维和步兵");
         assert_eq!(sample.units[0].object.position, [15.0, 25.0, 5.0]);

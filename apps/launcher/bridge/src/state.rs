@@ -284,6 +284,7 @@ mod tests {
                 },
                 unit_count: 0,
                 units: Vec::new(),
+                unit_roster: None,
                 building_count: 0,
                 buildings: Vec::new(),
             },

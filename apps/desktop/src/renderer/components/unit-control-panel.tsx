@@ -73,6 +73,7 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
   const nextMode = nativeMode?.nextLabel ?? control?.alternateMode;
   const contained = !!unit.containment;
   const disabled = contained || (native ? stale || sending : blocked);
+  const identifier = native ? unit.nativeId : control?.instanceId;
 
   useEffect(() => {
     panel.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -131,6 +132,13 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
           onClose();
         }
       }}>
+      <div className="unit-control-heading">
+        <strong>{name}</strong>
+        {identifier !== undefined && <details className="unit-identifier">
+          <summary>单位编号</summary>
+          <code>{identifier}</code>
+        </details>}
+      </div>
       {contained ? (
         <HudActionControl snapshot={snapshot} label={unit.containment === 'garrisoned' ? '撤出驻军' : '离开载具'}
           action={{ type: 'evacuate', unitId: native ? String(unit.nativeId) : control?.instanceId ?? '' }}

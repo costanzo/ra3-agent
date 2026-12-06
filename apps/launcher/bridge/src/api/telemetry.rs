@@ -81,8 +81,19 @@ pub struct PlayerTelemetry {
     pub player: Player,
     pub unit_count: u32,
     pub units: Vec<Unit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit_roster: Option<Vec<UnitIdentity>>,
     pub building_count: u32,
     pub buildings: Vec<Building>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnitIdentity {
+    pub observation_id: String,
+    pub type_id: String,
+    pub name: &'static str,
+    pub faction: Faction,
 }
 
 #[derive(Clone, Serialize)]
@@ -160,6 +171,10 @@ pub struct Unit {
     pub unload_container_id: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_visibility: Option<Visibility>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub faction: Option<Faction>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native_id: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -808,6 +808,11 @@ components:
           description: Recognized units with valid world coordinates, up to 100 rows.
           items:
             $ref: '#/components/schemas/Unit'
+        unitRoster:
+          type: array
+          description: Recognized local unit identities from native capture, including units outside the detailed snapshot rows.
+          items:
+            $ref: '#/components/schemas/UnitIdentity'
         buildingCount:
           type: integer
           minimum: 0
@@ -882,6 +887,11 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/Unit'
+        unitRoster:
+          type: array
+          description: Recognized allied unit identities from native capture, including units outside the detailed snapshot rows.
+          items:
+            $ref: '#/components/schemas/UnitIdentity'
         buildingCount:
           type: integer
           minimum: 0
@@ -956,6 +966,13 @@ components:
       additionalProperties: false
       required: [typeId, name, position]
       properties:
+        observationId:
+          type: string
+          minLength: 1
+          description: Read-only unit identity within the match. It grants no control or targeting capability.
+        faction:
+          $ref: '#/components/schemas/Faction'
+          description: Faction of the unit template, independent of its current owner.
         nativeId:
           type: integer
           minimum: 1
@@ -1001,6 +1018,20 @@ components:
           type: string
           enum: [visible, hidden, unknown]
           description: Visibility to the local player. Currently unknown in native capture and simulated in demo. Omitted for friendly units.
+    UnitIdentity:
+      type: object
+      additionalProperties: false
+      required: [observationId, typeId, name, faction]
+      properties:
+        observationId:
+          type: string
+          minLength: 1
+        typeId:
+          type: string
+        name:
+          type: string
+        faction:
+          $ref: '#/components/schemas/Faction'
     Health:
       type: object
       additionalProperties: false

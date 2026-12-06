@@ -121,6 +121,8 @@ impl DemoProduction {
                 containment: None,
                 unload_container_id: None,
                 local_visibility: None,
+                observation_id: None,
+                faction: None,
                 native_id: None,
                 target_id: None,
                 target_kind: None,

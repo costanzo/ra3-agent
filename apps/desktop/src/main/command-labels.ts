@@ -4,6 +4,7 @@ import type { Intent } from './agent/core/contracts';
 
 type Unit = Snapshot['units'][number];
 type UnitAction = UnitOrder['action'] | NativeUnitOrder['action'];
+type LabelForUnit = (matchId: string, unitId: string) => string | undefined;
 
 const directions: Record<NativeMoveRequest['unitMove']['direction'], string> = {
   up: '上', down: '下', left: '左', right: '右',
@@ -76,7 +77,7 @@ function productionAction(action: ProductionOrder['action'], building: NonNullab
 }
 
 export function describeManual(
-  order: ProductionOrder | HudOrder | UnitOrder | NativeUnitRequest, snapshot: Snapshot | null,
+  order: ProductionOrder | HudOrder | UnitOrder | NativeUnitRequest, snapshot: Snapshot | null, labelForUnit?: LabelForUnit,
 ): CommandDraft {
   const { matchId } = order;
   if (snapshot?.matchId !== matchId) snapshot = null;
@@ -88,17 +89,19 @@ export function describeManual(
   if ('unitMove' in order) {
     const targetId = String(order.unitMove.unitId);
     const unit = findUnit(snapshot, targetId);
-    return { ...base, target: unit?.name ?? '单位', targetId, action: move(order.unitMove.direction) };
+    return { ...base, target: labelForUnit?.(matchId, targetId) ?? unit?.name ?? '单位', targetId, action: move(order.unitMove.direction) };
   }
   if ('unitId' in order) {
     const targetId = String(order.unitId);
     const unit = findUnit(snapshot, targetId);
-    return { ...base, target: unit?.name ?? '单位', targetId, ...unitAction(order.action, unit) };
+    return { ...base, target: labelForUnit?.(matchId, targetId) ?? unit?.name ?? '单位',
+      targetId, ...unitAction(order.action, unit) };
   }
   const { action } = order;
   if (action?.type === 'evacuate') {
     const unit = findUnit(snapshot, action.unitId);
-    return { ...base, target: unit?.name ?? '驻军单位', targetId: action.unitId, action: '撤出' };
+    return { ...base, target: labelForUnit?.(matchId, action.unitId) ?? unit?.name ?? '驻军单位',
+      targetId: action.unitId, action: '撤出' };
   }
   const protocol = action?.type === 'activate_protocol'
     ? snapshot?.player.protocols?.find(protocol => protocol.id === action.protocolId) : undefined;
@@ -106,7 +109,7 @@ export function describeManual(
     action: protocol ? `释放${protocol.name}` : '释放协议' };
 }
 
-export function describeAgent(intent: Intent, snapshot: Snapshot | null): CommandDraft {
+export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelForUnit?: LabelForUnit): CommandDraft {
   const { matchId } = intent;
   if (snapshot?.matchId !== matchId) snapshot = null;
   const base = { matchId, source: 'agent' } as const;
@@ -125,7 +128,7 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null): Comman
       action: `${action.type === 'build' ? '建造' : '放置'}${products[action.kind]}`, details };
   }
   const unit = findUnit(snapshot, intent.unitId);
-  return { ...base, target: unit?.name ?? '单位', targetId: intent.unitId,
+  return { ...base, target: labelForUnit?.(matchId, intent.unitId) ?? unit?.name ?? '单位', targetId: intent.unitId,
     action: intent.action.type === 'move' ? move(intent.action.direction) : '固守',
     details: [reasons[intent.reason]] };
 }

@@ -22,6 +22,8 @@ import { planReinforcements } from './strategies/allied-baseline/production';
 import { scoutPolicy } from './strategies/allied-baseline/scout';
 import { decideSquad, selectSquad, updateSquad } from './strategies/allied-baseline/squad';
 import { CommandJournal, manualCommandResult } from '../command-journal';
+import { describeAgent, describeManual } from '../command-labels';
+import { MatchRoster } from '../match-roster';
 
 function world(sequence: number, secondX = 25, matchId = 'one'): WorldView {
   const units: Soldier[] = [
@@ -886,4 +888,111 @@ test('script failures roll back only the module, while uncertain orders keep the
   assert.equal(runtime.status.reinforcementScript?.active?.id, good.ref.id);
   assert.equal(runtime.status.reinforcement.state, 'unknown');
   assert.equal(sent.length, 1);
+});
+
+type RosterUnit = Snapshot['units'][number];
+
+function rosterUnit(id: string, rest: Partial<RosterUnit> = {}): RosterUnit {
+  return { observationId: id, typeId: 'Peacekeeper', name: '维和步兵',
+    position: { x: 0, y: 0, z: 0 }, ...rest };
+}
+
+function rosterSnapshot(sequence: number, units: RosterUnit[], extra: Partial<Snapshot> = {}): Snapshot {
+  return { matchId: 'one', sequence, capturedAt: new Date(0).toISOString(), freshness: 'fresh',
+    player: { id: 1, credits: 3000, faction: 'allies' }, unitCount: units.length, units, ...extra };
+}
+
+function rosterFeed(snapshot: Snapshot, source: 'demo' | 'native' = 'demo'): Feed {
+  return { connection: 'connected', sound: null, snapshotReason: null, snapshot,
+    status: { source, gameBuild: 'test', buildSupport: 'supported', gamePhase: 'in_match',
+      snapshotState: snapshot.freshness, matchId: snapshot.matchId } };
+}
+
+test('roster uses faction names for visible units of each player and resolves only eligible local actors', () => {
+  const jack = rosterUnit('jack-unit', { control: { instanceId: 'jack-unit', stance: 'guard' } });
+  const miller = rosterUnit('miller-unit', { containment: 'garrisoned', control: { instanceId: 'miller-unit', stance: 'guard' } });
+  const snapshot = rosterSnapshot(1, [jack, miller], {
+    allies: [{ player: { id: 2, faction: 'soviet', credits: null }, unitCount: 1,
+      units: [rosterUnit('ally', { name: '铁锤坦克' })] }],
+    enemies: [{ playerId: 3, faction: 'japan', unitCount: 2, units: [
+      rosterUnit('seen', { name: '海啸坦克', localVisibility: 'visible' }),
+      rosterUnit('unknown', { name: '海啸坦克', localVisibility: 'unknown' }),
+    ] }],
+  });
+  const roster = new MatchRoster(() => {});
+  roster.receive(rosterFeed(snapshot), true, false);
+  assert.deepEqual(roster.view.units.map(({ name, availability }) => [name, availability]),
+    [['杰克', 'ready'], ['米勒', 'contained'], ['伊万', 'read_only'], ['健太', 'read_only']]);
+  assert.deepEqual(roster.resolve('one', '米勒', 1), { ok: false, reason: 'unit_contained' });
+  assert.deepEqual(roster.resolve('one', 'Ivan', 1), { ok: false, reason: 'not_controllable' });
+  assert.deepEqual(roster.resolve('one', 'Kenta', 1), { ok: false, reason: 'not_controllable' });
+  assert.deepEqual(roster.resolve('one', '杰可', 1), { ok: false, reason: 'unknown_name' });
+  roster.syncSquad('one', 'defense', ['jack-unit', 'miller-unit']);
+  const resolved = roster.resolve('one', '鹰眼 １ 队', 1);
+  assert.ok(resolved.ok && resolved.kind === 'squad');
+  assert.deepEqual(resolved.members.map(member => member.control), [{ instanceId: 'jack-unit' }]);
+  assert.deepEqual(resolved.skipped, ['miller-unit']);
+  assert.equal(resolved.squad.name, '鹰眼一队');
+
+  const label = (match: string, id: string) => roster.labelForUnit(match, id);
+  assert.equal(describeManual({ matchId: 'one', unitId: 'jack-unit', action: { type: 'move', direction: 'right' } },
+    snapshot, label).target, '杰克 · 维和步兵');
+  assert.equal(describeAgent({ matchId: 'one', sequence: 1, unitId: 'jack-unit', reason: 'holding',
+    action: { type: 'hold_ground' } }, snapshot, label).target, '杰克 · 维和步兵');
+  roster.syncSquad('one', 'defense', ['miller-unit']);
+  assert.equal(roster.view.squads[0]?.name, resolved.squad.name);
+  assert.equal(roster.view.squads[0]?.membershipVersion, 2);
+  assert.deepEqual(roster.resolve('one', '鹰眼一队', 1), { ok: false, reason: 'no_available_members' });
+  roster.syncSquad('one', 'second', ['jack-unit']);
+  const second = roster.resolve('one', '鹰眼两队', 1);
+  assert.ok(second.ok && second.kind === 'squad');
+  assert.equal(second.squad.name, '鹰眼二队');
+});
+
+test('native roster names units outside the detail limit without granting controls and keeps identity through ownership changes', () => {
+  const roster = new MatchRoster(() => {});
+  const unit = rosterUnit('7', { nativeId: 7 });
+  const identity = { observationId: '77', typeId: 'HammerTank', name: '铁锤坦克', faction: 'soviet' } as const;
+  const initial = rosterSnapshot(1, [unit], { unitCount: 2, unitRoster: [identity] });
+  roster.receive(rosterFeed(initial, 'native'), true, true);
+  assert.equal(roster.view.units.find(entry => entry.id === '77')?.name, '伊万');
+  assert.equal(roster.view.units.find(entry => entry.id === '77')?.detailed, false);
+  assert.deepEqual(roster.resolve('one', '伊万', 1), { ok: false, reason: 'unit_unavailable' });
+
+  roster.receive(rosterFeed(rosterSnapshot(2, [{ ...unit, name: '维和步兵部署形态' }], {
+    allies: [{ player: { id: 2, faction: 'japan', credits: null }, unitCount: 1,
+      units: [rosterUnit('77', { name: '铁锤坦克' })] }],
+  }), 'native'), true, true);
+  assert.equal(roster.labelForUnit('one', '7'), '杰克 · 维和步兵部署形态');
+  assert.equal(roster.view.units.find(entry => entry.id === '77')?.ownerId, 2);
+  assert.equal(roster.view.units.find(entry => entry.id === '77')?.faction, 'soviet');
+  assert.deepEqual(roster.resolve('one', '杰克', 1), { ok: false, reason: 'snapshot_unavailable' });
+  assert.deepEqual(roster.resolve('one', '伊万', 2), { ok: false, reason: 'not_controllable' });
+  const resolved = roster.resolve('one', 'ＪＡＣＫ', 2);
+  assert.ok(resolved.ok && resolved.kind === 'unit');
+  assert.deepEqual(resolved.control, { nativeId: 7 });
+});
+
+test('roster keeps departed names reserved until match end and blocks commands against stale or changed matches', () => {
+  const roster = new MatchRoster(() => {});
+  const unit = (i: number) => rosterUnit(`unit-${i}`, { control: { instanceId: `unit-${i}`, stance: 'guard' } });
+  roster.receive(rosterFeed(rosterSnapshot(1, [unit(1)])), true, false);
+  roster.receive(rosterFeed(rosterSnapshot(2, Array.from({ length: 16 }, (_, i) => unit(i + 2)))), true, false);
+  assert.deepEqual(roster.resolve('one', '杰克', 2), { ok: false, reason: 'unit_unavailable' });
+  assert.equal(roster.labelForUnit('one', 'unit-17'), '杰克二号 · 维和步兵');
+  const resolved = roster.resolve('one', '杰克 2 号', 2);
+  assert.ok(resolved.ok && resolved.kind === 'unit');
+  assert.equal(resolved.unit.id, 'unit-17');
+
+  roster.receive(rosterFeed(rosterSnapshot(2, [unit(17)], { freshness: 'stale' })), false, false);
+  assert.deepEqual(roster.resolve('one', '杰克二号', 2), { ok: false, reason: 'snapshot_unavailable' });
+  assert.equal(roster.labelForUnit('one', 'unit-1'), '杰克 · 维和步兵');
+  const next = rosterSnapshot(1, [unit(17)], { matchId: 'two' });
+  roster.receive(rosterFeed(next), true, false);
+  assert.equal(roster.labelForUnit('two', 'unit-17'), '杰克 · 维和步兵');
+  assert.deepEqual(roster.resolve('one', '杰克二号', 2), { ok: false, reason: 'match_changed' });
+  const feed = rosterFeed(next);
+  assert.ok(feed.connection === 'connected');
+  roster.receive({ ...feed, status: { ...feed.status, matchId: null, gamePhase: 'menu' }, snapshot: null }, false, false);
+  assert.deepEqual(roster.view, { matchId: null, fresh: false, units: [], squads: [] });
 });

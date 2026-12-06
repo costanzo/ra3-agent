@@ -41,6 +41,11 @@ export class AgentRuntime {
       (intent, failure) => this.commandFailed(intent, failure), () => this.publish(), now, onCommand);
   }
 
+  get squadMembership(): { matchId: string; memberIds: readonly string[] } | null {
+    const session = this.session;
+    return session ? { matchId: session.matchId, memberIds: session.assignments.memberIds } : null;
+  }
+
   get status(): AgentStatus {
     const { frame, mode, session, commands } = this;
     const decision = mode !== 'paused' && frame.world ? session?.assignments.decision : undefined;

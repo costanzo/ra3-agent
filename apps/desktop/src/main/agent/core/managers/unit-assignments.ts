@@ -9,6 +9,10 @@ export class UnitAssignments {
 
   constructor(private readonly policy: SquadPolicy) {}
 
+  get memberIds(): readonly string[] {
+    return this.members?.map(member => member.id) ?? [];
+  }
+
   step(world: WorldView, reinforce: boolean, scout?: string): SquadDecision {
     const reserved = new Set(this.manual);
     if (scout) reserved.add(scout);

@@ -3,9 +3,17 @@ import { feedChannels, type DesktopApi, type Feed } from './feed';
 import { agentChannels, type AgentStatus } from './agent-api';
 import { commandHistoryChannels, type CommandHistoryChange } from './command-history';
 import { strategyScriptChannels } from './strategy-script';
+import { unitRosterChannels, type UnitRosterView } from './unit-roster';
 
 const api: DesktopApi = {
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
+  getUnitRoster: () => ipcRenderer.invoke(unitRosterChannels.get),
+  onUnitRosterChanged(callback) {
+    const receive = (_event: Electron.IpcRendererEvent, roster: UnitRosterView) => callback(roster);
+    ipcRenderer.on(unitRosterChannels.changed, receive);
+    return () => ipcRenderer.removeListener(unitRosterChannels.changed, receive);
+  },
+  resolveOrderTarget: (matchId, name) => ipcRenderer.invoke(unitRosterChannels.resolve, matchId, name),
   setBackgroundSound: (settings) => ipcRenderer.invoke(feedChannels.sound, settings),
   orderProduction: (order) => ipcRenderer.invoke(feedChannels.production, order),
   orderHud: (order) => ipcRenderer.invoke(feedChannels.hud, order),

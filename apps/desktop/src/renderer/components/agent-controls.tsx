@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AgentStatus, ReinforcementStatus, ScoutingStatus } from '../../agent-api';
 import { OpeningControls } from './opening-controls';
 import { StrategyScriptEditor } from './strategy-script-editor';
+import { namedUnitLabel, type UnitRosterView } from '../../unit-roster';
 
 const reasons: Record<AgentStatus['reason'], string> = {
   disconnected: '等待启动器',
@@ -70,7 +71,7 @@ function scoutingReport(scout: ScoutingStatus, observing: boolean): string {
   return scoutingStates[scout.state];
 }
 
-export function AgentControls() {
+export function AgentControls({ roster }: { roster?: UnitRosterView }) {
   const [status, setStatus] = useState<AgentStatus>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
@@ -121,7 +122,9 @@ export function AgentControls() {
     : mode === 'observe' && status?.nextAction
       ? `计划${status.nextAction === 'move' ? '移动' : '固守'}`
       : null;
-  const description = [status?.squadSize ? `${status.squadSize} 人` : null, reason, feedback].filter(Boolean).join(' · ');
+  const squads = roster && roster.matchId === status?.matchId ? roster.squads : [];
+  const namedUnits = new Map(roster?.units.map(unit => [unit.id, unit]));
+  const description = [status?.squadSize && !squads.length ? `${status.squadSize} 人` : null, reason, feedback].filter(Boolean).join(' · ');
   let reinforcementText = reinforcement ? reinforcementStates[reinforcement.state] : '';
   if (reinforcement?.next) reinforcementText = `计划训练${infantryNames[reinforcement.next]}`;
   if (reinforcement?.command?.state === 'observed' && reinforcement.state === 'target_met') {
@@ -156,6 +159,21 @@ export function AgentControls() {
           aria-controls={scriptEditor === 'initial' ? undefined : 'strategy-script-editor'}
           onClick={() => setScriptEditor(current => current === 'open' ? 'hidden' : 'open')}>策略脚本</button>
       </div>
+      {squads.map(squad => <details className="agent-squad" key={squad.id}>
+        <summary>
+          <strong>{squad.name}</strong><span>{squad.memberIds.length} 人</span>
+        </summary>
+        {squad.memberIds.length ? <ul>
+          {squad.memberIds.map(id => {
+            const unit = namedUnits.get(id);
+            return <li key={id}>
+              {unit ? namedUnitLabel(unit) : '未命名单位'}
+              {unit?.availability === 'unobserved' && <span>暂未观测</span>}
+              {unit?.availability === 'contained' && <span>驻防或搭乘中</span>}
+            </li>;
+          })}
+        </ul> : <p>暂无队员</p>}
+      </details>)}
       {reinforcement?.enabled && (
         <div className="agent-detail agent-task-detail" role="status"
           data-error={reinforcement.state === 'unknown' || reinforcement.state === 'unavailable'}>{reinforcementText}</div>
