@@ -3,6 +3,10 @@ import { test } from 'node:test';
 import type { CommandHistoryChange } from '../../command-history';
 import type { Feed, ProductionOrder, Snapshot } from '../../feed';
 import { parseOpeningPlan } from '../../opening-plan';
+import { defaultScriptSource, type ProductionInputV1, type ReinforcementGoalV1 } from '../../strategy-script';
+import { validateDraft } from '../strategy-scripts/compiler';
+import { evaluate } from '../strategy-scripts/program';
+import type { PreparedScript } from './core/managers/reinforcement-script';
 import { readFrame, sendIntent } from './adapters/bridge-adapter';
 import { CommandGate } from './core/command-executor';
 import type { ConstructionKind, Frame, InfantryKind, Intent, OpeningPlan, Soldier, StrategyProfile,
@@ -735,4 +739,151 @@ test('manual command history distinguishes a receipt, a blocked order and an amb
     { state: 'rejected', reason: 'command_rejected' });
   assert.deepEqual(manualCommandResult({ ok: false, reason: 'input_failed', clicksSent: 1 }, true),
     { state: 'unknown', reason: 'input_failed', clicksSent: 1 });
+});
+
+const sampleScriptInput: ProductionInputV1 = {
+  credits: 1300, complete: true, owned: { peacekeeper: 3, javelin: 3 },
+  queued: { peacekeeper: 0, javelin: 0 }, remainingQueueCost: 0,
+};
+const sampleGoal: ReinforcementGoalV1 = { targets: { peacekeeper: 3, javelin: 5 }, reserveCredits: 500 };
+
+test('script validation checks syntax, types, built-in samples and user expectations', () => {
+  const draft = { name: '补员', source: defaultScriptSource,
+    tests: JSON.stringify([{ name: 'more javelin', input: sampleScriptInput, expected: sampleGoal }]) };
+  const { program, validation } = validateDraft(draft);
+  assert.equal(validation.ok, true, JSON.stringify(validation));
+  assert.equal(validation.tests.length, 6);
+  assert.ok(program);
+  assert.deepEqual(evaluate(program, sampleScriptInput), sampleGoal);
+  assert.equal(evaluate(program, { ...sampleScriptInput, credits: null }), null);
+  assert.equal(evaluate(program, { ...sampleScriptInput, credits: 1100 })?.targets.javelin, 3);
+
+  const badExpectation = validateDraft({ ...draft, tests: JSON.stringify([
+    { name: 'wrong answer', input: sampleScriptInput, expected: null },
+  ]) }).validation;
+  assert.equal(badExpectation.ok, false);
+  assert.deepEqual(badExpectation.tests.at(-1)?.actual, sampleGoal);
+
+  const unknownField = validateDraft({ ...draft, source: draft.source.replace('input.credits >=', 'input.unknown >=') });
+  assert.equal(unknownField.validation.ok, false);
+  assert.equal(unknownField.validation.diagnostics[0]?.line, 7);
+  const excessiveGoal = validateDraft({ ...draft, source: draft.source.replace('peacekeeper: 3', 'peacekeeper: 1e9') });
+  assert.equal(excessiveGoal.validation.ok, false);
+  assert.match(excessiveGoal.validation.tests.find(test => !test.passed)?.error ?? '', /整数/);
+  for (const unsupported of [
+    draft.source.replace('if (input.credits', 'fetch("https://example.test");\n  if (input.credits'),
+    draft.source.replace('if (input.credits', 'while (true) {}\n  if (input.credits'),
+    draft.source.replace('if (input.credits', 'const bad = input.constructor;\n  if (input.credits'),
+    draft.source.replace('if (input.credits', 'const bad = input["credits"];\n  if (input.credits'),
+  ]) {
+    const result = validateDraft({ ...draft, source: unsupported });
+    assert.equal(result.program, undefined);
+    assert.ok(result.validation.diagnostics.some(issue => issue.line === 2));
+  }
+});
+
+function scriptVersion(id: string, run: PreparedScript['evaluate']): PreparedScript {
+  return { ref: { id, name: id, revision: 1 }, evaluate: run, preview: run };
+}
+
+function scriptFrame(sequence: number, queue: readonly InfantryKind[] = [], matchId = 'one') {
+  return { ...ready({ ...productionWorld(sequence, queue), matchId }), canControl: false };
+}
+
+test('hot switch waits for the old training receipt and tags only the new version on the next training intent', async () => {
+  const sent: Intent[] = [];
+  let reply!: (outcome: Submission) => void;
+  const old = new Promise<Submission>(resolve => { reply = resolve; });
+  const runtime = createAgent(intent => {
+    sent.push(intent);
+    return sent.length === 1 ? old : Promise.resolve({ kind: 'submitted' });
+  }, () => {}, () => 0);
+
+  runtime.receive(scriptFrame(1));
+  runtime.setReinforcements(true, 'one');
+  runtime.setMode('control', 'one');
+  assert.equal(sent[0]?.action.type, 'train');
+  const script = scriptVersion('larger-reserve', async () => ({ ...sampleGoal, targets: { peacekeeper: 5, javelin: 2 } }));
+  assert.deepEqual(runtime.setReinforcementScript({ action: 'activate', matchId: 'one', revision: 0, versionId: script.ref.id }, script),
+    { ok: true });
+  const beforeSwitch = runtime.status.reinforcementScript?.active;
+  assert.equal(beforeSwitch, null);
+  runtime.receive(scriptFrame(2));
+  assert.equal(sent.length, 1);
+  reply({ kind: 'submitted', sequence: 3 });
+  await old;
+  runtime.receive(scriptFrame(3, ['javelin']));
+  await Promise.resolve();
+  assert.equal(runtime.status.reinforcementScript?.active?.id, script.ref.id);
+  assert.equal(sent.length, 1);
+  assert.equal(runtime.status.reinforcement.state, 'waiting_for_queue');
+  runtime.receive(scriptFrame(4));
+  await Promise.resolve();
+  assert.deepEqual(sent[1], { matchId: 'one', sequence: 4, buildingId: 'east',
+    action: { type: 'train', kind: 'peacekeeper' }, script: script.ref });
+});
+
+test('script preview is read-only and late script results cannot survive new frames or a match change', async () => {
+  const sent: Intent[] = [];
+  const evaluations: ((goal: ReinforcementGoalV1 | null) => void)[] = [];
+  const script = scriptVersion('sandbox', () => new Promise(resolve => { evaluations.push(resolve); }));
+  const prepared = { ...script, preview: async () => sampleGoal };
+  const runtime = createAgent(async intent => {
+    sent.push(intent);
+    return { kind: 'submitted' };
+  }, () => {});
+  runtime.receive(scriptFrame(1));
+  const preview = await runtime.previewReinforcement('one', async () => sampleGoal);
+  assert.equal(preview.ok, true);
+  assert.equal(sent.length, 0);
+  runtime.setReinforcementScript({ action: 'activate', matchId: 'one', revision: 0, versionId: script.ref.id }, prepared);
+  runtime.receive(scriptFrame(2));
+  runtime.setReinforcements(true, 'one');
+  runtime.setMode('control', 'one');
+  runtime.receive(scriptFrame(3));
+  evaluations[0](sampleGoal);
+  await Promise.resolve();
+  assert.equal(sent.length, 0);
+  runtime.receive({ matchId: 'one', world: null, reason: 'stale' });
+  evaluations[1](sampleGoal);
+  await Promise.resolve();
+  assert.equal(sent.length, 0);
+  runtime.receive(scriptFrame(1, [], 'two'));
+  assert.equal(runtime.status.reinforcementScript?.active, null);
+  assert.equal(runtime.status.mode, 'paused');
+});
+
+test('script failures roll back only the module, while uncertain orders keep the existing production suspension', async () => {
+  const good = scriptVersion('previous-good', async () => null);
+  const broken = scriptVersion('runtime-timeout', async () => { throw new Error('脚本评估超时'); });
+  const sent: Intent[] = [];
+  let now = 0;
+  const runtime = createAgent(async intent => {
+    sent.push(intent);
+    return { kind: 'unknown', reason: 'command_unconfirmed' };
+  }, () => {}, () => now, undefined, () => good);
+  runtime.receive(scriptFrame(1));
+  runtime.setReinforcements(true, 'one');
+  runtime.setMode('control', 'one');
+  await Promise.resolve();
+  assert.equal(runtime.status.reinforcement.state, 'script_waiting');
+  runtime.setReinforcementScript({ action: 'activate', matchId: 'one', revision: 0, versionId: broken.ref.id }, broken);
+  runtime.receive(scriptFrame(2));
+  await Promise.resolve();
+  assert.equal(runtime.status.reinforcementScript?.active?.id, good.ref.id);
+  assert.equal(runtime.status.reinforcementScript?.fault?.version.id, broken.ref.id);
+  assert.equal(runtime.status.mode, 'control');
+  assert.equal(sent.length, 0);
+
+  runtime.setReinforcementScript({ action: 'builtin', matchId: 'one', revision: 3 }, null);
+  runtime.receive(scriptFrame(3));
+  await Promise.resolve();
+  assert.equal(sent.length, 1);
+  now = 5000;
+  runtime.setReinforcementScript({ action: 'activate', matchId: 'one', revision: 5, versionId: good.ref.id }, good);
+  runtime.receive(scriptFrame(4));
+  await Promise.resolve();
+  assert.equal(runtime.status.reinforcementScript?.active?.id, good.ref.id);
+  assert.equal(runtime.status.reinforcement.state, 'unknown');
+  assert.equal(sent.length, 1);
 });

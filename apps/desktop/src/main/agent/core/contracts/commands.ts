@@ -1,3 +1,4 @@
+import type { ScriptRef } from '../../../../strategy-script';
 import type { ConstructionKind, WorldPoint } from './construction';
 import type { Direction, InfantryKind } from './world';
 
@@ -17,6 +18,7 @@ export interface TrainIntent {
   sequence: number;
   buildingId: string;
   action: { type: 'train'; kind: InfantryKind };
+  script?: ScriptRef;
 }
 
 export interface ConstructionIntent {

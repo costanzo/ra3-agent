@@ -114,8 +114,10 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null): Comman
     const { action } = intent;
     const building = snapshot?.buildings?.find(building => building.instanceId === intent.buildingId);
     if (action.type === 'train') {
+      const script = 'script' in intent ? intent.script : undefined;
       return { ...base, target: building?.name ?? '新兵训练营', targetId: intent.buildingId,
-        action: `训练${products[action.kind]}`, details: ['自动补员'] };
+        action: `训练${products[action.kind]}`, details: script
+          ? [`补员脚本 ${script.name} v${script.revision}`] : ['自动补员'] };
     }
     const details = ['盟军开局'];
     if (action.type === 'place') details.push(`世界坐标 ${point(action.position)}`);

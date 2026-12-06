@@ -11,10 +11,13 @@ import { createAgent } from './agent';
 import type { Intent } from './agent/core/contracts';
 import { CommandJournal, manualCommandResult } from './command-journal';
 import { describeAgent, describeManual } from './command-labels';
+import { registerScriptHandlers } from './strategy-scripts/ipc';
+import { ScriptLibrary } from './strategy-scripts/library';
 
 const iconPath = join(__dirname, '../icon.png');
 
 let window: BrowserWindow | null = null;
+let scriptLibrary: ScriptLibrary | undefined;
 const nativeAvailable = process.platform === 'win32';
 const commands = new CommandGate();
 const journal = new CommandJournal(change => {
@@ -40,6 +43,7 @@ const agent = createAgent(
       journal.update(agentEntries.get(intent), update);
     }
   },
+  () => scriptLibrary?.defaultScript() ?? null,
 );
 
 function currentSnapshot() {
@@ -154,8 +158,13 @@ function createWindow(): void {
   void current.loadFile(join(__dirname, '../renderer/index.html'));
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   app.dock?.setIcon(iconPath);
+  scriptLibrary = new ScriptLibrary(join(app.getPath('userData'), 'strategy-scripts.json'), join(__dirname, 'strategy-worker.cjs'));
+  await scriptLibrary.initialize();
+  registerScriptHandlers(scriptLibrary, agent,
+    event => event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame,
+    () => readFrame(client.feed, Date.now(), nativeAvailable));
   ipcMain.handle(feedChannels.get, () => client.feed);
   ipcMain.handle(commandHistoryChannels.get, (event, query?: CommandHistoryQuery) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
@@ -277,6 +286,7 @@ void app.whenReady().then(() => {
 app.on('before-quit', () => {
   agent.setMode('paused', null);
   client.stop();
+  scriptLibrary?.close();
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

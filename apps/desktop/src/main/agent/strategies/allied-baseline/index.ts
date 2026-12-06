@@ -1,6 +1,6 @@
 import type { OpeningStep, StrategyProfile } from '../../core/contracts';
 import { assessCombat } from './combat-evaluator';
-import { planReinforcements } from './production';
+import { baselineReinforcementGoal, planReinforcements } from './production';
 import { scoutPolicy } from './scout';
 import { decideSquad, selectSquad, updateSquad } from './squad';
 
@@ -17,6 +17,7 @@ export const alliedBaseline: StrategyProfile = {
     return {
       opening: openingSteps,
       production: planReinforcements,
+      productionGoal: baselineReinforcementGoal,
       squad: {
         select: selectSquad,
         reinforce: updateSquad,

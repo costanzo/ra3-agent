@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentStatus, ReinforcementStatus, ScoutingStatus } from '../../agent-api';
 import { OpeningControls } from './opening-controls';
+import { StrategyScriptEditor } from './strategy-script-editor';
 
 const reasons: Record<AgentStatus['reason'], string> = {
   disconnected: '等待启动器',
@@ -37,6 +38,9 @@ const reinforcementStates: Record<ReinforcementStatus['state'], string> = {
   pending: '等待训练队列确认',
   unknown: '训练结果未确认，补员已暂停',
   unavailable: '本局暂不可自动训练',
+  script_evaluating: '正在评估补员脚本',
+  script_switching: '等待切换补员脚本',
+  script_waiting: '补员脚本选择等待',
 };
 
 const scoutingStates: Record<ScoutingStatus['state'], string> = {
@@ -70,6 +74,7 @@ export function AgentControls() {
   const [status, setStatus] = useState<AgentStatus>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
+  const [scriptEditor, setScriptEditor] = useState<'initial' | 'open' | 'hidden'>('initial');
   const revision = useRef(0);
 
   useEffect(() => {
@@ -147,6 +152,9 @@ export function AgentControls() {
         <button className="agent-button" type="button"
           onClick={() => void updateStatus(id => window.ra3.setAgentScouting(!scouting?.active, id))}
           disabled={pending || (!scouting?.active && !scouting?.canStart)}>{scouting?.active ? '停止侦察' : '近程侦察'}</button>
+        <button className="agent-button" type="button" aria-expanded={scriptEditor === 'open'}
+          aria-controls={scriptEditor === 'initial' ? undefined : 'strategy-script-editor'}
+          onClick={() => setScriptEditor(current => current === 'open' ? 'hidden' : 'open')}>策略脚本</button>
       </div>
       {reinforcement?.enabled && (
         <div className="agent-detail agent-task-detail" role="status"
@@ -158,6 +166,7 @@ export function AgentControls() {
       )}
       {status && <OpeningControls key={status.matchId} status={status.opening} disabled={pending}
         onPlan={plan => void updateStatus(id => window.ra3.setAgentOpening(plan, id))} />}
+      {scriptEditor !== 'initial' && <StrategyScriptEditor status={status} hidden={scriptEditor === 'hidden'} />}
     </section>
   );
 }

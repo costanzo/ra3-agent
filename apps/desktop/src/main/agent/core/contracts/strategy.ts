@@ -1,3 +1,4 @@
+import type { ReinforcementGoalV1, ScriptPlanState } from '../../../../strategy-script';
 import type { ConstructionIntent, ScoutIntent, SquadIntent, TrainIntent } from './commands';
 import type { ConstructionKind, OpeningStep } from './construction';
 import type { Position, Soldier, WorldView } from './world';
@@ -45,7 +46,7 @@ export interface ScoutPolicy {
 
 export type ReinforcementPlan =
   | { state: 'ready'; intent: TrainIntent }
-  | { state: 'target_met' | 'insufficient_funds' | 'waiting_for_queue' | 'no_producer' | 'data_unavailable' };
+  | { state: Exclude<ScriptPlanState, 'ready'> };
 
 export type ProductionPlanner = (world: WorldView, excluded: ReadonlySet<string>) => ReinforcementPlan;
 
@@ -69,6 +70,7 @@ export interface IntentCandidates {
 export interface StrategyPolicies {
   readonly opening: readonly OpeningStep[];
   readonly production: ProductionPlanner;
+  readonly productionGoal?: ReinforcementGoalV1;
   readonly squad: SquadPolicy;
   readonly scout: ScoutPolicy;
   chooseAction(candidates: IntentCandidates, squadPhase: SquadDecision['phase']): keyof IntentCandidates | undefined;

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { feedChannels, type DesktopApi, type Feed } from './feed';
 import { agentChannels, type AgentStatus } from './agent-api';
 import { commandHistoryChannels, type CommandHistoryChange } from './command-history';
+import { strategyScriptChannels } from './strategy-script';
 
 const api: DesktopApi = {
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
@@ -16,6 +17,12 @@ const api: DesktopApi = {
     ipcRenderer.on(commandHistoryChannels.changed, receive);
     return () => ipcRenderer.removeListener(commandHistoryChannels.changed, receive);
   },
+  getScriptLibrary: () => ipcRenderer.invoke(strategyScriptChannels.library),
+  validateScript: (draft) => ipcRenderer.invoke(strategyScriptChannels.validate, draft),
+  previewScript: (draft, matchId) => ipcRenderer.invoke(strategyScriptChannels.preview, draft, matchId),
+  saveScript: (draft) => ipcRenderer.invoke(strategyScriptChannels.save, draft),
+  activateScript: (request) => ipcRenderer.invoke(strategyScriptChannels.activate, request),
+  setScriptPreset: (id) => ipcRenderer.invoke(strategyScriptChannels.preset, id),
   getAgentStatus: () => ipcRenderer.invoke(agentChannels.get),
   setAgentMode: (mode, matchId) => ipcRenderer.invoke(agentChannels.mode, mode, matchId),
   setAgentReinforcements: (enabled, matchId) => ipcRenderer.invoke(agentChannels.reinforcement, enabled, matchId),

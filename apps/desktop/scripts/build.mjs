@@ -15,7 +15,11 @@ const portraitFiles = (await Promise.all(portraitDirectories.map(async directory
 const portraitUrls = Object.fromEntries(portraitFiles.map(file => [basename(file, '.png'), `./${file}`]));
 
 await build({
-  entryPoints: { 'main/index': 'src/main/index.ts', preload: 'src/preload.ts' },
+  entryPoints: {
+    'main/index': 'src/main/index.ts',
+    'main/strategy-worker': 'src/main/strategy-scripts/worker.ts',
+    preload: 'src/preload.ts',
+  },
   outdir: 'dist',
   outExtension: { '.js': '.cjs' },
   bundle: true,
