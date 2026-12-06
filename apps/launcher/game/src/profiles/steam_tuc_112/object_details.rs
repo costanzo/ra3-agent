@@ -2,17 +2,48 @@
 
 use std::io;
 
-use super::layout::TEMPLATE;
+use super::{layout::TEMPLATE, players::MAX_PLAYERS};
 use crate::{
     catalogs::{buildings as building_catalog, units as unit_catalog},
-    memory::{read_value, valid_pointer, word},
-    model::{BuildingControl, Health, ProductionItem},
+    memory::{checked_address, read_value, valid_pointer, word},
+    model::{BuildingControl, Health, ProductionItem, Visibility},
 };
 
 const PRODUCTION_VTABLE: usize = 0x846c38;
 pub(super) const MODULE_LIMIT: usize = 96;
 const QUEUE_LIMIT: usize = 50;
 const PLACED_STRUCTURE: usize = 0x110;
+const SHROUD_RECORD: usize = 0x9c;
+const SHROUD_OWNER_INTERFACE: u32 = 0x64;
+const SHROUD_STATES: usize = 0x24;
+
+pub(super) fn read_building_visibility(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    address: u32,
+    thing: &[u8],
+    player_id: u32,
+) -> Option<Visibility> {
+    // Steam's Thing shroud query (RVA 0x339ea0) reads the per-player state
+    // from this record. Its owner is the Thing interface at +0x64.
+    let record = word(thing, SHROUD_RECORD);
+    let player = player_id as usize;
+    if !valid_pointer(record) || player >= MAX_PLAYERS {
+        return None;
+    }
+    let mut bytes = [0; SHROUD_STATES + MAX_PLAYERS * 4];
+    checked_address(record as usize, bytes.len() - 1).ok()?;
+    read(record as usize, &mut bytes).ok()?;
+    if word(&bytes, 4) != address.checked_add(SHROUD_OWNER_INTERFACE)? {
+        return None;
+    }
+    // The shroud update (RVA 0x721650) marks full or partial sight as 1/2.
+    // Fogged and unexplored footprints are 3/4. Zero is pending recomputation.
+    match word(&bytes, SHROUD_STATES + player * 4) {
+        1 | 2 => Some(Visibility::Visible),
+        3 | 4 => Some(Visibility::Hidden),
+        _ => None,
+    }
+}
 pub(super) const REPAIR_MODULE: usize = 0x384;
 pub(super) const REPAIR_VTABLE: usize = 0x832e78;
 pub(super) const REPAIR_FLAGS: usize = 0x30;
@@ -243,6 +274,47 @@ fn read_queue(
 mod tests {
     use super::*;
     use crate::profiles::steam_tuc_112::layout::THING_BYTES;
+
+    #[test]
+    fn reads_only_the_local_players_initialized_shroud_state() {
+        const THING: u32 = 0x20000;
+        const RECORD: u32 = 0x30000;
+        let mut thing = [0; THING_BYTES];
+        thing[SHROUD_RECORD..SHROUD_RECORD + 4].copy_from_slice(&RECORD.to_le_bytes());
+        let local_state_offset = SHROUD_STATES + 2 * 4;
+
+        for (state, expected) in [
+            (0u32, None),
+            (1, Some(Visibility::Visible)),
+            (2, Some(Visibility::Visible)),
+            (3, Some(Visibility::Hidden)),
+            (4, Some(Visibility::Hidden)),
+            (5, None),
+        ] {
+            let mut read = |address, bytes: &mut [u8]| {
+                assert_eq!(address, RECORD as usize);
+                bytes[4..8].copy_from_slice(&(THING + SHROUD_OWNER_INTERFACE).to_le_bytes());
+                bytes[SHROUD_STATES..SHROUD_STATES + 4].copy_from_slice(&1u32.to_le_bytes());
+                bytes[local_state_offset..local_state_offset + 4]
+                    .copy_from_slice(&state.to_le_bytes());
+                Ok(())
+            };
+            assert_eq!(
+                read_building_visibility(&mut read, THING, &thing, 2),
+                expected
+            );
+            assert_eq!(
+                read_building_visibility(&mut read, THING + 4, &thing, 2),
+                None
+            );
+        }
+
+        let mut unreadable = |_, _: &mut [u8]| Err(io::ErrorKind::NotFound.into());
+        assert_eq!(
+            read_building_visibility(&mut unreadable, THING, &thing, 2),
+            None
+        );
+    }
 
     #[test]
     fn distinguishes_missing_upgrades_from_unreadable_nodes() {

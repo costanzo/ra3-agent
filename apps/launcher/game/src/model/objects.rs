@@ -37,10 +37,17 @@ pub enum Containment {
 pub struct Building {
     pub object_id: u32,
     pub object: WorldObject,
+    pub local_visibility: Option<Visibility>,
     pub production: Option<Vec<ProductionItem>>,
     pub options: &'static [ProductionOption],
     pub unavailable_options: Vec<(u32, String)>,
     pub control: Option<BuildingControl>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visibility {
+    Visible,
+    Hidden,
 }
 
 #[derive(Debug)]

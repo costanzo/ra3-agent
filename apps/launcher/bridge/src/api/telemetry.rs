@@ -95,6 +95,8 @@ pub struct EnemyTelemetry {
     pub faction: Option<Faction>,
     pub unit_count: u32,
     pub units: Vec<Unit>,
+    pub building_count: u32,
+    pub buildings: Vec<Building>,
 }
 
 #[derive(Clone, Serialize)]
@@ -190,6 +192,8 @@ pub enum TargetUnitKind {
 pub struct Building {
     #[serde(flatten)]
     pub object: WorldObject,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_visibility: Option<Visibility>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instance_id: Option<String>,
     pub production: Option<Vec<ProductionItem>>,

@@ -92,6 +92,7 @@ fn read_match_units(
         read,
         image_base,
         player.game_logic,
+        player.player_id,
         &owners,
         &enemy_owners,
         &map_owners,
@@ -129,6 +130,7 @@ fn read_match_units(
                     faction: players::read_faction(read, enemy.address),
                     unit_count: sample.unit_count,
                     units: sample.units,
+                    structures: sample.structures,
                 })
                 .collect()
         });

@@ -36,6 +36,7 @@ pub(super) fn read_snapshots(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     image_base: usize,
     game_logic: usize,
+    local_player_id: u32,
     owners: &[usize],
     enemy_owners: &[usize],
     map_owners: &[usize],
@@ -122,9 +123,7 @@ pub(super) fn read_snapshots(
                             .flatten(),
                     });
                 }
-            } else if player.is_some()
-                && let Some(name) = building_catalog::name(template_hash)
-            {
+            } else if let Some(name) = building_catalog::name(template_hash) {
                 sample.structures.count += 1;
                 if player == Some(0) && object_details::structure_ready(thing) {
                     completed_structures.insert(name);
@@ -132,8 +131,9 @@ pub(super) fn read_snapshots(
                 if sample.structures.buildings.len() < MAX_ROWS
                     && let Some(object) = read_object(read, thing, template_hash, name)
                 {
-                    let production =
-                        object_details::read_production(read, image_base, word(thing, MODULES));
+                    let production = player.and_then(|_| {
+                        object_details::read_production(read, image_base, word(thing, MODULES))
+                    });
                     let options = if skirmish && player == Some(0) && production.is_some() {
                         production_catalog::options(template_hash)
                     } else {
@@ -142,6 +142,14 @@ pub(super) fn read_snapshots(
                     sample.structures.buildings.push(Building {
                         object_id: word(thing, OBJECT_ID),
                         object,
+                        local_visibility: enemy.and_then(|_| {
+                            object_details::read_building_visibility(
+                                read,
+                                address,
+                                thing,
+                                local_player_id,
+                            )
+                        }),
                         production,
                         options,
                         unavailable_options: unavailable_upgrades(read, address, thing, options),
@@ -161,6 +169,7 @@ pub(super) fn read_snapshots(
                 map_structures.buildings.push(Building {
                     object_id: word(thing, OBJECT_ID),
                     object,
+                    local_visibility: None,
                     production: None,
                     options: &[],
                     unavailable_options: Vec::new(),
@@ -387,6 +396,7 @@ mod tests {
             },
             IMAGE,
             WORLD,
+            2,
             &[LOCAL as usize],
             enemies,
             &[],
@@ -411,19 +421,36 @@ mod tests {
     }
 
     #[test]
-    fn returns_all_recognized_enemy_units_without_counting_buildings() {
+    fn returns_enemy_buildings_separately_from_units_and_neutral_structures() {
+        const MAP_TEMPLATE: u32 = 0x700000;
         let mut things = vec![
             (LOCAL, UNIT_TEMPLATE, 15.0),
             (OTHER, BUILDING_TEMPLATE, 20.0),
+            (OTHER, BUILDING_TEMPLATE, f32::NAN),
+            (0, MAP_TEMPLATE, 30.0),
         ];
         things.extend([(OTHER, UNIT_TEMPLATE, 25.0); MAX_ROWS + 2]);
         let mut memory = fixture(&things);
+        memory.insert(
+            (MAP_TEMPLATE + TEMPLATE_HASH) as usize,
+            words(&[0xA3E28BBE]),
+        );
         let sample = match_objects(&memory, &[OTHER as usize]).unwrap();
         assert_eq!(sample.players[0].unit_count, 1);
+        assert_eq!(sample.players[0].structures.count, 0);
+        assert_eq!(sample.map_structures.count, 1);
         let enemies = sample.enemies.unwrap();
         assert_eq!(enemies[0].unit_count as usize, MAX_ROWS + 2);
         assert_eq!(enemies[0].units.len(), MAX_ROWS + 2);
-        assert_eq!(enemies[0].structures.count, 0);
+        let structures = &enemies[0].structures;
+        assert_eq!(structures.count, 2);
+        assert_eq!(structures.buildings.len(), 1);
+        let building = &structures.buildings[0];
+        assert_eq!(building.object.name, "新兵训练营");
+        assert_eq!(building.object.position, [20.0, 25.0, 5.0]);
+        assert!(building.production.is_none());
+        assert!(building.control.is_none());
+        assert!(building.options.is_empty());
 
         memory.remove(&((BUILDING_TEMPLATE + TEMPLATE_HASH) as usize));
         let sample = match_objects(&memory, &[OTHER as usize]).unwrap();

@@ -39,6 +39,8 @@ const visibilityLabels: Record<NonNullable<Unit['localVisibility']>, string> = {
 type Building = NonNullable<Snapshot['buildings']>[number];
 type DetailTab = 'units' | 'buildings' | 'map';
 const detailTabs = { units: '单位', buildings: '建筑', map: '地图建筑' } as const;
+const playerDetailViews = ['units', 'buildings', 'map'] as const;
+const enemyDetailViews = ['units', 'buildings'] as const;
 const factionNames = { allies: '盟军', soviet: '苏联', japan: '旭日帝国' } satisfies Record<Faction, string>;
 
 function useRa3Feed(): Feed {
@@ -184,6 +186,12 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
               <dt>单位</dt>
               <dd id="unit-count" className="number">{unitCount == null ? '—' : counts.format(unitCount)}</dd>
             </div>
+            {enemy && (
+              <div>
+                <dt>建筑</dt>
+                <dd className="number">{enemy.buildingCount == null ? '—' : counts.format(enemy.buildingCount)}</dd>
+              </div>
+            )}
             <div>
               <dt>游戏构建</dt>
               <dd id="build" className="build">{status?.gameBuild ?? '—'}</dd>
@@ -195,7 +203,7 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
             snapshot={snapshot} local={selectedId === null} native={status?.source === 'native'} />
         )}
         {snapshot && enemy ? (
-          <EnemyUnitsPanel key={enemy.playerId} snapshot={snapshot} enemy={enemy} />
+          <EnemyOverview key={enemy.playerId} snapshot={snapshot} enemy={enemy} />
         ) : (
           <UnitsPanel
             snapshot={snapshot}
@@ -232,6 +240,30 @@ function navigateTabs(event: KeyboardEvent<HTMLDivElement>): void {
   tabs[next]?.click();
 }
 
+function DetailTabs({ views, view, onChange }: {
+  views: readonly DetailTab[];
+  view: DetailTab;
+  onChange: (view: DetailTab) => void;
+}) {
+  return (
+    <div className="detail-tabs" role="tablist" aria-label="战况类别" onKeyDown={navigateTabs}>
+      {views.map(tab => (
+        <button
+          className="player-tab"
+          id={`detail-tab-${tab}`}
+          key={tab}
+          type="button"
+          role="tab"
+          aria-selected={view === tab}
+          aria-controls="detail-panel"
+          tabIndex={view === tab ? 0 : -1}
+          onClick={() => onChange(tab)}
+        >{detailTabs[tab]}</button>
+      ))}
+    </div>
+  );
+}
+
 function UnitsPanel({ snapshot, unitData, localPlayer, source, label, waiting }: {
   snapshot: Snapshot | null;
   unitData: PlayerData | null;
@@ -247,21 +279,7 @@ function UnitsPanel({ snapshot, unitData, localPlayer, source, label, waiting }:
       <Card className="units gap-0 p-0 shadow-none">
         <CardHeader className="units-header">
           {unitData ? (
-            <div className="detail-tabs" role="tablist" aria-label="战况类别" onKeyDown={navigateTabs}>
-              {(Object.keys(detailTabs) as DetailTab[]).map(tab => (
-                <button
-                  className="player-tab"
-                  id={`detail-tab-${tab}`}
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={view === tab}
-                  aria-controls="detail-panel"
-                  tabIndex={view === tab ? 0 : -1}
-                  onClick={() => setView(tab)}
-                >{detailTabs[tab]}</button>
-              ))}
-            </div>
+            <DetailTabs views={playerDetailViews} view={view} onChange={setView} />
           ) : <h2>战况明细</h2>}
           {snapshot && <SnapshotTime snapshot={snapshot} />}
         </CardHeader>
@@ -293,29 +311,36 @@ function SnapshotTime({ snapshot }: { snapshot: Snapshot }) {
   );
 }
 
-function EnemyUnitsPanel({ snapshot, enemy }: { snapshot: Snapshot; enemy: EnemyData }) {
+function EnemyOverview({ snapshot, enemy }: { snapshot: Snapshot; enemy: EnemyData }) {
+  const [view, setView] = useState<DetailTab>('units');
   const [onlyVisible, setOnlyVisible] = useState(false);
   const units = onlyVisible ? enemy.units.filter(unit => unit.localVisibility === 'visible') : enemy.units;
   const hasUnknownVisibility = enemy.units.some(unit => !unit.localVisibility || unit.localVisibility === 'unknown');
 
   return (
-    <section aria-labelledby="enemy-units-heading">
+    <section aria-label="敌方战况">
       <Card className="units gap-0 p-0 shadow-none">
-        <CardHeader className="units-header enemy-units-header">
-          <h2 id="enemy-units-heading">敌方单位</h2>
-          <div className="enemy-units-actions">
-            <label className="visibility-filter">
-              <input type="checkbox" checked={onlyVisible} onChange={event => setOnlyVisible(event.target.checked)} />
-              仅显示可见
-            </label>
+        <CardHeader className="units-header">
+          <DetailTabs views={enemyDetailViews} view={view} onChange={setView} />
+          <div className="enemy-detail-actions">
+            {view === 'units' && (
+              <label className="visibility-filter">
+                <input type="checkbox" checked={onlyVisible} onChange={event => setOnlyVisible(event.target.checked)} />
+                仅显示可见
+              </label>
+            )}
             <SnapshotTime snapshot={snapshot} />
           </div>
         </CardHeader>
-        {onlyVisible && units.length === 0 ? (
-          <p className="notice">{hasUnknownVisibility ? '暂无已确认可见的单位。' : '当前没有可见的敌方单位。'}</p>
-        ) : (
-          <UnitGroups units={units} count={onlyVisible ? units.length : enemy.unitCount} label="敌方单位" showVisibility />
-        )}
+        <div id="detail-panel" role="tabpanel" aria-labelledby={`detail-tab-${view}`} tabIndex={0}>
+          {view === 'buildings' ? (
+            <BuildingTable buildings={enemy.buildings} count={enemy.buildingCount} label="敌方建筑" showVisibility />
+          ) : onlyVisible && units.length === 0 ? (
+            <p className="notice">{hasUnknownVisibility ? '暂无已确认可见的单位。' : '当前没有可见的敌方单位。'}</p>
+          ) : (
+            <UnitGroups units={units} count={onlyVisible ? units.length : enemy.unitCount} label="敌方单位" showVisibility />
+          )}
+        </div>
       </Card>
     </section>
   );
@@ -376,7 +401,6 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                   </TableHeader>
                   <TableBody>
                     {group.map((unit, index) => {
-                      const visibility = unit.localVisibility ?? 'unknown';
                       const id = instanceId(unit);
                       const isExpanded = id === expanded;
                       const triggerId = id === undefined ? undefined : `unit-trigger-${id}`;
@@ -389,9 +413,7 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                             <TableCell className="object-detail">
                               {containment ? <span className="unit-containment">{containment}</span> : unit.weaponMode ?? '—'}
                             </TableCell>
-                            {showVisibility && (
-                              <TableCell className="object-detail" data-visibility={visibility}>{visibilityLabels[visibility]}</TableCell>
-                            )}
+                            {showVisibility && <VisibilityCell visibility={unit.localVisibility} />}
                             <PositionCell position={unit.position} />
                             {localSnapshot && (
                               <TableCell className="unit-action-cell">
@@ -430,11 +452,12 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
   );
 }
 
-function BuildingTable({ buildings, count, label, showProduction = false, localSnapshot }: {
+function BuildingTable({ buildings, count, label, showProduction = false, showVisibility = false, localSnapshot }: {
   buildings: Building[] | undefined;
   count?: number;
   label: string;
   showProduction?: boolean;
+  showVisibility?: boolean;
   localSnapshot?: Snapshot | null;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -456,6 +479,7 @@ function BuildingTable({ buildings, count, label, showProduction = false, localS
             <TableHead scope="col">名称</TableHead>
             <TableHead scope="col">血量</TableHead>
             {showProduction && <TableHead scope="col" className="object-detail">生产队列</TableHead>}
+            {showVisibility && <TableHead scope="col" className="object-detail">可见性</TableHead>}
             <TableHead scope="col">坐标</TableHead>
           </TableRow>
         </TableHeader>
@@ -490,11 +514,12 @@ function BuildingTable({ buildings, count, label, showProduction = false, localS
                   </TableCell>
                   <HealthCell health={building.health} />
                   {showProduction && <TableCell className="object-detail"><ProductionQueue items={building.production} summaryOnly={!!localSnapshot} /></TableCell>}
+                  {showVisibility && <VisibilityCell visibility={building.localVisibility} />}
                   <PositionCell position={building.position} />
                 </TableRow>
                 {isExpanded && localSnapshot && (
                   <TableRow className="building-detail-row">
-                    <TableCell colSpan={4}>
+                    <TableCell colSpan={3 + Number(showProduction) + Number(showVisibility)}>
                       <ProductionPanel id={panelId} building={building} snapshot={localSnapshot} onClose={() => {
                         setExpanded(null);
                         document.getElementById(triggerId)?.focus();
@@ -527,6 +552,10 @@ function HealthCell({ health }: { health: Unit['health'] }) {
       ) : '—'}
     </TableCell>
   );
+}
+
+function VisibilityCell({ visibility = 'unknown' }: { visibility?: Unit['localVisibility'] }) {
+  return <TableCell className="object-detail" data-visibility={visibility}>{visibilityLabels[visibility]}</TableCell>;
 }
 
 function formatPosition({ x, y, z }: Unit['position']): string {

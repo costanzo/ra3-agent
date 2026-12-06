@@ -162,6 +162,12 @@ pub(super) fn building(building: ra3_agent_game::Building) -> Building {
     });
     Building {
         object: world_object(building.object),
+        local_visibility: building
+            .local_visibility
+            .map(|visibility| match visibility {
+                ra3_agent_game::Visibility::Visible => Visibility::Visible,
+                ra3_agent_game::Visibility::Hidden => Visibility::Hidden,
+            }),
         instance_id: (building.object_id != 0 && building.object_id != u32::MAX)
             .then(|| building.object_id.to_string()),
         trainable,

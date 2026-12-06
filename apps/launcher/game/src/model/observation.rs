@@ -65,6 +65,7 @@ pub struct EnemyUnits {
     pub faction: Option<Faction>,
     pub unit_count: u32,
     pub units: Vec<Unit>,
+    pub structures: StructuresSnapshot,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

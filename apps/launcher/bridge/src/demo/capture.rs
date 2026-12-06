@@ -94,6 +94,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
         .collect::<Vec<_>>();
     let buildings = vec![
         Building {
+            local_visibility: None,
             instance_id: None,
             trainable: None,
             native_control: None,
@@ -106,6 +107,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: Some(vec![]),
         },
         Building {
+            local_visibility: None,
             instance_id: Some(BARRACKS_IDS[0].into()),
             trainable: None,
             native_control: None,
@@ -118,6 +120,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: Some(vec![]),
         },
         Building {
+            local_visibility: None,
             instance_id: Some(BARRACKS_IDS[1].into()),
             trainable: None,
             native_control: None,
@@ -130,6 +133,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: Some(vec![]),
         },
         Building {
+            local_visibility: None,
             instance_id: None,
             trainable: None,
             native_control: None,
@@ -144,6 +148,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
     ];
     let map_buildings = vec![
         Building {
+            local_visibility: None,
             instance_id: None,
             trainable: None,
             native_control: None,
@@ -156,6 +161,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
         Building {
+            local_visibility: None,
             instance_id: None,
             trainable: None,
             native_control: None,
@@ -168,6 +174,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
         Building {
+            local_visibility: None,
             instance_id: None,
             trainable: None,
             native_control: None,
@@ -201,6 +208,51 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             control: None,
         })
         .collect::<Vec<_>>();
+    let enemy_buildings = vec![
+        Building {
+            local_visibility: Some(Visibility::Visible),
+            instance_id: None,
+            trainable: None,
+            native_control: None,
+            object: demo_object(
+                "0x356FA3A9",
+                "帝国建造场",
+                [4732.0, 3411.0, 28.0],
+                (5000.0, 5000.0),
+            ),
+            production: None,
+        },
+        Building {
+            local_visibility: Some(if switched {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            }),
+            instance_id: None,
+            trainable: None,
+            native_control: None,
+            object: demo_object(
+                "0x04F32965",
+                "瞬息道场",
+                [4828.0, 3502.0, 28.0],
+                (850.0, 1000.0),
+            ),
+            production: None,
+        },
+        Building {
+            local_visibility: None,
+            instance_id: None,
+            trainable: None,
+            native_control: None,
+            object: demo_object(
+                "0x309480DD",
+                "瞬息发电机",
+                [4893.0, 3441.0, 28.0],
+                (1000.0, 1000.0),
+            ),
+            production: None,
+        },
+    ];
     Telemetry {
         local: PlayerTelemetry {
             player: Player {
@@ -272,6 +324,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
                 }],
                 building_count: 1,
                 buildings: vec![Building {
+                    local_visibility: None,
                     instance_id: None,
                     trainable: None,
                     native_control: None,
@@ -335,6 +388,8 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             faction: Some(Faction::Japan),
             unit_count: enemy_tanks.len() as u32,
             units: enemy_tanks,
+            building_count: enemy_buildings.len() as u32,
+            buildings: enemy_buildings,
         }]),
         map_building_count: map_buildings.len() as u32,
         map_buildings,

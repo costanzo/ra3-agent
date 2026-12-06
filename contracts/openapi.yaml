@@ -856,6 +856,16 @@ components:
           description: All recognized units with valid world coordinates. Visibility does not affect inclusion.
           items:
             $ref: '#/components/schemas/Unit'
+        buildingCount:
+          type: integer
+          minimum: 0
+          description: Total recognized buildings in the game's active object list owned by this enemy. Absent from older Bridge versions.
+        buildings:
+          type: array
+          maxItems: 100
+          description: Recognized enemy buildings with valid world coordinates. Visibility does not affect inclusion. Absent from older Bridge versions.
+          items:
+            $ref: '#/components/schemas/Building'
     AllySnapshot:
       type: object
       additionalProperties: false
@@ -1010,6 +1020,10 @@ components:
         instanceId:
           type: string
           description: Building instance identifier scoped to this match, when available.
+        localVisibility:
+          type: string
+          enum: [visible, hidden, unknown]
+          description: Current shroud visibility to the local player. Hidden includes fogged and unexplored buildings. Omitted when the state is unavailable or the building is outside the enemy roster.
         nativeControl:
           type: object
           additionalProperties: false

@@ -283,6 +283,13 @@ impl NativeRuntime {
                                 .into_iter()
                                 .map(|unit| unit_telemetry(unit, false, Some(Visibility::Unknown)))
                                 .collect(),
+                            building_count: enemy.structures.count,
+                            buildings: enemy
+                                .structures
+                                .buildings
+                                .into_iter()
+                                .map(building)
+                                .collect(),
                         })
                         .collect()
                 }),
