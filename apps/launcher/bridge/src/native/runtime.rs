@@ -90,6 +90,36 @@ impl NativeRuntime {
             return;
         };
         match input {
+            Input::Hud(action) => {
+                let order = match validation::prepare_hud(&state, match_id, action) {
+                    Ok(order) => order,
+                    Err(reason) => {
+                        let _ = reply.send(Err(Failure::new(reason)));
+                        return;
+                    }
+                };
+                let game = game.clone();
+                let current = current.clone();
+                spawn_blocking(move || {
+                    let _permit = _permit;
+                    let active = || !reply.is_closed() && state.match_id() == Some(match_id);
+                    let result = match order {
+                        validation::PreparedHud::Clicks(clicks) => {
+                            game.send_hud_clicks(&current, &clicks, active)
+                        }
+                        validation::PreparedHud::Unload(id) => game.order_unit(
+                            &current,
+                            id,
+                            ra3_agent_game::UnitOrder::UseAbility {
+                                id: "unload".into(),
+                                target: ra3_agent_game::AbilityTarget::None,
+                            },
+                            active,
+                        ),
+                    };
+                    let _ = reply.send(result.map_err(Failure::from));
+                });
+            }
             Input::Clicks(clicks) => {
                 let _ = reply.send(game.send_clicks(current, &clicks).map_err(Failure::from));
             }
@@ -143,9 +173,11 @@ impl NativeRuntime {
             Ok(Some(Observation::InMatch {
                 player: current,
                 color,
+                faction,
                 credits,
                 power,
                 protocol_points,
+                protocols,
                 units,
             })) => {
                 let player_id = current.player_id;
@@ -161,9 +193,12 @@ impl NativeRuntime {
                         Player {
                             id: player_id,
                             color: rgb_hex(color),
+                            faction: faction.map(Into::into),
                             credits,
                             power: power.map(Power::from),
                             protocol_points,
+                            protocols: protocols
+                                .map(|items| items.into_iter().map(Into::into).collect()),
                         },
                         sample,
                     );
@@ -220,9 +255,13 @@ impl NativeRuntime {
                                 Player {
                                     id: ally.id,
                                     color: rgb_hex(ally.color),
+                                    faction: ally.faction.map(Into::into),
                                     credits: ally.credits,
                                     power: ally.power.map(Power::from),
                                     protocol_points: ally.protocol_points,
+                                    protocols: ally
+                                        .protocols
+                                        .map(|items| items.into_iter().map(Into::into).collect()),
                                 },
                                 ally.units,
                                 false,
@@ -236,6 +275,7 @@ impl NativeRuntime {
                         .map(|enemy| EnemyTelemetry {
                             player_id: enemy.id,
                             color: rgb_hex(enemy.color),
+                            faction: enemy.faction.map(Into::into),
                             unit_count: enemy.unit_count,
                             // This build profile has no verified local-player visibility reader.
                             units: enemy

@@ -26,6 +26,82 @@ pub(super) const CANNOT_BE_SOLD: u32 = 1 << 13;
 pub(super) const BUILDING_FLAGS: usize = 0x470;
 pub(super) const UNAVAILABLE_BUILDING_MASK: u32 = 1 << 8;
 
+pub(super) fn structure_ready(thing: &[u8]) -> bool {
+    let status = word(thing, BUILDING_STATUS);
+    let unpacking = word(thing, BUILDING_STATUS + 5 * 4) & (1 << 2) != 0;
+    status & INACTIVE_BUILDING_MASK == 0 && !unpacking
+}
+
+pub(super) fn producer_ready(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    address: u32,
+    thing: &[u8],
+) -> Option<bool> {
+    if !structure_ready(thing) || word(thing, 0x94) & (1 << 2) != 0 {
+        return Some(false);
+    }
+    Some(read_value(read, address as usize, BUILDING_FLAGS).ok()? & UNAVAILABLE_BUILDING_MASK == 0)
+}
+
+pub(super) fn has_upgrade(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    thing: &[u8],
+    upgrade: u32,
+) -> Option<bool> {
+    // The Steam object upgrade check at RVA 0x39baa0 reads the ordered set
+    // at Thing+0x3f8. Its root is at +0xc, with child links at +0/+4.
+    let mut node = word(thing, 0x404);
+    for _ in 0..64 {
+        if node == 0 {
+            return Some(false);
+        }
+        if !valid_pointer(node) {
+            return None;
+        }
+        let mut entry = [0; 0x14];
+        read(node as usize, &mut entry).ok()?;
+        match upgrade.cmp(&word(&entry, 0x10)) {
+            std::cmp::Ordering::Equal => return Some(true),
+            std::cmp::Ordering::Less => node = word(&entry, 0x04),
+            std::cmp::Ordering::Greater => node = word(&entry, 0x00),
+        }
+    }
+    None
+}
+
+pub(super) fn can_unload(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    object: u32,
+    thing: &[u8],
+) -> bool {
+    use super::unit_modes::{OCCUPIED_STATUS_MASK, OCCUPIED_STATUS_WORD};
+    if word(thing, OCCUPIED_STATUS_WORD) & OCCUPIED_STATUS_MASK == 0 {
+        return false;
+    }
+    // Follow the same contain interface as the already supported transport evacuation.
+    let mut interface = word(thing, 0x328);
+    if interface == 0 {
+        let begin = word(thing, 0x32c);
+        let end = word(thing, 0x330);
+        if !valid_pointer(begin) || end <= begin {
+            return false;
+        }
+        interface = read_value(read, begin as usize, 0).unwrap_or(0);
+    }
+    if !valid_pointer(interface)
+        || read_value(read, (interface - 0x1c) as usize, 0).ok() != Some(object)
+    {
+        return false;
+    }
+    let vtable = read_value(read, interface as usize, 0).unwrap_or(0);
+    valid_pointer(vtable)
+        && read_value(read, vtable as usize, 0x88)
+            .ok()
+            .map(|value| value as usize)
+            == base.checked_add(0x38fc50)
+}
+
 pub(super) fn building_control(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     base: usize,
@@ -52,9 +128,11 @@ pub(super) fn building_control(
         }
         Some(read_value(read, module as usize, REPAIR_FLAGS).ok()? & 1 != 0)
     })();
-    (can_sell || repairing.is_some()).then_some(BuildingControl {
+    let can_unload = can_unload(read, base, address, thing);
+    (can_sell || repairing.is_some() || can_unload).then_some(BuildingControl {
         can_sell,
         repairing,
+        can_unload,
     })
 }
 
@@ -159,4 +237,36 @@ fn read_queue(
         node = word(&entry, 0x54);
     }
     (node == 0 && previous == tail).then_some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profiles::steam_tuc_112::layout::THING_BYTES;
+
+    #[test]
+    fn distinguishes_missing_upgrades_from_unreadable_nodes() {
+        const ROOT: u32 = 0x10000;
+        const LOWER: u32 = 0x11000;
+        const HIGHER: u32 = 0x12000;
+        let mut thing = [0; THING_BYTES];
+        thing[0x404..0x408].copy_from_slice(&ROOT.to_le_bytes());
+
+        let mut read = |address: usize, entry: &mut [u8]| {
+            let (hash, lower, higher): (u32, u32, u32) = match address as u32 {
+                ROOT => (200, LOWER, HIGHER),
+                LOWER => (100, 0, 0),
+                _ => return Err(io::ErrorKind::UnexpectedEof.into()),
+            };
+            entry[0x10..0x14].copy_from_slice(&hash.to_le_bytes());
+            entry[0x04..0x08].copy_from_slice(&lower.to_le_bytes());
+            entry[0x00..0x04].copy_from_slice(&higher.to_le_bytes());
+            Ok(())
+        };
+
+        assert_eq!(has_upgrade(&mut read, &thing, 200), Some(true));
+        assert_eq!(has_upgrade(&mut read, &thing, 100), Some(true));
+        assert_eq!(has_upgrade(&mut read, &thing, 150), Some(false));
+        assert_eq!(has_upgrade(&mut read, &thing, 300), None);
+    }
 }

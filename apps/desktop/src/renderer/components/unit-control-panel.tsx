@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { NativeMoveRequest, NativeUnitFailure, NativeUnitOrder, Snapshot, UnitOrder, UnitOrderReason } from '../../feed';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
 import { UnitAbilityControls } from './unit-ability-controls';
+import { HudActionControl } from './hud-action-control';
 
 type Action = UnitOrder['action'];
 type Direction = NativeMoveRequest['unitMove']['direction'];
@@ -130,7 +131,11 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
           onClose();
         }
       }}>
-      <div className="unit-control-groups">
+      {contained ? (
+        <HudActionControl snapshot={snapshot} label={unit.containment === 'garrisoned' ? '撤出驻军' : '离开载具'}
+          action={{ type: 'evacuate', unitId: native ? String(unit.nativeId) : control?.instanceId ?? '' }}
+          points={native && unit.unloadContainerId === undefined ? 'selection_and_button' : undefined} />
+      ) : <div className="unit-control-groups">
         <fieldset disabled={disabled}>
           <legend>{native ? '按地图坐标移动' : '移动'}</legend>
           <div className="unit-control-buttons">
@@ -162,10 +167,10 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
           <UnitAbilityControls abilities={nativeControl.abilities} unit={unit} snapshot={snapshot} disabled={disabled}
             onUse={(abilityId, target) => void orderNative({ type: 'use_ability', abilityId, target })} />
         )}
-      </div>
-      <div className="unit-control-feedback" role="status">
-        {contained ? nativeErrors.unit_contained : native ? (sending ? '等待游戏确认…' : stale ? '快照已过期，操作暂不可用。' : nativeFeedback) : feedback}
-      </div>
+      </div>}
+      {!contained && <div className="unit-control-feedback" role="status">
+        {native ? (sending ? '等待游戏确认…' : stale ? '快照已过期，操作暂不可用。' : nativeFeedback) : feedback}
+      </div>}
     </div>
   );
 }

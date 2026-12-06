@@ -1,5 +1,18 @@
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readdir } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { build } from 'esbuild';
+
+const portraitDirectories = ['unit-portraits', 'building-portraits'];
+const factionIcons = ['allies', 'soviet', 'japan'].map(faction => `faction-icons/${faction}.png`);
+const portraitFiles = (await Promise.all(portraitDirectories.map(async directory => {
+  const entries = await readdir(`assets/${directory}`, { withFileTypes: true }).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  return entries.filter(entry => entry.isFile() && /^Portrait_\w+\.png$/.test(entry.name))
+    .map(entry => `${directory}/${entry.name}`);
+}))).flat().sort();
+const portraitUrls = Object.fromEntries(portraitFiles.map(file => [basename(file, '.png'), `./${file}`]));
 
 await build({
   entryPoints: { 'main/index': 'src/main/index.ts', preload: 'src/preload.ts' },
@@ -17,12 +30,16 @@ await build({
   bundle: true,
   format: 'iife',
   platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    __PORTRAIT_URLS__: JSON.stringify(portraitUrls),
+  },
   minify: true,
 });
 
-await mkdir('dist/renderer', { recursive: true });
+await Promise.all([...portraitDirectories, 'faction-icons'].map(directory => mkdir(`dist/renderer/${directory}`, { recursive: true })));
 await Promise.all([
   copyFile('assets/icon.png', 'dist/icon.png'),
   copyFile('src/renderer/index.html', 'dist/renderer/index.html'),
+  ...[...portraitFiles, ...factionIcons].map(file => copyFile(`assets/${file}`, `dist/renderer/${file}`)),
 ]);

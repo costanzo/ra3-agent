@@ -18,6 +18,11 @@ pub enum Error {
     ModeUnavailable,
     QueueChanged,
     QueueFull,
+    TechLocked,
+    ProtocolUnavailable,
+    NotContained,
+    GameNotForeground,
+    InvalidPoint,
     #[cfg(windows)]
     InputBusy,
     #[cfg(windows)]

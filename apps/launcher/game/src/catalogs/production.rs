@@ -51,6 +51,52 @@ pub(crate) fn options(producer: u32) -> &'static [ProductionOption] {
     }
 }
 
+// GameDependency in the EA RA3 Mod SDK v3. Each listed object is required.
+pub(crate) fn required_structures(template: u32) -> &'static [u32] {
+    match template {
+        0x89B86E3D => &[0x61A093F6],
+        0x8ECE261C | 0x5B3008B7 | 0xEE3E07BD => &[0x89B86E3D],
+        0x8209C058 | 0x7848F598 => &[0x8ECE261C],
+        0xCA9257EB => &[0x5B3008B7, 0x8ECE261C],
+        0x69B62705 => &[0xCA9257EB, 0x89B86E3D],
+        0xFD87E82A | 0x95D6E965 | 0x53E0EB12 => &[0xCA9257EB],
+        0xC45AAEAB | 0x4DF5F9C1 | 0x1769BE29 => &[0xCF8D9F20],
+        0xD50C222E | 0x6E1ABB35 | 0x524BBD01 => &[0xC45AAEAB],
+        0xD25BB962 | 0xB7377639 | 0xFA1F6466 | 0x3E11865D | 0x8D0A384A | 0x94B3590B => {
+            &[0x524BBD01]
+        }
+        0xD20552E1 | 0x856C9DD6 | 0xFFA811AE | 0x174F874F | 0xBCEF51B9 | 0x821381DE
+        | 0x9E45383C => &[0xB7377639],
+        0x92718B35 => &[0x6E1ABB35],
+        0xBB686AE1 => &[0xD50C222E],
+        0xC6B3F8AA => &[0x356FA3A9],
+        0xFF4A8B60 => &[0x309480DD],
+        0xA02E31D3 | 0xF0455D99 | 0x78D3E32C | 0x1F496B6B => &[0x5D02B20C],
+        0x2412FB82 => &[0x309480DD, 0xD20CC8DE],
+        0x5FC93021 | 0x5C1C0F0F => &[0xD20CC8DE],
+        _ => &[],
+    }
+}
+
+// A higher upgrade in the same producer family also satisfies its lower tier.
+pub(crate) fn required_upgrade(template: u32) -> Option<(&'static [u32], &'static str)> {
+    Some(match template {
+        0x509D5101 | 0x4AA5D515 | 0x5AE534FC | 0x07B91527 => {
+            (&[0xB0ADE8C1, 0xC2868D5F], "需要二级盟军许可")
+        }
+        0x83D5A86B | 0x53E0EB12 | 0x09705D80 | 0xD48ED838 | 0x52BFE9C5 => {
+            (&[0xC2868D5F], "需要三级盟军许可")
+        }
+        0xA768E216 => (&[0xBF3B8DE8, 0x3C7E2488], "需要道场升级至二级"),
+        0xD81C1012 | 0x6586A5A0 => (&[0x3C7E2488], "需要道场升级至三级"),
+        0xBA8E535F | 0xB142DEC6 | 0x1A2CA9AB => (&[0x7EEF69F2, 0xB8E633CF], "需要船坞升级至二级"),
+        0xFC5E3314 => (&[0xB8E633CF], "需要船坞升级至三级"),
+        0xCEB7DA1F | 0x6E8C5FFF => (&[0x17C0F29C, 0xCF864AD9], "需要机甲工厂升级至二级"),
+        0x59908E62 | 0x90B81D3C => (&[0xCF864AD9], "需要机甲工厂升级至三级"),
+        _ => return None,
+    })
+}
+
 const ALLIED_CONSTRUCTION_YARD: &[ProductionOption] = &[
     structure(0x89B86E3D, 800),  // AlliedPowerPlant
     structure(0x509BD329, 500),  // AlliedBarracks

@@ -47,17 +47,21 @@ pub fn observe(
     };
     let credits = credits::read_balance(&mut read, image_base, player.player, player.player_id);
     let color = players::read_color(&mut read, player.player);
+    let faction = players::read_faction(&mut read, player.player);
     let power = players::read_power(&mut read, player.player);
     let protocol_points = players::read_protocol_points(&mut read, player.player);
+    let protocols = players::read_protocols(&mut read, player.player);
     let units = capture_units.then(|| read_match_units(&mut read, image_base, &player));
     match observe_once(image_base, &mut read)? {
         Observation::InMatch { player: latest, .. } if latest == player => {
             Ok(Observation::InMatch {
                 player,
                 color,
+                faction,
                 credits,
                 power,
                 protocol_points,
+                protocols,
                 units,
             })
         }
@@ -101,9 +105,11 @@ fn read_match_units(
             .map(|(ally, units)| AllyUnits {
                 id: ally.id,
                 color: players::read_color(read, ally.address),
+                faction: players::read_faction(read, ally.address),
                 credits: credits::read_balance(read, image_base, ally.address, ally.id),
                 power: players::read_power(read, ally.address),
                 protocol_points: players::read_protocol_points(read, ally.address),
+                protocols: players::read_protocols(read, ally.address),
                 units,
             })
             .collect()
@@ -120,6 +126,7 @@ fn read_match_units(
                 .map(|(enemy, sample)| EnemyUnits {
                     id: enemy.id,
                     color: players::read_color(read, enemy.address),
+                    faction: players::read_faction(read, enemy.address),
                     unit_count: sample.unit_count,
                     units: sample.units,
                 })
@@ -173,9 +180,11 @@ pub(super) fn observe_once(
             map_path,
         },
         color: None,
+        faction: None,
         credits: None,
         power: None,
         protocol_points: None,
+        protocols: None,
         units: None,
     })
 }
@@ -251,7 +260,7 @@ mod tests {
         let observation = observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes));
         assert!(matches!(
             observation,
-            Ok(Observation::InMatch { player, color: None, credits: None, power: None, protocol_points: None, units: None }) if player.player_id == 0
+            Ok(Observation::InMatch { player, color: None, credits: None, power: None, protocol_points: None, units: None, .. }) if player.player_id == 0
         ));
 
         put_word(&mut memory, IMAGE + GAME_LOGIC, 0);

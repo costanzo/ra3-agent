@@ -1,11 +1,13 @@
 import { Fragment, type KeyboardEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import type { Feed, Snapshot, Status } from '../feed';
+import type { Faction, Feed, Snapshot, Status } from '../feed';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ProductionPanel } from '@/components/production-panel';
+import { ProtocolPanel } from '@/components/protocol-panel';
 import { UnitControlPanel } from '@/components/unit-control-panel';
+import { ObjectPortrait } from '@/components/object-portrait';
 import { BackgroundSound } from '@/components/background-sound';
 import { AgentControls } from '@/components/agent-controls';
 
@@ -37,6 +39,7 @@ const visibilityLabels: Record<NonNullable<Unit['localVisibility']>, string> = {
 type Building = NonNullable<Snapshot['buildings']>[number];
 type DetailTab = 'units' | 'buildings' | 'map';
 const detailTabs = { units: '单位', buildings: '建筑', map: '地图建筑' } as const;
+const factionNames = { allies: '盟军', soviet: '苏联', japan: '旭日帝国' } satisfies Record<Faction, string>;
 
 function useRa3Feed(): Feed {
   const [feed, setFeed] = useState<Feed>({ connection: 'connecting' });
@@ -118,17 +121,17 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
   const protocolPoints = unitData?.player.protocolPoints;
   const unitCount = enemy?.unitCount ?? unitData?.unitCount;
   const playerTabs = [
-    { id: null, label: '我', color: snapshot?.player.color },
-    ...allies.map(({ player }) => ({ id: player.id, label: `玩家 ${player.id}`, color: player.color })),
-    ...enemies.map(({ playerId, color }) => ({ id: playerId, label: `敌方 ${playerId}`, color })),
+    { id: null, label: '我', color: snapshot?.player.color, faction: snapshot?.player.faction },
+    ...allies.map(({ player }) => ({ id: player.id, label: `玩家 ${player.id}`, color: player.color, faction: player.faction })),
+    ...enemies.map(({ playerId, color, faction }) => ({ id: playerId, label: `敌方 ${playerId}`, color, faction })),
   ];
-  const hasTabs = playerTabs.length > 1 || !!snapshot?.player.color;
+  const hasTabs = playerTabs.length > 1 || !!(snapshot?.player.color || snapshot?.player.faction);
 
   return (
     <>
       {hasTabs && (
         <div className="player-tabs" role="tablist" aria-label="查看玩家" onKeyDown={navigateTabs}>
-          {playerTabs.map(({ id: playerId, label, color }) => (
+          {playerTabs.map(({ id: playerId, label, color, faction }) => (
             <button
               key={playerId ?? 'local'}
               id={playerTabId(playerId)}
@@ -141,6 +144,7 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
               onClick={() => setSelectedPlayer(playerId)}
             >
               {color && <span className="player-color" style={{ backgroundColor: color }} aria-hidden="true" />}
+              {faction && <img className="player-faction" src={`./faction-icons/${faction}.png`} alt={factionNames[faction]} />}
               {label}
             </button>
           ))}
@@ -186,6 +190,10 @@ function PlayerOverview({ status, snapshot, waiting }: { status: Status | null; 
             </div>
           </dl>
         </Card>
+        {snapshot && !enemy && (
+          <ProtocolPanel key={`${snapshot.matchId}/${selectedId ?? 'local'}`} protocols={unitData?.player.protocols}
+            snapshot={snapshot} local={selectedId === null} native={status?.source === 'native'} />
+        )}
         {snapshot && enemy ? (
           <EnemyUnitsPanel key={enemy.playerId} snapshot={snapshot} enemy={enemy} />
         ) : (
@@ -351,6 +359,7 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
             <details className="unit-group">
               <summary className="unit-group-trigger">
                 <span className="unit-group-chevron" aria-hidden="true" />
+                <ObjectPortrait typeId={group[0].typeId} showPlaceholder />
                 <span className="unit-group-name">{name}</span>
                 <span className="unit-group-count number">{counts.format(group.length)} 个</span>
               </summary>
@@ -386,7 +395,7 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                             <PositionCell position={unit.position} />
                             {localSnapshot && (
                               <TableCell className="unit-action-cell">
-                                <button id={triggerId} type="button" className="unit-action-button" disabled={id === undefined || (!!containment && !isExpanded)}
+                                <button id={triggerId} type="button" className="unit-action-button" disabled={id === undefined}
                                   aria-label={`操作${name}，坐标 ${formatPosition(unit.position)}`}
                                   aria-expanded={isExpanded} aria-controls={isExpanded ? panelId : undefined}
                                   title={containment ?? (id === undefined ? '该单位暂时无法操作' : undefined)}
@@ -456,6 +465,12 @@ function BuildingTable({ buildings, count, label, showProduction = false, localS
             const canExpand = !!localSnapshot && (building.production !== null || !!building.trainable?.length || !!building.nativeControl);
             const isExpanded = canExpand && expanded === key;
             const name = building.name === '?' ? building.typeId : building.name;
+            const nameWithPortrait = (
+              <span className="building-name">
+                <ObjectPortrait typeId={building.typeId} showPlaceholder />
+                <span>{name}</span>
+              </span>
+            );
             const triggerId = `building-trigger-${index}`;
             const panelId = `building-panel-${index}`;
             return (
@@ -468,9 +483,10 @@ function BuildingTable({ buildings, count, label, showProduction = false, localS
                         aria-label={`${name}，坐标 ${formatPosition(building.position)}`}
                         onKeyDown={(event) => { if (event.key === 'Escape' && isExpanded) setExpanded(null); }}
                         onClick={() => setExpanded(isExpanded ? null : key)}>
-                        <span className="unit-group-chevron" aria-hidden="true" />{name}
+                        <span className="unit-group-chevron" aria-hidden="true" />
+                        {nameWithPortrait}
                       </button>
-                    ) : name}
+                    ) : nameWithPortrait}
                   </TableCell>
                   <HealthCell health={building.health} />
                   {showProduction && <TableCell className="object-detail"><ProductionQueue items={building.production} summaryOnly={!!localSnapshot} /></TableCell>}
@@ -529,21 +545,26 @@ function ProductionQueue({ items, summaryOnly = false }: { items: Building['prod
   if (!items) return '—';
   if (items.length === 0) return '空闲';
   const [first, ...remaining] = items;
-  if (remaining.length === 0) return productionLabel(first);
-  const summary = <>{productionLabel(first)} <span className="queue-rest">+{remaining.length}</span></>;
+  if (remaining.length === 0) return <ProductionLabel item={first} />;
+  const summary = <><ProductionLabel item={first} /> <span className="queue-rest">+{remaining.length}</span></>;
   if (summaryOnly) return summary;
   return (
     <details className="production-queue">
       <summary>{summary}</summary>
-      <ol start={2}>{remaining.map((item, index) => <li key={index}>{productionLabel(item)}</li>)}</ol>
+      <ol start={2}>{remaining.map((item, index) => <li key={index}><ProductionLabel item={item} /></li>)}</ol>
     </details>
   );
 }
 
-function productionLabel(item: NonNullable<Building['production']>[number]): string {
+function ProductionLabel({ item }: { item: NonNullable<Building['production']>[number] }) {
   const name = item.name ?? item.typeId;
   const progress = item.progress == null ? name : `${name} · ${Math.round(item.progress)}%`;
-  return item.state === 'paused' ? `${progress} · 已暂停` : progress;
+  return (
+    <span className="queue-item">
+      <ObjectPortrait typeId={item.typeId} />
+      <span>{item.state === 'paused' ? `${progress} · 已暂停` : progress}</span>
+    </span>
+  );
 }
 
 function waitingMessage(feed: Feed): string {

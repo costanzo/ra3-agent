@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProductionOrder, ProductionReason, Snapshot } from '../../feed';
+import { ObjectPortrait } from '@/components/object-portrait';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
 
 type Building = NonNullable<Snapshot['buildings']>[number];
@@ -24,6 +25,7 @@ const errors: Record<ProductionReason, string> = {
   unit_unavailable: '这座建筑暂时无法生产该项目。',
   queue_changed: '队列已变化，请查看当前项目。',
   queue_full: '生产队列已满。',
+  tech_locked: '当前科技条件不满足，请查看生产项的前置要求。',
   input_busy: '游戏正在处理上一条指令，请稍后重试。',
   command_unavailable: '建筑指令暂不可用。',
   command_unsupported_match: '建筑操作仅在单机遭遇战可用。',
@@ -119,13 +121,18 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
             const paused = item?.state === 'paused';
             const status = productionStatus(item, row.count);
             const readyToPlace = item?.state === 'ready_to_place';
+            const disabledReason = readyToPlace ? undefined : row.option?.disabledReason;
             const placing = readyToPlace && placementType === typeId;
             const actionLabel = row.option?.structure ? '建造' : '生产';
             return (
-              <li className="production-line" key={typeId}>
+              <li className="production-line" key={typeId} data-tech-locked={disabledReason ? true : undefined}>
                 <div className="production-name">
-                  <strong>{row.name}</strong>
-                  {row.option && <span className="production-note">{number.format(row.option.cost)} 资金</span>}
+                  <ObjectPortrait typeId={typeId} showPlaceholder={!!row.option} />
+                  <div className="production-name-text">
+                    <strong>{row.name}</strong>
+                    {row.option && <span className="production-note">{number.format(row.option.cost)} 资金</span>}
+                    {disabledReason && <span className="production-lock">{disabledReason}</span>}
+                  </div>
                 </div>
                 <div className="production-progress">
                   {progress != null && !readyToPlace && (
@@ -154,7 +161,7 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
                     <button className="production-button" data-tone="primary" type="button"
                       aria-label={`${readyToPlace ? '放置' : actionLabel} ${row.name}`}
                       aria-expanded={readyToPlace ? placing : undefined}
-                      disabled={blocked}
+                      disabled={blocked || !!disabledReason}
                       onClick={event => {
                         if (readyToPlace) {
                           placementTrigger.current = event.currentTarget;
@@ -164,7 +171,7 @@ export function ProductionPanel({ id, building, snapshot, onClose }: {
                         }
                       }}>{readyToPlace ? '放置' : actionLabel}</button>
                     {!row.option.structure && (
-                      <button className="production-button" type="button" disabled={blocked}
+                      <button className="production-button" type="button" disabled={blocked || !!disabledReason}
                         aria-label={`排队生产 5 个${row.name}`} title="一次排队 5 个"
                         onClick={() => order({ type: 'train_five', typeId })}>+5</button>
                     )}

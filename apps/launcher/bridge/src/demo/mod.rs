@@ -4,15 +4,20 @@ mod units;
 
 use crate::{
     api::{
+        hud,
         orders::{Error, Receipt},
         production as production_api, sound,
-        telemetry::{PlayerTelemetry, Telemetry},
+        telemetry::{PlayerTelemetry, ProtocolState, Telemetry},
         unit_command,
     },
     state::GameState,
 };
 use production::DemoProduction;
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 use units::DemoUnits;
 use uuid::Uuid;
 
@@ -21,6 +26,8 @@ struct Simulation {
     match_id: Option<Uuid>,
     production: DemoProduction,
     units: DemoUnits,
+    protocol_cooldowns: HashMap<u32, Instant>,
+    evacuated: HashSet<String>,
 }
 
 pub(crate) struct DemoBackend {
@@ -48,6 +55,7 @@ impl DemoBackend {
                 }
                 simulation.production.tick(telemetry, advance);
                 simulation.units.apply(&mut telemetry.local.units);
+                simulation.apply_hud_state(&mut telemetry.local);
             });
     }
 
@@ -67,6 +75,39 @@ impl DemoBackend {
                 .find(|building| building.instance_id.as_deref() == Some(&order.building_id))
                 .ok_or(Error::BuildingUnavailable)?;
             simulation.production.order(building, order.action)
+        })
+    }
+
+    pub(crate) fn order_hud(&self, order: hud::Order) -> Result<Receipt, Error> {
+        self.apply_order(order.match_id, |simulation, player| {
+            match order.action {
+                hud::Action::ActivateProtocol { protocol_id, .. } => {
+                    let active = player.player.protocols.iter().flatten().any(|protocol| {
+                        protocol.id == protocol_id && protocol.state == ProtocolState::Active
+                    });
+                    if !active {
+                        return Err(Error::ProtocolUnavailable);
+                    }
+                    simulation
+                        .protocol_cooldowns
+                        .insert(protocol_id, Instant::now() + Duration::from_secs(12));
+                }
+                hud::Action::Evacuate { unit_id, .. } => {
+                    let contained = player.units.iter().any(|unit| {
+                        unit.containment.is_some()
+                            && unit
+                                .control
+                                .as_ref()
+                                .is_some_and(|control| control.instance_id == unit_id)
+                    });
+                    if !contained {
+                        return Err(Error::NotContained);
+                    }
+                    simulation.evacuated.insert(unit_id);
+                }
+            }
+            simulation.apply_hud_state(player);
+            Ok(())
         })
     }
 
@@ -97,6 +138,30 @@ impl DemoBackend {
         let status = sound::Status::demo(session_id, settings.background_enabled);
         self.state.set_sound(status);
         Ok(status)
+    }
+}
+
+impl Simulation {
+    fn apply_hud_state(&self, player: &mut PlayerTelemetry) {
+        let now = Instant::now();
+        for protocol in player.player.protocols.iter_mut().flatten() {
+            if let Some(ready) = self.protocol_cooldowns.get(&protocol.id) {
+                let remaining = ready.saturating_duration_since(now);
+                if !remaining.is_zero() {
+                    protocol.state = ProtocolState::CoolingDown;
+                    protocol.cooldown_seconds = Some(remaining.as_millis().div_ceil(1_000) as u32);
+                }
+            }
+        }
+        for unit in &mut player.units {
+            if unit
+                .control
+                .as_ref()
+                .is_some_and(|control| self.evacuated.contains(&control.instance_id))
+            {
+                unit.containment = None;
+            }
+        }
     }
 }
 

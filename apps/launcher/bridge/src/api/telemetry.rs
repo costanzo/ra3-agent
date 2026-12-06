@@ -91,6 +91,8 @@ pub struct EnemyTelemetry {
     pub player_id: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub faction: Option<Faction>,
     pub unit_count: u32,
     pub units: Vec<Unit>,
 }
@@ -101,9 +103,41 @@ pub struct Player {
     pub id: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub faction: Option<Faction>,
     pub credits: Option<i32>,
     pub power: Option<Power>,
     pub protocol_points: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocols: Option<Vec<Protocol>>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Faction {
+    Allies,
+    Soviet,
+    Japan,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Protocol {
+    pub id: u32,
+    pub name: &'static str,
+    pub state: ProtocolState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooldown_seconds: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProtocolState {
+    Active,
+    Passive,
+    #[cfg(windows)]
+    Superseded,
+    CoolingDown,
 }
 
 #[derive(Clone, Serialize)]
@@ -120,6 +154,8 @@ pub struct Unit {
     pub weapon_mode: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub containment: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unload_container_id: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_visibility: Option<Visibility>,
     #[serde(skip_serializing_if = "Option::is_none")]

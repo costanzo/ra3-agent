@@ -35,7 +35,7 @@ function readProduction(snapshot: Snapshot): ProductionView {
     const options = new Map<InfantryKind, number>();
     for (const option of types.values()) {
       const kind = INFANTRY.get(option.typeId);
-      if (kind && !option.structure) options.set(kind, option.cost);
+      if (kind && !option.structure && !option.disabledReason) options.set(kind, option.cost);
     }
     if (options.size || queue?.some(kind => kind !== null)) {
       producers.set(building.instanceId, { id: building.instanceId, options, queue });
@@ -109,7 +109,7 @@ export async function sendIntent(
     const type = building?.trainable?.find(option => action.type === 'train'
       ? !option.structure && INFANTRY.get(option.typeId) === action.kind
       : option.structure && openingKind(option.typeId) === action.kind);
-    if (!type) return { kind: 'rejected' };
+    if (!type || (action.type !== 'place' && type.disabledReason)) return { kind: 'rejected' };
     if (action.type === 'train') {
       if (!frame.canTrain) return { kind: 'unavailable' };
       if (frame.world.production?.producers.get(buildingId)?.queue?.length !== 0) return { kind: 'busy' };

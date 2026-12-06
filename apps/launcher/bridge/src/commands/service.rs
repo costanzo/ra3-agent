@@ -1,6 +1,7 @@
 use super::{Controls, Failure, Input, errors};
 use crate::{
     api::{
+        hud,
         orders::{Error, Receipt},
         production, sound, unit_command,
     },
@@ -66,6 +67,19 @@ impl CommandService {
                     action: order.action,
                 },
             )
+            .await
+            .map_err(|failure| errors::command_error(failure.reason))?;
+        Ok(Receipt {
+            sequence: self.state.next_sequence(order.match_id)?,
+        })
+    }
+
+    pub(crate) async fn order_hud(&self, order: hud::Order) -> Result<Receipt, Error> {
+        if let Some(demo) = &self.demo {
+            return demo.order_hud(order);
+        }
+        self.controls
+            .execute(order.match_id, Input::Hud(order.action))
             .await
             .map_err(|failure| errors::command_error(failure.reason))?;
         Ok(Receipt {

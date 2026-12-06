@@ -1,4 +1,9 @@
-use std::{mem::size_of, ptr::null_mut, thread::sleep, time::Duration};
+use std::{
+    mem::size_of,
+    ptr::null_mut,
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -66,6 +71,20 @@ struct GameInput {
     window: HWND,
     size: (i32, i32),
     _dpi: DpiContext,
+}
+
+pub(crate) fn wait_for_game(process_id: u32, active: impl Fn() -> bool) -> Result<(), InputError> {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while active() {
+        if !foreground_for(process_id).is_null() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(InputError::GameNotForeground);
+        }
+        sleep(Duration::from_millis(25));
+    }
+    Err(InputError::MatchChanged)
 }
 
 impl GameInput {

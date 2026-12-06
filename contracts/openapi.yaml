@@ -273,6 +273,30 @@ paths:
           $ref: '#/components/responses/ProductionFailure'
         '501':
           $ref: '#/components/responses/ProductionFailure'
+  /v1/hud-action:
+    post:
+      operationId: orderHudAction
+      summary: Activate a selected protocol or evacuate a contained local unit.
+      description: Native HUD clicks target the foreground game window. Success confirms input delivery, with targeting and availability still enforced by the game.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HudOrder'
+      responses:
+        '200':
+          description: The minimum snapshot sequence after dispatch or demo application.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderReceipt'
+        default:
+          description: The HUD action could not be applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HudFailure'
   /v1/unit-command:
     post:
       operationId: orderUnit
@@ -532,6 +556,40 @@ components:
         reason:
           type: string
           enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, unit_unavailable, mode_unavailable]
+    HudOrder:
+      type: object
+      additionalProperties: false
+      required: [matchId, action]
+      properties:
+        matchId: { type: string, format: uuid }
+        action:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [type, protocolId]
+              properties:
+                type: { type: string, const: activate_protocol }
+                protocolId: { type: integer, minimum: 1, maximum: 4294967295 }
+                button:
+                  $ref: '#/components/schemas/ClientPoint'
+            - type: object
+              additionalProperties: false
+              required: [type, unitId]
+              properties:
+                type: { type: string, const: evacuate }
+                unitId: { type: string }
+                selection:
+                  $ref: '#/components/schemas/ClientPoint'
+                button:
+                  $ref: '#/components/schemas/ClientPoint'
+    HudFailure:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, protocol_unavailable, not_contained, building_unavailable, game_not_foreground, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     ProductionOrder:
       type: object
       additionalProperties: false
@@ -587,7 +645,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
+          enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full, tech_locked, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     ClientPoint:
       type: object
       additionalProperties: false
@@ -787,6 +845,8 @@ components:
           minimum: 0
         color:
           $ref: '#/components/schemas/PlayerColor'
+        faction:
+          $ref: '#/components/schemas/Faction'
         unitCount:
           type: integer
           minimum: 0
@@ -830,6 +890,8 @@ components:
           minimum: 0
         color:
           $ref: '#/components/schemas/PlayerColor'
+        faction:
+          $ref: '#/components/schemas/Faction'
         credits:
           type: [integer, 'null']
           description: The player's balance at capture time, or null when unavailable.
@@ -842,6 +904,26 @@ components:
           type: [integer, 'null']
           minimum: 0
           description: Available protocol points at capture time, or null when unavailable.
+        protocols:
+          type: array
+          description: Selected faction protocols. Empty when no protocols have been selected. Omitted when unreadable.
+          items:
+            $ref: '#/components/schemas/Protocol'
+    Faction:
+      type: string
+      enum: [allies, soviet, japan]
+    Protocol:
+      type: object
+      additionalProperties: false
+      required: [id, name, state]
+      properties:
+        id: { type: integer, minimum: 1, maximum: 4294967295 }
+        name: { type: string }
+        state:
+          type: string
+          enum: [active, passive, superseded, cooling_down]
+          description: Active means an actionable protocol rather than a passive or superseded one. Native cooldown is enforced in game.
+        cooldownSeconds: { type: integer, minimum: 0 }
     PlayerColor:
       type: string
       pattern: '^#[0-9A-Fa-f]{6}$'
@@ -900,7 +982,11 @@ components:
         containment:
           type: string
           enum: [transported, garrisoned]
-          description: Unit is held by a carrier or garrison. Commands are unavailable while contained.
+          description: Unit is held by a carrier or garrison.
+        unloadContainerId:
+          type: integer
+          minimum: 1
+          description: Local container that supports direct evacuation. Omitted when only foreground HUD evacuation is available.
         localVisibility:
           type: string
           enum: [visible, hidden, unknown]
@@ -983,6 +1069,9 @@ components:
         structure:
           type: boolean
           description: True for a structure that must be placed once its queue item is ready.
+        disabledReason:
+          type: string
+          description: Unmet production requirement or unavailable producer state. Omitted when there is no known restriction.
     Position:
       type: object
       additionalProperties: false

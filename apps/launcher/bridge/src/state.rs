@@ -279,6 +279,8 @@ mod tests {
                     credits: None,
                     power: None,
                     protocol_points: None,
+                    protocols: None,
+                    faction: None,
                 },
                 unit_count: 0,
                 units: Vec::new(),

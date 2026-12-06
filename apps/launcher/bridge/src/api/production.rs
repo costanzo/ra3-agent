@@ -55,4 +55,6 @@ pub struct TrainingOption {
     pub cost: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structure: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled_reason: Option<String>,
 }

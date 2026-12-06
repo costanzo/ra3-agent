@@ -3,8 +3,9 @@
 use std::io;
 
 use crate::{
+    catalogs::protocols,
     memory::{checked_address, read_value, valid_pointer, word},
-    model::Power,
+    model::{Faction, Power, Protocol, ProtocolState},
 };
 
 pub(super) const MAX_PLAYERS: usize = 20;
@@ -21,6 +22,41 @@ const MAP_BUCKETS: usize = 0x08;
 const MAX_BUCKETS: usize = 128;
 const ENEMY: u32 = 0;
 const ALLIED: u32 = 2;
+const PLAYER_PROTOCOL_STORE: usize = 0x1320;
+const OWNED_PROTOCOLS: usize = 0x18;
+const MAX_PROTOCOLS: usize = 256;
+
+pub(super) fn read_faction(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    player: usize,
+) -> Option<Faction> {
+    // The Steam player-tech setup (RVA 0x491310) uses this PlayerTemplate handle.
+    let template = read_pointer(read, player, PLAYER_TEAM)?;
+    match asset_hash(read, template)? {
+        0x86051F0D => Some(Faction::Allies),
+        0xB610276B => Some(Faction::Soviet),
+        0x3D6743E8 => Some(Faction::Japan),
+        _ => None,
+    }
+}
+
+fn read_pointer(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    offset: usize,
+) -> Option<usize> {
+    let pointer = read_value(read, base, offset).ok()?;
+    valid_pointer(pointer).then_some(pointer as usize)
+}
+
+fn asset_hash(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    handle: usize,
+) -> Option<u32> {
+    let entry = read_pointer(read, handle, 0)?;
+    let identity = read_pointer(read, entry, 0)?;
+    read_value(read, identity, 4).ok()
+}
 
 pub(super) fn read_color(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
@@ -64,12 +100,77 @@ pub(super) fn read_protocol_points(
     player: usize,
 ) -> Option<u32> {
     // The Steam HUD loads this counter through the player's SCPoint object.
-    let object = read_value(read, player, 0x1320).ok()?;
+    let object = read_value(read, player, PLAYER_PROTOCOL_STORE).ok()?;
     if !valid_pointer(object) {
         return None;
     }
     let points = read_value(read, object as usize, 0x34).ok()?;
     i32::try_from(points).ok().map(|points| points as u32)
+}
+
+pub(super) fn read_protocols(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    player: usize,
+) -> Option<Vec<Protocol>> {
+    let store = read_pointer(read, player, PLAYER_PROTOCOL_STORE)?;
+    let offset = checked_address(store, OWNED_PROTOCOLS).ok()?;
+    let mut header = [0; 12];
+    read(offset, &mut header).ok()?;
+    let (begin, end, capacity) = (word(&header, 0), word(&header, 4), word(&header, 8));
+    if begin == 0 && end == 0 && capacity == 0 {
+        return Some(Vec::new());
+    }
+    if !valid_pointer(begin)
+        || end < begin
+        || capacity < end
+        || !end.is_multiple_of(4)
+        || !capacity.is_multiple_of(4)
+        || (capacity - begin) as usize > MAX_PROTOCOLS * 4
+    {
+        return None;
+    }
+    let mut entries = [0; MAX_PROTOCOLS * 4];
+    let entries = &mut entries[..(end - begin) as usize];
+    if !entries.is_empty() {
+        read(begin as usize, entries).ok()?;
+    }
+    let mut choices = Vec::new();
+    for entry in entries.chunks_exact(4) {
+        let handle = word(entry, 0);
+        if !valid_pointer(handle) {
+            return None;
+        }
+        // Steam's owned-tech query at RVA 0x1CBE20 compares the name hash on this asset.
+        let hash = asset_hash(read, handle as usize)?;
+        if let Some(tech) = protocols::definition(hash) {
+            choices.push((hash, tech));
+        }
+    }
+    let mut latest = [0; 12];
+    read(offset, &mut latest).ok()?;
+    if latest != header || read_pointer(read, player, PLAYER_PROTOCOL_STORE)? != store {
+        return None;
+    }
+    Some(
+        choices
+            .iter()
+            .map(|(id, tech)| Protocol {
+                id: *id,
+                name: tech.name,
+                state: if !tech.active {
+                    ProtocolState::Passive
+                } else if tech.family != 0
+                    && choices
+                        .iter()
+                        .any(|(_, other)| other.family == tech.family && other.rank > tech.rank)
+                {
+                    ProtocolState::Superseded
+                } else {
+                    ProtocolState::Active
+                },
+            })
+            .collect(),
+    )
 }
 
 pub(super) fn map_owners(

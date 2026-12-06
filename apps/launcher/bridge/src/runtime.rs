@@ -9,7 +9,7 @@ use std::{error::Error, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, runtime::Builder, time::sleep};
 
 pub(crate) const ADDR: &str = "127.0.0.1:38133";
-pub(crate) const CAPTURE_INTERVAL: Duration = Duration::from_millis(500);
+pub(crate) const CAPTURE_INTERVAL: Duration = Duration::from_millis(100);
 
 pub(crate) fn run(mode: u32, stopped: StopRequested) -> Result<(), Box<dyn Error>> {
     let source = match mode {

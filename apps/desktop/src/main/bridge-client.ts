@@ -1,8 +1,8 @@
 import { net } from 'electron';
-import type { Feed, NativeUnitFailure, NativeUnitRequest, NativeUnitResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
+import type { Feed, HudOrder, HudOrderReason, HudOrderResult, NativeUnitFailure, NativeUnitRequest, NativeUnitResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
-const POLL_INTERVAL_MS = 500;
+const POLL_INTERVAL_MS = 100;
 const REQUEST_TIMEOUT_MS = 1250;
 const COMMAND_TIMEOUT_MS = 4500;
 
@@ -31,6 +31,10 @@ export class BridgeClient {
 
   async orderProduction(order: ProductionOrder): Promise<ProductionResult> {
     return this.sendOrder<ProductionReason>('/v1/production', order, COMMAND_TIMEOUT_MS);
+  }
+
+  async orderHud(order: HudOrder): Promise<HudOrderResult> {
+    return this.sendOrder<HudOrderReason>('/v1/hud-action', order, COMMAND_TIMEOUT_MS);
   }
 
   async orderUnit(order: UnitOrder): Promise<UnitOrderResult> {
@@ -93,8 +97,8 @@ export class BridgeClient {
   }
 
   private async sendOrder<Reason extends string>(
-    path: '/v1/production' | '/v1/unit-command',
-    order: ProductionOrder | UnitOrder,
+    path: '/v1/production' | '/v1/unit-command' | '/v1/hud-action',
+    order: ProductionOrder | UnitOrder | HudOrder,
     timeout = REQUEST_TIMEOUT_MS,
   ): Promise<OrderResult<Reason>> {
     try {

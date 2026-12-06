@@ -10,11 +10,12 @@ pub(crate) use dispatcher::{InputRequest, Request};
 pub(crate) use errors::{Failure, Reason};
 pub(crate) use service::CommandService;
 
-use crate::api::production;
+use crate::api::{hud, production};
 use ra3_agent_game::{Click, UnitOrder};
 
 #[derive(Debug, PartialEq)]
 pub enum Input {
+    Hud(hud::Action),
     Clicks(Vec<Click>),
     Unit {
         unit_id: u32,

@@ -67,6 +67,12 @@ pub(super) fn encode(
             )
         }
         Order::Unit(UnitOrder::UseAbility { id, target }) => {
+            if id == "unload"
+                && target == AbilityTarget::None
+                && object_details::can_unload(read, base, address, thing)
+            {
+                return Ok((UNLOAD, [0; 6]));
+            }
             let hash = read_value(read, word(thing, TEMPLATE) as usize, TEMPLATE_HASH as usize)
                 .map_err(|_| InputError::UnitUnavailable)?;
             let ability = allied_abilities::for_unit(hash)

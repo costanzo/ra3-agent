@@ -122,6 +122,29 @@ impl GameInspection {
         )
     }
 
+    pub fn send_hud_clicks(
+        &self,
+        expected: &LocalMatch,
+        clicks: &[Click],
+        active: impl Fn() -> bool,
+    ) -> Result<(), InputFailure> {
+        let game = self.readable_game.as_ref().ok_or(InputFailure {
+            reason: InputError::MatchChanged,
+            clicks_sent: 0,
+        })?;
+        input::wait_for_game(game.id, &active).map_err(|reason| InputFailure {
+            reason,
+            clicks_sent: 0,
+        })?;
+        input::send_clicks(game.id, clicks, || {
+            active()
+                && matches!(
+                    observe_match(game, false),
+                    Ok(Observation::InMatch { player, .. }) if &player == expected
+                )
+        })
+    }
+
     fn dispatch_order(
         &self,
         expected: &LocalMatch,

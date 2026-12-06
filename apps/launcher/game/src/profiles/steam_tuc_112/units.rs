@@ -8,7 +8,10 @@ use crate::{
     memory::{read_value, word},
     model::{Building, Containment, StructuresSnapshot, Unit, UnitSnapshot, WorldObject},
 };
-use std::io;
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+};
 
 use super::{capabilities as unit_orders, object_details, unit_modes};
 
@@ -44,6 +47,7 @@ pub(super) fn read_snapshots(
         .collect();
     let mut enemies_readable = true;
     let mut map_structures = StructuresSnapshot::default();
+    let mut completed_structures = HashSet::new();
     let skirmish =
         read_value(read, game_logic, unit_orders::GAME_MODE).ok() == Some(unit_orders::SKIRMISH);
 
@@ -89,6 +93,14 @@ pub(super) fn read_snapshots(
                         object,
                         weapon_mode,
                         containment,
+                        container_id: {
+                            let container = word(thing, CONTAINER_ID);
+                            (containment.is_some() && container != 0 && container != u32::MAX)
+                                .then_some(container)
+                        },
+                        can_unload: skirmish
+                            && player == Some(0)
+                            && object_details::can_unload(read, image_base, address, thing),
                         target_kind: (skirmish && containment.is_none())
                             .then(|| {
                                 let template = word(thing, TEMPLATE) as usize;
@@ -114,6 +126,9 @@ pub(super) fn read_snapshots(
                 && let Some(name) = building_catalog::name(template_hash)
             {
                 sample.structures.count += 1;
+                if player == Some(0) && object_details::structure_ready(thing) {
+                    completed_structures.insert(name);
+                }
                 if sample.structures.buildings.len() < MAX_ROWS
                     && let Some(object) = read_object(read, thing, template_hash, name)
                 {
@@ -129,6 +144,7 @@ pub(super) fn read_snapshots(
                         object,
                         production,
                         options,
+                        unavailable_options: unavailable_upgrades(read, address, thing, options),
                         control: (skirmish && player == Some(0))
                             .then(|| {
                                 object_details::building_control(read, image_base, address, thing)
@@ -147,17 +163,76 @@ pub(super) fn read_snapshots(
                     object,
                     production: None,
                     options: &[],
+                    unavailable_options: Vec::new(),
                     control: None,
                 });
             }
         }
         Ok(())
     })?;
+    if let Some(local) = players.first_mut() {
+        for building in &mut local.structures.buildings {
+            for option in building.options {
+                let missing = production_catalog::required_structures(option.template_hash)
+                    .iter()
+                    .filter_map(|hash| building_catalog::name(*hash))
+                    .find(|name| !completed_structures.contains(name));
+                if let Some(name) = missing {
+                    building
+                        .unavailable_options
+                        .push((option.template_hash, format!("需要{name}")));
+                }
+            }
+        }
+    }
     Ok(MatchObjects {
         players,
         enemies: enemies_readable.then_some(enemies),
         map_structures,
     })
+}
+
+fn unavailable_upgrades(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    address: u32,
+    thing: &[u8],
+    options: &[crate::model::ProductionOption],
+) -> Vec<(u32, String)> {
+    if options.is_empty() {
+        return Vec::new();
+    }
+    let ready = object_details::producer_ready(read, address, thing);
+    let mut upgrades = HashMap::new();
+    options
+        .iter()
+        .filter_map(|option| {
+            let reason = match ready {
+                Some(true) => {
+                    let (needed, waiting) =
+                        production_catalog::required_upgrade(option.template_hash)?;
+                    let mut unreadable = false;
+                    for hash in needed {
+                        match upgrades
+                            .entry(*hash)
+                            .or_insert_with(|| object_details::has_upgrade(read, thing, *hash))
+                        {
+                            Some(true) => return None,
+                            Some(false) => {}
+                            None => unreadable = true,
+                        }
+                    }
+                    if unreadable {
+                        "科技状态暂不可读"
+                    } else {
+                        waiting
+                    }
+                }
+                Some(false) => "生产建筑尚未就绪",
+                None => "生产建筑状态暂不可读",
+            };
+            Some((option.template_hash, reason.into()))
+        })
+        .collect()
 }
 
 pub(super) fn visit_things<R>(

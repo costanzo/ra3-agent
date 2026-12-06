@@ -4,6 +4,11 @@ import type { OpeningPlan } from './opening-plan';
 
 export type Status = components['schemas']['Status'];
 export type Snapshot = components['schemas']['Snapshot'];
+export type HudOrder = components['schemas']['HudOrder'];
+export type HudOrderReason = components['schemas']['HudFailure']['reason'] | 'input_busy' | 'request_failed';
+export type HudOrderResult = OrderResult<HudOrderReason>;
+export type Faction = components['schemas']['Faction'];
+export type Protocol = components['schemas']['Protocol'];
 export type SnapshotReason = components['schemas']['SnapshotUnavailable']['reason'];
 export type SoundStatus = components['schemas']['SoundStatus'];
 export type SoundSettings = components['schemas']['SoundSettings'];
@@ -44,6 +49,7 @@ export interface DesktopApi {
   onFeedChanged(callback: (feed: Feed) => void): () => void;
   setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null>;
   orderProduction(order: ProductionOrder): Promise<ProductionResult>;
+  orderHud(order: HudOrder): Promise<HudOrderResult>;
   orderUnit(order: UnitOrder): Promise<UnitOrderResult>;
   orderNativeUnit(order: NativeUnitRequest): Promise<NativeUnitResult>;
   getAgentStatus(): Promise<AgentStatus>;
@@ -59,6 +65,7 @@ export const feedChannels = {
   changed: 'ra3:feed:changed',
   sound: 'ra3:sound:set',
   production: 'ra3:production:order',
+  hud: 'ra3:hud:order',
   unitOrder: 'ra3:unit:order',
   nativeOrder: 'ra3:unit:native-order',
 } as const;

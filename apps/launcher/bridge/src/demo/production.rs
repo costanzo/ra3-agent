@@ -11,19 +11,21 @@ use crate::{
 
 pub const BARRACKS_IDS: [&str; 2] = ["demo-barracks-west", "demo-barracks-east"];
 const MAX_QUEUE: usize = 50;
-const TICKS_TO_TRAIN: i32 = 20;
+const TICKS_TO_TRAIN: i32 = (10_000 / crate::runtime::CAPTURE_INTERVAL.as_millis()) as i32;
 const OPTIONS: [TrainingOption; 2] = [
     TrainingOption {
         type_id: std::borrow::Cow::Borrowed("Peacekeeper"),
         name: "维和步兵",
         cost: 200,
         structure: None,
+        disabled_reason: None,
     },
     TrainingOption {
         type_id: std::borrow::Cow::Borrowed("JavelinSoldier"),
         name: "标枪导弹兵",
         cost: 300,
         structure: None,
+        disabled_reason: None,
     },
 ];
 
@@ -117,6 +119,7 @@ impl DemoProduction {
                 },
                 weapon_mode: None,
                 containment: None,
+                unload_container_id: None,
                 local_visibility: None,
                 native_id: None,
                 target_id: None,
@@ -135,6 +138,11 @@ impl DemoProduction {
         let queue = &mut self.queues[index];
         match action {
             Action::Train { ref type_id } | Action::TrainFive { ref type_id } => {
+                if building.trainable.iter().flatten().any(|option| {
+                    option.type_id == type_id.as_str() && option.disabled_reason.is_some()
+                }) {
+                    return Err(Error::TechLocked);
+                }
                 let unit = OPTIONS
                     .iter()
                     .find(|unit| unit.type_id == type_id.as_str())
@@ -179,7 +187,15 @@ impl DemoProduction {
     }
 
     fn write_queue(&self, index: usize, building: &mut Building) {
-        building.trainable = Some(OPTIONS.to_vec());
+        let mut options = OPTIONS.to_vec();
+        options.push(TrainingOption {
+            type_id: "0x53E0EB12".into(),
+            name: "谭雅",
+            cost: 2000,
+            structure: None,
+            disabled_reason: Some("需要三级盟军许可".into()),
+        });
+        building.trainable = Some(options);
         building.production = Some(
             self.queues[index]
                 .iter()

@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { agentChannels } from '../agent-api';
 import { parseOpeningPlan } from '../opening-plan';
-import { feedChannels, type Feed, type NativeAbilityTarget, type NativeUnitFailure, type NativeUnitRequest, type NativeUnitResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
+import { feedChannels, type Feed, type HudOrder, type HudOrderResult, type NativeAbilityTarget, type NativeUnitFailure, type NativeUnitRequest, type NativeUnitResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
 import { BridgeClient } from './bridge-client';
 import { readFrame, sendIntent } from './agent/adapters/bridge-adapter';
 import { CommandGate } from './agent/core/command-executor';
@@ -153,6 +153,15 @@ void app.whenReady().then(() => {
     return commands.manual<ProductionResult>(
       () => client.orderProduction(order), { ok: false, reason: 'input_busy' },
       () => agent.takeOverProduction(order.matchId, order.buildingId),
+    );
+  });
+  ipcMain.handle(feedChannels.hud, (event, order?: HudOrder): Promise<HudOrderResult> | HudOrderResult => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
+      || typeof order?.matchId !== 'string') {
+      return { ok: false, reason: 'invalid_request' };
+    }
+    return commands.manual<HudOrderResult>(
+      () => client.orderHud(order), { ok: false, reason: 'input_busy' },
     );
   });
   ipcMain.handle(feedChannels.unitOrder, (event, order: UnitOrder): Promise<UnitOrderResult> | UnitOrderResult => {

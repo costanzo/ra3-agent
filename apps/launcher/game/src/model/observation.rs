@@ -8,9 +8,11 @@ pub enum Observation {
     InMatch {
         player: LocalMatch,
         color: Option<u32>,
+        faction: Option<Faction>,
         credits: Option<i32>,
         power: Option<Power>,
         protocol_points: Option<u32>,
+        protocols: Option<Vec<Protocol>>,
         units: Option<io::Result<MatchUnits>>,
     },
 }
@@ -27,16 +29,40 @@ pub struct MatchUnits {
 pub struct AllyUnits {
     pub id: u32,
     pub color: Option<u32>,
+    pub faction: Option<Faction>,
     pub credits: Option<i32>,
     pub power: Option<Power>,
     pub protocol_points: Option<u32>,
+    pub protocols: Option<Vec<Protocol>>,
     pub units: UnitSnapshot,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Protocol {
+    pub id: u32,
+    pub name: &'static str,
+    pub state: ProtocolState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProtocolState {
+    Active,
+    Passive,
+    Superseded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Faction {
+    Allies,
+    Soviet,
+    Japan,
 }
 
 #[derive(Debug)]
 pub struct EnemyUnits {
     pub id: u32,
     pub color: Option<u32>,
+    pub faction: Option<Faction>,
     pub unit_count: u32,
     pub units: Vec<Unit>,
 }

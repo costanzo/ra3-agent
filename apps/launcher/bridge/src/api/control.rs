@@ -4,15 +4,15 @@ use ra3_agent_game::{Click, UnitOrder};
 use serde::Deserialize;
 use uuid::Uuid;
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct ClientPoint {
+pub struct ClientPoint {
     x: u16,
     y: u16,
 }
 
 impl ClientPoint {
-    fn left(self) -> Click {
+    pub(crate) fn left(self) -> Click {
         Click::Left(self.x, self.y)
     }
 

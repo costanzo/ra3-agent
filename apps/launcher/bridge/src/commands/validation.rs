@@ -1,13 +1,66 @@
 use super::Reason;
 use crate::{
     api::{
+        hud,
         production::{self, Action, QueueState},
-        telemetry::{Snapshot, TargetUnitKind},
+        telemetry::{ProtocolState, Snapshot, TargetUnitKind},
     },
     state::GameState,
 };
 use ra3_agent_game::ProductionOrder;
 use uuid::Uuid;
+
+pub(crate) enum PreparedHud {
+    Clicks(Vec<ra3_agent_game::Click>),
+    Unload(u32),
+}
+
+pub(crate) fn prepare_hud(
+    state: &GameState,
+    match_id: Uuid,
+    action: hud::Action,
+) -> Result<PreparedHud, Reason> {
+    state
+        .with_fresh_snapshot(match_id, |sample| {
+            let local = &sample.telemetry.local;
+            match action {
+                hud::Action::ActivateProtocol {
+                    protocol_id,
+                    button,
+                } => {
+                    if !local.player.protocols.iter().flatten().any(|protocol| {
+                        protocol.id == protocol_id && protocol.state == ProtocolState::Active
+                    }) {
+                        return Err(Reason::ProtocolUnavailable);
+                    }
+                    Ok(PreparedHud::Clicks(vec![
+                        button.ok_or(Reason::InvalidPoint)?.left(),
+                    ]))
+                }
+                hud::Action::Evacuate {
+                    unit_id,
+                    selection,
+                    button,
+                } => {
+                    let unit_id = unit_id.parse().map_err(|_| Reason::InvalidRequest)?;
+                    let unit = local
+                        .units
+                        .iter()
+                        .find(|unit| unit.native_id == Some(unit_id))
+                        .filter(|unit| unit.containment.is_some())
+                        .ok_or(Reason::NotContained)?;
+                    if let Some(id) = unit.unload_container_id {
+                        return Ok(PreparedHud::Unload(id));
+                    }
+                    Ok(PreparedHud::Clicks(vec![
+                        selection.ok_or(Reason::InvalidPoint)?.left(),
+                        button.ok_or(Reason::InvalidPoint)?.left(),
+                    ]))
+                }
+            }
+        })
+        .map_err(Reason::from)?
+}
 
 pub(crate) fn prepare_production(
     state: &GameState,
@@ -87,6 +140,9 @@ fn production_order(
         .strip_prefix("0x")
         .and_then(|hash| u32::from_str_radix(hash, 16).ok())
         .ok_or(Reason::CommandUnavailable)?;
+    if position.is_none() && option.disabled_reason.is_some() {
+        return Err(Reason::TechLocked);
+    }
     let order = if let Some(position) = position {
         let ready = building
             .production

@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::{
     control::{Build, Command, MoveUnitCommand},
+    hud,
     orders::{Error, Receipt},
     production, sound,
     telemetry::{MissingReason, Status},
@@ -44,6 +45,7 @@ pub fn router(game: Arc<GameState>, commands: CommandService) -> Router {
         .route("/v1/native-unit-command", post(order_native_unit))
         .route("/v1/build", post(build))
         .route("/v1/production", post(order_production))
+        .route("/v1/hud-action", post(order_hud))
         .route("/v1/unit-command", post(order_unit))
         .with_state(HttpState { game, commands })
 }
@@ -176,6 +178,20 @@ async fn order_native_unit(
     .await
 }
 
+async fn order_hud(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    payload: Result<Json<hud::Order>, JsonRejection>,
+) -> Response {
+    if !is_local_host(&headers) {
+        return order_result(Err(Error::InvalidHost));
+    }
+    let Ok(Json(order)) = payload else {
+        return order_result(Err(Error::InvalidRequest));
+    };
+    order_result(state.commands.order_hud(order).await)
+}
+
 async fn order_unit(
     State(state): State<HttpState>,
     headers: HeaderMap,
@@ -206,6 +222,7 @@ fn order_result(result: Result<Receipt, Error>) -> Response {
             let status = match reason {
                 Error::InvalidHost => StatusCode::FORBIDDEN,
                 Error::InvalidRequest => StatusCode::BAD_REQUEST,
+                Error::InvalidPoint => StatusCode::BAD_REQUEST,
                 Error::UnsupportedSource => StatusCode::NOT_IMPLEMENTED,
                 #[cfg(windows)]
                 Error::CommandUnavailable => StatusCode::SERVICE_UNAVAILABLE,
@@ -270,6 +287,10 @@ fn failure_response(failure: Failure) -> Response {
         }
         #[cfg(windows)]
         Reason::CommandUnconfirmed => StatusCode::BAD_GATEWAY,
+        #[cfg(windows)]
+        Reason::ProtocolUnavailable | Reason::NotContained | Reason::TechLocked => {
+            StatusCode::CONFLICT
+        }
     };
     (status, Json(failure)).into_response()
 }

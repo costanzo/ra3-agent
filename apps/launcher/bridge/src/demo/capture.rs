@@ -4,8 +4,9 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use super::{DemoBackend, production::BARRACKS_IDS, units as demo_units};
 use crate::api::telemetry::{
-    BuildSupport, Building, EnemyTelemetry, GamePhase, Health, Player, PlayerTelemetry, Position,
-    Power, ProductionItem, Telemetry, Unit, Visibility, WorldObject,
+    BuildSupport, Building, EnemyTelemetry, Faction, GamePhase, Health, Player, PlayerTelemetry,
+    Position, Power, ProductionItem, Protocol, ProtocolState, Telemetry, Unit, Visibility,
+    WorldObject,
 };
 use crate::{runtime::CAPTURE_INTERVAL, state::GameState};
 
@@ -78,7 +79,8 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
                     health,
                 ),
                 weapon_mode,
-                containment: None,
+                containment: (index == 1).then_some("garrisoned"),
+                unload_container_id: None,
                 local_visibility: None,
                 native_id: None,
                 target_id: None,
@@ -190,6 +192,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             ),
             weapon_mode: Some("常规"),
             containment: None,
+            unload_container_id: None,
             local_visibility: Some(visibility),
             native_id: None,
             target_id: None,
@@ -203,12 +206,27 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             player: Player {
                 id: DEMO_PLAYER_ID,
                 color: Some("#324BC8".into()),
+                faction: Some(Faction::Allies),
                 credits: Some(8_300 + (cycle_ms * 75 / 1_000) as i32),
                 power: Some(Power {
                     generated: if cycle_ms < 12_000 { 100 } else { 200 },
                     consumed: if cycle_ms < 8_000 { 80 } else { 120 },
                 }),
                 protocol_points: Some(2 + cycle_ms / 12_000),
+                protocols: Some(vec![
+                    Protocol {
+                        id: 0x0A255943,
+                        name: "侦察扫描",
+                        state: ProtocolState::Active,
+                        cooldown_seconds: None,
+                    },
+                    Protocol {
+                        id: 0xDD6C4C5B,
+                        name: "先进航空学",
+                        state: ProtocolState::Passive,
+                        cooldown_seconds: None,
+                    },
+                ]),
             },
             unit_count: units.len() as u32,
             units,
@@ -220,12 +238,19 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
                 player: Player {
                     id: 3,
                     color: Some("#F0D719".into()),
+                    faction: Some(Faction::Soviet),
                     credits: Some(6_200 + (cycle_ms * 50 / 1_000) as i32),
                     power: Some(Power {
                         generated: 150,
                         consumed: 100,
                     }),
                     protocol_points: Some(1),
+                    protocols: Some(vec![Protocol {
+                        id: 0x9584D47B,
+                        name: "重机蹂躏",
+                        state: ProtocolState::Passive,
+                        cooldown_seconds: None,
+                    }]),
                 },
                 unit_count: 1,
                 units: vec![Unit {
@@ -237,6 +262,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
                     ),
                     weapon_mode: Some(if switched { "吸血光束" } else { "主炮" }),
                     containment: None,
+                    unload_container_id: None,
                     local_visibility: None,
                     native_id: None,
                     target_id: None,
@@ -268,12 +294,14 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
                 player: Player {
                     id: 4,
                     color: Some("#E17314".into()),
+                    faction: Some(Faction::Japan),
                     credits: Some(4_900),
                     power: Some(Power {
                         generated: 0,
                         consumed: 0,
                     }),
                     protocol_points: Some(0),
+                    protocols: Some(Vec::new()),
                 },
                 unit_count: 1,
                 units: vec![Unit {
@@ -289,6 +317,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
                         "机甲形态"
                     }),
                     containment: None,
+                    unload_container_id: None,
                     local_visibility: None,
                     native_id: None,
                     target_id: None,
@@ -303,6 +332,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
         enemies: Some(vec![EnemyTelemetry {
             player_id: 5,
             color: Some("#E61414".into()),
+            faction: Some(Faction::Japan),
             unit_count: enemy_tanks.len() as u32,
             units: enemy_tanks,
         }]),

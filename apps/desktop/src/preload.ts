@@ -6,6 +6,7 @@ const api: DesktopApi = {
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
   setBackgroundSound: (settings) => ipcRenderer.invoke(feedChannels.sound, settings),
   orderProduction: (order) => ipcRenderer.invoke(feedChannels.production, order),
+  orderHud: (order) => ipcRenderer.invoke(feedChannels.hud, order),
   orderUnit: (order) => ipcRenderer.invoke(feedChannels.unitOrder, order),
   orderNativeUnit: (order) => ipcRenderer.invoke(feedChannels.nativeOrder, order),
   getAgentStatus: () => ipcRenderer.invoke(agentChannels.get),

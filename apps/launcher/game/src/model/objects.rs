@@ -23,6 +23,8 @@ pub struct Unit {
     pub native_control: Option<NativeCapabilities>,
     pub target_kind: Option<TargetUnitKind>,
     pub containment: Option<Containment>,
+    pub container_id: Option<u32>,
+    pub can_unload: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +39,7 @@ pub struct Building {
     pub object: WorldObject,
     pub production: Option<Vec<ProductionItem>>,
     pub options: &'static [ProductionOption],
+    pub unavailable_options: Vec<(u32, String)>,
     pub control: Option<BuildingControl>,
 }
 
@@ -44,6 +47,7 @@ pub struct Building {
 pub struct BuildingControl {
     pub can_sell: bool,
     pub repairing: Option<bool>,
+    pub can_unload: bool,
 }
 
 #[derive(Debug, Default)]

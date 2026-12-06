@@ -4,4 +4,6 @@ pub(crate) mod buildings;
 #[cfg(any(windows, test))]
 pub(crate) mod production;
 #[cfg(any(windows, test))]
+pub(crate) mod protocols;
+#[cfg(any(windows, test))]
 pub(crate) mod units;

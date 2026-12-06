@@ -1,12 +1,39 @@
 use crate::api::{
     production::{QueueState, TrainingOption},
     telemetry::{
-        Building, BuildingControl, Health, Player, PlayerTelemetry, Position, Power,
-        ProductionItem, TargetUnitKind, Unit, Visibility, WorldObject,
+        Building, BuildingControl, Faction, Health, Player, PlayerTelemetry, Position, Power,
+        ProductionItem, Protocol, ProtocolState, TargetUnitKind, Unit, Visibility, WorldObject,
     },
     unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities, NativeMode, Stance},
 };
 use ra3_agent_game::UnitSnapshot;
+use std::collections::HashSet;
+
+impl From<ra3_agent_game::Faction> for Faction {
+    fn from(faction: ra3_agent_game::Faction) -> Self {
+        match faction {
+            ra3_agent_game::Faction::Allies => Self::Allies,
+            ra3_agent_game::Faction::Soviet => Self::Soviet,
+            ra3_agent_game::Faction::Japan => Self::Japan,
+        }
+    }
+}
+
+impl From<ra3_agent_game::Protocol> for Protocol {
+    fn from(protocol: ra3_agent_game::Protocol) -> Self {
+        use ra3_agent_game::ProtocolState as GameState;
+        Self {
+            id: protocol.id,
+            name: protocol.name,
+            state: match protocol.state {
+                GameState::Active => ProtocolState::Active,
+                GameState::Passive => ProtocolState::Passive,
+                GameState::Superseded => ProtocolState::Superseded,
+            },
+            cooldown_seconds: None,
+        }
+    }
+}
 
 impl From<ra3_agent_game::Power> for Power {
     fn from(power: ra3_agent_game::Power) -> Self {
@@ -26,10 +53,36 @@ pub(super) fn player_telemetry(
     sample: UnitSnapshot,
     local: bool,
 ) -> PlayerTelemetry {
+    let unloadable: HashSet<_> = sample
+        .units
+        .iter()
+        .filter(|unit| unit.can_unload)
+        .map(|unit| unit.object_id)
+        .chain(
+            sample
+                .structures
+                .buildings
+                .iter()
+                .filter(|building| {
+                    building
+                        .control
+                        .as_ref()
+                        .is_some_and(|control| control.can_unload)
+                })
+                .map(|building| building.object_id),
+        )
+        .collect();
     let units = sample
         .units
         .into_iter()
-        .map(|unit| unit_telemetry(unit, local, None))
+        .map(|unit| {
+            let container = unit
+                .container_id
+                .filter(|id| local && unloadable.contains(id));
+            let mut result = unit_telemetry(unit, local, None);
+            result.unload_container_id = container;
+            result
+        })
         .collect();
     PlayerTelemetry {
         player,
@@ -66,6 +119,7 @@ pub(super) fn unit_telemetry(
             ra3_agent_game::Containment::Transported => "transported",
             ra3_agent_game::Containment::Garrisoned => "garrisoned",
         }),
+        unload_container_id: None,
         local_visibility,
         native_id: (local && valid_id).then_some(unit.object_id),
         target_id: target_kind.map(|_| unit.object_id),
@@ -89,6 +143,8 @@ fn world_object(object: ra3_agent_game::WorldObject) -> WorldObject {
 }
 
 pub(super) fn building(building: ra3_agent_game::Building) -> Building {
+    let unavailable: std::collections::HashMap<_, _> =
+        building.unavailable_options.into_iter().rev().collect();
     let trainable = (!building.options.is_empty()).then(|| {
         building
             .options
@@ -99,6 +155,7 @@ pub(super) fn building(building: ra3_agent_game::Building) -> Building {
                     name: option.name()?,
                     cost: option.base_cost,
                     structure: option.structure.then_some(true),
+                    disabled_reason: unavailable.get(&option.template_hash).cloned(),
                 })
             })
             .collect()

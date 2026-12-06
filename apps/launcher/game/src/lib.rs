@@ -19,9 +19,9 @@ pub use model::{
 };
 #[cfg(windows)]
 pub use model::{
-    Building, BuildingControl, Containment, Health, InputError, InputFailure, LocalMatch,
-    MatchUnits, NativeCapabilities, Observation, Power, ProductionItem, SoundOutput, SoundStatus,
-    StructuresSnapshot, Unit, UnitSnapshot, WorldObject,
+    Building, BuildingControl, Containment, Faction, Health, InputError, InputFailure, LocalMatch,
+    MatchUnits, NativeCapabilities, Observation, Power, ProductionItem, Protocol, ProtocolState,
+    SoundOutput, SoundStatus, StructuresSnapshot, Unit, UnitSnapshot, WorldObject,
 };
 #[cfg(windows)]
 pub use platform::windows::process::{DetectedGame, find_game};

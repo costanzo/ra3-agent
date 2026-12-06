@@ -50,6 +50,12 @@ pub enum Reason {
     CommandUnconfirmed,
     #[cfg(windows)]
     TargetUnavailable,
+    #[cfg(windows)]
+    ProtocolUnavailable,
+    #[cfg(windows)]
+    NotContained,
+    #[cfg(windows)]
+    TechLocked,
 }
 
 #[cfg(windows)]
@@ -98,6 +104,16 @@ pub fn command_error(reason: crate::commands::Reason) -> crate::api::orders::Err
         Reason::CommandRejected | Reason::TargetUnavailable => Error::CommandRejected,
         #[cfg(windows)]
         Reason::CommandUnconfirmed => Error::CommandUnconfirmed,
+        #[cfg(windows)]
+        Reason::ProtocolUnavailable => Error::ProtocolUnavailable,
+        #[cfg(windows)]
+        Reason::NotContained => Error::NotContained,
+        #[cfg(windows)]
+        Reason::TechLocked => Error::TechLocked,
+        #[cfg(windows)]
+        Reason::GameNotForeground => Error::GameNotForeground,
+        #[cfg(windows)]
+        Reason::InvalidPoint => Error::InvalidPoint,
         #[cfg(windows)]
         _ => Error::CommandUnavailable,
     }
