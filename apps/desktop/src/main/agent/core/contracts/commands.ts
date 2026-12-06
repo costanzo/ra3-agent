@@ -38,7 +38,7 @@ export type Intent = SquadIntent | TrainIntent | ConstructionIntent | ScoutInten
 
 export type Submission =
   | { kind: 'submitted'; sequence?: number }
-  | { kind: 'busy' | 'rejected' | 'unavailable' | 'unknown' };
+  | { kind: 'busy' | 'rejected' | 'unavailable' | 'unknown'; reason?: string; notSent?: boolean; clicksSent?: number };
 
 export type CommandFailure = 'rejected' | 'unavailable' | 'unknown';
 export type SubmitIntent = (intent: Intent) => Promise<Submission> | undefined;

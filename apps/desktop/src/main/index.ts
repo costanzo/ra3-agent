@@ -1,19 +1,28 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { agentChannels } from '../agent-api';
+import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
 import { parseOpeningPlan } from '../opening-plan';
 import { feedChannels, type Feed, type HudOrder, type HudOrderResult, type NativeAbilityTarget, type NativeUnitFailure, type NativeUnitRequest, type NativeUnitResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
 import { BridgeClient } from './bridge-client';
 import { readFrame, sendIntent } from './agent/adapters/bridge-adapter';
 import { CommandGate } from './agent/core/command-executor';
 import { createAgent } from './agent';
+import type { Intent } from './agent/core/contracts';
+import { CommandJournal, manualCommandResult } from './command-journal';
+import { describeAgent, describeManual } from './command-labels';
 
 const iconPath = join(__dirname, '../icon.png');
 
 let window: BrowserWindow | null = null;
 const nativeAvailable = process.platform === 'win32';
 const commands = new CommandGate();
+const journal = new CommandJournal(change => {
+  if (window && !window.isDestroyed()) window.webContents.send(commandHistoryChannels.changed, change);
+});
+const agentEntries = new WeakMap<Intent, number>();
 const client: BridgeClient = new BridgeClient((feed) => {
+  if (feed.connection === 'connected') journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
   agent.receive(readFrame(feed, Date.now(), nativeAvailable));
   if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
 });
@@ -22,7 +31,46 @@ const agent = createAgent(
   status => {
     if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
   },
+  undefined,
+  (intent, update) => {
+    if (update.state === 'sending') {
+      const id = journal.add(describeAgent(intent, currentSnapshot()), update);
+      if (id !== undefined) agentEntries.set(intent, id);
+    } else {
+      journal.update(agentEntries.get(intent), update);
+    }
+  },
 );
+
+function currentSnapshot() {
+  return client.feed.connection === 'connected' ? client.feed.snapshot : null;
+}
+
+type ManualOrder = ProductionOrder | HudOrder | UnitOrder | NativeUnitRequest;
+type ManualResult = ProductionResult | HudOrderResult | UnitOrderResult | NativeUnitResult;
+
+async function recordManual<T extends ManualResult>(
+  order: ManualOrder, run: () => Promise<T>, busy: T, takeOver?: () => void, preflight?: () => T | undefined,
+): Promise<T> {
+  const id = journal.add(describeManual(order, currentSnapshot()), { state: 'queued' });
+  let started = false;
+  try {
+    const result = await commands.manual(() => {
+      const blocked = preflight?.();
+      if (blocked) return Promise.resolve(blocked);
+      started = true;
+      journal.update(id, { state: 'sending' });
+      return run();
+    }, busy, takeOver);
+    const update = manualCommandResult(result, started);
+    if (update.reason === 'snapshot_unavailable' && currentSnapshot()?.freshness === 'stale') update.reason = 'snapshot_stale';
+    journal.update(id, update);
+    return result;
+  } catch (error) {
+    journal.update(id, manualCommandResult({ ok: false, reason: 'request_failed' }, started));
+    throw error;
+  }
+}
 
 function parseNativeOrder(order?: NativeUnitRequest): NativeUnitRequest | undefined {
   if (!order || typeof order !== 'object' || typeof order.matchId !== 'string') return;
@@ -109,6 +157,19 @@ function createWindow(): void {
 void app.whenReady().then(() => {
   app.dock?.setIcon(iconPath);
   ipcMain.handle(feedChannels.get, () => client.feed);
+  ipcMain.handle(commandHistoryChannels.get, (event, query?: CommandHistoryQuery) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('Invalid command history request');
+    }
+    const safeQuery: CommandHistoryQuery = {};
+    if (typeof query?.matchId === 'string') safeQuery.matchId = query.matchId;
+    if (typeof query?.beforeId === 'number' && Number.isSafeInteger(query.beforeId) && query.beforeId > 0) {
+      safeQuery.beforeId = query.beforeId;
+    }
+    if (query?.source === 'manual' || query?.source === 'agent') safeQuery.source = query.source;
+    if (query?.state && commandStates.includes(query.state)) safeQuery.state = query.state;
+    return journal.read(safeQuery);
+  });
   ipcMain.handle(agentChannels.get, () => agent.status);
   ipcMain.handle(agentChannels.mode, (event, mode: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
@@ -150,7 +211,7 @@ void app.whenReady().then(() => {
       || typeof order?.matchId !== 'string' || typeof order.buildingId !== 'string') {
       return { ok: false, reason: 'invalid_request' };
     }
-    return commands.manual<ProductionResult>(
+    return recordManual<ProductionResult>(order,
       () => client.orderProduction(order), { ok: false, reason: 'input_busy' },
       () => agent.takeOverProduction(order.matchId, order.buildingId),
     );
@@ -160,7 +221,7 @@ void app.whenReady().then(() => {
       || typeof order?.matchId !== 'string') {
       return { ok: false, reason: 'invalid_request' };
     }
-    return commands.manual<HudOrderResult>(
+    return recordManual<HudOrderResult>(order,
       () => client.orderHud(order), { ok: false, reason: 'input_busy' },
     );
   });
@@ -171,7 +232,7 @@ void app.whenReady().then(() => {
     if (typeof order?.matchId !== 'string' || typeof order.unitId !== 'string') {
       return { ok: false, reason: 'invalid_request' };
     }
-    return commands.manual<UnitOrderResult>(
+    return recordManual<UnitOrderResult>(order,
       () => client.orderUnit(order), { ok: false, reason: 'input_busy' },
       () => agent.takeOver(order.matchId, order.unitId),
     );
@@ -185,17 +246,23 @@ void app.whenReady().then(() => {
     if (!order) return { ok: false, reason: 'invalid_request' };
     const unitId = 'unitMove' in order ? order.unitMove.unitId : order.unitId;
     const reason = nativeOrderFailure(client.feed, order, unitId);
-    if (reason) return { ok: false, reason };
+    if (reason) {
+      journal.add(describeManual(order, currentSnapshot()), {
+        state: 'not_sent',
+        reason: reason === 'snapshot_unavailable' && currentSnapshot()?.freshness === 'stale' ? 'snapshot_stale' : reason,
+      });
+      return { ok: false, reason };
+    }
     const controller = new AbortController();
     const cancelOrder = () => controller.abort();
     current.once('closed', cancelOrder);
     try {
-      return await commands.manual<NativeUnitResult>(() => {
-        if (controller.signal.aborted) return Promise.resolve({ ok: false, reason: 'request_failed' });
-        const reason = nativeOrderFailure(client.feed, order, unitId);
-        if (reason) return Promise.resolve({ ok: false, reason });
-        return client.orderNativeUnit(order, controller.signal);
-      }, { ok: false, reason: 'input_busy' }, () => agent.takeOver(order.matchId, unitId.toString()));
+      return await recordManual<NativeUnitResult>(order, () => client.orderNativeUnit(order, controller.signal),
+        { ok: false, reason: 'input_busy' }, () => agent.takeOver(order.matchId, unitId.toString()), () => {
+          if (controller.signal.aborted) return { ok: false, reason: 'request_failed' };
+          const reason = nativeOrderFailure(client.feed, order, unitId);
+          if (reason) return { ok: false, reason };
+        });
     } finally {
       current.removeListener('closed', cancelOrder);
     }

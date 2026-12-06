@@ -10,6 +10,7 @@ import { UnitControlPanel } from '@/components/unit-control-panel';
 import { ObjectPortrait } from '@/components/object-portrait';
 import { BackgroundSound } from '@/components/background-sound';
 import { AgentControls } from '@/components/agent-controls';
+import { CommandHistory } from '@/components/command-history';
 
 const phases: Record<Status['gamePhase'], string> = {
   waiting_for_game: '等待游戏',
@@ -104,6 +105,7 @@ function MatchOverview() {
           )}
         </div>
         <AgentControls />
+        <CommandHistory />
         <PlayerOverview key={status?.matchId ?? 'no-match'} status={status} snapshot={snapshot} waiting={waitingMessage(feed)} />
       </main>
     </>

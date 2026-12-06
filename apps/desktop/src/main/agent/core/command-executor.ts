@@ -1,7 +1,9 @@
+import type { CommandUpdate } from '../../../command-history';
 import { controllableUnit, type Action, type AgentStatus, type CommandFailure, type CommandState, type Frame, type Intent,
   type OpeningStatus, type ReinforcementStatus, type Soldier, type Submission, type SubmitIntent, type WorldView } from './contracts';
 
 type CommandLane = 'squad' | 'production' | 'scout';
+export type AgentCommandObserver = (intent: Intent, update: CommandUpdate) => void;
 
 function commandLane(intent: Intent): CommandLane {
   if ('buildingId' in intent) return 'production';
@@ -90,6 +92,7 @@ export class CommandExecutor {
     private readonly onFailure: (intent: Intent, failure: CommandFailure) => void,
     private readonly onChange: () => void,
     private readonly now: () => number,
+    private readonly onCommand?: AgentCommandObserver,
   ) {}
 
   busy(lane: CommandLane): boolean {
@@ -122,10 +125,11 @@ export class CommandExecutor {
     if (!result) return;
 
     this.pending.set(lane, pending);
+    this.onCommand?.(intent, { state: 'sending' });
     this.setCommand(intent, 'sending');
     void result.then(
       outcome => this.receiveResult(lane, pending, outcome),
-      () => this.receiveResult(lane, pending, { kind: 'unknown' }),
+      () => this.receiveResult(lane, pending, { kind: 'unknown', reason: 'request_failed' }),
     );
   }
 
@@ -148,10 +152,15 @@ export class CommandExecutor {
     pending.receipt = { result: outcome, receivedAt: this.now() };
     if (outcome.kind === 'busy') {
       this.pending.delete(lane);
+      this.onCommand?.(pending.intent, {
+        state: outcome.clicksSent ? 'unknown' : 'not_sent', reason: outcome.reason, clicksSent: outcome.clicksSent,
+      });
       this.setCommand(pending.intent, null);
     } else if (outcome.kind === 'rejected' || outcome.kind === 'unavailable') {
       this.finish(lane, pending, outcome.kind);
     } else {
+      this.onCommand?.(pending.intent, outcome.kind === 'submitted' ? { state: 'submitted' }
+        : { state: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent });
       this.setCommand(pending.intent, outcome.kind);
       this.reconcile();
     }
@@ -160,6 +169,13 @@ export class CommandExecutor {
 
   private finish(lane: CommandLane, pending: PendingCommand, outcome: 'observed' | CommandFailure): void {
     this.pending.delete(lane);
+    const receipt = pending.receipt?.result;
+    const detail = receipt?.kind !== 'submitted' ? receipt : undefined;
+    this.onCommand?.(pending.intent, outcome === 'observed' ? { state: 'confirmed' } : {
+      state: detail?.clicksSent ? 'unknown' : outcome === 'unavailable' || detail?.notSent ? 'not_sent' : outcome,
+      reason: detail?.reason ?? (outcome === 'unknown' ? 'observation_timeout' : undefined),
+      clicksSent: detail?.clicksSent,
+    });
     this.setCommand(pending.intent, outcome === 'unavailable' ? 'rejected' : outcome);
     if (outcome !== 'observed') this.onFailure(pending.intent, outcome);
   }

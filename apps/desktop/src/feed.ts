@@ -1,5 +1,6 @@
 import type { components } from './generated/openapi';
 import type { AgentMode, AgentStatus } from './agent-api';
+import type { CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery } from './command-history';
 import type { OpeningPlan } from './opening-plan';
 
 export type Status = components['schemas']['Status'];
@@ -52,6 +53,8 @@ export interface DesktopApi {
   orderHud(order: HudOrder): Promise<HudOrderResult>;
   orderUnit(order: UnitOrder): Promise<UnitOrderResult>;
   orderNativeUnit(order: NativeUnitRequest): Promise<NativeUnitResult>;
+  getCommandHistory(query?: CommandHistoryQuery): Promise<CommandHistoryPage>;
+  onCommandHistoryChanged(callback: (change: CommandHistoryChange) => void): () => void;
   getAgentStatus(): Promise<AgentStatus>;
   onAgentStatusChanged(callback: (status: AgentStatus) => void): () => void;
   setAgentMode(mode: AgentMode, matchId: string | null): Promise<AgentStatus>;

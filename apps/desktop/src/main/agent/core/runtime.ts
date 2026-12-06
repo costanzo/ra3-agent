@@ -1,4 +1,4 @@
-import { CommandExecutor } from './command-executor';
+import { CommandExecutor, type AgentCommandObserver } from './command-executor';
 import type { AgentMode, AgentStatus, CommandFailure, Frame, Intent, IntentCandidates, OpeningPlan,
   StrategyPolicies, SubmitIntent } from './contracts';
 import { ProductionManager } from './managers/production-manager';
@@ -29,9 +29,10 @@ export class AgentRuntime {
     submit: SubmitIntent,
     private readonly onChange: (status: AgentStatus) => void,
     now: () => number = Date.now,
+    onCommand?: AgentCommandObserver,
   ) {
     this.commands = new CommandExecutor(submit, () => this.frame.world,
-      (intent, failure) => this.commandFailed(intent, failure), () => this.publish(), now);
+      (intent, failure) => this.commandFailed(intent, failure), () => this.publish(), now, onCommand);
   }
 
   get status(): AgentStatus {

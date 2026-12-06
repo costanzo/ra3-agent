@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { feedChannels, type DesktopApi, type Feed } from './feed';
 import { agentChannels, type AgentStatus } from './agent-api';
+import { commandHistoryChannels, type CommandHistoryChange } from './command-history';
 
 const api: DesktopApi = {
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
@@ -9,6 +10,12 @@ const api: DesktopApi = {
   orderHud: (order) => ipcRenderer.invoke(feedChannels.hud, order),
   orderUnit: (order) => ipcRenderer.invoke(feedChannels.unitOrder, order),
   orderNativeUnit: (order) => ipcRenderer.invoke(feedChannels.nativeOrder, order),
+  getCommandHistory: (query) => ipcRenderer.invoke(commandHistoryChannels.get, query),
+  onCommandHistoryChanged(callback) {
+    const receive = (_event: Electron.IpcRendererEvent, change: CommandHistoryChange) => callback(change);
+    ipcRenderer.on(commandHistoryChannels.changed, receive);
+    return () => ipcRenderer.removeListener(commandHistoryChannels.changed, receive);
+  },
   getAgentStatus: () => ipcRenderer.invoke(agentChannels.get),
   setAgentMode: (mode, matchId) => ipcRenderer.invoke(agentChannels.mode, mode, matchId),
   setAgentReinforcements: (enabled, matchId) => ipcRenderer.invoke(agentChannels.reinforcement, enabled, matchId),

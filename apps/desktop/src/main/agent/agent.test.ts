@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { CommandHistoryChange } from '../../command-history';
 import type { Feed, ProductionOrder, Snapshot } from '../../feed';
 import { parseOpeningPlan } from '../../opening-plan';
 import { readFrame, sendIntent } from './adapters/bridge-adapter';
@@ -16,6 +17,7 @@ import { assessCombat } from './strategies/allied-baseline/combat-evaluator';
 import { planReinforcements } from './strategies/allied-baseline/production';
 import { scoutPolicy } from './strategies/allied-baseline/scout';
 import { decideSquad, selectSquad, updateSquad } from './strategies/allied-baseline/squad';
+import { CommandJournal, manualCommandResult } from '../command-journal';
 
 function world(sequence: number, secondX = 25, matchId = 'one'): WorldView {
   const units: Soldier[] = [
@@ -162,7 +164,7 @@ test('Bridge adapter filters hidden enemies and rejects intents from superseded 
     async orderProduction() { throw new Error('wrong action'); },
   };
   const intent = { matchId: 'one', sequence: 1, unitId: 'second', action: { type: 'hold_ground' }, reason: 'holding' } as const;
-  assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'busy' });
+  assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'busy', reason: 'snapshot_changed' });
   assert.equal(calls, 0);
   assert.deepEqual(await sendIntent(client, { ...intent, sequence: 2 }, 750, false), { kind: 'submitted', sequence: 3 });
 });
@@ -202,10 +204,22 @@ test('reinforcement counts existing queues, preserves the cash reserve and requi
 
 test('production waits for the producer and receipt sequence without blocking squad decisions', async () => {
   const sent: Intent[] = [];
+  const changes: CommandHistoryChange[] = [];
+  const journal = new CommandJournal(change => changes.push(change), () => 0);
+  const ids = new WeakMap<Intent, number>();
+  journal.setMatch('one');
   const runtime = createAgent(async intent => {
     sent.push(intent);
     return { kind: 'submitted', sequence: 'buildingId' in intent ? 4 : undefined };
-  }, () => {}, () => 0);
+  }, () => {}, () => 0, (intent, update) => {
+    if (!('buildingId' in intent)) return;
+    if (update.state === 'sending') {
+      const id = journal.add({ matchId: intent.matchId, source: 'agent', target: intent.buildingId, action: 'train' }, update);
+      if (id !== undefined) ids.set(intent, id);
+    } else {
+      journal.update(ids.get(intent), update);
+    }
+  });
   runtime.receive(ready(productionWorld(1)));
   assert.equal(runtime.status.reinforcement.enabled, false);
   runtime.setReinforcements(true, 'one');
@@ -222,6 +236,9 @@ test('production waits for the producer and receipt sequence without blocking sq
   runtime.receive(ready(productionWorld(4, ['javelin'])));
   assert.equal(runtime.status.reinforcement.command?.state, 'observed');
   assert.equal(runtime.status.reinforcement.state, 'target_met');
+  assert.deepEqual(journal.read().entries.map(({ id, state }) => [id, state]), [[1, 'confirmed']]);
+  assert.deepEqual(changes.flatMap(change => change.type === 'entry' ? [[change.entry.id, change.entry.state]] : []),
+    [[1, 'sending'], [1, 'submitted'], [1, 'confirmed']]);
   assert.equal(sent.filter(intent => 'buildingId' in intent).length, 1);
   runtime.receive(ready({ ...productionWorld(1), matchId: 'two' }));
   assert.equal(runtime.status.reinforcement.enabled, false);
@@ -281,7 +298,7 @@ test('native training maps the infantry goal to the advertised template and pres
     },
   };
   const intent = { matchId: 'one', sequence: 2, buildingId: '42', action: { type: 'train', kind: 'javelin' } } as const;
-  assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'unavailable' });
+  assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'unavailable', reason: 'production_unavailable' });
   assert.deepEqual(await sendIntent(client, intent, 750, true), { kind: 'submitted', sequence: 3 });
   assert.deepEqual(orders, [{ matchId: 'one', buildingId: '42', action: { type: 'train', typeId: '0x9C5D3BB8' } }]);
 });
@@ -565,8 +582,8 @@ test('adapter translates native structure commands and submits placement only fr
   };
   const intent = { matchId: 'one', sequence: 2, buildingId: '42', action: { type: 'build', kind: 'power_plant' } } as const;
   const place = { ...intent, action: { ...intent.action, type: 'place', position: opening.locations.power_plant } } as const;
-  assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'unavailable' });
-  assert.deepEqual(await sendIntent(client, place, 750, true), { kind: 'busy' });
+  assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'unavailable', reason: 'production_unavailable' });
+  assert.deepEqual(await sendIntent(client, place, 750, true), { kind: 'busy', reason: 'queue_changed' });
   assert.deepEqual(await sendIntent(client, intent, 750, true), { kind: 'submitted', sequence: 3 });
   snapshot.buildings![0].production = [{ typeId: types[0], name: 'Power', progress: 100, state: 'ready_to_place' }];
   assert.deepEqual(await sendIntent(client, place, 750, true), { kind: 'submitted', sequence: 3 });
@@ -671,4 +688,51 @@ test('an alternate strategy reorders the opening and chooses squad work before t
   assert.equal(runtime.status.mode, 'paused');
   assert.equal(runtime.status.opening.configured, false);
   assert.equal(runtime.status.reinforcement.enabled, false);
+});
+
+test('command journal paginates matching records and isolates late updates across matches', () => {
+  const changes: CommandHistoryChange[] = [];
+  const journal = new CommandJournal(change => changes.push(change), () => 100);
+  const draft = { matchId: 'one', target: 'Barracks', action: 'Train' };
+  journal.setMatch('one');
+  for (let index = 0; index < 104; index++) {
+    journal.add({ ...draft, source: index % 2 ? 'manual' : 'agent' }, { state: 'submitted' });
+  }
+  const queued = journal.add({ ...draft, source: 'manual' }, { state: 'queued' });
+  const first = journal.read({ source: 'manual', state: 'submitted' });
+  assert.equal(first.entries.length, 50);
+  assert.equal(first.entries[0].id, 104);
+  assert.equal(first.nextBeforeId, 6);
+  const second = journal.read({ matchId: 'one', beforeId: 6, source: 'manual', state: 'submitted' });
+  assert.deepEqual(second.entries.map(entry => entry.id), [4, 2]);
+  assert.equal(second.nextBeforeId, null);
+
+  journal.setMatch(null);
+  const ended = journal.read();
+  assert.equal(ended.matchId, 'one');
+  assert.equal(ended.active, false);
+  assert.deepEqual(ended.entries.slice(0, 3).map(entry => [entry.id, entry.state]), [
+    [105, 'not_sent'], [104, 'submitted'], [103, 'unknown'],
+  ]);
+  journal.update(queued, { state: 'submitted' });
+  assert.equal(journal.read().revision, ended.revision);
+
+  journal.setMatch('two');
+  const current = journal.add({ ...draft, matchId: 'two', source: 'manual' }, { state: 'queued' });
+  journal.update(queued, { state: 'submitted' });
+  assert.equal(journal.add({ ...draft, source: 'agent' }, { state: 'sending' }), undefined);
+  assert.deepEqual(journal.read().entries.map(entry => [entry.id, entry.matchId, entry.state]), [[current, 'two', 'queued']]);
+  assert.deepEqual(journal.read({ matchId: 'one' }).entries, []);
+  assert.deepEqual(changes.map(change => change.revision), changes.map((_, index) => index + 1));
+});
+
+test('manual command history distinguishes a receipt, a blocked order and an ambiguous result', () => {
+  assert.deepEqual(manualCommandResult({ ok: true }, true), { state: 'submitted' });
+  assert.deepEqual(manualCommandResult({ ok: false, reason: 'input_busy' }, false), { state: 'not_sent', reason: 'input_busy' });
+  assert.deepEqual(manualCommandResult({ ok: false, reason: 'snapshot_unavailable' }, true),
+    { state: 'not_sent', reason: 'snapshot_unavailable' });
+  assert.deepEqual(manualCommandResult({ ok: false, reason: 'command_rejected' }, true),
+    { state: 'rejected', reason: 'command_rejected' });
+  assert.deepEqual(manualCommandResult({ ok: false, reason: 'input_failed', clicksSent: 1 }, true),
+    { state: 'unknown', reason: 'input_failed', clicksSent: 1 });
 });

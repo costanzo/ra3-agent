@@ -100,24 +100,29 @@ export async function sendIntent(
   now: number, nativeAvailable: boolean,
 ): Promise<Submission> {
   const { feed } = client;
-  if (feed.connection !== 'connected') return { kind: 'busy' };
+  if (feed.connection !== 'connected') return { kind: 'busy', reason: 'disconnected' };
   const frame = readFrame(feed, now, nativeAvailable);
-  if (!frame.world || frame.matchId !== intent.matchId || frame.world.sequence !== intent.sequence) return { kind: 'busy' };
+  if (frame.matchId !== intent.matchId) return { kind: 'busy', reason: 'match_changed' };
+  if (!frame.world || frame.world.sequence !== intent.sequence) {
+    return { kind: 'busy', reason: !frame.world && frame.reason === 'stale' ? 'snapshot_stale' : 'snapshot_changed' };
+  }
   if ('buildingId' in intent) {
     const { action, buildingId, matchId } = intent;
     const building = feed.snapshot?.buildings?.find(building => building.instanceId === buildingId);
     const type = building?.trainable?.find(option => action.type === 'train'
       ? !option.structure && INFANTRY.get(option.typeId) === action.kind
       : option.structure && openingKind(option.typeId) === action.kind);
-    if (!type || (action.type !== 'place' && type.disabledReason)) return { kind: 'rejected' };
+    if (!type || (action.type !== 'place' && type.disabledReason)) {
+      return { kind: 'rejected', reason: 'production_unavailable', notSent: true };
+    }
     if (action.type === 'train') {
-      if (!frame.canTrain) return { kind: 'unavailable' };
-      if (frame.world.production?.producers.get(buildingId)?.queue?.length !== 0) return { kind: 'busy' };
+      if (!frame.canTrain) return { kind: 'unavailable', reason: 'production_unavailable' };
+      if (frame.world.production?.producers.get(buildingId)?.queue?.length !== 0) return { kind: 'busy', reason: 'queue_changed' };
     } else {
-      if (!frame.canBuild) return { kind: 'unavailable' };
+      if (!frame.canBuild) return { kind: 'unavailable', reason: 'production_unavailable' };
       const yard = frame.world.construction?.yards.get(buildingId);
       if (!yard || (action.type === 'build' ? yard.queue.length !== 0
-        : !yard.queue.some(item => item.kind === action.kind && item.ready))) return { kind: 'busy' };
+        : !yard.queue.some(item => item.kind === action.kind && item.ready))) return { kind: 'busy', reason: 'queue_changed' };
     }
     const result = await client.orderProduction({
       matchId, buildingId, action: action.type === 'place'
@@ -126,8 +131,8 @@ export async function sendIntent(
     });
     return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
   }
-  if (!controllableUnit(frame.world, intent.unitId)) return { kind: 'busy' };
-  if (!frame.canControl) return { kind: 'unavailable' };
+  if (!controllableUnit(frame.world, intent.unitId)) return { kind: 'busy', reason: 'unit_unavailable' };
+  if (!frame.canControl) return { kind: 'unavailable', reason: 'command_unavailable' };
   const { action, matchId, unitId } = intent;
   const stance = { type: 'set_stance', stance: 'hold_ground' } as const;
   if (feed.status.source === 'demo') {
@@ -139,20 +144,20 @@ export async function sendIntent(
     ? { matchId, unitMove: { unitId: id, direction: action.direction } }
     : { matchId, unitId: id, action: stance };
   const result = await client.orderNativeUnit(request, new AbortController().signal);
-  return result.ok ? { kind: 'submitted' } : failure(result.reason);
+  return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
 }
 
-function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason): Submission {
+function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason, clicksSent?: number): Submission {
   switch (reason) {
     case 'input_busy':
     case 'queue_changed':
     case 'queue_full':
     case 'snapshot_unavailable':
-    case 'match_changed': return { kind: 'busy' };
+    case 'match_changed': return { kind: 'busy', reason, clicksSent };
     case 'command_unsupported_match':
-    case 'unsupported_source': return { kind: 'unavailable' };
+    case 'unsupported_source': return { kind: 'unavailable', reason, clicksSent };
     case 'request_failed':
-    case 'command_unconfirmed': return { kind: 'unknown' };
-    default: return { kind: 'rejected' };
+    case 'command_unconfirmed': return { kind: 'unknown', reason, clicksSent };
+    default: return { kind: 'rejected', reason, clicksSent };
   }
 }
