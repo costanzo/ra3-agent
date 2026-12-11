@@ -1,5 +1,6 @@
 import type { AgentManager, CommandFailure, FrameContext, Intent, MatchObservations, SquadDecision, SquadMember,
   SquadPolicy, TaskUnits, WorldView } from '../contracts';
+import type { TargetPreview } from './targeting-manager';
 
 export class SquadManager implements AgentManager {
   readonly id = 'squad';
@@ -7,7 +8,9 @@ export class SquadManager implements AgentManager {
   private readonly blocked = new Set<string>();
   private retreatUntil = 0;
   private units?: TaskUnits;
+  private observations?: MatchObservations;
   decision?: SquadDecision;
+  targetPreview?: TargetPreview;
 
   constructor(private readonly policy: SquadPolicy, private readonly reinforce: () => boolean) {}
 
@@ -17,6 +20,7 @@ export class SquadManager implements AgentManager {
 
   onFrame({ frame: { world }, units, observations }: FrameContext): void {
     this.units = units;
+    this.observations = observations;
     const reserved = units.reserved();
     const candidates = this.members
       ? this.policy.reinforce(world, this.members, reserved, this.reinforce())
@@ -31,7 +35,7 @@ export class SquadManager implements AgentManager {
     });
     for (const id of previous) if (!assigned.has(id) && !this.blocked.has(id)) units.release(id);
     if (this.members || members.length) this.members = members;
-    this.decide(world, members, observations);
+    this.decide(world, members);
   }
 
   candidate() {
@@ -53,15 +57,27 @@ export class SquadManager implements AgentManager {
     for (const id of [...this.memberIds, ...this.blocked]) this.units?.release(id);
     this.members = undefined;
     this.decision = undefined;
+    this.targetPreview = undefined;
     this.retreatUntil = 0;
     this.blocked.clear();
   }
 
-  private decide(world: WorldView, members: readonly SquadMember[], observations?: MatchObservations): void {
+  private decide(world: WorldView, members: readonly SquadMember[]): void {
+    const observations = this.observations;
     const decision = this.policy.decide(world, members, this.retreatUntil, this.blocked, observations);
     this.retreatUntil = decision.retreatUntil;
     const next = decision.next;
     const eligible = next && !this.blocked.has(next.unitId) && members.some(member => member.id === next.unitId);
     this.decision = eligible ? decision : { ...decision, next: null };
+    const radius = this.policy.targetPreviewRadius;
+    if (radius === undefined || !observations) {
+      this.targetPreview = undefined;
+      return;
+    }
+    const origin = members.flatMap(({ id }) => {
+      const soldier = this.blocked.has(id) ? undefined : world.soldiers.get(id);
+      return soldier ? [soldier.position] : [];
+    });
+    this.targetPreview = observations.targeting.select(origin, radius);
   }
 }

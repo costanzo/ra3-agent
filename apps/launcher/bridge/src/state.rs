@@ -292,6 +292,7 @@ mod tests {
             enemies: Some(Vec::new()),
             map_building_count: 0,
             map_buildings: Vec::new(),
+            navigation_grid: None,
         }
     }
 

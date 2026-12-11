@@ -1,12 +1,12 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use tokio::time::{MissedTickBehavior, interval};
 
 use super::{DemoBackend, production::BARRACKS_IDS, units as demo_units};
 use crate::api::telemetry::{
-    BuildSupport, Building, EnemyTelemetry, Faction, GamePhase, Health, Player, PlayerTelemetry,
-    Position, Power, ProductionItem, Protocol, ProtocolState, Telemetry, Unit, Visibility,
-    WorldObject,
+    BuildSupport, Building, EnemyTelemetry, Faction, GamePhase, Health, NavigationGrid, Player,
+    PlayerTelemetry, Position, Power, ProductionItem, Protocol, ProtocolState, Telemetry, Unit,
+    Visibility, WorldObject,
 };
 use crate::{runtime::CAPTURE_INTERVAL, state::GameState};
 
@@ -405,7 +405,24 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
         }]),
         map_building_count: map_buildings.len() as u32,
         map_buildings,
+        navigation_grid: Some(demo_navigation_grid().clone()),
     }
+}
+
+pub(super) fn demo_navigation_grid() -> &'static NavigationGrid {
+    static GRID: OnceLock<NavigationGrid> = OnceLock::new();
+    GRID.get_or_init(|| {
+        let mut rows = vec![".".repeat(36); 28];
+        // A short impassable wall west of the starting area.
+        for row in &mut rows[9..12] {
+            row.replace_range(6..7, "#");
+        }
+        NavigationGrid {
+            origin_x: 2200.0,
+            origin_y: 1800.0,
+            rows,
+        }
+    })
 }
 
 fn demo_object(

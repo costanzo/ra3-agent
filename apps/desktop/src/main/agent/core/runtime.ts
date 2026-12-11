@@ -59,6 +59,7 @@ export class AgentRuntime {
       phase: decision?.phase ?? 'waiting',
       reason,
       nextAction: decision?.next?.action.type ?? null,
+      targetPreview: frame.world && mode === 'observe' ? session?.defense?.targetPreview ?? null : null,
       command: commands.squadCommand,
       reinforcement: session?.production ? session.production.status(frame, mode, commands.reinforcementCommand)
         : { enabled: false, canEnable: false, state: 'disabled', next: null, command: null },

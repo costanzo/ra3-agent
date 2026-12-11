@@ -7,6 +7,9 @@ import type { CombatManager } from '../managers/combat-manager';
 import type { EconomyManager } from '../managers/economy-manager';
 import type { IntelManager } from '../managers/intel-manager';
 import type { MapManager } from '../managers/map-manager';
+import type { PathManager } from '../managers/path-manager';
+import type { PlacementManager } from '../managers/placement-manager';
+import type { TargetingManager } from '../managers/targeting-manager';
 import type { UnitManager } from '../managers/unit-manager';
 
 export type ReadyFrame = Extract<Frame, { world: WorldView }>;
@@ -28,12 +31,15 @@ export interface FrameContext {
 
 export interface MatchObservations {
   readonly units: Pick<UnitManager, 'query'>;
-  readonly map: Pick<MapManager, 'structures' | 'structuresNear'>;
+  readonly map: Pick<MapManager, 'structures' | 'structuresNear' | 'navigationGrid'>;
   readonly intel: Pick<IntelManager, 'visibleNear' | 'lastSeen'>;
   readonly bases: Pick<BaseManager, 'threats'>;
   readonly economy: Pick<EconomyManager, 'production' | 'powerMargin'>;
   readonly abilities: Pick<AbilityManager, 'protocol' | 'protocolPoints' | 'activeProtocols'>;
   readonly combat: Pick<CombatManager, 'assess'>;
+  readonly path: Pick<PathManager, 'nextStep'>;
+  readonly targeting: Pick<TargetingManager, 'select'>;
+  readonly placement: Pick<PlacementManager, 'inspect' | 'rank'>;
 }
 
 export interface AgentManager {

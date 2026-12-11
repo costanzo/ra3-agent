@@ -889,6 +889,80 @@ test('the registered sentry strategy runs without a defense squad or production 
   assert.equal(sent.length, 2);
 });
 
+test('scouting detours around blocked tiles and returns on the same navigation grid', async () => {
+  const profile: StrategyProfile = {
+    id: 'grid-scout', version: 1,
+    create: () => ({
+      managers: ['scout'],
+      scout: { ...scoutPolicy, waypoints: () => [{ x: 250, y: 150 }] },
+    }),
+  };
+  const moves: string[] = [];
+  const agent = configureAgent([profile], profile.id)(async intent => {
+    assert.equal(intent.action.type, 'move');
+    moves.push(intent.action.direction);
+    return { kind: 'submitted' };
+  }, () => {});
+  const emit = (sequence: number, x: number, y: number, rows = ['...', '.#.', '...']) => {
+    agent.receive(ready({
+      ...world(sequence), navigationGrid: { originX: 0, originY: 0, rows },
+      dedicatedScouts: new Map([['dog', { id: 'dog', position: { x, y } }]]),
+    }));
+  };
+  const positions = [[50, 150], [50, 250], [150, 250], [250, 250], [250, 150], [250, 250], [150, 250], [50, 250], [50, 150]];
+  for (const [index, [x, y]] of positions.entries()) {
+    emit(index + 1, x, y);
+    if (index === 0) {
+      agent.setScouting(true, 'one');
+      agent.setMode('control', 'one');
+    }
+    await Promise.resolve();
+  }
+  assert.deepEqual(moves, ['up', 'right', 'right', 'down', 'up', 'left', 'left', 'down']);
+  assert.equal(agent.status.scouting.state, 'completed');
+  agent.setScouting(true, 'one');
+  emit(10, 50, 150, ['###', '.#.', '###']);
+  assert.equal(agent.status.scouting.state, 'blocked');
+  assert.equal(moves.length, 8);
+});
+
+test('target preview uses visible identified units and clears on stale observations', () => {
+  const agent = createAgent(() => { throw new Error('observation cannot send commands'); }, () => {});
+  const base = world(1);
+  const enemy = { playerId: 2, typeId: 'tank' };
+  agent.receive(ready({ ...base, visibleEnemies: [
+    { ...enemy, id: 'far', position: { x: 200, y: 0 } },
+    { ...enemy, position: { x: 21, y: 0 } },
+    { ...enemy, id: 'gone', position: { x: 25, y: 0 }, health: { current: 0, max: 100 } },
+    { ...enemy, id: 'near', position: { x: 80, y: 0 } },
+  ] }));
+  assert.equal(agent.setMode('observe', 'one').targetPreview?.id, 'near');
+  agent.receive(ready(world(2)));
+  assert.equal(agent.status.targetPreview?.id ?? null, null);
+  agent.receive(ready({ ...base, sequence: 3, visibleEnemies: [{ ...enemy, id: 'near', position: { x: 80, y: 0 } }] }));
+  assert.equal(agent.status.targetPreview?.id, 'near');
+  agent.receive({ matchId: 'one', world: null, reason: 'stale' });
+  assert.equal(agent.status.targetPreview, null);
+});
+
+test('opening checks observed site occupation again before issuing placement', async () => {
+  const actions: Intent['action'][] = [];
+  const agent = createAgent(async ({ action }) => { actions.push(action); return { kind: 'submitted' }; }, () => {});
+  agent.receive(ready(constructionWorld(1)));
+  agent.setOpening(opening, 'one');
+  agent.setMode('control', 'one');
+  assert.equal(actions[0]?.type, 'build');
+  await Promise.resolve();
+  const sites = constructionWorld(2, [{ kind: 'power_plant', ready: true }]);
+  agent.receive(ready({ ...sites, buildings: [{
+    ownership: 'neutral', typeId: 'tech', position: opening.locations.power_plant, constructionYard: false,
+  }] }));
+  assert.equal(agent.status.opening.state, 'unavailable');
+  assert.equal(actions.length, 1);
+  agent.receive(ready(constructionWorld(3, [{ kind: 'power_plant', ready: true }])));
+  assert.equal(actions.length, 1);
+});
+
 test('ordered modules share observations, reserve in-flight units and end once per match', async () => {
   const events: string[] = [];
   let reply!: (result: Submission) => void;

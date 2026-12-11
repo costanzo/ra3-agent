@@ -305,6 +305,7 @@ impl NativeRuntime {
                         .collect()
                 }),
                 map_building_count: sample.map_structures.count,
+                navigation_grid: None,
                 map_buildings: sample
                     .map_structures
                     .buildings

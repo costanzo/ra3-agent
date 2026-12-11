@@ -8,11 +8,14 @@ import { EconomyManager } from './managers/economy-manager';
 import { IntelManager } from './managers/intel-manager';
 import { MapManager } from './managers/map-manager';
 import { OpeningManager } from './managers/opening-manager';
+import { PathManager } from './managers/path-manager';
+import { PlacementManager } from './managers/placement-manager';
 import { ProductionManager } from './managers/production-manager';
 import { ReinforcementScriptManager, type PreparedScript } from './managers/reinforcement-script-manager';
 import { ScoutManager } from './managers/scout-manager';
 import type { StrategyManager } from './managers/strategy-manager';
 import { SquadManager } from './managers/squad-manager';
+import { TargetingManager } from './managers/targeting-manager';
 import { UnitManager } from './managers/unit-manager';
 
 const defaultTasks: readonly BuiltinTask[] = ['squad', 'scout', 'construction', 'reinforcement'];
@@ -28,10 +31,13 @@ export function createMatch(
   const combat = new CombatManager(intel);
   const economy = new EconomyManager();
   const abilities = new AbilityManager();
-  const observations = { units, map, intel, bases, combat, economy, abilities };
+  const path = new PathManager(map);
+  const targeting = new TargetingManager(intel);
+  const placement = new PlacementManager(map);
+  const observations = { units, map, intel, bases, combat, economy, abilities, path, targeting, placement };
   const entries = policies.managers ?? defaultTasks;
   const opening = entries.includes('construction') && policies.opening
-    ? new OpeningManager(policies.opening, () => commands.openingPending) : undefined;
+    ? new OpeningManager(policies.opening, () => commands.openingPending, placement) : undefined;
   const production = entries.includes('reinforcement') && policies.production
     ? new ProductionManager(policies.production, new ReinforcementScriptManager(defaultScript?.() ?? null),
       () => commands.productionBusy, () => !!opening?.saving) : undefined;
@@ -53,7 +59,7 @@ export function createMatch(
     if (Object.hasOwn(builtins, entry.id)) throw new Error('Reserved Agent manager ID: ' + entry.id);
     return entry;
   });
-  const pipeline = new FramePipeline(matchId, [units, map, intel, bases, combat, economy, abilities, ...managers], observations,
+  const pipeline = new FramePipeline(matchId, [...Object.values(observations), ...managers], observations,
     policies, () => defense?.decision?.phase ?? 'hold', commands);
   return { matchId, lastSequence: sequence, strategy, policies, defense, scout, production, opening, pipeline };
 }

@@ -73,6 +73,16 @@ pub struct Telemetry {
     pub enemies: Option<Vec<EnemyTelemetry>>,
     pub map_building_count: u32,
     pub map_buildings: Vec<Building>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub navigation_grid: Option<NavigationGrid>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavigationGrid {
+    pub origin_x: f64,
+    pub origin_y: f64,
+    pub rows: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]

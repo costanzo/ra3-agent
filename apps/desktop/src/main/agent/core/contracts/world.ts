@@ -7,6 +7,12 @@ export type InfantryKind = 'peacekeeper' | 'javelin';
 export type Faction = 'allies' | 'soviet' | 'japan';
 export type Ownership = 'local' | 'ally' | 'enemy';
 
+export interface NavigationGrid {
+  readonly originX: number;
+  readonly originY: number;
+  readonly rows: readonly string[];
+}
+
 export interface ObservedUnit {
   readonly id?: string;
   readonly playerId: number;
@@ -61,6 +67,7 @@ export interface WorldView {
   readonly visibleEnemies: readonly VisibleEnemy[];
   readonly observedUnits?: readonly ObservedUnit[];
   readonly buildings?: readonly ObservedBuilding[];
+  readonly navigationGrid?: NavigationGrid;
   readonly power?: Readonly<{ generated: number; consumed: number }>;
   readonly protocols?: readonly ObservedProtocol[];
   readonly protocolPoints?: number;

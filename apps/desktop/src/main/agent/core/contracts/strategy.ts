@@ -19,6 +19,7 @@ export interface SquadDecision {
 }
 
 export interface SquadPolicy {
+  readonly targetPreviewRadius?: number;
   select(world: WorldView, reserved: ReadonlySet<string>): SquadMember[];
   reinforce(world: WorldView, members: readonly SquadMember[], reserved: ReadonlySet<string>, enabled: boolean): SquadMember[];
   decide(world: WorldView, members: readonly SquadMember[], retreatUntil: number, blocked: ReadonlySet<string>,

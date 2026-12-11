@@ -1,6 +1,6 @@
 import type { CombatEvaluator } from './combat-evaluator';
-import type { Soldier, SquadDecision, SquadIntent, SquadMember, WorldView } from '../../core/contracts';
-import { stepTowards } from '../../core/movement';
+import type { MatchObservations, Soldier, SquadDecision, SquadIntent, SquadMember, WorldView } from '../../core/contracts';
+import { directPathStep } from '../../core/movement';
 
 const SLOT_OFFSETS = [0, 100, -100];
 const RECRUIT_RADIUS = 450;
@@ -40,7 +40,7 @@ export function updateSquad(
 
 export function decideSquad(
   world: WorldView, members: readonly SquadMember[], retreatUntil: number, blocked: ReadonlySet<string>,
-  evaluate: CombatEvaluator,
+  evaluate: CombatEvaluator, path?: MatchObservations['path'],
 ): SquadDecision {
   const present = members.flatMap(member => {
     const unit = world.soldiers.get(member.id);
@@ -59,8 +59,9 @@ export function decideSquad(
     matchId: world.matchId, sequence: world.sequence, unitId: unit.id, reason, action,
   });
   for (const { member, unit } of eligible) {
-    const direction = stepTowards(unit.position, retreating ? member.home : member.rally);
-    if (direction) moves.push(intent(unit, retreating ? 'retreat' : 'rally', { type: 'move', direction }));
+    const target = retreating ? member.home : member.rally;
+    const step = path?.nextStep(unit.position, target) ?? directPathStep(unit.position, target);
+    if (step.state === 'move') moves.push(intent(unit, retreating ? 'retreat' : 'rally', { type: 'move', direction: step.direction }));
     else if (unit.stance && unit.stance !== 'hold_ground') {
       holds.push(intent(unit, retreating ? 'retreat' : 'holding', { type: 'hold_ground' }));
     }

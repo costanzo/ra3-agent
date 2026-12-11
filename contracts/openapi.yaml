@@ -555,7 +555,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, unit_unavailable, mode_unavailable]
+          enum: [invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, unit_unavailable, mode_unavailable]
     HudOrder:
       type: object
       additionalProperties: false
@@ -830,6 +830,8 @@ components:
           description: Recognized unclaimed map technology structures, shared across the player views.
           items:
             $ref: '#/components/schemas/Building'
+        navigationGrid:
+          $ref: '#/components/schemas/NavigationGrid'
         allies:
           type: [array, 'null']
           description: Other players allied to the local player. Empty when there are no allies and null or absent when the roster is unavailable.
@@ -840,6 +842,22 @@ components:
           description: Hostile players as reported by the local relationship table. Empty when there are no enemies and null or absent when enemy capture is unavailable.
           items:
             $ref: '#/components/schemas/EnemySnapshot'
+    NavigationGrid:
+      type: object
+      additionalProperties: false
+      required: [originX, originY, rows]
+      description: Ground movement cells, each 100 by 100 world units. The first cell starts at the given world origin. Columns increase along X and rows increase along Y. All rows have the same width. Omitted when ground traversability is unavailable.
+      properties:
+        originX: { type: number }
+        originY: { type: number }
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 128
+          items:
+            type: string
+            pattern: '^[.#]{1,128}$'
+            description: A dot is passable and a hash is blocked.
     EnemySnapshot:
       type: object
       additionalProperties: false

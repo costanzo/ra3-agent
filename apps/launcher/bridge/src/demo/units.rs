@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use super::capture::demo_navigation_grid;
 use crate::{
     api::orders::Error,
     api::telemetry::{Position, Unit},
@@ -53,11 +54,15 @@ impl DemoUnits {
         let state = self.0.entry(id).or_default();
         match action {
             Action::Move { direction } => {
-                let position = &mut unit.object.position;
+                let mut position = unit.object.position.clone();
                 let [dx, dy] = direction.world_step().map(f64::from);
                 position.x += dx;
                 position.y += dy;
-                state.position = Some(position.clone());
+                if unit.object.type_id != "ApolloFighter" && !passable(&position) {
+                    return Err(Error::InvalidPoint);
+                }
+                unit.object.position = position.clone();
+                state.position = Some(position);
             }
             Action::SetStance { stance } => {
                 control.stance = stance;
@@ -70,6 +75,19 @@ impl DemoUnits {
         }
         Ok(())
     }
+}
+
+fn passable(position: &Position) -> bool {
+    let grid = demo_navigation_grid();
+    let x = ((position.x - grid.origin_x) / 100.0).floor();
+    let y = ((position.y - grid.origin_y) / 100.0).floor();
+    x >= 0.0
+        && y >= 0.0
+        && grid
+            .rows
+            .get(y as usize)
+            .and_then(|row| row.as_bytes().get(x as usize))
+            == Some(&b'.')
 }
 
 pub fn configure(unit: &mut Unit, id: String) {

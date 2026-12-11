@@ -11,6 +11,12 @@ const INFANTRY = new Map<string, InfantryKind>([
 ]);
 const ALLIED_SCOUT_TYPES = new Set(['AttackDog', '0xDDFC28DE']);
 
+function readNavigationGrid(grid: Snapshot['navigationGrid']): Snapshot['navigationGrid'] {
+  if (!grid || !Number.isFinite(grid.originX) || !Number.isFinite(grid.originY) || !Array.isArray(grid.rows)
+    || !grid.rows.length || grid.rows.length > 128) return;
+  if (grid.rows.every(row => typeof row === 'string' && /^[.#]{1,128}$/.test(row) && row.length === grid.rows[0].length)) return grid;
+}
+
 function observeUnits(snapshot: Snapshot): { observedUnits: ObservedUnit[]; visibleEnemies: VisibleEnemy[] } {
   const observedUnits: ObservedUnit[] = [];
   const visibleEnemies: VisibleEnemy[] = [];
@@ -124,7 +130,8 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Fr
   return {
     matchId,
     world: { matchId, sequence: snapshot.sequence, capturedAt, soldiers, dedicatedScouts, infantryRoster,
-      observedUnits, visibleEnemies, buildings: observeBuildings(snapshot), power: snapshot.player.power ?? undefined,
+      observedUnits, visibleEnemies, buildings: observeBuildings(snapshot), navigationGrid: readNavigationGrid(snapshot.navigationGrid),
+      power: snapshot.player.power ?? undefined,
       protocols: snapshot.player.protocols, protocolPoints: snapshot.player.protocolPoints ?? undefined, production, construction },
     canControl: demo || (canUseNative && (soldiers.size > 0 || dedicatedScouts.size > 0)),
     canTrain: (demo || canUseNative) && [...production.producers.values()].some(producer => producer.options.size > 0),

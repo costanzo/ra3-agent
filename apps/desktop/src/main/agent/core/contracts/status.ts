@@ -2,6 +2,7 @@ import type { ReinforcementScriptStatus, ScriptPlanState } from '../../../../str
 import type { ConstructionKind, OpeningStep, WorldPoint } from './construction';
 import type { OpeningDecision, ScoutProgress } from './strategy';
 import type { InfantryKind } from './world';
+import type { TargetPreview } from '../managers/targeting-manager';
 
 export type AgentMode = 'paused' | 'observe' | 'control';
 export type AgentAction = 'move' | 'hold_ground';
@@ -43,6 +44,7 @@ export interface AgentStatus {
   reason: 'disconnected' | 'not_in_match' | 'waiting_for_snapshot' | 'stale'
     | 'no_squad' | 'ready' | 'running' | 'rally' | 'holding' | 'retreat' | 'command_unavailable';
   nextAction: AgentAction | null;
+  targetPreview: TargetPreview | null;
   command: { action: AgentAction; state: CommandState } | null;
   reinforcement: ReinforcementStatus;
   scouting: ScoutingStatus;

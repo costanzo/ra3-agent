@@ -1,12 +1,9 @@
 import type { ConstructionKind, OpeningPlan, OpeningStep, WorldPoint } from './main/agent/core/contracts';
+import { validWorldPoint } from './main/agent/core/placement';
 export type { OpeningPlan } from './main/agent/core/contracts';
 
 function record(value: unknown): Record<string, unknown> | undefined {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
-}
-
-function coordinate(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 65536;
 }
 
 export function parseOpeningPlan(value: unknown, steps: readonly OpeningStep[]): OpeningPlan | undefined {
@@ -17,7 +14,7 @@ export function parseOpeningPlan(value: unknown, steps: readonly OpeningStep[]):
   const locations: Partial<Record<ConstructionKind, WorldPoint>> = {};
   for (const { kind } of steps) {
     const point = record(existing[kind]);
-    if (!point || !coordinate(point.x) || !coordinate(point.y) || !coordinate(point.z)) return;
+    if (!point || !validWorldPoint(point)) return;
     const { x, y, z } = point;
     if (Object.values(locations).some(location => location.x === x && location.y === y)) return;
     locations[kind] = { x, y, z };

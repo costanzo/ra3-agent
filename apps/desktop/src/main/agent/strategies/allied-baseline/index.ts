@@ -19,10 +19,11 @@ export const alliedBaseline = {
       production: planReinforcements,
       productionGoal: baselineReinforcementGoal,
       squad: {
+        targetPreviewRadius: combatThresholds.threatRadius,
         select: selectSquad,
         reinforce: updateSquad,
         decide: (world, members, retreatUntil, blocked, observations?: MatchObservations) => decideSquad(world, members, retreatUntil, blocked,
-          observations ? soldiers => observations.combat.assess(soldiers, combatThresholds) : assessCombat),
+          observations ? soldiers => observations.combat.assess(soldiers, combatThresholds) : assessCombat, observations?.path),
       },
       scout: scoutPolicy,
       actionOrder(candidates, phase) {

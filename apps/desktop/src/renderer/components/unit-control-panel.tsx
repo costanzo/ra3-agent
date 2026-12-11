@@ -23,6 +23,7 @@ const errors: Record<UnitOrderReason, string> = {
   input_busy: '已有指令正在处理，请稍后再试。',
   invalid_host: '无法连接本地单位指令接口。',
   invalid_request: '单位指令无效。',
+  invalid_point: '移动目标不可通行。',
   unsupported_source: '当前模式的单位操作暂不可用。',
   match_changed: '对局已切换，操作未执行。',
   snapshot_unavailable: '快照暂不可用，等待更新后再操作。',

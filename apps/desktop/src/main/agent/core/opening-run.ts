@@ -1,11 +1,12 @@
-import type { OpeningDecision, OpeningPlan, OpeningStep, OpeningStop, WorldView } from './contracts';
+import type { OpeningDecision, OpeningPlan, OpeningStep, OpeningStop, WorldPoint, WorldView } from './contracts';
 
 export class OpeningRun {
   private index = 0;
   private stopped?: OpeningStop;
   private latest: OpeningDecision;
 
-  constructor(readonly plan: OpeningPlan, private readonly steps: readonly OpeningStep[]) {
+  constructor(readonly plan: OpeningPlan, private readonly steps: readonly OpeningStep[],
+    private readonly canTrySite?: (point: WorldPoint) => boolean) {
     this.latest = { state: 'waiting_for_snapshot', kind: steps[0]?.kind ?? null };
   }
 
@@ -42,6 +43,10 @@ export class OpeningRun {
     const cost = yard?.costs.get(kind);
     const position = this.plan.locations[kind];
     if (!yard || cost === undefined || !position) return { state: 'waiting_for_yard', kind };
+    if (this.canTrySite?.(position) === false) {
+      this.stopped = 'unavailable';
+      return { state: 'unavailable', kind };
+    }
 
     const { matchId, sequence } = world;
     const buildingId = yard.id;

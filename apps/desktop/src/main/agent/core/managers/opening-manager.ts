@@ -1,12 +1,14 @@
 import type { AgentMode, AgentManager, CommandFailure, Frame, FrameContext, Intent, OpeningPlan,
   OpeningStatus, OpeningStep, ReadyFrame } from '../contracts';
 import { OpeningRun } from '../opening-run';
+import type { PlacementManager } from './placement-manager';
 
 export class OpeningManager implements AgentManager {
   readonly id = 'construction';
   private run?: OpeningRun;
 
-  constructor(readonly steps: readonly OpeningStep[], private readonly pending: () => boolean) {}
+  constructor(readonly steps: readonly OpeningStep[], private readonly pending: () => boolean,
+    private readonly placement: PlacementManager) {}
 
   get saving(): boolean { return this.run?.decision.state === 'waiting_for_funds'; }
 
@@ -15,7 +17,7 @@ export class OpeningManager implements AgentManager {
   configure(plan: OpeningPlan, frame: ReadyFrame): boolean {
     if (this.run || this.pending() || !this.yards(frame).some(yard => yard.id === plan.yardId)
       || this.steps.some(({ kind }) => !plan.locations[kind])) return false;
-    this.run = new OpeningRun(plan, this.steps);
+    this.run = new OpeningRun(plan, this.steps, point => this.placement.inspect(point) === 'unverified');
     this.run.step(frame.world);
     return true;
   }
