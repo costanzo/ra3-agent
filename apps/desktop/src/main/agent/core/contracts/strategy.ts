@@ -1,5 +1,6 @@
 import type { ReinforcementGoalV1, ScriptPlanState } from '../../../../strategy-script';
-import type { ConstructionIntent, ScoutIntent, SquadIntent, TrainIntent } from './commands';
+import type { ConstructionIntent, Intent, ScoutIntent, SquadIntent, TrainIntent } from './commands';
+import type { AgentModule, BuiltinTask } from './module';
 import type { ConstructionKind, OpeningStep } from './construction';
 import type { Position, Soldier, WorldView } from './world';
 
@@ -61,6 +62,7 @@ export interface OpeningDecision {
 }
 
 export interface IntentCandidates {
+  readonly [task: string]: Intent | undefined;
   readonly squad?: SquadIntent;
   readonly scout?: ScoutIntent;
   readonly construction?: ConstructionIntent;
@@ -68,12 +70,16 @@ export interface IntentCandidates {
 }
 
 export interface StrategyPolicies {
-  readonly opening: readonly OpeningStep[];
-  readonly production: ProductionPlanner;
+  readonly opening?: readonly OpeningStep[];
+  readonly production?: ProductionPlanner;
   readonly productionGoal?: ReinforcementGoalV1;
-  readonly squad: SquadPolicy;
-  readonly scout: ScoutPolicy;
-  chooseAction(candidates: IntentCandidates, squadPhase: SquadDecision['phase']): keyof IntentCandidates | undefined;
+  readonly squad?: SquadPolicy;
+  readonly scout?: ScoutPolicy;
+  /** Entries update in order. Module instances belong to this match. */
+  readonly modules?: readonly (BuiltinTask | AgentModule)[];
+  actionOrder?(candidates: IntentCandidates, phase: SquadDecision['phase']): readonly string[];
+  /** Select from a complete frame, including any asynchronous candidates. */
+  chooseAction?(candidates: IntentCandidates, squadPhase: SquadDecision['phase']): string | undefined;
 }
 
 export interface StrategyProfile {

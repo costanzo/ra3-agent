@@ -1,4 +1,4 @@
-import { controllableUnit, type Position, type ScoutIntent, type ScoutPolicy, type ScoutProgress,
+import { controllableUnit, type AgentModule, type FrameContext, type Intent, type TaskUnits, type Position, type ScoutIntent, type ScoutPolicy, type ScoutProgress,
   type ScoutReturnReason, type ScoutState, type Soldier, type WorldView } from '../contracts';
 import { stepTowards } from '../movement';
 
@@ -12,7 +12,10 @@ interface Route {
   unavailableSince?: number;
 }
 
-export class ScoutPatrol {
+export class ScoutPatrol implements AgentModule {
+  readonly id = 'scout';
+  private units?: TaskUnits;
+  private next?: ScoutIntent;
   private route?: Route;
   private state: ScoutState = 'idle';
 
@@ -44,7 +47,28 @@ export class ScoutPatrol {
   }
 
   stop(reason: 'stopped' | 'manual' | 'blocked'): void {
+    if (this.assignedUnit) this.units?.release(this.assignedUnit);
     if (this.active) this.state = reason;
+  }
+
+  onTakeOver(id: string): void {
+    if (this.assignedUnit === id) this.stop('manual');
+  }
+
+  onFailure(intent: Intent): void {
+    if ('unitId' in intent && this.assignedUnit === intent.unitId) this.stop('blocked');
+  }
+
+  onFrame({ frame: { world }, units }: FrameContext): void {
+    this.units = units;
+    const previous = this.assignedUnit;
+    this.next = this.step(world, units.reserved());
+    if (previous && previous !== this.assignedUnit) units.release(previous);
+    if (this.assignedUnit && !units.claim(this.assignedUnit)) this.stop('blocked');
+  }
+
+  candidate(): ScoutIntent | undefined {
+    return this.active && this.next?.unitId === this.assignedUnit ? this.next : undefined;
   }
 
   step(world: WorldView, reserved: ReadonlySet<string>): ScoutIntent | undefined {

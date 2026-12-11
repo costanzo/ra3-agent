@@ -11,6 +11,7 @@ const reasons: Record<AgentStatus['reason'], string> = {
   stale: '等待新快照',
   no_squad: '暂无可指挥的盟军步兵',
   ready: '已暂停',
+  running: '策略运行中',
   rally: '正在集结',
   holding: '固守阵地',
   retreat: '正在撤回',

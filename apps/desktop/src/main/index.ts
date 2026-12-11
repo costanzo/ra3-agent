@@ -7,7 +7,7 @@ import { feedChannels, type Feed, type HudOrder, type HudOrderResult, type Nativ
 import { BridgeClient } from './bridge-client';
 import { readFrame, sendIntent } from './agent/adapters/bridge-adapter';
 import { CommandGate } from './agent/core/command-executor';
-import { createAgent } from './agent';
+import { agentProfiles, configureAgent } from './agent';
 import type { Intent } from './agent/core/contracts';
 import { CommandJournal, manualCommandResult } from './command-journal';
 import { describeAgent, describeManual } from './command-labels';
@@ -38,6 +38,7 @@ const client: BridgeClient = new BridgeClient((feed) => {
   syncAgentSquad();
   if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
 });
+const createAgent = configureAgent(agentProfiles, app.commandLine.getSwitchValue('agent-strategy') || undefined);
 const agent = createAgent(
   intent => commands.agent(() => sendIntent(client, intent, Date.now(), nativeAvailable)),
   status => {

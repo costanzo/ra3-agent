@@ -21,6 +21,12 @@ npm --prefix apps/desktop run build
 npm --prefix apps/desktop start
 ```
 
+默认策略 `allied-baseline` 组合了防守、侦察、开局和补员。要运行精简的步兵警戒策略，在 Bridge 已启动时用下列命令打开桌面端，进入对局后选择「自动指挥」。警戒任务会让可控的空闲步兵原地固守，执行记录可在命令历史中查看。[框架扩展说明](../ARCHITECTURE.md#接入策略和任务)
+
+```sh
+npm --prefix apps/desktop start -- --agent-strategy=allied-sentry
+```
+
 演示循环依次经过菜单、载入、对局、快照过期，再返回菜单。启动后也可以用 curl 检查接口。
 
 ```sh

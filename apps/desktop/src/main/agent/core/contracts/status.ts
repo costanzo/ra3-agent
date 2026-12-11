@@ -41,7 +41,7 @@ export interface AgentStatus {
   squadSize: number;
   phase: 'waiting' | 'rally' | 'hold' | 'retreat';
   reason: 'disconnected' | 'not_in_match' | 'waiting_for_snapshot' | 'stale'
-    | 'no_squad' | 'ready' | 'rally' | 'holding' | 'retreat' | 'command_unavailable';
+    | 'no_squad' | 'ready' | 'running' | 'rally' | 'holding' | 'retreat' | 'command_unavailable';
   nextAction: AgentAction | null;
   command: { action: AgentAction; state: CommandState } | null;
   reinforcement: ReinforcementStatus;

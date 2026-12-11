@@ -36,7 +36,12 @@ export interface ScoutIntent {
   reason: 'scout_patrol' | 'scout_return';
 }
 
-export type Intent = SquadIntent | TrainIntent | ConstructionIntent | ScoutIntent;
+export interface TaskUnitIntent extends Omit<SquadIntent, 'reason'> {
+  reason: 'task';
+  label: string;
+}
+
+export type Intent = SquadIntent | TrainIntent | ConstructionIntent | ScoutIntent | TaskUnitIntent;
 
 export type Submission =
   | { kind: 'submitted'; sequence?: number }

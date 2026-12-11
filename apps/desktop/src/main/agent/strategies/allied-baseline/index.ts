@@ -10,10 +10,10 @@ export const openingSteps = [
   { kind: 'refinery', name: '盟军矿石精炼厂' },
 ] as const satisfies readonly OpeningStep[];
 
-export const alliedBaseline: StrategyProfile = {
+export const alliedBaseline = {
   id: 'allied-baseline',
   version: 1,
-  create() {
+  create(_matchId: string) {
     return {
       opening: openingSteps,
       production: planReinforcements,
@@ -24,19 +24,12 @@ export const alliedBaseline: StrategyProfile = {
         decide: (world, members, retreatUntil, blocked) => decideSquad(world, members, retreatUntil, blocked, assessCombat),
       },
       scout: scoutPolicy,
-      chooseAction(candidates, phase) {
+      actionOrder(candidates, phase) {
         const returning = candidates.scout?.reason === 'scout_return';
-        if (phase === 'retreat') {
-          if (candidates.squad) return 'squad';
-          if (returning) return 'scout';
-          return;
-        }
-        if (returning) return 'scout';
-        if (candidates.construction) return 'construction';
-        if (candidates.reinforcement) return 'reinforcement';
-        if (candidates.squad) return 'squad';
-        if (candidates.scout) return 'scout';
+        if (phase === 'retreat') return returning ? ['squad', 'scout'] : ['squad'];
+        if (returning) return ['scout', 'construction', 'reinforcement', 'squad'];
+        return ['construction', 'reinforcement', 'squad', 'scout'];
       },
     };
   },
-};
+} satisfies StrategyProfile;

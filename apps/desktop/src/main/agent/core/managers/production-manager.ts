@@ -1,24 +1,24 @@
 import type { ReinforcementGoalV1 } from '../../../../strategy-script';
-import type { AgentMode, CommandFailure, ConstructionIntent, ConstructionYard, Frame, OpeningPlan,
-  OpeningStatus, OpeningStep, ProductionPlanner, ReinforcementPlan, ReinforcementStatus, TrainIntent, WorldView } from '../contracts';
-import { planReinforcementGoal } from '../production-planner';
-import { OpeningRun } from './opening';
-import type { ScriptPlan } from './reinforcement-script';
+import type { AgentMode, AgentModule, CommandFailure, Frame, FrameContext, Intent, ProductionPlanner,
+  ReadyFrame, ReinforcementPlan, ReinforcementStatus, WorldView } from '../contracts';
+import { planReinforcementGoal, productionInput } from '../production-planner';
+import type { ReinforcementScript, ScriptPlan } from './reinforcement-script';
 
 type ProductionPlan = ReinforcementPlan | {
   state: 'disabled' | 'paused' | 'waiting_for_opening' | 'pending' | 'unknown' | 'unavailable'
     | Extract<ScriptPlan, string>;
 };
 
-export class ProductionManager {
+export class ProductionManager implements AgentModule {
+  readonly id = 'reinforcement';
   enabled = false;
-  private opening?: OpeningRun;
   private readonly manual = new Set<string>();
   private readonly rejected = new Set<string>();
   private suspended?: 'unknown' | 'unavailable';
   private lastPlan?: { sequence: number; plan: ReinforcementPlan; script?: Exclude<ScriptPlan, string> };
 
-  constructor(readonly steps: readonly OpeningStep[], private readonly planner: ProductionPlanner) {}
+  constructor(private readonly planner: ProductionPlanner, readonly script: ReinforcementScript,
+    private readonly pending: () => boolean, private readonly savingForOpening: () => boolean) {}
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
@@ -29,39 +29,30 @@ export class ProductionManager {
     }
   }
 
-  configure(plan: OpeningPlan, frame: Extract<Frame, { world: WorldView }>): boolean {
-    if (this.opening || !this.yards(frame).some(yard => yard.id === plan.yardId)
-      || this.steps.some(({ kind }) => !plan.locations[kind])) return false;
-    this.opening = new OpeningRun(plan, this.steps);
-    this.opening.step(frame.world);
-    return true;
+  canControl(frame: ReadyFrame): boolean { return this.enabled && frame.canTrain; }
+
+  onFrame({ frame, mode, defer }: FrameContext): void {
+    const active = this.script.active;
+    if (!active || this.plan(frame, mode).state !== 'script_evaluating') return;
+    const revision = this.script.status.revision;
+    defer(active.evaluate(productionInput(frame.world)),
+      goal => this.script.accept(frame.world.sequence, revision, goal),
+      error => { this.script.fail(revision, error instanceof Error ? error.message : '脚本运行失败'); });
   }
 
-  get activeOpening(): boolean {
-    return this.opening?.active ?? false;
+  candidate(frame: ReadyFrame) {
+    const result = this.plan(frame, 'control');
+    return result.state === 'ready' ? result.intent : undefined;
   }
 
-  stepOpening(world: WorldView) {
-    return this.opening?.step(world);
-  }
-
-  get openingIntent() {
-    return this.opening?.decision.intent;
-  }
-
-  clearOpening(): void {
-    this.opening = undefined;
-  }
-
-  takeOver(buildingId: string): void {
+  onBuildingTakeOver(buildingId: string): void {
     this.manual.add(buildingId);
     this.lastPlan = undefined;
-    if (this.opening?.plan.yardId === buildingId) this.opening.stop('manual');
   }
 
-  commandFailed(intent: ConstructionIntent | TrainIntent, failure: CommandFailure): void {
-    if (intent.action.type !== 'train') this.opening?.stop(failure);
-    else if (failure === 'rejected') {
+  onFailure(intent: Intent, failure: CommandFailure): void {
+    if (!('buildingId' in intent)) return;
+    if (failure === 'rejected') {
       this.rejected.add(intent.buildingId);
       this.lastPlan = undefined;
     } else {
@@ -69,15 +60,16 @@ export class ProductionManager {
     }
   }
 
-  plan(frame: Frame, mode: AgentMode, pending: boolean, script?: ScriptPlan): ProductionPlan {
+  private plan(frame: Frame, mode: AgentMode): ProductionPlan {
     if (!this.enabled) return { state: 'disabled' };
     if (mode === 'paused' || !frame.world) return { state: 'paused' };
     if (this.suspended) return { state: this.suspended };
-    if (pending) return { state: 'pending' };
-    if (this.opening?.decision.state === 'waiting_for_funds') return { state: 'waiting_for_opening' };
+    if (this.pending()) return { state: 'pending' };
+    if (this.savingForOpening()) return { state: 'waiting_for_opening' };
     if (!frame.canTrain) return { state: 'no_producer' };
-    if (typeof script === 'string') return { state: script };
     const { world } = frame;
+    const script = this.script.plan(world.sequence);
+    if (typeof script === 'string') return { state: script };
     if (this.lastPlan?.sequence === world.sequence && this.lastPlan.script === script) return this.lastPlan.plan;
     const planned = this.preview(world, script?.goal);
     const plan = script && planned.state === 'ready' ? { ...planned, intent: { ...planned.intent, script: script.version } } : planned;
@@ -97,23 +89,8 @@ export class ProductionManager {
     return plan;
   }
 
-  openingStatus(frame: Frame, mode: AgentMode, pending: boolean, command: OpeningStatus['command']): OpeningStatus {
-    const yards = this.yards(frame).map(({ id, position }) => ({ id, position }));
-    return {
-      canConfigure: yards.length > 0 && !pending,
-      configured: !!this.opening,
-      yards,
-      steps: this.steps,
-      state: this.opening?.active && (mode === 'paused' || !frame.world) ? 'paused' : this.opening?.decision.state ?? 'idle',
-      kind: this.opening?.decision.kind ?? null,
-      command: this.opening ? command : null,
-    };
-  }
-
-  reinforcementStatus(
-    frame: Frame, mode: AgentMode, pending: boolean, command: ReinforcementStatus['command'], script?: ScriptPlan,
-  ): ReinforcementStatus {
-    const plan = this.plan(frame, mode, pending, script);
+  status(frame: Frame, mode: AgentMode, command: ReinforcementStatus['command']): ReinforcementStatus {
+    const plan = this.plan(frame, mode);
     return {
       enabled: this.enabled,
       canEnable: frame.world !== null && frame.canTrain,
@@ -123,10 +100,4 @@ export class ProductionManager {
     };
   }
 
-  private yards(frame: Frame): ConstructionYard[] {
-    if (!this.steps.length) return [];
-    return [...(frame.world?.construction?.yards.values() ?? [])].filter(yard => (
-      this.steps.every(({ kind }) => yard.costs.has(kind))
-    ));
-  }
 }

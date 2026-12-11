@@ -121,33 +121,42 @@ preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.on
 
 ## TypeScript Agent
 
-Agent 运行在 Electron 主进程。CommandCenter 的对局调度和单位分配启发了核心结构，UAlbertaBot 的生产规划和交战评估启发了策略接口。Agent 使用现有 OpenAPI 提供的观测和动作。
+Agent 运行在 Electron 主进程，使用 Bridge OpenAPI 提供的观测和动作。每局装配及有序更新参考 AresSC2 的 Hub，任务认领和生命周期参考 Sharky 的 Manager 与 MicroTask。盟军策略沿用受 CommandCenter 和 UAlbertaBot 启发的编队、生产规划和交战评估。
 
 | 目录 | 职责 |
 | --- | --- |
 | `core/contracts/` | 定义只读战场视图、动作意图、策略接口与桌面状态。 |
-| `core/` | `AgentRuntime` 管理对局生命周期和快照序号。每次处理新快照时先核对在途命令，再收集候选意图交给策略选择。 |
-| `core/managers/` | `StrategyManager` 装配每局策略。单位分配层维护小队与侦察的互斥归属和手动接管。`ProductionManager` 管理补员启停、建造进度、生产者占用与失败处理。侦察管理器根据实际位置推进路线并处理单位丢失。 |
+| `core/` | `AgentRuntime` 管理对局、模式和快照。`match.ts` 按策略装配每局模块。`FramePipeline` 更新模块、检查归属并按优先级选择候选。 |
+| `core/managers/` | `UnitClaims` 管理单位归属。`OpeningManager` 推进建造步骤，`ProductionManager` 负责补员和脚本求值，`ScoutPatrol` 根据实际位置推进侦察路线。 |
+| `core/tasks/defense.ts` | 防守任务管理小队名册、补位和撤退，向策略请求编队决策。 |
 | `strategies/allied-baseline/` | 默认策略，提供开局顺序、补员目标与预算、编队与局部交战评估、侦察规则，以及各任务的候选优先级。 |
+| `strategies/allied-sentry/` | 扩展示例。组合内置侦察与自定义步兵警戒任务，警戒任务认领空闲步兵并下达固守指令。 |
 | `adapters/` | 把 Bridge 快照转为战场视图，过滤未确认可见的敌军，并把意图转换成演示或原生模式的请求。 |
 
 ```mermaid
 flowchart LR
     Bridge["BridgeClient"] --> Adapter["Bridge 适配"]
     Adapter --> Runtime["对局运行时"]
-    Runtime --> Managers["单位分配、生产与侦察"]
-    Managers <-->|观测与决策| Strategy["每局策略"]
-    Managers --> Candidates["可执行候选"]
-    Candidates --> Strategy
-    Strategy -->|选择候选| Executor["命令执行器"]
+    Runtime -->|核对回执后处理新快照| Pipeline["FramePipeline"]
+    Strategy["每局策略"] -->|模块列表与优先级| Pipeline
+    Pipeline -->|按注册顺序更新| Tasks["观测模块与任务"]
+    Tasks <-->|认领与释放| Claims["UnitClaims"]
+    Tasks -->|候选意图| Pipeline
+    Pipeline -->|每份快照最多一条自动命令| Executor["命令执行器"]
     Executor --> Gate["发送仲裁"]
     Manual["手动操作"] --> Gate
     Gate --> Adapter
 ```
 
-装配入口注册 `StrategyProfile`，并通过策略 ID 选择默认实现。新策略可在 `strategies/` 下实现同一接口，再由入口注册。每局在首份有效快照上创建一份策略实例，暂停后恢复会重新分配小队，继续使用本局的策略实例、生产和侦察进度。策略包依赖核心契约和移动辅助函数。核心只通过策略接口调用规则，Bridge 与 Electron 装配由外层负责。开局表单根据策略返回的步骤生成字段。当前开局可以选择和排列 Bridge 已支持的建筑类别，每类对应一个坐标。
+### 接入策略和任务
 
-自动发令使用当前对局的新鲜快照，采样 2.5 秒后等待下一份快照。命令执行器分别核对小队、侦察和生产效果，训练与建造共享生产通道。发送仲裁将实际请求串行化，并优先执行排队的手动操作。暂停时停止提交新命令。离开对局或切局时清理任务与待确认命令，迟到回执自动丢弃。
+在 `strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `main/agent/index.ts` 的 `agentProfiles`。每局创建新的有状态模块。策略的 `modules` 列表可以混合内置任务 ID 和自定义 `AgentModule` 实例。省略列表时，框架依次装配策略提供了对应规则的防守、侦察、开局和补员任务。最小示例见 [allied-sentry](apps/desktop/src/main/agent/strategies/allied-sentry/index.ts)。
+
+模块在 `onFrame` 中读取同一份战场快照。列表顺序决定观测更新和单位认领的先后。单位任务通过 `units.claim(id)` 取得控制权，通过 `release(id)` 交还单位，再由 `candidate(frame)` 返回现有动作类型的意图。框架核对归属、手动接管和在途命令，将执行失败通知原任务。观测模块只需实现更新逻辑，即可为后续任务准备数据。
+
+策略可用 `actionOrder` 返回候选任务 ID 的优先顺序，默认使用模块列表顺序。调用 `defer` 的任务在异步结果就绪前保留自己的优先级。盟军小队撤退、侦察返程可以先于补员执行，普通集结等待补员决策。同一快照至多提交一条自动命令。沿用 `chooseAction` 的策略仍在所有候选就绪后选择。
+
+自动发令使用当前对局的新鲜快照，采样 2.5 秒后等待下一份快照。每个单位任务分别确认动作效果，训练与建造共享生产通道。发送仲裁将实际请求串行化，并优先执行排队的手动操作。暂停后恢复会重新分配防守小队，延续本局开局、补员和侦察进度。过期快照、模式变化和退局会使旧的异步求值失效。退局时清理模块与待确认命令。
 
 ### 自动补员
 

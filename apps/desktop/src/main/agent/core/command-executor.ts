@@ -2,13 +2,7 @@ import type { CommandUpdate } from '../../../command-history';
 import { controllableUnit, type Action, type AgentStatus, type CommandFailure, type CommandState, type Frame, type Intent,
   type OpeningStatus, type ReinforcementStatus, type Soldier, type Submission, type SubmitIntent, type WorldView } from './contracts';
 
-type CommandLane = 'squad' | 'production' | 'scout';
 export type AgentCommandObserver = (intent: Intent, update: CommandUpdate) => void;
-
-function commandLane(intent: Intent): CommandLane {
-  if ('buildingId' in intent) return 'production';
-  return intent.reason === 'scout_patrol' || intent.reason === 'scout_return' ? 'scout' : 'squad';
-}
 
 const MINIMUM_PROGRESS = 40;
 const OBSERVATION_TIMEOUT_MS = 3500;
@@ -81,7 +75,7 @@ function tookEffect(action: Action, before: Soldier, unit: Soldier): boolean {
 }
 
 export class CommandExecutor {
-  private readonly pending = new Map<CommandLane, PendingCommand>();
+  private readonly pending = new Map<string, PendingCommand & { owner: string }>();
   squadCommand: AgentStatus['command'] = null;
   reinforcementCommand: ReinforcementStatus['command'] = null;
   openingCommand: OpeningStatus['command'] = null;
@@ -89,19 +83,24 @@ export class CommandExecutor {
   constructor(
     private readonly submit: SubmitIntent,
     private readonly currentWorld: () => WorldView | null,
-    private readonly onFailure: (intent: Intent, failure: CommandFailure) => void,
+    private readonly onFailure: (owner: string, intent: Intent, failure: CommandFailure) => void,
     private readonly onChange: () => void,
     private readonly now: () => number,
     private readonly onCommand?: AgentCommandObserver,
   ) {}
 
-  busy(lane: CommandLane): boolean {
-    return this.pending.has(lane);
+  get productionBusy(): boolean {
+    return this.pending.has('production');
   }
 
-  pendingUnit(lane: 'squad' | 'scout'): string | undefined {
-    const intent = this.pending.get(lane)?.intent;
-    if (intent && 'unitId' in intent) return intent.unitId;
+  unitBusy(owner: string): boolean {
+    return this.pending.has('unit:' + owner);
+  }
+
+  *pendingUnits(): Iterable<[string, string]> {
+    for (const { intent, owner } of this.pending.values()) {
+      if ('unitId' in intent) yield [intent.unitId, owner];
+    }
   }
 
   get openingPending(): boolean {
@@ -109,28 +108,30 @@ export class CommandExecutor {
     return action === 'build' || action === 'place';
   }
 
-  dispatch(intent: Intent, frame: Extract<Frame, { world: WorldView }>): void {
+  available(owner: string, intent: Intent, frame: Extract<Frame, { world: WorldView }>): boolean {
+    if (intent.matchId !== frame.matchId || intent.sequence !== frame.world.sequence) return false;
+    if ('buildingId' in intent) return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
+    return frame.canControl && !this.unitBusy(owner);
+  }
+
+  dispatch(owner: string, intent: Intent, frame: Extract<Frame, { world: WorldView }>): boolean {
+    if (!this.available(owner, intent, frame)) return false;
     const { world } = frame;
-    if (intent.matchId !== world.matchId || intent.sequence !== world.sequence) return;
-    const lane = commandLane(intent);
-    if (this.busy(lane)) return;
-    const allowed = 'buildingId' in intent
-      ? intent.action.type === 'train' ? frame.canTrain : frame.canBuild
-      : frame.canControl && intent.unitId !== this.pendingUnit(lane === 'scout' ? 'squad' : 'scout');
-    if (!allowed) return;
-
+    const lane = 'buildingId' in intent ? 'production' : 'unit:' + owner;
     const pending = trackCommand(intent, world);
-    if (!pending) return;
+    if (!pending) return false;
     const result = this.submit(intent);
-    if (!result) return;
+    if (!result) return false;
 
-    this.pending.set(lane, pending);
+    const command = { ...pending, owner };
+    this.pending.set(lane, command);
     this.onCommand?.(intent, { state: 'sending' });
-    this.setCommand(intent, 'sending');
+    this.setCommand(owner, intent, 'sending');
     void result.then(
-      outcome => this.receiveResult(lane, pending, outcome),
-      () => this.receiveResult(lane, pending, { kind: 'unknown', reason: 'request_failed' }),
+      outcome => this.receiveResult(lane, command, outcome),
+      () => this.receiveResult(lane, command, { kind: 'unknown', reason: 'request_failed' }),
     );
+    return true;
   }
 
   reconcile(): void {
@@ -147,7 +148,7 @@ export class CommandExecutor {
     this.squadCommand = this.reinforcementCommand = this.openingCommand = null;
   }
 
-  private receiveResult(lane: CommandLane, pending: PendingCommand, outcome: Submission): void {
+  private receiveResult(lane: string, pending: PendingCommand & { owner: string }, outcome: Submission): void {
     if (this.pending.get(lane) !== pending) return;
     pending.receipt = { result: outcome, receivedAt: this.now() };
     if (outcome.kind === 'busy') {
@@ -155,19 +156,19 @@ export class CommandExecutor {
       this.onCommand?.(pending.intent, {
         state: outcome.clicksSent ? 'unknown' : 'not_sent', reason: outcome.reason, clicksSent: outcome.clicksSent,
       });
-      this.setCommand(pending.intent, null);
+      this.setCommand(pending.owner, pending.intent, null);
     } else if (outcome.kind === 'rejected' || outcome.kind === 'unavailable') {
       this.finish(lane, pending, outcome.kind);
     } else {
       this.onCommand?.(pending.intent, outcome.kind === 'submitted' ? { state: 'submitted' }
         : { state: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent });
-      this.setCommand(pending.intent, outcome.kind);
+      this.setCommand(pending.owner, pending.intent, outcome.kind);
       this.reconcile();
     }
     this.onChange();
   }
 
-  private finish(lane: CommandLane, pending: PendingCommand, outcome: 'observed' | CommandFailure): void {
+  private finish(lane: string, pending: PendingCommand & { owner: string }, outcome: 'observed' | CommandFailure): void {
     this.pending.delete(lane);
     const receipt = pending.receipt?.result;
     const detail = receipt?.kind !== 'submitted' ? receipt : undefined;
@@ -176,15 +177,16 @@ export class CommandExecutor {
       reason: detail?.reason ?? (outcome === 'unknown' ? 'observation_timeout' : undefined),
       clicksSent: detail?.clicksSent,
     });
-    this.setCommand(pending.intent, outcome === 'unavailable' ? 'rejected' : outcome);
-    if (outcome !== 'observed') this.onFailure(pending.intent, outcome);
+    this.setCommand(pending.owner, pending.intent, outcome === 'unavailable' ? 'rejected' : outcome);
+    if (outcome !== 'observed') this.onFailure(pending.owner, pending.intent, outcome);
   }
 
-  private setCommand(intent: Intent, state: CommandState | null): void {
+  private setCommand(owner: string, intent: Intent, state: CommandState | null): void {
     if ('buildingId' in intent) {
-      if (intent.action.type === 'train') this.reinforcementCommand = state ? { unit: intent.action.kind, state } : null;
-      else this.openingCommand = state ? { action: intent.action.type, state } : null;
-    } else if (commandLane(intent) === 'squad') {
+      if (intent.action.type === 'train') {
+        if (owner === 'reinforcement') this.reinforcementCommand = state ? { unit: intent.action.kind, state } : null;
+      } else if (owner === 'construction') this.openingCommand = state ? { action: intent.action.type, state } : null;
+    } else if (owner === 'squad') {
       this.squadCommand = state ? { action: intent.action.type, state } : null;
     }
   }

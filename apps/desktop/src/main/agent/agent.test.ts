@@ -9,13 +9,11 @@ import { evaluate } from '../strategy-scripts/program';
 import type { PreparedScript } from './core/managers/reinforcement-script';
 import { readFrame, sendIntent } from './adapters/bridge-adapter';
 import { CommandGate } from './core/command-executor';
-import type { ConstructionKind, Frame, InfantryKind, Intent, OpeningPlan, Soldier, StrategyProfile,
+import type { AgentModule, ConstructionKind, Frame, InfantryKind, Intent, OpeningPlan, Soldier, StrategyProfile,
   Submission, WorldPoint, WorldView } from './core/contracts';
 import { OpeningRun } from './core/managers/opening';
 import { ScoutPatrol } from './core/managers/scout';
-import { StrategyManager } from './core/managers/strategy-manager';
-import { AgentRuntime } from './core/runtime';
-import { createAgent } from './index';
+import { agentProfiles, configureAgent, createAgent } from './index';
 import { alliedBaseline, openingSteps } from './strategies/allied-baseline';
 import { assessCombat } from './strategies/allied-baseline/combat-evaluator';
 import { planReinforcements } from './strategies/allied-baseline/production';
@@ -633,7 +631,7 @@ test('an alternate strategy reorders the opening and chooses squad work before t
       };
     },
   };
-  const runtime = new AgentRuntime(new StrategyManager([alliedBaseline, alternate], alternate.id), async intent => {
+  const runtime = configureAgent([alliedBaseline, alternate], alternate.id)(async intent => {
     sent.push(intent);
     return { kind: 'submitted' };
   }, () => {});
@@ -791,6 +789,119 @@ function scriptVersion(id: string, run: PreparedScript['evaluate']): PreparedScr
 
 function scriptFrame(sequence: number, queue: readonly InfantryKind[] = [], matchId = 'one') {
   return { ...ready({ ...productionWorld(sequence, queue), matchId }), canControl: false };
+}
+
+test('the registered sentry strategy runs without a defense squad or production manager', async () => {
+  const sent: Intent[] = [];
+  const runtime = configureAgent(agentProfiles, 'allied-sentry')(async intent => {
+    sent.push(intent);
+    return { kind: 'rejected' };
+  }, () => {});
+  const emit = (sequence: number, matchId = 'one') => {
+    const sample = world(sequence, 25, matchId);
+    const soldiers = new Map(sample.soldiers);
+    soldiers.set('second', { ...soldiers.get('second')!, stance: 'guard' });
+    runtime.receive(ready({ ...sample, soldiers }));
+  };
+  emit(1);
+  runtime.setMode('observe', 'one');
+  assert.equal(runtime.status.strategy?.id, 'allied-sentry');
+  assert.equal(runtime.status.reason, 'running');
+  assert.equal(runtime.status.squadSize, 0);
+  assert.equal(runtime.status.reinforcement.canEnable, false);
+  assert.equal(sent.length, 0);
+  runtime.setMode('control', 'one');
+  emit(2);
+  assert.equal(describeAgent(sent[0], null).details?.[0], '步兵原地警戒');
+  await Promise.resolve();
+  emit(3);
+  assert.equal(sent.length, 1);
+  emit(1, 'two');
+  runtime.setMode('control', 'two');
+  assert.equal(sent.length, 2);
+});
+
+test('ordered modules share observations, reserve in-flight units and end once per match', async () => {
+  const events: string[] = [];
+  let reply!: (result: Submission) => void;
+  const profile: StrategyProfile = {
+    id: 'claims', version: 1,
+    create() {
+      let sequence = 0;
+      const manager: AgentModule = { id: 'observations', onStart: id => events.push('start ' + id),
+        onFrame: ({ frame }) => { sequence = frame.world.sequence; }, onEnd: () => events.push('end') };
+      const first: AgentModule = { id: 'first',
+        onFrame({ units }) { if (sequence === 1) units.claim('lead'); else units.release('lead'); },
+        candidate: frame => ({ matchId: frame.matchId, sequence, unitId: 'lead',
+          reason: 'task', label: 'A', action: { type: 'move', direction: 'right' } }),
+      };
+      const second: AgentModule = { id: 'second',
+        onFrame({ units }) { events.push(sequence + ' ' + units.claim('lead')); },
+        candidate: frame => ({ matchId: frame.matchId, sequence, unitId: 'lead',
+          reason: 'task', label: 'B', action: { type: 'move', direction: 'right' } }),
+      };
+      return { modules: [manager, first, second] };
+    },
+  };
+  const sent: Intent[] = [];
+  const runtime = configureAgent([profile], profile.id)(intent => {
+    sent.push(intent);
+    return new Promise(resolve => { reply = resolve; });
+  }, () => {});
+  runtime.receive(ready(world(1)));
+  runtime.setMode('control', 'one');
+  runtime.receive(ready(world(2)));
+  runtime.receive(ready(world(2)));
+  assert.deepEqual(events, ['start one', '1 false', '2 false']);
+  assert.equal(sent.length, 1);
+  reply({ kind: 'rejected' });
+  await Promise.resolve();
+  runtime.receive(ready(world(3)));
+  assert.deepEqual(sent.map(intent => 'label' in intent && intent.label), ['A', 'B']);
+  assert.equal(events.at(-1), '3 true');
+  runtime.takeOver('one', 'lead');
+  runtime.receive(ready(world(4)));
+  assert.equal(events.at(-1), '4 false');
+  runtime.receive({ matchId: 'one', world: null, reason: 'stale' });
+  runtime.receive({ matchId: null, world: null, reason: 'not_in_match' });
+  runtime.receive(ready(world(1, 25, 'two')));
+  assert.deepEqual(events.slice(-2), ['end', 'start two']);
+  reply({ kind: 'unavailable' });
+  await Promise.resolve();
+  assert.equal(runtime.status.mode, 'paused');
+});
+
+for (const urgent of ['retreat', 'scout_return', null] as const) {
+  test('pending production preserves action order for ' + (urgent ?? 'ordinary rally'), async () => {
+    const sent: Intent[] = [];
+    let finish!: (goal: ReinforcementGoalV1) => void;
+    const script = scriptVersion('delayed', () => new Promise(resolve => { finish = resolve; }));
+    const runtime = createAgent(async intent => { sent.push(intent); return { kind: 'submitted' }; }, () => {},
+      () => 0, undefined, () => script);
+    const emit = (sequence: number) => {
+      const retreat = sequence > 1 && urgent === 'retreat';
+      const dogX = sequence > 1 ? 1100 : 1000;
+      const contacts = urgent === 'scout_return' ? [dogX] : retreat ? [120, 130, 140] : [];
+      runtime.receive(ready({ ...productionWorld(sequence), soldiers: world(sequence, retreat ? 125 : 25).soldiers,
+        dedicatedScouts: new Map([['dog', { id: 'dog', position: { x: dogX, y: 0 } }]]),
+        visibleEnemies: sequence > 1 ? contacts.map(x => ({ position: { x, y: 0 }, health: { current: 100, max: 100 } })) : [],
+      }));
+    };
+    emit(1);
+    if (urgent === 'scout_return') runtime.setScouting(true, 'one');
+    runtime.setMode('observe', 'one');
+    runtime.setReinforcements(true, 'one');
+    runtime.setMode('control', 'one');
+    emit(2);
+    assert.equal(runtime.status.reinforcement.state, 'script_evaluating');
+    if (urgent) assert.equal('reason' in sent[0] && sent[0].reason, urgent);
+    else assert.equal(sent.length, 0);
+    finish(sampleGoal);
+    await Promise.resolve();
+    emit(2);
+    assert.equal(sent.length, 1);
+    if (!urgent) assert.equal(sent[0].action.type, 'train');
+  });
 }
 
 test('hot switch waits for the old training receipt and tags only the new version on the next training intent', async () => {
