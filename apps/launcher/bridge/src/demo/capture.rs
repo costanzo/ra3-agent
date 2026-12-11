@@ -5,8 +5,8 @@ use tokio::time::{MissedTickBehavior, interval};
 use super::{DemoBackend, production::BARRACKS_IDS, units as demo_units};
 use crate::api::telemetry::{
     BuildSupport, Building, EnemyTelemetry, Faction, GamePhase, Health, NavigationGrid, Player,
-    PlayerTelemetry, Position, Power, ProductionItem, Protocol, ProtocolState, Telemetry, Unit,
-    Visibility, WorldObject,
+    PlayerTelemetry, Position, Power, ProductionItem, Protocol, ProtocolState, TargetUnitKind,
+    Telemetry, Unit, Visibility, WorldObject,
 };
 use crate::{runtime::CAPTURE_INTERVAL, state::GameState};
 
@@ -58,6 +58,16 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             (210.0, 250.0),
             Some("常规"),
         ),
+        ("Peacekeeper", "维和步兵", (150.0, 150.0), Some("霰弹枪")),
+        ("Peacekeeper", "维和步兵", (150.0, 150.0), Some("霰弹枪")),
+        (
+            "JavelinSoldier",
+            "标枪导弹兵",
+            (100.0, 100.0),
+            Some("常规导弹"),
+        ),
+        ("AttackDog", "警犬", (100.0, 100.0), None),
+        ("AttackDog", "警犬", (100.0, 100.0), None),
     ];
     let units = local_units
         .into_iter()
@@ -189,7 +199,7 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
     ];
-    let enemy_tanks = [Visibility::Visible, Visibility::Hidden, Visibility::Unknown]
+    let mut enemy_units = [Visibility::Visible, Visibility::Hidden, Visibility::Unknown]
         .into_iter()
         .enumerate()
         .map(|(index, visibility)| Unit {
@@ -208,11 +218,30 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             faction: Some(Faction::Japan),
             native_id: None,
             target_id: None,
-            target_kind: None,
+            target_kind: Some(TargetUnitKind::Vehicle),
             native_control: None,
             control: None,
         })
         .collect::<Vec<_>>();
+    enemy_units.push(Unit {
+        object: demo_object(
+            "ImperialWarrior",
+            "帝国武士",
+            [3735.0, 2800.0, 22.1],
+            (150.0, 150.0),
+        ),
+        weapon_mode: None,
+        containment: None,
+        unload_container_id: None,
+        local_visibility: Some(Visibility::Visible),
+        observation_id: Some("enemy-infantry".into()),
+        faction: Some(Faction::Japan),
+        native_id: None,
+        target_id: None,
+        target_kind: Some(TargetUnitKind::Infantry),
+        native_control: None,
+        control: None,
+    });
     let enemy_buildings = vec![
         Building {
             local_visibility: Some(Visibility::Visible),
@@ -398,8 +427,8 @@ pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
             player_id: 5,
             color: Some("#E61414".into()),
             faction: Some(Faction::Japan),
-            unit_count: enemy_tanks.len() as u32,
-            units: enemy_tanks,
+            unit_count: enemy_units.len() as u32,
+            units: enemy_units,
             building_count: enemy_buildings.len() as u32,
             buildings: enemy_buildings,
         }]),

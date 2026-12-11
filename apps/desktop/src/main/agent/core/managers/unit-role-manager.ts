@@ -10,6 +10,8 @@ export class UnitRoleManager {
     return this.owners.get(id) === owner;
   }
 
+  get manualIds(): ReadonlySet<string> { return this.manual; }
+
   forTask(owner: string, world: WorldView): TaskUnits {
     const reserved = () => {
       const ids = new Set(this.manual);

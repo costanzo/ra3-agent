@@ -41,6 +41,7 @@ export interface AgentStatus {
   reinforcementScript: ReinforcementScriptStatus | null;
   canObserve: boolean;
   canControl: boolean;
+  assault: { active: boolean; canStart: boolean };
   squadSize: number;
   phase: 'waiting' | 'rally' | 'hold' | 'retreat';
   reason: 'disconnected' | 'not_in_match' | 'waiting_for_snapshot' | 'stale'

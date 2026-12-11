@@ -4,6 +4,7 @@ export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Position = Readonly<{ x: number; y: number }>;
 export type Health = Readonly<{ current: number; max: number }>;
 export type InfantryKind = 'peacekeeper' | 'javelin';
+export type TrainableUnitKind = InfantryKind | 'attack_dog';
 export type Faction = 'allies' | 'soviet' | 'japan';
 export type Ownership = 'local' | 'ally' | 'enemy';
 
@@ -31,6 +32,7 @@ export interface VisibleEnemy {
   readonly faction?: Faction;
   readonly position: Position;
   readonly health?: Health;
+  readonly targetKind?: 'infantry' | 'vehicle';
 }
 
 export interface ObservedBuilding {
@@ -55,6 +57,7 @@ export interface Soldier {
   readonly position: Position;
   readonly health?: Health;
   readonly stance?: 'aggressive' | 'guard' | 'hold_ground' | 'hold_fire';
+  readonly kind?: TrainableUnitKind;
 }
 
 export interface WorldView {
@@ -81,8 +84,8 @@ export function controllableUnit(world: WorldView, id: string): Soldier | undefi
 
 export interface Producer {
   readonly id: string;
-  readonly options: ReadonlyMap<InfantryKind, number>;
-  readonly queue: readonly (InfantryKind | null)[] | null;
+  readonly options: ReadonlyMap<TrainableUnitKind, number>;
+  readonly queue: readonly (TrainableUnitKind | null)[] | null;
 }
 
 export interface ProductionView {
@@ -108,7 +111,7 @@ export interface ConstructionView {
 }
 
 export type Frame =
-  | { matchId: string; world: WorldView; canControl: boolean; canTrain: boolean; canBuild: boolean }
+  | { matchId: string; world: WorldView; canControl: boolean; canTrain: boolean; canBuild: boolean; directAttack?: boolean }
   | {
       matchId: string | null;
       world: null;

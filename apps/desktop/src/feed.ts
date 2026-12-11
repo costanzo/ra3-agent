@@ -70,6 +70,7 @@ export interface DesktopApi {
   getAgentStatus(): Promise<AgentStatus>;
   onAgentStatusChanged(callback: (status: AgentStatus) => void): () => void;
   setAgentMode(mode: AgentMode, matchId: string | null): Promise<AgentStatus>;
+  setAgentAssault(enabled: boolean, matchId: string | null): Promise<AgentStatus>;
   setAgentReinforcements(enabled: boolean, matchId: string | null): Promise<AgentStatus>;
   setAgentScouting(enabled: boolean, matchId: string | null): Promise<AgentStatus>;
   setAgentOpening(plan: OpeningPlan | null, matchId: string | null): Promise<AgentStatus>;

@@ -10,7 +10,7 @@ import type { PreparedScript } from './core/managers/reinforcement-script-manage
 import { readFrame, sendIntent } from './adapters/bridge-adapter';
 import { CommandGate } from './core/command-executor';
 import type { AgentManager, ConstructionKind, Frame, InfantryKind, Intent, OpeningPlan, Soldier, StrategyProfile,
-  Submission, WorldPoint, WorldView } from './core/contracts';
+  Submission, TrainableUnitKind, WorldPoint, WorldView } from './core/contracts';
 import { OpeningRun } from './core/opening-run';
 import { BuildingManager } from './core/managers/building-manager';
 import { ScoutManager } from './core/managers/scout-manager';
@@ -36,6 +36,134 @@ function world(sequence: number, secondX = 25, matchId = 'one'): WorldView {
 function ready(sample: WorldView): Extract<Frame, { world: WorldView }> {
   return { matchId: sample.matchId, world: sample, canControl: true, canTrain: !!sample.production, canBuild: !!sample.construction };
 }
+
+function assaultFrame(sequence: number, options: {
+  missingDog?: boolean; queuedDog?: boolean; direct?: boolean; aggressive?: boolean; enemyX?: number; infantryCloser?: boolean;
+  health?: { tank: number; infantry: number };
+} = {}): Extract<Frame, { world: WorldView }> {
+  const unit = (id: string, kind: TrainableUnitKind): [string, Soldier] => [id, {
+    id, kind, position: { x: 0, y: 0 }, stance: options.aggressive ? 'aggressive' : 'guard',
+  }];
+  const enemyX = options.enemyX ?? 70;
+  const world: WorldView = {
+    matchId: 'one', sequence, capturedAt: sequence * 100,
+    soldiers: new Map([unit('p1', 'peacekeeper'), unit('p2', 'peacekeeper'), unit('p3', 'peacekeeper'),
+      unit('j1', 'javelin'), unit('j2', 'javelin'), unit('spare', 'peacekeeper')]),
+    dedicatedScouts: new Map(options.missingDog ? [unit('d1', 'attack_dog')] : [unit('d1', 'attack_dog'), unit('d2', 'attack_dog')]),
+    visibleEnemies: [
+      { playerId: 2, id: 'tank', targetKind: 'vehicle', position: { x: enemyX, y: 0 }, health: { current: options.health?.tank ?? 1000, max: 1000 } },
+      { playerId: 2, id: 'infantry', targetKind: 'infantry', position: { x: enemyX + (options.infantryCloser ? -5 : 5), y: 0 },
+        health: { current: options.health?.infantry ?? 1000, max: 1000 } },
+    ],
+    production: {
+      complete: true, credits: 1500, remainingQueueCost: 0, infantry: { peacekeeper: 4, javelin: 2 },
+      producers: new Map([['barracks', { id: 'barracks', options: new Map([['attack_dog', 200]]),
+        queue: options.queuedDog ? ['attack_dog'] : [] }]]),
+    },
+  };
+  return { ...ready(world), directAttack: options.direct ?? true };
+}
+
+test('assault waits for the full seven-unit composition and orders missing dogs once', async () => {
+  const sent: Intent[] = [];
+  const agent = configureAgent(agentProfiles, 'allied-assault')(async intent => {
+    sent.push(intent);
+    return { kind: 'submitted' };
+  }, () => {});
+  agent.receive(assaultFrame(1, { missingDog: true }));
+  agent.setMode('observe', 'one');
+  assert.equal(sent.length, 0);
+  agent.setMode('control', 'one');
+  agent.receive(assaultFrame(2, { missingDog: true }));
+  assert.deepEqual(sent[0]?.action, { type: 'train', kind: 'attack_dog' });
+  await Promise.resolve();
+  agent.receive(assaultFrame(3, { missingDog: true, queuedDog: true }));
+  assert.equal(sent.length, 1);
+  agent.receive(assaultFrame(4));
+  assert.equal(sent[1]?.action.type, 'attack');
+  assert.deepEqual(agent.squadMembership?.squads[0].memberIds, ['p1', 'p2', 'p3', 'j1', 'j2', 'd1', 'd2']);
+  agent.takeOver('one', 'd2');
+  assert.equal(agent.squadMembership?.squads[0].memberIds.length, 6);
+});
+
+test('demo assault rotates all seven attackers and sends dogs only against infantry', async () => {
+  const sent: Intent[] = [];
+  const health = { tank: 1000, infantry: 1000 };
+  const agent = configureAgent(agentProfiles, 'allied-assault')(async intent => {
+    sent.push(intent);
+    assert.equal(intent.action.type, 'attack');
+    if (intent.action.targetId === 'tank') health.tank -= 20;
+    else if (intent.action.targetId === 'infantry') health.infantry -= 20;
+    return { kind: 'submitted' };
+  }, () => {});
+  agent.receive(assaultFrame(1, { health, infantryCloser: true }));
+  agent.setMode('control', 'one');
+  for (let sequence = 2; sequence <= 7; sequence++) {
+    await Promise.resolve();
+    agent.receive(assaultFrame(sequence, { health, infantryCloser: true }));
+  }
+  assert.deepEqual(sent.map(intent => 'unitId' in intent && intent.unitId), ['p1', 'p2', 'p3', 'j1', 'j2', 'd1', 'd2']);
+  assert.deepEqual(sent.slice(3, 5).map(intent => intent.action), [
+    { type: 'attack', playerId: 2, targetId: 'tank' }, { type: 'attack', playerId: 2, targetId: 'tank' },
+  ]);
+  assert.deepEqual(sent.slice(-2).map(intent => intent.action), [
+    { type: 'attack', playerId: 2, targetId: 'infantry' }, { type: 'attack', playerId: 2, targetId: 'infantry' },
+  ]);
+});
+
+test('native assault uses aggressive stance and advances instead of requiring screen coordinates', () => {
+  const sent: Intent[] = [];
+  const agent = configureAgent(agentProfiles, 'allied-assault')(intent => { sent.push(intent); return undefined; }, () => {});
+  agent.receive(assaultFrame(1, { direct: false, enemyX: 400 }));
+  agent.setMode('control', 'one');
+  assert.deepEqual(sent[0]?.action, { type: 'set_stance', stance: 'aggressive' });
+  agent.receive(assaultFrame(2, { direct: false, aggressive: true, enemyX: 400 }));
+  assert.deepEqual(sent[1]?.action, { type: 'move', direction: 'right' });
+});
+
+test('assault can start from the default strategy and stopping restores its paused setup', async () => {
+  const sent: Intent[] = [];
+  const agent = createAgent(async intent => { sent.push(intent); return { kind: 'submitted' }; }, () => {});
+  agent.receive(assaultFrame(1));
+  assert.equal(agent.status.assault.canStart, true);
+  agent.setReinforcements(true, 'one');
+  agent.takeOver('one', 'd2');
+  assert.equal(agent.setAssault(true, 'old-match').strategy?.id, 'allied-baseline');
+  const active = agent.setAssault(true, 'one');
+  assert.equal(active.assault.active, true);
+  assert.equal(active.strategy?.id, 'allied-assault');
+  assert.equal(active.mode, 'control');
+  assert.deepEqual(sent[0]?.action, { type: 'train', kind: 'attack_dog' });
+  assert.equal(agent.squadMembership?.squads[0].memberIds.includes('d2'), false);
+  await Promise.resolve();
+
+  agent.receive({ matchId: null, world: null, reason: 'disconnected' });
+  const stopped = agent.setAssault(false, null);
+  assert.equal(stopped.assault.active, false);
+  assert.equal(stopped.mode, 'paused');
+  assert.equal(stopped.strategy?.id, 'allied-baseline');
+  assert.equal(stopped.reinforcement.enabled, true);
+  agent.receive(assaultFrame(2, { queuedDog: true }));
+  assert.equal(sent.length, 1);
+  assert.equal(agent.status.mode, 'paused');
+});
+
+test('assault waits for a new snapshot when the default strategy already issued an order', async () => {
+  const sent: Intent[] = [];
+  const agent = createAgent(async intent => { sent.push(intent); return { kind: 'submitted' }; }, () => {});
+  agent.receive(assaultFrame(1));
+  agent.setMode('control', 'one');
+  assert.equal(sent[0].action.type, 'move');
+  const active = agent.setAssault(true, 'one');
+  assert.equal(active.assault.active, true);
+  assert.equal(sent.length, 1);
+  await Promise.resolve();
+  agent.receive(assaultFrame(2));
+  assert.equal(sent[1]?.action.type, 'attack');
+  agent.receive({ matchId: null, world: null, reason: 'not_in_match' });
+  assert.equal(agent.status.assault.active, false);
+  assert.equal(agent.status.assault.canStart, false);
+});
 
 test('observation proposes a move, then active mode waits for its effect', async () => {
   const sent: Intent[] = [];

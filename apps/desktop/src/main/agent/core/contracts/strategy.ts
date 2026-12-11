@@ -3,7 +3,7 @@ import type { AttackPreviewPolicy } from '../managers/attack-manager';
 import type { ConstructionIntent, Intent, ScoutIntent, SquadIntent, TrainIntent } from './commands';
 import type { AgentManager, BuiltinTask, MatchObservations } from './manager';
 import type { ConstructionKind, OpeningStep } from './construction';
-import type { ConstructionYard, ObservedBuilding, Position, Soldier, WorldView } from './world';
+import type { ConstructionYard, InfantryKind, ObservedBuilding, Position, Soldier, TrainableUnitKind, WorldView } from './world';
 
 export interface SquadMember {
   id: string;
@@ -49,8 +49,8 @@ export interface ScoutPolicy {
   withdraw(unit: Soldier, world: WorldView, intel?: MatchObservations['intel']): ScoutWithdrawal | null;
 }
 
-export type ReinforcementPlan =
-  | { state: 'ready'; intent: TrainIntent }
+export type ReinforcementPlan<Kind extends TrainableUnitKind = InfantryKind> =
+  | { state: 'ready'; intent: TrainIntent<Kind> }
   | { state: Exclude<ScriptPlanState, 'ready'> };
 
 export type ProductionPlanner = (world: WorldView, excluded: ReadonlySet<string>) => ReinforcementPlan;
@@ -70,7 +70,7 @@ export interface IntentCandidates {
   readonly squad?: SquadIntent;
   readonly scout?: ScoutIntent;
   readonly construction?: ConstructionIntent;
-  readonly reinforcement?: TrainIntent;
+  readonly reinforcement?: TrainIntent<InfantryKind>;
 }
 
 export interface StrategyPolicies {

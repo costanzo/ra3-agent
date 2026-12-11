@@ -11,7 +11,7 @@ const directions: Record<NativeMoveRequest['unitMove']['direction'], string> = {
 };
 const stances = { aggressive: '侵略', guard: '警戒', hold_ground: '固守', hold_fire: '停火' };
 const products = {
-  peacekeeper: '维和步兵', javelin: '标枪导弹兵',
+  peacekeeper: '维和步兵', javelin: '标枪导弹兵', attack_dog: '警犬',
   power_plant: '盟军发电厂', barracks: '新兵训练营', refinery: '盟军矿石精炼厂',
 };
 const reasons = { rally: '小队集结', holding: '小队固守', retreat: '小队撤退', scout_patrol: '近程侦察', scout_return: '侦察返程' };
@@ -32,6 +32,7 @@ function move(direction: NativeMoveRequest['unitMove']['direction']) {
 function unitAction(action: UnitAction, unit?: Unit): Pick<CommandDraft, 'action' | 'details'> {
   switch (action?.type) {
     case 'move': return { action: move(action.direction) };
+    case 'attack': return { action: '攻击', details: [`目标编号 ${action.targetId}`] };
     case 'set_stance': return { action: stances[action.stance] ?? '设置姿态' };
     case 'switch_mode':
     case 'set_mode': {
@@ -120,7 +121,7 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
       const script = 'script' in intent ? intent.script : undefined;
       return { ...base, target: building?.name ?? '新兵训练营', targetId: intent.buildingId,
         action: `训练${products[action.kind]}`, details: script
-          ? [`补员脚本 ${script.name} v${script.revision}`] : ['自动补员'] };
+          ? [`补员脚本 ${script.name} v${script.revision}`] : [('label' in intent ? intent.label : undefined) ?? '自动补员'] };
     }
     const details = ['盟军开局'];
     if (action.type === 'place') details.push(`世界坐标 ${point(action.position)}`);
@@ -128,7 +129,8 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
       action: `${action.type === 'build' ? '建造' : '放置'}${products[action.kind]}`, details };
   }
   const unit = findUnit(snapshot, intent.unitId);
+  const task = intent.reason === 'task' ? intent.label : reasons[intent.reason];
+  const action = intent.action.type === 'hold_ground' ? { action: '固守' } : unitAction(intent.action, unit);
   return { ...base, target: labelForUnit?.(matchId, intent.unitId) ?? unit?.name ?? '单位', targetId: intent.unitId,
-    action: intent.action.type === 'move' ? move(intent.action.direction) : '固守',
-    details: [intent.reason === 'task' ? intent.label : reasons[intent.reason]] };
+    action: action.action, details: [task, ...(action.details ?? [])] };
 }

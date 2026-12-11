@@ -1,5 +1,5 @@
 import type { ProductionInputV1, ReinforcementGoalV1 } from '../../../strategy-script';
-import type { InfantryKind, ProductionPlanner, ReinforcementPlan, WorldView } from './contracts';
+import type { InfantryKind, ProductionPlanner, ReinforcementPlan, TrainableUnitKind, WorldView } from './contracts';
 
 const trainingOrder: readonly InfantryKind[] = ['peacekeeper', 'javelin'];
 
@@ -11,7 +11,7 @@ export function productionInput(world: WorldView): ProductionInputV1 {
   for (const producer of production?.producers.values() ?? []) {
     if (producer.queue === null) complete = false;
     for (const kind of producer.queue ?? []) {
-      if (kind) ++queued[kind];
+      if (kind === 'peacekeeper' || kind === 'javelin') ++queued[kind];
     }
   }
   return { credits: production?.credits ?? null, complete, owned, queued, remainingQueueCost: production?.remainingQueueCost ?? 0 };
@@ -25,15 +25,19 @@ export function planReinforcementGoal(
   if (!goal) return { state: 'script_waiting' };
   const deficits = trainingOrder.filter(kind => owned[kind] + queued[kind] < goal.targets[kind]);
   if (!deficits.length) return { state: 'target_met' };
+  return planUnitTraining(world, excluded, deficits, credits - remainingQueueCost - goal.reserveCredits);
+}
 
-  const budget = credits - remainingQueueCost - goal.reserveCredits;
+export function planUnitTraining<Kind extends TrainableUnitKind>(
+  world: WorldView, excluded: ReadonlySet<string>, deficits: readonly Kind[], budget: number,
+): ReinforcementPlan<Kind> {
   let unavailableFunds = false;
   let busyProducers = false;
   for (const kind of deficits) {
-    for (const producer of world.production.producers.values()) {
+    for (const producer of world.production?.producers.values() ?? []) {
       const cost = producer.options.get(kind);
       if (excluded.has(producer.id) || cost === undefined) continue;
-      if (producer.queue?.length) {
+      if (!producer.queue || producer.queue.length) {
         busyProducers = true;
       } else if (cost > budget) {
         unavailableFunds = true;

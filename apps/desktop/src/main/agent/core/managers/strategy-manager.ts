@@ -2,20 +2,24 @@ import type { StrategyProfile } from '../contracts';
 
 export class StrategyManager {
   private readonly selected: StrategyProfile;
+  private readonly profiles = new Map<string, StrategyProfile>();
 
   constructor(profiles: readonly StrategyProfile[], selectedId: string) {
-    const registry = new Map<string, StrategyProfile>();
     for (const profile of profiles) {
-      if (registry.has(profile.id)) throw new Error(`Duplicate Agent strategy: ${profile.id}`);
-      registry.set(profile.id, profile);
+      if (this.profiles.has(profile.id)) throw new Error(`Duplicate Agent strategy: ${profile.id}`);
+      this.profiles.set(profile.id, profile);
     }
-    const selected = registry.get(selectedId);
+    const selected = this.profiles.get(selectedId);
     if (!selected) throw new Error(`Unknown Agent strategy: ${selectedId}`);
     this.selected = selected;
   }
 
-  startMatch(matchId: string) {
-    const { id, version } = this.selected;
-    return { strategy: { id, version }, policies: this.selected.create(matchId) };
+  has(id: string): boolean { return this.profiles.has(id); }
+
+  startMatch(matchId: string, strategyId = this.selected.id) {
+    const profile = this.profiles.get(strategyId);
+    if (!profile) throw new Error(`Unknown Agent strategy: ${strategyId}`);
+    const { id, version } = profile;
+    return { strategy: { id, version }, policies: profile.create(matchId) };
   }
 }

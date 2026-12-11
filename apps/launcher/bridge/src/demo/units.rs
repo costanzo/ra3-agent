@@ -72,6 +72,7 @@ impl DemoUnits {
                 std::mem::swap(&mut unit.weapon_mode, &mut control.alternate_mode);
                 state.switched = !state.switched;
             }
+            Action::Attack { .. } => return Err(Error::InvalidRequest),
         }
         Ok(())
     }

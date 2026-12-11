@@ -7,7 +7,7 @@ use crate::{
         hud,
         orders::{Error, Receipt},
         production as production_api, sound,
-        telemetry::{PlayerTelemetry, ProtocolState, Telemetry},
+        telemetry::{PlayerTelemetry, ProtocolState, TargetUnitKind, Telemetry, Visibility},
         unit_command,
     },
     state::GameState,
@@ -28,6 +28,7 @@ struct Simulation {
     units: DemoUnits,
     protocol_cooldowns: HashMap<u32, Instant>,
     evacuated: HashSet<String>,
+    enemy_health: HashMap<(u32, String), f32>,
 }
 
 pub(crate) struct DemoBackend {
@@ -56,15 +57,28 @@ impl DemoBackend {
                 simulation.production.tick(telemetry, advance);
                 simulation.units.apply(&mut telemetry.local.units);
                 simulation.apply_hud_state(&mut telemetry.local);
+                simulation.apply_enemy_health(telemetry);
             });
     }
 
     pub(crate) fn order_unit(&self, order: unit_command::Order) -> Result<Receipt, Error> {
-        self.apply_order(order.match_id, |simulation, player| {
-            simulation
-                .units
-                .order(&mut player.units, order.unit_id, order.action)
-        })
+        match order.action {
+            unit_command::Action::Attack {
+                player_id,
+                target_id,
+            } => {
+                let mut simulation = self.simulation.lock().expect("demo simulation");
+                let sequence = self.state.update_telemetry(order.match_id, |telemetry| {
+                    simulation.attack(telemetry, &order.unit_id, player_id, &target_id)
+                })?;
+                Ok(Receipt { sequence })
+            }
+            action => self.apply_order(order.match_id, |simulation, player| {
+                simulation
+                    .units
+                    .order(&mut player.units, order.unit_id, action)
+            }),
+        }
     }
 
     pub(crate) fn order_production(&self, order: production_api::Order) -> Result<Receipt, Error> {
@@ -142,6 +156,80 @@ impl DemoBackend {
 }
 
 impl Simulation {
+    fn attack(
+        &mut self,
+        telemetry: &mut Telemetry,
+        unit_id: &str,
+        player_id: u32,
+        target_id: &str,
+    ) -> Result<(), Error> {
+        let attacker = telemetry
+            .local
+            .units
+            .iter()
+            .find(|unit| {
+                unit.containment.is_none()
+                    && unit
+                        .object
+                        .health
+                        .as_ref()
+                        .is_some_and(|health| health.current > 0.0)
+                    && unit
+                        .control
+                        .as_ref()
+                        .is_some_and(|control| control.instance_id == unit_id)
+            })
+            .ok_or(Error::UnitUnavailable)?;
+        let target = telemetry
+            .enemies
+            .iter_mut()
+            .flatten()
+            .find(|enemy| enemy.player_id == player_id)
+            .and_then(|enemy| {
+                enemy.units.iter_mut().find(|unit| {
+                    unit.observation_id.as_deref() == Some(target_id)
+                        && matches!(unit.local_visibility, Some(Visibility::Visible))
+                        && unit.containment.is_none()
+                })
+            })
+            .ok_or(Error::UnitUnavailable)?;
+        let (range, damage) = match attacker.object.type_id.as_str() {
+            "Peacekeeper" => (160.0, 24.0),
+            "JavelinSoldier" => (225.0, 56.0),
+            "AttackDog" if target.target_kind == Some(TargetUnitKind::Infantry) => (90.0, 75.0),
+            _ => return Err(Error::UnitUnavailable),
+        };
+        let a = &attacker.object.position;
+        let b = &target.object.position;
+        if (a.x - b.x).hypot(a.y - b.y) > range {
+            return Err(Error::InvalidPoint);
+        }
+        let health = target
+            .object
+            .health
+            .as_mut()
+            .filter(|health| health.current > 0.0)
+            .ok_or(Error::UnitUnavailable)?;
+        health.current = (health.current - damage).max(0.0);
+        self.enemy_health
+            .insert((player_id, target_id.into()), health.current);
+        Ok(())
+    }
+
+    fn apply_enemy_health(&self, telemetry: &mut Telemetry) {
+        for enemy in telemetry.enemies.iter_mut().flatten() {
+            for unit in &mut enemy.units {
+                let (Some(id), Some(health)) = (&unit.observation_id, &mut unit.object.health)
+                else {
+                    continue;
+                };
+                if let Some(current) = self.enemy_health.get(&(enemy.player_id, id.clone())) {
+                    health.current = *current;
+                }
+            }
+        }
+    }
+
     fn apply_hud_state(&self, player: &mut PlayerTelemetry) {
         let now = Instant::now();
         for protocol in player.player.protocols.iter_mut().flatten() {
@@ -173,6 +261,52 @@ mod tests {
         unit_command::{Action, Direction},
     };
     use std::{sync::Barrier, thread};
+
+    #[test]
+    fn demo_attack_confirms_infantry_damage_and_keeps_it_after_sampling() {
+        let state = Arc::new(GameState::new(Source::Demo));
+        let demo = DemoBackend::new(Arc::clone(&state));
+        state.begin_match(1, 2, None);
+        let mut telemetry = capture::demo_sample(5000);
+        let dog = telemetry
+            .local
+            .units
+            .iter_mut()
+            .find(|unit| unit.object.type_id == "AttackDog")
+            .unwrap();
+        let unit_id = dog.control.as_ref().unwrap().instance_id.clone();
+        dog.object.position.x = 3750.0;
+        dog.object.position.y = 2840.0;
+        demo.publish(1, telemetry);
+        let match_id = state.snapshot().ok().unwrap().match_id;
+        let order = |target: &str| unit_command::Order {
+            match_id,
+            unit_id: unit_id.clone(),
+            action: Action::Attack {
+                player_id: 5,
+                target_id: target.into(),
+            },
+        };
+        assert!(matches!(
+            demo.order_unit(order("enemy-tank-0")),
+            Err(Error::UnitUnavailable)
+        ));
+        assert_eq!(
+            demo.order_unit(order("enemy-infantry")).unwrap().sequence,
+            2
+        );
+        demo.publish(1, capture::demo_sample(5100));
+        let snapshot = state.snapshot().ok().unwrap();
+        let injured = snapshot
+            .telemetry
+            .enemies
+            .iter()
+            .flatten()
+            .flat_map(|enemy| &enemy.units)
+            .find(|unit| unit.observation_id.as_deref() == Some("enemy-infantry"))
+            .unwrap();
+        assert_eq!(injured.object.health.as_ref().unwrap().current, 75.0);
+    }
 
     #[test]
     fn concurrent_sampling_preserves_commands_and_new_matches_reset_simulation() {

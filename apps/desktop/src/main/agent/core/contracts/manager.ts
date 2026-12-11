@@ -1,4 +1,5 @@
 import type { CommandFailure, Intent } from './commands';
+import type { CommandUpdate } from '../../../../command-history';
 import type { AgentMode } from './status';
 import type { Frame, WorldView } from './world';
 import type { AbilityManager } from '../managers/ability-manager';
@@ -56,6 +57,8 @@ export interface AgentManager {
   canControl?(frame: ReadyFrame): boolean;
   onFrame?(context: FrameContext): void;
   candidate?(frame: ReadyFrame): Intent | undefined;
+  squadMembership?(): { id: string; memberIds: readonly string[] };
+  onCommand?(intent: Intent, update: CommandUpdate): void;
   onTakeOver?(unitId: string, world: WorldView | null): void;
   onBuildingTakeOver?(buildingId: string): void;
   onFailure?(intent: Intent, failure: CommandFailure): 'observe' | void;

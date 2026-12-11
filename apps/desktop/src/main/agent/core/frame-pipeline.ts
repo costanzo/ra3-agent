@@ -1,4 +1,5 @@
 import type { CommandExecutor } from './command-executor';
+import type { CommandUpdate } from '../../../command-history';
 import type { AgentManager, CommandFailure, FrameContext, Intent, IntentCandidates, MatchObservations, ReadyFrame,
   SquadDecision, StrategyPolicies, WorldView } from './contracts';
 import { UnitRoleManager } from './managers/unit-role-manager';
@@ -10,7 +11,6 @@ export class FramePipeline {
   private generation = 0;
   private observed?: number;
   private processed?: number;
-  private submitted?: number;
 
   constructor(
     matchId: string, managers: readonly AgentManager[], private readonly observations: MatchObservations,
@@ -55,6 +55,11 @@ export class FramePipeline {
     for (const manager of this.managers.values()) manager.onBuildingTakeOver?.(id);
   }
 
+  inheritTakeOvers(previous: FramePipeline): void {
+    for (const id of previous.units.manualIds) this.units.takeOver(id);
+    for (const id of previous.manualBuildings.keys()) this.takeOverBuilding(id);
+  }
+
   authorizeBuilding(id: string, owner: string): void {
     if (this.manualBuildings.has(id)) this.manualBuildings.set(id, owner);
   }
@@ -67,6 +72,17 @@ export class FramePipeline {
     return this.managers.get(owner)?.onFailure?.(intent, failure);
   }
 
+  command(owner: string, intent: Intent, update: CommandUpdate): void {
+    this.managers.get(owner)?.onCommand?.(intent, update);
+  }
+
+  get squadMemberships() {
+    return [...this.managers.values()].flatMap(manager => {
+      const membership = manager.squadMembership?.();
+      return membership ? [membership] : [];
+    });
+  }
+
   step(frame: ReadyFrame, mode: FrameContext['mode'], currentFrame: () => ReadyFrame | undefined, publish: () => void): void {
     const { sequence } = frame.world;
     if (sequence === this.processed) return;
@@ -77,7 +93,7 @@ export class FramePipeline {
 
     const dispatch = () => {
       const current = currentFrame();
-      if (current && mode === 'control' && this.submitted !== sequence) this.dispatch(current, waiting, failed);
+      if (current && mode === 'control') this.dispatch(current, waiting, failed);
     };
 
     for (const [id, manager] of this.managers) {
@@ -113,7 +129,7 @@ export class FramePipeline {
       candidates[id] = intent;
     }
     const id = this.choose(candidates, waiting);
-    if (id && candidates[id] && this.commands.dispatch(id, candidates[id], frame)) this.submitted = frame.world.sequence;
+    if (id && candidates[id]) this.commands.dispatch(id, candidates[id], frame);
   }
 
   private choose(candidates: IntentCandidates, waiting: ReadonlySet<string>): string | undefined {

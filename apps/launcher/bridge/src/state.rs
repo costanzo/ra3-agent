@@ -170,6 +170,14 @@ impl GameState {
         match_id: Uuid,
         apply: impl FnOnce(&mut PlayerTelemetry) -> Result<(), E>,
     ) -> Result<u64, E> {
+        self.update_telemetry(match_id, |telemetry| apply(&mut telemetry.local))
+    }
+
+    pub(crate) fn update_telemetry<E: From<SnapshotError>>(
+        &self,
+        match_id: Uuid,
+        apply: impl FnOnce(&mut Telemetry) -> Result<(), E>,
+    ) -> Result<u64, E> {
         let mut state = self.0.write().expect("game state");
         let current = state
             .current_match
@@ -183,7 +191,7 @@ impl GameState {
         if matches!(freshness(*accepted), SnapshotState::Stale) {
             return Err(SnapshotError::Unavailable.into());
         }
-        apply(&mut sample.telemetry.local)?;
+        apply(&mut sample.telemetry)?;
         sample.sequence += 1;
         Ok(sample.sequence)
     }

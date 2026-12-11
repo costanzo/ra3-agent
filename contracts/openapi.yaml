@@ -412,6 +412,16 @@ components:
                 direction: { type: string, enum: [up, down, left, right] }
             - type: object
               additionalProperties: false
+              required: [type, playerId, targetId]
+              properties:
+                type: { type: string, const: attack }
+                playerId: { type: integer, minimum: 0 }
+                targetId:
+                  type: string
+                  minLength: 1
+                  description: Observed enemy unit identifier from the current demo snapshot.
+            - type: object
+              additionalProperties: false
               required: [type, stance]
               properties:
                 type: { type: string, const: set_stance }

@@ -80,9 +80,15 @@ pub struct Order {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum Action {
     Move { direction: Direction },
+    Attack { player_id: u32, target_id: String },
     SetStance { stance: Stance },
     SwitchMode,
 }

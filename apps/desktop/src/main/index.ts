@@ -228,6 +228,12 @@ void app.whenReady().then(async () => {
     if (enabled) agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
     return agent.setReinforcements(enabled, matchId);
   });
+  ipcMain.handle(agentChannels.assault, (event, enabled: unknown, matchId: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
+      || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (enabled) agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    return agent.setAssault(enabled, matchId);
+  });
   ipcMain.handle(agentChannels.scouting, (event, enabled: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;

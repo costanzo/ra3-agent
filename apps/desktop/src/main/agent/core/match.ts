@@ -25,9 +25,10 @@ import { UnitManager } from './managers/unit-manager';
 const defaultTasks: readonly BuiltinTask[] = ['squad', 'scout', 'construction', 'reinforcement'];
 
 export function createMatch(
-  matchId: string, sequence: number, strategies: StrategyManager, commands: CommandExecutor, defaultScript?: () => PreparedScript | null,
+  matchId: string, sequence: number, strategies: StrategyManager, commands: CommandExecutor,
+  defaultScript?: () => PreparedScript | null, strategyId?: string,
 ) {
-  const { strategy, policies } = strategies.startMatch(matchId);
+  const { strategy, policies } = strategies.startMatch(matchId, strategyId);
   const units = new UnitManager();
   const map = new MapManager();
   const intel = new IntelManager();

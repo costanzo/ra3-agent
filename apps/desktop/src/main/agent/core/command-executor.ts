@@ -1,7 +1,7 @@
 import type { CommandUpdate } from '../../../command-history';
 import { buildingPlaced } from './managers/building-manager';
 import { controllableUnit, type Action, type AgentStatus, type CommandFailure, type CommandState, type Frame, type Intent,
-  type OpeningStatus, type ReinforcementStatus, type Soldier, type Submission, type SubmitIntent, type WorldView } from './contracts';
+  type OpeningStatus, type ReinforcementStatus, type Soldier, type Submission, type SubmitIntent, type TaskUnitIntent, type WorldView } from './contracts';
 
 export type AgentCommandObserver = (intent: Intent, update: CommandUpdate) => void;
 
@@ -38,12 +38,23 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
   }
 
   const before = controllableUnit(world, intent.unitId);
-  if (!before || (intent.action.type === 'hold_ground' && !before.stance)) return;
+  const { action } = intent;
+  if (!before) return;
+  if (action.type === 'attack') {
+    const target = (sample: WorldView) => sample.visibleEnemies.find(enemy => enemy.id === action.targetId && enemy.playerId === action.playerId);
+    const health = target(world)?.health?.current;
+    if (health === undefined || health <= 0) return;
+    return { intent, confirms: next => {
+      const current = target(next)?.health?.current;
+      return current !== undefined && current < health;
+    } };
+  }
+  if ((action.type === 'hold_ground' || action.type === 'set_stance') && !before.stance) return;
   return {
     intent,
     confirms: next => {
       const unit = controllableUnit(next, intent.unitId);
-      return !!unit && tookEffect(intent.action, before, unit);
+      return !!unit && tookEffect(action, before, unit);
     },
   };
 }
@@ -59,8 +70,9 @@ function observedEffect(command: PendingCommand, world: WorldView | null, now: n
   if (now - receipt.receivedAt >= OBSERVATION_TIMEOUT_MS) return 'unknown';
 }
 
-function tookEffect(action: Action, before: Soldier, unit: Soldier): boolean {
+function tookEffect(action: Action | Extract<TaskUnitIntent['action'], { type: 'set_stance' }>, before: Soldier, unit: Soldier): boolean {
   if (action.type === 'hold_ground') return unit.stance === 'hold_ground';
+  if (action.type === 'set_stance') return unit.stance === action.stance;
   const dx = unit.position.x - before.position.x;
   const dy = unit.position.y - before.position.y;
   switch (action.direction) {
@@ -73,6 +85,7 @@ function tookEffect(action: Action, before: Soldier, unit: Soldier): boolean {
 
 export class CommandExecutor {
   private readonly pending = new Map<string, PendingCommand & { owner: string }>();
+  private submittedSequence?: number;
   squadCommand: AgentStatus['command'] = null;
   reinforcementCommand: ReinforcementStatus['command'] = null;
   openingCommand: OpeningStatus['command'] = null;
@@ -83,7 +96,7 @@ export class CommandExecutor {
     private readonly onFailure: (owner: string, intent: Intent, failure: CommandFailure) => void,
     private readonly onChange: () => void,
     private readonly now: () => number,
-    private readonly onCommand?: AgentCommandObserver,
+    private readonly onCommand?: (intent: Intent, update: CommandUpdate, owner: string) => void,
   ) {}
 
   get productionBusy(): boolean {
@@ -107,8 +120,9 @@ export class CommandExecutor {
 
   available(owner: string, intent: Intent, frame: Extract<Frame, { world: WorldView }>): boolean {
     if (intent.matchId !== frame.matchId || intent.sequence !== frame.world.sequence) return false;
+    if (intent.sequence === this.submittedSequence) return false;
     if ('buildingId' in intent) return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
-    return frame.canControl && !this.unitBusy(owner);
+    return frame.canControl && (intent.action.type !== 'attack' || frame.directAttack === true) && !this.unitBusy(owner);
   }
 
   dispatch(owner: string, intent: Intent, frame: Extract<Frame, { world: WorldView }>): boolean {
@@ -121,8 +135,9 @@ export class CommandExecutor {
     if (!result) return false;
 
     const command = { ...pending, owner };
+    this.submittedSequence = intent.sequence;
     this.pending.set(lane, command);
-    this.onCommand?.(intent, { state: 'sending' });
+    this.onCommand?.(intent, { state: 'sending' }, owner);
     this.setCommand(owner, intent, 'sending');
     void result.then(
       outcome => this.receiveResult(lane, command, outcome),
@@ -142,6 +157,7 @@ export class CommandExecutor {
 
   reset(): void {
     this.pending.clear();
+    this.submittedSequence = undefined;
     this.squadCommand = this.reinforcementCommand = this.openingCommand = null;
   }
 
@@ -152,13 +168,13 @@ export class CommandExecutor {
       this.pending.delete(lane);
       this.onCommand?.(pending.intent, {
         state: outcome.clicksSent ? 'unknown' : 'not_sent', reason: outcome.reason, clicksSent: outcome.clicksSent,
-      });
+      }, pending.owner);
       this.setCommand(pending.owner, pending.intent, null);
     } else if (outcome.kind === 'rejected' || outcome.kind === 'unavailable') {
       this.finish(lane, pending, outcome.kind);
     } else {
       this.onCommand?.(pending.intent, outcome.kind === 'submitted' ? { state: 'submitted' }
-        : { state: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent });
+        : { state: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent }, pending.owner);
       this.setCommand(pending.owner, pending.intent, outcome.kind);
       this.reconcile();
     }
@@ -173,7 +189,7 @@ export class CommandExecutor {
       state: detail?.clicksSent ? 'unknown' : outcome === 'unavailable' || detail?.notSent ? 'not_sent' : outcome,
       reason: detail?.reason ?? (outcome === 'unknown' ? 'observation_timeout' : undefined),
       clicksSent: detail?.clicksSent,
-    });
+    }, pending.owner);
     this.setCommand(pending.owner, pending.intent, outcome === 'unavailable' ? 'rejected' : outcome);
     if (outcome !== 'observed') this.onFailure(pending.owner, pending.intent, outcome);
   }
@@ -181,9 +197,11 @@ export class CommandExecutor {
   private setCommand(owner: string, intent: Intent, state: CommandState | null): void {
     if ('buildingId' in intent) {
       if (intent.action.type === 'train') {
-        if (owner === 'reinforcement') this.reinforcementCommand = state ? { unit: intent.action.kind, state } : null;
+        if (owner === 'reinforcement' && intent.action.kind !== 'attack_dog') {
+          this.reinforcementCommand = state ? { unit: intent.action.kind, state } : null;
+        }
       } else if (owner === 'construction') this.openingCommand = state ? { action: intent.action.type, state } : null;
-    } else if (owner === 'squad') {
+    } else if (owner === 'squad' && (intent.action.type === 'move' || intent.action.type === 'hold_ground')) {
       this.squadCommand = state ? { action: intent.action.type, state } : null;
     }
   }

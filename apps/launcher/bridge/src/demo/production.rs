@@ -12,7 +12,7 @@ use crate::{
 pub const BARRACKS_IDS: [&str; 2] = ["demo-barracks-west", "demo-barracks-east"];
 const MAX_QUEUE: usize = 50;
 const TICKS_TO_TRAIN: i32 = (10_000 / crate::runtime::CAPTURE_INTERVAL.as_millis()) as i32;
-const OPTIONS: [TrainingOption; 2] = [
+const OPTIONS: [TrainingOption; 3] = [
     TrainingOption {
         type_id: std::borrow::Cow::Borrowed("Peacekeeper"),
         name: "维和步兵",
@@ -24,6 +24,13 @@ const OPTIONS: [TrainingOption; 2] = [
         type_id: std::borrow::Cow::Borrowed("JavelinSoldier"),
         name: "标枪导弹兵",
         cost: 300,
+        structure: None,
+        disabled_reason: None,
+    },
+    TrainingOption {
+        type_id: std::borrow::Cow::Borrowed("AttackDog"),
+        name: "警犬",
+        cost: 200,
         structure: None,
         disabled_reason: None,
     },
@@ -58,7 +65,10 @@ pub struct DemoProduction {
 impl Default for DemoProduction {
     fn default() -> Self {
         Self {
-            queues: [VecDeque::from(OPTIONS.map(Job::new)), VecDeque::new()],
+            queues: [
+                OPTIONS.iter().take(2).cloned().map(Job::new).collect(),
+                VecDeque::new(),
+            ],
             trained: Vec::new(),
             spent: 0,
         }

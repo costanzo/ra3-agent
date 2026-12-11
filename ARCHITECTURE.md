@@ -131,6 +131,7 @@ Agent 运行在 Electron 主进程，使用 Bridge OpenAPI 提供的观测和动
 | `core/managers/` | `StrategyManager` 选择策略，`UnitRoleManager` 管理认领和手动接管，`ReinforcementScriptManager` 管理补员脚本版本。 |
 | `strategies/allied-baseline/` | 默认策略，提供开局顺序、补员目标与预算、编队与局部交战评估、侦察规则，以及各任务的候选优先级。 |
 | `strategies/allied-sentry/` | 扩展示例。组合内置侦察与自定义步兵警戒任务，警戒任务认领空闲步兵并下达固守指令。 |
+| `strategies/allied-assault/` | 进攻策略。认领 3 名维和步兵、2 名标枪导弹兵和 2 条警犬，按队列补员，满编集结后推进。 |
 | `adapters/` | 把 Bridge 快照转为战场视图，过滤未确认可见的敌军，并把意图转换成演示或原生模式的请求。 |
 
 ```mermaid

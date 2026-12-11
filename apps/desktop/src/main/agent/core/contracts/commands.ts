@@ -1,6 +1,6 @@
 import type { ScriptRef } from '../../../../strategy-script';
 import type { ConstructionKind, WorldPoint } from './construction';
-import type { Direction, InfantryKind } from './world';
+import type { Direction, Soldier, TrainableUnitKind } from './world';
 
 type MoveAction = { type: 'move'; direction: Direction };
 export type Action = MoveAction | { type: 'hold_ground' };
@@ -13,12 +13,13 @@ export interface SquadIntent {
   reason: 'rally' | 'holding' | 'retreat';
 }
 
-export interface TrainIntent {
+export interface TrainIntent<Kind extends TrainableUnitKind = TrainableUnitKind> {
   matchId: string;
   sequence: number;
   buildingId: string;
-  action: { type: 'train'; kind: InfantryKind };
+  action: { type: 'train'; kind: Kind };
   script?: ScriptRef;
+  label?: string;
 }
 
 export interface ConstructionIntent {
@@ -36,7 +37,9 @@ export interface ScoutIntent {
   reason: 'scout_patrol' | 'scout_return';
 }
 
-export interface TaskUnitIntent extends Omit<SquadIntent, 'reason'> {
+export interface TaskUnitIntent extends Omit<SquadIntent, 'reason' | 'action'> {
+  action: Action | { type: 'set_stance'; stance: NonNullable<Soldier['stance']> }
+    | { type: 'attack'; playerId: number; targetId: string };
   reason: 'task';
   label: string;
 }

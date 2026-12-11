@@ -117,7 +117,10 @@ export function AgentControls({ roster }: { roster?: UnitRosterView }) {
   const command = status?.command;
   const reinforcement = status?.reinforcement;
   const scouting = status?.scouting;
-  const reason = status ? reasons[status.reason] : '正在读取';
+  const assault = status?.assault;
+  const reason = assault?.active && status?.canObserve
+    ? { paused: '进攻已暂停', observe: '观察进攻小队', control: '进攻指挥中' }[mode]
+    : status ? reasons[status.reason] : '正在读取';
   const feedback = mode === 'control' && command
     ? `${command.action === 'move' ? '移动' : '固守'}${commandStates[command.state]}`
     : mode === 'observe' && status?.nextAction
@@ -149,6 +152,9 @@ export function AgentControls({ roster }: { roster?: UnitRosterView }) {
           aria-pressed={mode === 'observe'} disabled={pending || !status?.canObserve}>仅观察</button>
         <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('control', id))}
           aria-pressed={mode === 'control'} disabled={pending || !status?.canControl}>自动指挥</button>
+        <button className="agent-button" type="button"
+          onClick={() => void updateStatus(id => window.ra3.setAgentAssault(!assault?.active, id))}
+          disabled={pending || (!assault?.active && !assault?.canStart)}>{assault?.active ? '停止进攻' : '发起进攻'}</button>
         <button className="agent-button" type="button"
           onClick={() => void updateStatus(id => window.ra3.setAgentReinforcements(!reinforcement?.enabled, id))}
           aria-pressed={reinforcement?.enabled ?? false}
