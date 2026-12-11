@@ -3,6 +3,7 @@ import type { AgentMode } from './status';
 import type { Frame, WorldView } from './world';
 import type { AbilityManager } from '../managers/ability-manager';
 import type { BaseManager } from '../managers/base-manager';
+import type { BuildingManager } from '../managers/building-manager';
 import type { CombatManager } from '../managers/combat-manager';
 import type { EconomyManager } from '../managers/economy-manager';
 import type { IntelManager } from '../managers/intel-manager';
@@ -10,6 +11,7 @@ import type { MapManager } from '../managers/map-manager';
 import type { PathManager } from '../managers/path-manager';
 import type { PlacementManager } from '../managers/placement-manager';
 import type { TargetingManager } from '../managers/targeting-manager';
+import type { ThreatManager } from '../managers/threat-manager';
 import type { UnitManager } from '../managers/unit-manager';
 
 export type ReadyFrame = Extract<Frame, { world: WorldView }>;
@@ -34,6 +36,8 @@ export interface MatchObservations {
   readonly map: Pick<MapManager, 'structures' | 'structuresNear' | 'navigationGrid'>;
   readonly intel: Pick<IntelManager, 'visibleNear' | 'lastSeen'>;
   readonly bases: Pick<BaseManager, 'threats'>;
+  readonly threats: Pick<ThreatManager, 'baseCount' | 'defensePriorities'>;
+  readonly buildings: Pick<BuildingManager, 'yards' | 'lastCommand'>;
   readonly economy: Pick<EconomyManager, 'production' | 'powerMargin'>;
   readonly abilities: Pick<AbilityManager, 'protocol' | 'protocolPoints' | 'activeProtocols'>;
   readonly combat: Pick<CombatManager, 'assess'>;

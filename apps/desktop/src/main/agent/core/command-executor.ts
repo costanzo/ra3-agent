@@ -1,4 +1,5 @@
 import type { CommandUpdate } from '../../../command-history';
+import { buildingPlaced } from './managers/building-manager';
 import { controllableUnit, type Action, type AgentStatus, type CommandFailure, type CommandState, type Frame, type Intent,
   type OpeningStatus, type ReinforcementStatus, type Soldier, type Submission, type SubmitIntent, type WorldView } from './contracts';
 
@@ -6,7 +7,6 @@ export type AgentCommandObserver = (intent: Intent, update: CommandUpdate) => vo
 
 const MINIMUM_PROGRESS = 40;
 const OBSERVATION_TIMEOUT_MS = 3500;
-const PLACEMENT_TOLERANCE = 75;
 
 interface PendingCommand {
   intent: Intent;
@@ -32,10 +32,7 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
       };
     }
     if (!yard.queue.some(item => item.kind === action.kind && item.ready)) return;
-    const { x, y } = action.position;
-    const placed = (snapshot: WorldView) => snapshot.construction?.owned.some(building => (
-      building.kind === action.kind && Math.hypot(building.position.x - x, building.position.y - y) <= PLACEMENT_TOLERANCE
-    )) === true;
+    const placed = (snapshot: WorldView) => buildingPlaced(snapshot, action.kind, action.position);
     if (placed(world)) return;
     return { intent, confirms: placed };
   }

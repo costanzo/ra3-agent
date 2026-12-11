@@ -1,11 +1,13 @@
-import type { OpeningDecision, OpeningPlan, OpeningStep, OpeningStop, WorldPoint, WorldView } from './contracts';
+import type { ConstructionKind, OpeningDecision, OpeningPlan, OpeningStep, OpeningStop, WorldPoint, WorldView } from './contracts';
+import type { BuildingManager } from './managers/building-manager';
 
 export class OpeningRun {
-  private index = 0;
+  private readonly completed = new Set<ConstructionKind>();
   private stopped?: OpeningStop;
   private latest: OpeningDecision;
 
   constructor(readonly plan: OpeningPlan, private readonly steps: readonly OpeningStep[],
+    private readonly buildings: Pick<BuildingManager, 'plan'>,
     private readonly canTrySite?: (point: WorldPoint) => boolean) {
     this.latest = { state: 'waiting_for_snapshot', kind: steps[0]?.kind ?? null };
   }
@@ -24,43 +26,41 @@ export class OpeningRun {
     this.latest = { state: reason, kind: this.latest.kind };
   }
 
-  step(world: WorldView): OpeningDecision {
-    this.latest = this.evaluate(world);
+  step(world: WorldView, prioritize?: (remaining: readonly OpeningStep[]) => ConstructionKind | undefined): OpeningDecision {
+    this.latest = this.evaluate(world, prioritize);
     return this.latest;
   }
 
-  private evaluate(world: WorldView): OpeningDecision {
+  private evaluate(world: WorldView, prioritize?: (remaining: readonly OpeningStep[]) => ConstructionKind | undefined): OpeningDecision {
     if (this.stopped || this.latest.state === 'complete') return this.latest;
-    const { construction, production } = world;
+    const { construction } = world;
     if (!construction?.complete) return { state: 'waiting_for_snapshot', kind: this.latest.kind };
-    while (this.index < this.steps.length && construction.owned.some(building => (
-      building.kind === this.steps[this.index].kind
-    ))) ++this.index;
-    const step = this.steps[this.index];
-    if (!step) return { state: 'complete', kind: null };
-    const { kind } = step;
+    const owned = new Set(construction.owned.map(building => building.kind));
+    if (this.latest.kind && owned.has(this.latest.kind)) this.completed.add(this.latest.kind);
+    const remaining: OpeningStep[] = [];
+    for (const step of this.steps) {
+      if (this.completed.has(step.kind)) continue;
+      if (owned.has(step.kind)) {
+        if (!remaining.length) this.completed.add(step.kind);
+      } else {
+        remaining.push(step);
+      }
+    }
+    if (!remaining.length) return { state: 'complete', kind: null };
     const yard = construction.yards.get(this.plan.yardId);
-    const cost = yard?.costs.get(kind);
+    const queued = yard?.queue.flatMap(item => item.kind ? [item.kind] : []) ?? [];
+    const preference = yard && !yard.queue.length ? prioritize?.(remaining) : undefined;
+    const selected = remaining.find(step => step.kind === this.latest.kind && queued.includes(step.kind))
+      ?? remaining.find(step => queued.includes(step.kind))
+      ?? remaining.find(step => step.kind === preference);
+    const { kind } = selected ?? remaining[0];
     const position = this.plan.locations[kind];
-    if (!yard || cost === undefined || !position) return { state: 'waiting_for_yard', kind };
+    if (!yard || !position) return { state: 'waiting_for_yard', kind };
     if (this.canTrySite?.(position) === false) {
       this.stopped = 'unavailable';
       return { state: 'unavailable', kind };
     }
 
-    const { matchId, sequence } = world;
-    const buildingId = yard.id;
-    if (yard.queue.some(item => item.kind === kind && item.ready)) {
-      return {
-        state: 'ready_to_place', kind,
-        intent: { matchId, sequence, buildingId, action: { type: 'place', kind, position } },
-      };
-    }
-    if (yard.queue.some(item => item.kind === kind)) return { state: 'building', kind };
-    if (yard.queue.length) return { state: 'waiting_for_queue', kind };
-    if (!production || production.credits === null || production.credits - production.remainingQueueCost < cost) {
-      return { state: 'waiting_for_funds', kind };
-    }
-    return { state: 'ready_to_build', kind, intent: { matchId, sequence, buildingId, action: { type: 'build', kind } } };
+    return this.buildings.plan(world, yard, kind, position);
   }
 }

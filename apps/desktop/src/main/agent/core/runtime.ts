@@ -27,12 +27,15 @@ export class AgentRuntime {
           this.mode = 'observe';
           this.session.pipeline.invalidate();
         }
-      }, () => this.publish(), now, onCommand);
+      }, () => this.publish(), now, (intent, update) => {
+        if (this.session?.matchId === intent.matchId) this.session.buildings.record(intent, update);
+        onCommand?.(intent, update);
+      });
   }
 
-  get squadMembership(): { matchId: string; memberIds: readonly string[] } | null {
+  get squadMembership() {
     const session = this.session;
-    return session?.defense ? { matchId: session.matchId, memberIds: session.defense.memberIds } : null;
+    return session?.defense ? { matchId: session.matchId, squads: session.defense.memberships } : null;
   }
 
   get status(): AgentStatus {

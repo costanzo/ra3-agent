@@ -2,7 +2,7 @@ import type { ReinforcementGoalV1, ScriptPlanState } from '../../../../strategy-
 import type { ConstructionIntent, Intent, ScoutIntent, SquadIntent, TrainIntent } from './commands';
 import type { AgentManager, BuiltinTask, MatchObservations } from './manager';
 import type { ConstructionKind, OpeningStep } from './construction';
-import type { Position, Soldier, WorldView } from './world';
+import type { ObservedBuilding, Position, Soldier, WorldView } from './world';
 
 export interface SquadMember {
   id: string;
@@ -21,6 +21,7 @@ export interface SquadDecision {
 export interface SquadPolicy {
   readonly targetPreviewRadius?: number;
   select(world: WorldView, reserved: ReadonlySet<string>): SquadMember[];
+  defend?(world: WorldView, reserved: ReadonlySet<string>, yard: ObservedBuilding): SquadMember[];
   reinforce(world: WorldView, members: readonly SquadMember[], reserved: ReadonlySet<string>, enabled: boolean): SquadMember[];
   decide(world: WorldView, members: readonly SquadMember[], retreatUntil: number, blocked: ReadonlySet<string>,
     observations?: MatchObservations): SquadDecision;
@@ -73,6 +74,8 @@ export interface IntentCandidates {
 
 export interface StrategyPolicies {
   readonly opening?: readonly OpeningStep[];
+  readonly openingPriority?: (world: WorldView, remaining: readonly OpeningStep[],
+    observations: MatchObservations) => ConstructionKind | undefined;
   readonly production?: ProductionPlanner;
   readonly productionGoal?: ReinforcementGoalV1;
   readonly squad?: SquadPolicy;

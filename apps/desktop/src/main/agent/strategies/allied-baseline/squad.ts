@@ -1,6 +1,7 @@
 import type { CombatEvaluator } from './combat-evaluator';
-import type { MatchObservations, Soldier, SquadDecision, SquadIntent, SquadMember, WorldView } from '../../core/contracts';
+import type { MatchObservations, ObservedBuilding, Soldier, SquadDecision, SquadIntent, SquadMember, WorldView } from '../../core/contracts';
 import { directPathStep } from '../../core/movement';
+import { withinRadius } from '../../core/spatial';
 
 const SLOT_OFFSETS = [0, 100, -100];
 const RECRUIT_RADIUS = 450;
@@ -8,6 +9,19 @@ const RETREAT_HOLD_MS = 4000;
 
 export function selectSquad(world: WorldView, manual?: ReadonlySet<string>): SquadMember[] {
   const available = [...world.soldiers.values()].filter(unit => !manual?.has(unit.id));
+  return formSquad(available);
+}
+
+export function defendBase(world: WorldView, reserved: ReadonlySet<string>, yard: ObservedBuilding): SquadMember[] {
+  const { x, y } = yard.position;
+  const distance = (unit: Soldier) => Math.hypot(unit.position.x - x, unit.position.y - y);
+  const available = [...world.soldiers.values()]
+    .filter(unit => !reserved.has(unit.id) && withinRadius(unit.position, yard.position, RECRUIT_RADIUS))
+    .sort((a, b) => distance(a) - distance(b));
+  return formSquad(available);
+}
+
+function formSquad(available: readonly Soldier[]): SquadMember[] {
   const leader = available[0];
   if (!leader) return [];
   const { x, y } = leader.position;

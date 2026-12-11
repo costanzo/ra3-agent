@@ -12,6 +12,7 @@ import { CommandGate } from './core/command-executor';
 import type { AgentManager, ConstructionKind, Frame, InfantryKind, Intent, OpeningPlan, Soldier, StrategyProfile,
   Submission, WorldPoint, WorldView } from './core/contracts';
 import { OpeningRun } from './core/opening-run';
+import { BuildingManager } from './core/managers/building-manager';
 import { ScoutManager } from './core/managers/scout-manager';
 import { agentProfiles, configureAgent, createAgent } from './index';
 import { alliedBaseline, openingSteps } from './strategies/allied-baseline';
@@ -493,7 +494,7 @@ test('saving for an opening refinery delays discretionary training', () => {
 });
 
 test('opening waits for funds, skips existing milestones and holds while another item occupies the yard', () => {
-  const planner = new OpeningRun(opening, openingSteps);
+  const planner = new OpeningRun(opening, openingSteps, new BuildingManager());
   const sample = constructionWorld(1);
   assert.equal(planner.step({ ...sample, production: { ...sample.production!, credits: 999 } }).state, 'waiting_for_funds');
   const ownPower = [{ kind: 'power_plant', position: opening.locations.power_plant }] as const;
@@ -961,6 +962,101 @@ test('opening checks observed site occupation again before issuing placement', a
   assert.equal(actions.length, 1);
   agent.receive(ready(constructionWorld(3, [{ kind: 'power_plant', ready: true }])));
   assert.equal(actions.length, 1);
+});
+
+test('two threatened bases form distinct squads and release units when one threat clears', async () => {
+  const sent: Intent[] = [];
+  const runtime = createAgent(async intent => { sent.push(intent); return { kind: 'submitted' }; }, () => {});
+  const west = { x: 0, y: 0 };
+  const east = { x: 400, y: 0 };
+  const emit = (sequence: number, eastThreat: boolean, eastStance: Soldier['stance'] = 'guard') => {
+    runtime.receive(ready({ ...world(sequence), buildings: [
+      { id: 'west', ownership: 'local', typeId: 'yard', position: west, constructionYard: true },
+      { id: 'east', ownership: 'local', typeId: 'yard', position: east, constructionYard: true },
+    ], soldiers: new Map([
+      ['west-unit', { id: 'west-unit', name: '西侧步兵', position: west, stance: 'guard' }],
+      ['east-unit', { id: 'east-unit', name: '东侧步兵', position: east, stance: eastStance }],
+    ]), visibleEnemies: (eastThreat ? [-250, 650, 690] : [-250]).map(x => ({ position: { x, y: 0 } })) }));
+  };
+  emit(1, true);
+  assert.equal(runtime.setMode('control', 'one').squadSize, 2);
+  assert.deepEqual(runtime.squadMembership?.squads, [
+    { id: 'yard:east', memberIds: ['east-unit'] }, { id: 'yard:west', memberIds: ['west-unit'] },
+  ]);
+  assert.ok('unitId' in sent[0] && sent[0].unitId === 'east-unit');
+  await Promise.resolve();
+  emit(2, true, 'hold_ground');
+  assert.ok('unitId' in sent[1] && sent[1].unitId === 'west-unit');
+  await Promise.resolve();
+  runtime.setScouting(true, 'one');
+  emit(3, false, 'hold_ground');
+  assert.deepEqual(runtime.squadMembership?.squads, [{ id: 'yard:west', memberIds: ['west-unit'] }]);
+  assert.equal(runtime.status.scouting.unitName, '东侧步兵');
+
+  const roster = new MatchRoster(() => {});
+  roster.receive(rosterFeed(rosterSnapshot(3, [rosterUnit('east-unit'), rosterUnit('west-unit')])), true, false);
+  const before = [{ id: 'yard:east', memberIds: ['east-unit'] }, { id: 'yard:west', memberIds: ['west-unit'] }];
+  roster.syncSquads('one', before);
+  const eastName = roster.view.squads[0].name;
+  roster.syncSquads('one', runtime.squadMembership!.squads);
+  assert.deepEqual(roster.view.squads.map(squad => squad.id), ['yard:west']);
+  assert.deepEqual(roster.resolve('one', eastName, 3), { ok: false, reason: 'no_available_members' });
+  roster.syncSquads('one', before);
+  assert.equal(roster.view.squads.find(squad => squad.id === 'yard:east')?.name, eastName);
+});
+
+test('build order changes at an idle yard and construction receipts are isolated by yard', async () => {
+  const sent: Intent[] = [];
+  const reports: { first?: string; second?: string; yards: number }[] = [];
+  const custom: StrategyProfile = {
+    id: 'reactive-opening', version: 1,
+    create(matchId) {
+      return {
+        ...alliedBaseline.create(matchId), managers: ['construction', {
+          id: 'yard-observer',
+          onFrame({ observations }) {
+            reports.push({ first: observations.buildings.lastCommand('42')?.state,
+              second: observations.buildings.lastCommand('43')?.state, yards: observations.buildings.yards().length });
+          },
+        }],
+        openingPriority: world => world.visibleEnemies.length ? 'barracks' : 'power_plant',
+      };
+    },
+  };
+  const runtime = configureAgent([custom], custom.id)(async intent => {
+    sent.push(intent);
+    return 'buildingId' in intent && intent.buildingId === '43' ? { kind: 'rejected' } : { kind: 'submitted' };
+  }, () => {});
+  const barracks = [{ kind: 'barracks', position: opening.locations.barracks }] as const;
+  const emit = (sequence: number, options: { threatened?: boolean; queued?: boolean; placed?: boolean; secondIdle?: boolean } = {}) => {
+    const world = constructionWorld(sequence, options.queued ? [{ kind: 'barracks', ready: true }] : [],
+      options.placed ? barracks : []);
+    const construction = world.construction!;
+    const second = { ...construction.yards.get('42')!, id: '43',
+      queue: options.secondIdle ? [] : [{ kind: 'refinery', ready: true }] as const };
+    runtime.receive(ready({ ...world, visibleEnemies: options.threatened ? [{ position: { x: 75, y: 0 } }] : [],
+      construction: { ...construction, yards: new Map(construction.yards).set(second.id, second) } }));
+  };
+  emit(1);
+  runtime.setOpening(opening, 'one');
+  assert.equal(runtime.setMode('observe', 'one').opening.kind, 'power_plant');
+  runtime.setMode('control', 'one');
+  emit(2, { threatened: true });
+  assert.deepEqual(sent[0].action, { type: 'build', kind: 'barracks' });
+  await Promise.resolve();
+  emit(3, { queued: true });
+  assert.deepEqual(sent[1].action, { type: 'place', kind: 'barracks', position: opening.locations.barracks });
+  await Promise.resolve();
+  runtime.setMode('paused', 'one');
+  emit(4, { placed: true });
+  runtime.setOpening(null, 'one');
+  runtime.setOpening({ ...opening, yardId: '43' }, 'one');
+  emit(5, { placed: true, secondIdle: true });
+  runtime.setMode('control', 'one');
+  assert.ok('buildingId' in sent[2] && sent[2].buildingId === '43');
+  await Promise.resolve();
+  emit(6, { placed: true, secondIdle: true });
+  assert.deepEqual(reports.at(-1), { first: 'confirmed', second: 'rejected', yards: 2 });
 });
 
 test('ordered modules share observations, reserve in-flight units and end once per match', async () => {

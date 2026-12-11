@@ -64,6 +64,7 @@ export class MatchRoster {
   private playerFaction?: Faction;
   private readonly units = new Map<string, UnitEntry>();
   private readonly squads = new Map<string, NamedSquad>();
+  private activeSquads?: ReadonlySet<string>;
   private readonly callsigns = new Map<string, NamedIdentity>();
   private readonly unitCounters = new Map<Faction, number>();
   private readonly squadCounters = new Map<Faction, number>();
@@ -72,7 +73,8 @@ export class MatchRoster {
 
   get view(): UnitRosterView {
     return { matchId: this.matchId, fresh: this.fresh,
-      units: Array.from(this.units.values(), entry => entry.label), squads: Array.from(this.squads.values()) };
+      units: Array.from(this.units.values(), entry => entry.label),
+      squads: [...this.squads.values()].filter(squad => !this.activeSquads || this.activeSquads.has(squad.id)) };
   }
 
   receive(feed: Feed, usable: boolean, nativeAvailable: boolean): void {
@@ -93,6 +95,7 @@ export class MatchRoster {
       this.playerFaction = undefined;
       this.units.clear();
       this.squads.clear();
+      this.activeSquads = undefined;
       this.callsigns.clear();
       this.unitCounters.clear();
       this.squadCounters.clear();
@@ -111,13 +114,31 @@ export class MatchRoster {
 
   syncSquad(matchId: string | null, id: string, memberIds: readonly string[]): void {
     if (!matchId || matchId !== this.matchId) return;
+    if (this.updateSquad(id, memberIds)) this.publish();
+  }
+
+  syncSquads(matchId: string, squads: readonly { id: string; memberIds: readonly string[] }[]): void {
+    if (matchId !== this.matchId) return;
+    const active = new Set(squads.map(squad => squad.id));
+    let changed = this.activeSquads?.size !== active.size;
+    for (const squad of this.squads.values()) {
+      if (!active.has(squad.id)) changed = this.updateSquad(squad.id, []) || changed;
+    }
+    for (const { id, memberIds } of squads) {
+      changed = this.updateSquad(id, memberIds) || !this.activeSquads?.has(id) || changed;
+    }
+    this.activeSquads = active;
+    if (changed) this.publish();
+  }
+
+  private updateSquad(id: string, memberIds: readonly string[]): boolean {
     const previous = this.squads.get(id);
     if (previous) {
-      if (previous.memberIds.length === memberIds.length && previous.memberIds.every((member, index) => member === memberIds[index])) return;
+      if (previous.memberIds.length === memberIds.length && previous.memberIds.every((member, index) => member === memberIds[index])) return false;
       this.squads.set(id, { ...previous, memberIds: [...memberIds], membershipVersion: previous.membershipVersion + 1 });
     } else {
       const faction = this.playerFaction;
-      if (!faction || !memberIds.length) return;
+      if (!faction || !memberIds.length) return false;
       const pool = squadNames[faction];
       let number = this.squadCounters.get(faction) ?? 0;
       let name: string;
@@ -128,7 +149,7 @@ export class MatchRoster {
       this.squadCounters.set(faction, number);
       this.squads.set(id, { id, name, faction, memberIds: [...memberIds], membershipVersion: 1 });
     }
-    this.publish();
+    return true;
   }
 
   labelForUnit(matchId: string, id: string): string | undefined {

@@ -59,7 +59,7 @@ const agent = createAgent(
 
 function syncAgentSquad(): void {
   const membership = agent.squadMembership;
-  if (membership) roster.syncSquad(membership.matchId, 'defense', membership.memberIds);
+  if (membership) roster.syncSquads(membership.matchId, membership.squads);
 }
 
 function takeOverUnit(matchId: string, unitId: string): void {

@@ -3,11 +3,12 @@ import type { AgentManager, BuiltinTask } from './contracts';
 import { FramePipeline } from './frame-pipeline';
 import { AbilityManager } from './managers/ability-manager';
 import { BaseManager } from './managers/base-manager';
+import { BuildingManager } from './managers/building-manager';
+import { BuildOrderManager } from './managers/build-order-manager';
 import { CombatManager } from './managers/combat-manager';
 import { EconomyManager } from './managers/economy-manager';
 import { IntelManager } from './managers/intel-manager';
 import { MapManager } from './managers/map-manager';
-import { OpeningManager } from './managers/opening-manager';
 import { PathManager } from './managers/path-manager';
 import { PlacementManager } from './managers/placement-manager';
 import { ProductionManager } from './managers/production-manager';
@@ -16,6 +17,7 @@ import { ScoutManager } from './managers/scout-manager';
 import type { StrategyManager } from './managers/strategy-manager';
 import { SquadManager } from './managers/squad-manager';
 import { TargetingManager } from './managers/targeting-manager';
+import { ThreatManager } from './managers/threat-manager';
 import { UnitManager } from './managers/unit-manager';
 
 const defaultTasks: readonly BuiltinTask[] = ['squad', 'scout', 'construction', 'reinforcement'];
@@ -28,16 +30,18 @@ export function createMatch(
   const map = new MapManager();
   const intel = new IntelManager();
   const bases = new BaseManager(map, intel);
+  const threats = new ThreatManager(bases);
+  const buildings = new BuildingManager();
   const combat = new CombatManager(intel);
   const economy = new EconomyManager();
   const abilities = new AbilityManager();
   const path = new PathManager(map);
   const targeting = new TargetingManager(intel);
   const placement = new PlacementManager(map);
-  const observations = { units, map, intel, bases, combat, economy, abilities, path, targeting, placement };
+  const observations = { units, map, intel, bases, threats, buildings, combat, economy, abilities, path, targeting, placement };
   const entries = policies.managers ?? defaultTasks;
   const opening = entries.includes('construction') && policies.opening
-    ? new OpeningManager(policies.opening, () => commands.openingPending, placement) : undefined;
+    ? new BuildOrderManager(policies.opening, () => commands.openingPending, placement, buildings, policies.openingPriority) : undefined;
   const production = entries.includes('reinforcement') && policies.production
     ? new ProductionManager(policies.production, new ReinforcementScriptManager(defaultScript?.() ?? null),
       () => commands.productionBusy, () => !!opening?.saving) : undefined;
@@ -61,5 +65,5 @@ export function createMatch(
   });
   const pipeline = new FramePipeline(matchId, [...Object.values(observations), ...managers], observations,
     policies, () => defense?.decision?.phase ?? 'hold', commands);
-  return { matchId, lastSequence: sequence, strategy, policies, defense, scout, production, opening, pipeline };
+  return { matchId, lastSequence: sequence, strategy, policies, defense, scout, production, opening, buildings, pipeline };
 }

@@ -1,14 +1,16 @@
 import type { AgentMode, AgentManager, CommandFailure, Frame, FrameContext, Intent, OpeningPlan,
-  OpeningStatus, OpeningStep, ReadyFrame } from '../contracts';
+  OpeningStatus, OpeningStep, ReadyFrame, StrategyPolicies } from '../contracts';
 import { OpeningRun } from '../opening-run';
+import type { BuildingManager } from './building-manager';
 import type { PlacementManager } from './placement-manager';
 
-export class OpeningManager implements AgentManager {
+export class BuildOrderManager implements AgentManager {
   readonly id = 'construction';
   private run?: OpeningRun;
 
   constructor(readonly steps: readonly OpeningStep[], private readonly pending: () => boolean,
-    private readonly placement: PlacementManager) {}
+    private readonly placement: PlacementManager, private readonly buildings: BuildingManager,
+    private readonly priority?: StrategyPolicies['openingPriority']) {}
 
   get saving(): boolean { return this.run?.decision.state === 'waiting_for_funds'; }
 
@@ -17,15 +19,15 @@ export class OpeningManager implements AgentManager {
   configure(plan: OpeningPlan, frame: ReadyFrame): boolean {
     if (this.run || this.pending() || !this.yards(frame).some(yard => yard.id === plan.yardId)
       || this.steps.some(({ kind }) => !plan.locations[kind])) return false;
-    this.run = new OpeningRun(plan, this.steps, point => this.placement.inspect(point) === 'unverified');
+    this.run = new OpeningRun(plan, this.steps, this.buildings, point => this.placement.inspect(point) === 'unverified');
     this.run.step(frame.world);
     return true;
   }
 
   clear(): void { this.run = undefined; }
 
-  onFrame({ frame }: FrameContext): void {
-    if (!this.pending()) this.run?.step(frame.world);
+  onFrame({ frame: { world }, observations }: FrameContext): void {
+    if (!this.pending()) this.run?.step(world, remaining => this.priority?.(world, remaining, observations));
   }
 
   candidate() { return this.run?.decision.intent; }
@@ -50,8 +52,8 @@ export class OpeningManager implements AgentManager {
   }
 
   private yards(frame: Frame) {
-    if (!this.steps.length) return [];
-    return [...(frame.world?.construction?.yards.values() ?? [])].filter(yard =>
+    if (!frame.world || !this.steps.length) return [];
+    return this.buildings.yards().filter(yard =>
       this.steps.every(({ kind }) => yard.costs.has(kind)));
   }
 }

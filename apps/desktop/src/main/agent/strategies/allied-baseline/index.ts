@@ -2,7 +2,7 @@ import type { MatchObservations, OpeningStep, StrategyProfile } from '../../core
 import { assessCombat, combatThresholds } from './combat-evaluator';
 import { baselineReinforcementGoal, planReinforcements } from './production';
 import { scoutPolicy } from './scout';
-import { decideSquad, selectSquad, updateSquad } from './squad';
+import { decideSquad, defendBase, selectSquad, updateSquad } from './squad';
 
 export const openingSteps = [
   { kind: 'power_plant', name: '盟军发电厂' },
@@ -21,6 +21,7 @@ export const alliedBaseline = {
       squad: {
         targetPreviewRadius: combatThresholds.threatRadius,
         select: selectSquad,
+        defend: defendBase,
         reinforce: updateSquad,
         decide: (world, members, retreatUntil, blocked, observations?: MatchObservations) => decideSquad(world, members, retreatUntil, blocked,
           observations ? soldiers => observations.combat.assess(soldiers, combatThresholds) : assessCombat, observations?.path),
