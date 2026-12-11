@@ -97,6 +97,7 @@ export interface ConstructionYard {
   readonly id: string;
   readonly position: WorldPoint;
   readonly costs: ReadonlyMap<ConstructionKind, number>;
+  readonly disabled?: ReadonlySet<ConstructionKind>;
   readonly queue: readonly { readonly kind: ConstructionKind | null; readonly ready: boolean }[];
 }
 

@@ -1059,6 +1059,135 @@ test('build order changes at an idle yard and construction receipts are isolated
   assert.deepEqual(reports.at(-1), { first: 'confirmed', second: 'rejected', yards: 2 });
 });
 
+test('opponent reports separate brief contact, sustained pressure and confirmed expansion', () => {
+  const agent = createAgent(() => undefined, () => {});
+  const yard = (x: number, localVisibility?: 'visible' | 'hidden') => ({
+    typeId: 'AlliedConstructionYard', name: 'Yard', position: { x, y: 0, z: 0 },
+    health: null, production: null, localVisibility,
+  });
+  const emit = (sequence: number, at: number, count: number, enemyYards: Snapshot['buildings'] = [], matchId = 'one') => {
+    const units = Array.from({ length: count }, (_, i) => ({
+      ...rosterUnit('enemy-' + i, { position: { x: 100 + i, y: 0, z: 0 } }), localVisibility: 'visible' as const,
+    }));
+    const snapshot = rosterSnapshot(sequence, [], { matchId, capturedAt: new Date(at).toISOString(), buildings: [yard(0)],
+      enemies: [{ playerId: 2, unitCount: units.length, units, buildings: enemyYards }] });
+    agent.receive(readFrame(rosterFeed(snapshot), at, false));
+  };
+  const report = () => agent.status.opponents[0];
+  emit(1, 0, 1, [yard(1000, 'visible'), yard(2000, 'hidden')]);
+  assert.equal(report()?.pressure, 'contact');
+  assert.equal(report()?.expansion, undefined);
+  emit(2, 500, 2, [yard(1000, 'visible'), yard(1000, 'visible')]);
+  assert.equal(report()?.expansion, undefined);
+  emit(3, 1250, 2);
+  emit(4, 1250, 2);
+  assert.equal(report()?.pressure, 'contact');
+  emit(5, 2000, 2);
+  assert.equal(report()?.pressure, 'sustained');
+  emit(6, 4600, 2);
+  assert.equal(report()?.pressure, 'contact');
+  emit(7, 4700, 0, [yard(1000, 'visible'), yard(2000, 'visible')]);
+  assert.deepEqual(report(), { playerId: 2, pressure: 'none', nearbyUnits: 0, expansion: { confirmedAt: 4700, visibleYards: 2 } });
+  agent.receive({ matchId: 'one', world: null, reason: 'stale' });
+  assert.deepEqual(agent.status.opponents, []);
+  emit(8, 7300, 0, [yard(1000, 'visible')]);
+  assert.deepEqual(report()?.expansion, { confirmedAt: 4700, visibleYards: 2 });
+  emit(1, 7400, 0, [yard(1000, 'visible')], 'two');
+  assert.equal(report()?.expansion, undefined);
+});
+
+test('baseline prioritizes an available barracks during sustained pressure and finishes queued work', () => {
+  const agent = createAgent(() => undefined, () => {});
+  const emit = (sequence: number, at: number,
+    options: { pressure?: boolean; locked?: boolean; queued?: boolean; placed?: boolean; expanded?: boolean } = {}) => {
+    const world = constructionWorld(sequence, options.queued ? [{ kind: 'barracks', ready: true }] : [],
+      options.placed ? [{ kind: 'barracks', position: opening.locations.barracks }] : []);
+    const construction = world.construction!;
+    const yard = construction.yards.get(opening.yardId)!;
+    agent.receive(ready({ ...world, capturedAt: at,
+      construction: { ...construction, yards: new Map([[yard.id, { ...yard,
+        disabled: new Set<ConstructionKind>(options.locked ? ['barracks'] : []),
+      }]]) },
+      buildings: [{ id: yard.id, ownership: 'local', typeId: 'yard', position: yard.position, constructionYard: true },
+        ...(options.expanded ? [1000, 2000].map(x => ({
+          ownership: 'enemy' as const, playerId: 2, typeId: 'yard', position: { x, y: 0 }, constructionYard: true,
+        })) : [])],
+      visibleEnemies: options.pressure ? [130, 140].map(x => ({ playerId: 2, position: { x, y: 100 } })) : [],
+    }));
+  };
+  const kind = () => agent.status.opening.kind;
+  emit(1, 0, { pressure: true });
+  agent.setOpening(opening, 'one');
+  agent.setMode('observe', 'one');
+  assert.equal(kind(), 'power_plant');
+  emit(2, 750, { pressure: true, expanded: true });
+  assert.equal(kind(), 'power_plant');
+  assert.equal(agent.status.opponents[0].expansion?.visibleYards, 2);
+  emit(3, 1500, { pressure: true, locked: true });
+  assert.equal(kind(), 'power_plant');
+  emit(4, 1600, { pressure: true });
+  assert.equal(kind(), 'barracks');
+  emit(5, 1700, { queued: true });
+  assert.equal(kind(), 'barracks');
+  assert.equal(agent.status.opening.state, 'ready_to_place');
+  emit(6, 1800, { placed: true });
+  assert.equal(kind(), 'power_plant');
+});
+
+test('sustained pressure permits enabled reinforcement while saving for a refinery', () => {
+  const sent: Intent[] = [];
+  const agent = createAgent(intent => { sent.push(intent); return undefined; }, () => {});
+  const owned = openingSteps.slice(0, 2).map(({ kind }) => ({ kind, position: opening.locations[kind] }));
+  const emit = (sequence: number, at: number) => {
+    agent.receive(ready({ ...constructionWorld(sequence, [], owned), capturedAt: at,
+      buildings: [{ id: opening.yardId, ownership: 'local', typeId: 'yard', position: { x: 0, y: 0 }, constructionYard: true }],
+      visibleEnemies: [50, 60].map(x => ({ playerId: 2, position: { x, y: 0 } })),
+    }));
+  };
+  emit(1, 0);
+  agent.setOpening(opening, 'one');
+  agent.setReinforcements(true, 'one');
+  agent.setMode('control', 'one');
+  assert.equal(agent.status.reinforcement.state, 'waiting_for_opening');
+  emit(2, 750);
+  assert.equal(sent.length, 0);
+  emit(3, 1500);
+  assert.equal(agent.status.opening.state, 'waiting_for_funds');
+  assert.equal(agent.status.reinforcement.state, 'ready');
+  assert.equal(sent[0]?.action.type, 'train');
+});
+
+test('attack preview uses unassigned infantry and yields to sustained base pressure', () => {
+  const agent = createAgent(() => { throw new Error('attack preview cannot submit'); }, () => {});
+  const emit = (sequence: number, at: number, pressure = false) => {
+    const sample = world(sequence);
+    const soldiers = new Map(sample.soldiers);
+    soldiers.set('third', { id: 'third', position: { x: 40, y: 0 }, stance: 'hold_ground' });
+    soldiers.set('reserve-a', { id: 'reserve-a', position: { x: 500, y: 0 }, stance: 'hold_ground' });
+    soldiers.set('reserve-b', { id: 'reserve-b', position: { x: 520, y: 0 }, stance: 'hold_ground' });
+    const target = { id: 'target', playerId: 2, position: { x: 900, y: 0 } };
+    agent.receive(ready({ ...sample, capturedAt: at, soldiers,
+      buildings: [{ id: 'home', ownership: 'local', typeId: 'yard', position: { x: 0, y: 0 }, constructionYard: true }],
+      visibleEnemies: pressure ? [50, 60].map(x => ({ playerId: 2, position: { x, y: 0 } })) : [target],
+    }));
+  };
+  emit(1, 0);
+  const plan = agent.setMode('observe', 'one').attackPlan;
+  assert.ok(plan && plan.state === 'advance');
+  assert.deepEqual(plan.memberIds, ['reserve-b', 'reserve-a']);
+  assert.equal(plan.target.id, 'target');
+  assert.deepEqual(plan.firstStep, { state: 'move', direction: 'right' });
+  agent.takeOver('one', 'reserve-a');
+  assert.equal(agent.status.attackPlan, null);
+  emit(2, 500, true);
+  assert.deepEqual(agent.status.attackPlan, { state: 'waiting_for_units' });
+  emit(3, 1250, true);
+  emit(4, 2000, true);
+  assert.deepEqual(agent.status.attackPlan, { state: 'needed_for_defense' });
+  agent.receive({ matchId: 'one', world: null, reason: 'stale' });
+  assert.equal(agent.status.attackPlan, null);
+});
+
 test('ordered modules share observations, reserve in-flight units and end once per match', async () => {
   const events: string[] = [];
   let reply!: (result: Submission) => void;

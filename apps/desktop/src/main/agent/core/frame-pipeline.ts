@@ -121,7 +121,7 @@ export class FramePipeline {
       if (!waiting.size) return this.policies.chooseAction(candidates, this.phase());
       return;
     }
-    const order = this.policies.actionOrder?.(candidates, this.phase()) ?? this.managers.keys();
+    const order = this.policies.actionOrder?.(candidates, this.phase(), this.observations) ?? this.managers.keys();
     for (const id of order) {
       if (waiting.has(id)) return;
       if (candidates[id]) return id;

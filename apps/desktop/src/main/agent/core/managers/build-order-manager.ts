@@ -12,7 +12,9 @@ export class BuildOrderManager implements AgentManager {
     private readonly placement: PlacementManager, private readonly buildings: BuildingManager,
     private readonly priority?: StrategyPolicies['openingPriority']) {}
 
-  get saving(): boolean { return this.run?.decision.state === 'waiting_for_funds'; }
+  get savingKind() {
+    if (this.run?.decision.state === 'waiting_for_funds') return this.run.decision.kind ?? undefined;
+  }
 
   canControl(frame: ReadyFrame): boolean { return frame.canBuild && !!this.run?.active; }
 
@@ -27,7 +29,7 @@ export class BuildOrderManager implements AgentManager {
   clear(): void { this.run = undefined; }
 
   onFrame({ frame: { world }, observations }: FrameContext): void {
-    if (!this.pending()) this.run?.step(world, remaining => this.priority?.(world, remaining, observations));
+    if (!this.pending()) this.run?.step(world, (remaining, yard) => this.priority?.(world, remaining, observations, yard));
   }
 
   candidate() { return this.run?.decision.intent; }

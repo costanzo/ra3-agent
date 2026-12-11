@@ -8,6 +8,7 @@ import type { CombatManager } from '../managers/combat-manager';
 import type { EconomyManager } from '../managers/economy-manager';
 import type { IntelManager } from '../managers/intel-manager';
 import type { MapManager } from '../managers/map-manager';
+import type { OpponentStrategyManager } from '../managers/opponent-strategy-manager';
 import type { PathManager } from '../managers/path-manager';
 import type { PlacementManager } from '../managers/placement-manager';
 import type { TargetingManager } from '../managers/targeting-manager';
@@ -37,6 +38,7 @@ export interface MatchObservations {
   readonly intel: Pick<IntelManager, 'visibleNear' | 'lastSeen'>;
   readonly bases: Pick<BaseManager, 'threats'>;
   readonly threats: Pick<ThreatManager, 'baseCount' | 'defensePriorities'>;
+  readonly opponents: Pick<OpponentStrategyManager, 'reports' | 'underPressure'>;
   readonly buildings: Pick<BuildingManager, 'yards' | 'lastCommand'>;
   readonly economy: Pick<EconomyManager, 'production' | 'powerMargin'>;
   readonly abilities: Pick<AbilityManager, 'protocol' | 'protocolPoints' | 'activeProtocols'>;

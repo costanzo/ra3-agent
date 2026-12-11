@@ -1,5 +1,7 @@
-import type { ConstructionKind, OpeningDecision, OpeningPlan, OpeningStep, OpeningStop, WorldPoint, WorldView } from './contracts';
+import type { ConstructionKind, ConstructionYard, OpeningDecision, OpeningPlan, OpeningStep, OpeningStop, WorldPoint, WorldView } from './contracts';
 import type { BuildingManager } from './managers/building-manager';
+
+type OpeningPriority = (remaining: readonly OpeningStep[], yard: ConstructionYard) => ConstructionKind | undefined;
 
 export class OpeningRun {
   private readonly completed = new Set<ConstructionKind>();
@@ -26,12 +28,12 @@ export class OpeningRun {
     this.latest = { state: reason, kind: this.latest.kind };
   }
 
-  step(world: WorldView, prioritize?: (remaining: readonly OpeningStep[]) => ConstructionKind | undefined): OpeningDecision {
+  step(world: WorldView, prioritize?: OpeningPriority): OpeningDecision {
     this.latest = this.evaluate(world, prioritize);
     return this.latest;
   }
 
-  private evaluate(world: WorldView, prioritize?: (remaining: readonly OpeningStep[]) => ConstructionKind | undefined): OpeningDecision {
+  private evaluate(world: WorldView, prioritize?: OpeningPriority): OpeningDecision {
     if (this.stopped || this.latest.state === 'complete') return this.latest;
     const { construction } = world;
     if (!construction?.complete) return { state: 'waiting_for_snapshot', kind: this.latest.kind };
@@ -49,7 +51,7 @@ export class OpeningRun {
     if (!remaining.length) return { state: 'complete', kind: null };
     const yard = construction.yards.get(this.plan.yardId);
     const queued = yard?.queue.flatMap(item => item.kind ? [item.kind] : []) ?? [];
-    const preference = yard && !yard.queue.length ? prioritize?.(remaining) : undefined;
+    const preference = yard && !yard.queue.length ? prioritize?.(remaining, yard) : undefined;
     const selected = remaining.find(step => step.kind === this.latest.kind && queued.includes(step.kind))
       ?? remaining.find(step => queued.includes(step.kind))
       ?? remaining.find(step => step.kind === preference);

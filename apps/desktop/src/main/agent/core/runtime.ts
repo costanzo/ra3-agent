@@ -63,6 +63,8 @@ export class AgentRuntime {
       reason,
       nextAction: decision?.next?.action.type ?? null,
       targetPreview: frame.world && mode === 'observe' ? session?.defense?.targetPreview ?? null : null,
+      opponents: frame.world ? session?.opponents.reports() ?? [] : [],
+      attackPlan: frame.world && mode === 'observe' ? session?.attack?.plan ?? null : null,
       command: commands.squadCommand,
       reinforcement: session?.production ? session.production.status(frame, mode, commands.reinforcementCommand)
         : { enabled: false, canEnable: false, state: 'disabled', next: null, command: null },

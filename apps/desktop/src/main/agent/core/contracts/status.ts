@@ -3,6 +3,8 @@ import type { ConstructionKind, OpeningStep, WorldPoint } from './construction';
 import type { OpeningDecision, ScoutProgress } from './strategy';
 import type { InfantryKind } from './world';
 import type { TargetPreview } from '../managers/targeting-manager';
+import type { OpponentStrategyReport } from '../managers/opponent-strategy-manager';
+import type { AttackPlan } from '../managers/attack-manager';
 
 export type AgentMode = 'paused' | 'observe' | 'control';
 export type AgentAction = 'move' | 'hold_ground';
@@ -45,6 +47,8 @@ export interface AgentStatus {
     | 'no_squad' | 'ready' | 'running' | 'rally' | 'holding' | 'retreat' | 'command_unavailable';
   nextAction: AgentAction | null;
   targetPreview: TargetPreview | null;
+  opponents: readonly OpponentStrategyReport[];
+  attackPlan: AttackPlan | null;
   command: { action: AgentAction; state: CommandState } | null;
   reinforcement: ReinforcementStatus;
   scouting: ScoutingStatus;

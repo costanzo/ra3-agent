@@ -1,8 +1,9 @@
 import type { ReinforcementGoalV1, ScriptPlanState } from '../../../../strategy-script';
+import type { AttackPreviewPolicy } from '../managers/attack-manager';
 import type { ConstructionIntent, Intent, ScoutIntent, SquadIntent, TrainIntent } from './commands';
 import type { AgentManager, BuiltinTask, MatchObservations } from './manager';
 import type { ConstructionKind, OpeningStep } from './construction';
-import type { ObservedBuilding, Position, Soldier, WorldView } from './world';
+import type { ConstructionYard, ObservedBuilding, Position, Soldier, WorldView } from './world';
 
 export interface SquadMember {
   id: string;
@@ -75,14 +76,16 @@ export interface IntentCandidates {
 export interface StrategyPolicies {
   readonly opening?: readonly OpeningStep[];
   readonly openingPriority?: (world: WorldView, remaining: readonly OpeningStep[],
-    observations: MatchObservations) => ConstructionKind | undefined;
+    observations: MatchObservations, yard: ConstructionYard) => ConstructionKind | undefined;
+  readonly saveOpeningFunds?: (kind: ConstructionKind, observations: MatchObservations) => boolean;
   readonly production?: ProductionPlanner;
   readonly productionGoal?: ReinforcementGoalV1;
   readonly squad?: SquadPolicy;
   readonly scout?: ScoutPolicy;
+  readonly attackPreview?: AttackPreviewPolicy;
   /** Managers update in order. Each instance belongs to this match. */
   readonly managers?: readonly (BuiltinTask | AgentManager)[];
-  actionOrder?(candidates: IntentCandidates, phase: SquadDecision['phase']): readonly string[];
+  actionOrder?(candidates: IntentCandidates, phase: SquadDecision['phase'], observations: MatchObservations): readonly string[];
   /** Select from a complete frame, including any asynchronous candidates. */
   chooseAction?(candidates: IntentCandidates, squadPhase: SquadDecision['phase']): string | undefined;
 }

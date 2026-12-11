@@ -16,6 +16,13 @@ export const alliedBaseline = {
   create(_matchId: string) {
     return {
       opening: openingSteps,
+      openingPriority(_world, remaining, observations, yard) {
+        if (observations.opponents.underPressure() && remaining.some(step => step.kind === 'barracks')
+          && yard.costs.has('barracks') && !yard.disabled?.has('barracks')) return 'barracks';
+      },
+      saveOpeningFunds(kind, observations) {
+        return kind !== 'refinery' || !observations.opponents.underPressure();
+      },
       production: planReinforcements,
       productionGoal: baselineReinforcementGoal,
       squad: {
@@ -27,9 +34,17 @@ export const alliedBaseline = {
           observations ? soldiers => observations.combat.assess(soldiers, combatThresholds) : assessCombat, observations?.path),
       },
       scout: scoutPolicy,
-      actionOrder(candidates, phase) {
+      attackPreview: { minimumUnits: 2, searchRadius: 1000, engagementRadius: combatThresholds.threatRadius,
+        lowHealthRatio: combatThresholds.lowHealthRatio },
+      actionOrder(candidates, phase, observations) {
         const returning = candidates.scout?.reason === 'scout_return';
         if (phase === 'retreat') return returning ? ['squad', 'scout'] : ['squad'];
+        if (observations.opponents.underPressure()) {
+          const construction = candidates.construction?.action;
+          const urgent = construction?.type === 'place' || construction?.kind === 'barracks';
+          const response = urgent ? ['squad', 'construction', 'reinforcement'] : ['squad', 'reinforcement', 'construction'];
+          return returning ? ['scout', ...response] : [...response, 'scout'];
+        }
         if (returning) return ['scout', 'construction', 'reinforcement', 'squad'];
         return ['construction', 'reinforcement', 'squad', 'scout'];
       },
