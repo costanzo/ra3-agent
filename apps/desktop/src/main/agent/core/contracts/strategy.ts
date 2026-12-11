@@ -1,6 +1,6 @@
 import type { ReinforcementGoalV1, ScriptPlanState } from '../../../../strategy-script';
 import type { ConstructionIntent, Intent, ScoutIntent, SquadIntent, TrainIntent } from './commands';
-import type { AgentModule, BuiltinTask } from './module';
+import type { AgentManager, BuiltinTask, MatchObservations } from './manager';
 import type { ConstructionKind, OpeningStep } from './construction';
 import type { Position, Soldier, WorldView } from './world';
 
@@ -21,7 +21,8 @@ export interface SquadDecision {
 export interface SquadPolicy {
   select(world: WorldView, reserved: ReadonlySet<string>): SquadMember[];
   reinforce(world: WorldView, members: readonly SquadMember[], reserved: ReadonlySet<string>, enabled: boolean): SquadMember[];
-  decide(world: WorldView, members: readonly SquadMember[], retreatUntil: number, blocked: ReadonlySet<string>): SquadDecision;
+  decide(world: WorldView, members: readonly SquadMember[], retreatUntil: number, blocked: ReadonlySet<string>,
+    observations?: MatchObservations): SquadDecision;
 }
 
 export type ScoutWithdrawal = 'enemy_contact' | 'low_health';
@@ -42,7 +43,7 @@ export interface ScoutPolicy {
   readonly maxDistanceFromStart: number;
   select(world: WorldView, reserved: ReadonlySet<string>): string | undefined;
   waypoints(origin: Position): readonly Position[];
-  withdraw(unit: Soldier, world: WorldView): ScoutWithdrawal | null;
+  withdraw(unit: Soldier, world: WorldView, intel?: MatchObservations['intel']): ScoutWithdrawal | null;
 }
 
 export type ReinforcementPlan =
@@ -75,8 +76,8 @@ export interface StrategyPolicies {
   readonly productionGoal?: ReinforcementGoalV1;
   readonly squad?: SquadPolicy;
   readonly scout?: ScoutPolicy;
-  /** Entries update in order. Module instances belong to this match. */
-  readonly modules?: readonly (BuiltinTask | AgentModule)[];
+  /** Managers update in order. Each instance belongs to this match. */
+  readonly managers?: readonly (BuiltinTask | AgentManager)[];
   actionOrder?(candidates: IntentCandidates, phase: SquadDecision['phase']): readonly string[];
   /** Select from a complete frame, including any asynchronous candidates. */
   chooseAction?(candidates: IntentCandidates, squadPhase: SquadDecision['phase']): string | undefined;

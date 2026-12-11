@@ -11,7 +11,7 @@ export type ScriptPlan = 'script_evaluating' | 'script_switching' | {
   version: ScriptRef;
 };
 
-export class ReinforcementScript {
+export class ReinforcementScriptManager {
   private revision = 0;
   private previous: PreparedScript | null = null;
   private requested?: { target: PreparedScript | null; after: number };

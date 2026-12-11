@@ -125,10 +125,10 @@ Agent 运行在 Electron 主进程，使用 Bridge OpenAPI 提供的观测和动
 
 | 目录 | 职责 |
 | --- | --- |
-| `core/contracts/` | 定义只读战场视图、动作意图、策略接口与桌面状态。 |
-| `core/` | `AgentRuntime` 管理对局、模式和快照。`match.ts` 按策略装配每局模块。`FramePipeline` 更新模块、检查归属并按优先级选择候选。 |
-| `core/managers/` | `UnitClaims` 管理单位归属。`OpeningManager` 推进建造步骤，`ProductionManager` 负责补员和脚本求值，`ScoutPatrol` 根据实际位置推进侦察路线。 |
-| `core/tasks/defense.ts` | 防守任务管理小队名册、补位和撤退，向策略请求编队决策。 |
+| `core/contracts/` | 定义 `AgentManager`、战场视图、共享观测、动作意图、策略与桌面状态。 |
+| `core/` | `AgentRuntime` 管理对局、模式和快照。`match.ts` 装配每局 Manager。`FramePipeline` 先更新共享观测，再运行任务并仲裁命令。 |
+| `core/managers/` | `SquadManager` 管编队和补位，`ScoutManager` 推进巡逻，`OpeningManager` 推进开局，`ProductionManager` 负责补员。 |
+| `core/managers/` | `StrategyManager` 选择策略，`UnitRoleManager` 管理认领和手动接管，`ReinforcementScriptManager` 管理补员脚本版本。 |
 | `strategies/allied-baseline/` | 默认策略，提供开局顺序、补员目标与预算、编队与局部交战评估、侦察规则，以及各任务的候选优先级。 |
 | `strategies/allied-sentry/` | 扩展示例。组合内置侦察与自定义步兵警戒任务，警戒任务认领空闲步兵并下达固守指令。 |
 | `adapters/` | 把 Bridge 快照转为战场视图，过滤未确认可见的敌军，并把意图转换成演示或原生模式的请求。 |
@@ -138,9 +138,10 @@ flowchart LR
     Bridge["BridgeClient"] --> Adapter["Bridge 适配"]
     Adapter --> Runtime["对局运行时"]
     Runtime -->|核对回执后处理新快照| Pipeline["FramePipeline"]
-    Strategy["每局策略"] -->|模块列表与优先级| Pipeline
-    Pipeline -->|按注册顺序更新| Tasks["观测模块与任务"]
-    Tasks <-->|认领与释放| Claims["UnitClaims"]
+    Strategy["每局策略"] -->|任务 Manager 与优先级| Pipeline
+    Pipeline -->|每份有效快照更新| Observations["共享观测 Manager"]
+    Observations --> Tasks["任务 Manager"]
+    Tasks <-->|认领与释放| Claims["UnitRoleManager"]
     Tasks -->|候选意图| Pipeline
     Pipeline -->|每份快照最多一条自动命令| Executor["命令执行器"]
     Executor --> Gate["发送仲裁"]
@@ -148,11 +149,27 @@ flowchart LR
     Gate --> Adapter
 ```
 
+### 共享观测 Manager
+
+| Manager | 可查询数据 |
+| --- | --- |
+| `UnitManager` | 按归属、模板 ID 和距离查询当前观测到的单位。 |
+| `MapManager` | 按归属或距离查询已观测建筑，包括中立科技建筑。 |
+| `IntelManager` | 查询当前可见的敌军。按玩家和观测 ID 保留最近 15 秒的目击历史。 |
+| `BaseManager` | 以已观测的己方建造场为基地定位，汇总其周围 350 世界单位内的可见敌军。 |
+| `CombatManager` | 按策略的距离和血量阈值评估局部兵力，供防守任务使用。 |
+| `EconomyManager` | 汇总资金、现有步兵、队列和剩余费用，计算电力余量，供补员脚本和任务查询。 |
+| `AbilityManager` | 查询快照公开的协议点、协议状态和已知冷却。 |
+
+`onSnapshot` 处理每个新鲜序号，暂停期间也会更新。`onFrame` 运行时通过 `observations` 读取本局查询接口。历史目击只通过 `lastSeen` 查询，参与战术判定的接触与威胁来自当前确认可见数据。地图范围目前覆盖已观测建筑。通行网格、自动寻路、扩张点以及单位技能冷却需要对应的观测数据。
+
 ### 接入策略和任务
 
-在 `strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `main/agent/index.ts` 的 `agentProfiles`。每局创建新的有状态模块。策略的 `modules` 列表可以混合内置任务 ID 和自定义 `AgentModule` 实例。省略列表时，框架依次装配策略提供了对应规则的防守、侦察、开局和补员任务。最小示例见 [allied-sentry](apps/desktop/src/main/agent/strategies/allied-sentry/index.ts)。
+Manager 类使用 PascalCase 并以 `Manager` 结尾，文件使用 kebab-case 和 `-manager.ts` 后缀，例如 `SquadManager` 对应 `squad-manager.ts`。注册 ID 使用描述职责的稳定字符串，供候选优先级使用。
 
-模块在 `onFrame` 中读取同一份战场快照。列表顺序决定观测更新和单位认领的先后。单位任务通过 `units.claim(id)` 取得控制权，通过 `release(id)` 交还单位，再由 `candidate(frame)` 返回现有动作类型的意图。框架核对归属、手动接管和在途命令，将执行失败通知原任务。观测模块只需实现更新逻辑，即可为后续任务准备数据。
+在 `strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `main/agent/index.ts` 的 `agentProfiles`。策略的 `managers` 列表可以混合内置任务 ID 和每局新建的 `AgentManager` 实例。省略列表时，框架依次装配有相应策略规则的防守、侦察、开局和补员 Manager。最小示例见 [allied-sentry](apps/desktop/src/main/agent/strategies/allied-sentry/index.ts)。
+
+任务 Manager 在 `onFrame` 中按列表顺序读取同一份快照。单位任务通过 `units.claim(id)` 取得控制权，通过 `units.release(id)` 交还单位，再由 `candidate(frame)` 返回意图。框架核对归属、手动接管和在途命令，将执行失败通知原任务。
 
 策略可用 `actionOrder` 返回候选任务 ID 的优先顺序，默认使用模块列表顺序。调用 `defer` 的任务在异步结果就绪前保留自己的优先级。盟军小队撤退、侦察返程可以先于补员执行，普通集结等待补员决策。同一快照至多提交一条自动命令。沿用 `chooseAction` 的策略仍在所有候选就绪后选择。
 

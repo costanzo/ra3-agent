@@ -1,15 +1,15 @@
 import type { ReinforcementGoalV1 } from '../../../../strategy-script';
-import type { AgentMode, AgentModule, CommandFailure, Frame, FrameContext, Intent, ProductionPlanner,
+import type { AgentMode, AgentManager, CommandFailure, Frame, FrameContext, Intent, ProductionPlanner,
   ReadyFrame, ReinforcementPlan, ReinforcementStatus, WorldView } from '../contracts';
-import { planReinforcementGoal, productionInput } from '../production-planner';
-import type { ReinforcementScript, ScriptPlan } from './reinforcement-script';
+import { planReinforcementGoal } from '../production-planner';
+import type { ReinforcementScriptManager, ScriptPlan } from './reinforcement-script-manager';
 
 type ProductionPlan = ReinforcementPlan | {
   state: 'disabled' | 'paused' | 'waiting_for_opening' | 'pending' | 'unknown' | 'unavailable'
     | Extract<ScriptPlan, string>;
 };
 
-export class ProductionManager implements AgentModule {
+export class ProductionManager implements AgentManager {
   readonly id = 'reinforcement';
   enabled = false;
   private readonly manual = new Set<string>();
@@ -17,7 +17,7 @@ export class ProductionManager implements AgentModule {
   private suspended?: 'unknown' | 'unavailable';
   private lastPlan?: { sequence: number; plan: ReinforcementPlan; script?: Exclude<ScriptPlan, string> };
 
-  constructor(private readonly planner: ProductionPlanner, readonly script: ReinforcementScript,
+  constructor(private readonly planner: ProductionPlanner, readonly script: ReinforcementScriptManager,
     private readonly pending: () => boolean, private readonly savingForOpening: () => boolean) {}
 
   setEnabled(enabled: boolean): void {
@@ -31,11 +31,11 @@ export class ProductionManager implements AgentModule {
 
   canControl(frame: ReadyFrame): boolean { return this.enabled && frame.canTrain; }
 
-  onFrame({ frame, mode, defer }: FrameContext): void {
+  onFrame({ frame, mode, observations, defer }: FrameContext): void {
     const active = this.script.active;
     if (!active || this.plan(frame, mode).state !== 'script_evaluating') return;
     const revision = this.script.status.revision;
-    defer(active.evaluate(productionInput(frame.world)),
+    defer(active.evaluate(observations.economy.production(frame.world)),
       goal => this.script.accept(frame.world.sequence, revision, goal),
       error => { this.script.fail(revision, error instanceof Error ? error.message : '脚本运行失败'); });
   }

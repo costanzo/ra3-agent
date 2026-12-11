@@ -1,12 +1,19 @@
 import type { CommandExecutor } from './command-executor';
-import type { AgentModule, BuiltinTask } from './contracts';
+import type { AgentManager, BuiltinTask } from './contracts';
 import { FramePipeline } from './frame-pipeline';
-import { OpeningManager } from './managers/opening';
+import { AbilityManager } from './managers/ability-manager';
+import { BaseManager } from './managers/base-manager';
+import { CombatManager } from './managers/combat-manager';
+import { EconomyManager } from './managers/economy-manager';
+import { IntelManager } from './managers/intel-manager';
+import { MapManager } from './managers/map-manager';
+import { OpeningManager } from './managers/opening-manager';
 import { ProductionManager } from './managers/production-manager';
-import { ReinforcementScript, type PreparedScript } from './managers/reinforcement-script';
-import { ScoutPatrol } from './managers/scout';
+import { ReinforcementScriptManager, type PreparedScript } from './managers/reinforcement-script-manager';
+import { ScoutManager } from './managers/scout-manager';
 import type { StrategyManager } from './managers/strategy-manager';
-import { DefenseTask } from './tasks/defense';
+import { SquadManager } from './managers/squad-manager';
+import { UnitManager } from './managers/unit-manager';
 
 const defaultTasks: readonly BuiltinTask[] = ['squad', 'scout', 'construction', 'reinforcement'];
 
@@ -14,30 +21,39 @@ export function createMatch(
   matchId: string, sequence: number, strategies: StrategyManager, commands: CommandExecutor, defaultScript?: () => PreparedScript | null,
 ) {
   const { strategy, policies } = strategies.startMatch(matchId);
-  const entries = policies.modules ?? defaultTasks;
+  const units = new UnitManager();
+  const map = new MapManager();
+  const intel = new IntelManager();
+  const bases = new BaseManager(map, intel);
+  const combat = new CombatManager(intel);
+  const economy = new EconomyManager();
+  const abilities = new AbilityManager();
+  const observations = { units, map, intel, bases, combat, economy, abilities };
+  const entries = policies.managers ?? defaultTasks;
   const opening = entries.includes('construction') && policies.opening
     ? new OpeningManager(policies.opening, () => commands.openingPending) : undefined;
   const production = entries.includes('reinforcement') && policies.production
-    ? new ProductionManager(policies.production, new ReinforcementScript(defaultScript?.() ?? null),
+    ? new ProductionManager(policies.production, new ReinforcementScriptManager(defaultScript?.() ?? null),
       () => commands.productionBusy, () => !!opening?.saving) : undefined;
   const defense = entries.includes('squad') && policies.squad
-    ? new DefenseTask(policies.squad, () => !!production?.enabled) : undefined;
-  const scout = entries.includes('scout') && policies.scout ? new ScoutPatrol(policies.scout) : undefined;
-  const builtins: Record<BuiltinTask, AgentModule | undefined> = {
+    ? new SquadManager(policies.squad, () => !!production?.enabled) : undefined;
+  const scout = entries.includes('scout') && policies.scout ? new ScoutManager(policies.scout) : undefined;
+  const builtins: Record<BuiltinTask, AgentManager | undefined> = {
     squad: defense,
     scout,
     construction: opening,
     reinforcement: production,
   };
-  const modules = entries.flatMap(entry => {
+  const managers = entries.flatMap(entry => {
     if (typeof entry === 'string') {
-      const module = builtins[entry];
-      if (!module && policies.modules) throw new Error('Missing policy for Agent module: ' + entry);
-      return module ? [module] : [];
+      const manager = builtins[entry];
+      if (!manager && policies.managers) throw new Error('Missing policy for Agent manager: ' + entry);
+      return manager ? [manager] : [];
     }
-    if (Object.hasOwn(builtins, entry.id)) throw new Error('Reserved Agent module ID: ' + entry.id);
+    if (Object.hasOwn(builtins, entry.id)) throw new Error('Reserved Agent manager ID: ' + entry.id);
     return entry;
   });
-  const pipeline = new FramePipeline(matchId, modules, policies, () => defense?.decision?.phase ?? 'hold', commands);
+  const pipeline = new FramePipeline(matchId, [units, map, intel, bases, combat, economy, abilities, ...managers], observations,
+    policies, () => defense?.decision?.phase ?? 'hold', commands);
   return { matchId, lastSequence: sequence, strategy, policies, defense, scout, production, opening, pipeline };
 }

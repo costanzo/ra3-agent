@@ -1,7 +1,7 @@
 import type { ScriptActivation, ScriptActivationResult, ScriptPreview, ScriptPreviewDecision } from '../../../strategy-script';
 import { CommandExecutor, type AgentCommandObserver } from './command-executor';
 import type { AgentMode, AgentStatus, Frame, OpeningPlan, SubmitIntent } from './contracts';
-import type { PreparedScript } from './managers/reinforcement-script';
+import type { PreparedScript } from './managers/reinforcement-script-manager';
 import type { StrategyManager } from './managers/strategy-manager';
 import { createMatch } from './match';
 import { productionInput } from './production-planner';
@@ -94,7 +94,10 @@ export class AgentRuntime {
     if (!frame.world) this.session?.pipeline.invalidate();
     this.frame = frame;
     this.commands.reconcile();
-    if (frame.world) this.session?.production?.script.apply(frame.world.sequence, this.commands.productionBusy);
+    if (frame.world && this.session) {
+      this.session.pipeline.observe(frame);
+      this.session.production?.script.apply(frame.world.sequence, this.commands.productionBusy);
+    }
     this.advance();
     this.publish();
   }

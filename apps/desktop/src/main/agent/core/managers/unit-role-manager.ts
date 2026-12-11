@@ -1,6 +1,6 @@
 import { controllableUnit, type TaskUnits, type WorldView } from '../contracts';
 
-export class UnitClaims {
+export class UnitRoleManager {
   private readonly owners = new Map<string, string>();
   private readonly manual = new Set<string>();
 

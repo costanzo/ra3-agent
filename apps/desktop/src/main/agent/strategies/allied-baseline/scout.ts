@@ -1,4 +1,5 @@
 import type { ScoutPolicy } from '../../core/contracts';
+import { withinRadius } from '../../core/spatial';
 
 const STEP = 100;
 const CONTACT_RADIUS = 300;
@@ -14,10 +15,10 @@ export const scoutPolicy: ScoutPolicy = {
   waypoints({ x, y }) {
     return [{ x: x + STEP, y }, { x: x + STEP, y: y + STEP }, { x, y: y + STEP }];
   },
-  withdraw(unit, world) {
-    if (world.visibleEnemies.some(enemy => (
-      Math.hypot(enemy.position.x - unit.position.x, enemy.position.y - unit.position.y) <= CONTACT_RADIUS
-    ))) return 'enemy_contact';
+  withdraw(unit, world, intel) {
+    const contact = intel ? intel.visibleNear(unit.position, CONTACT_RADIUS).length > 0
+      : world.visibleEnemies.some(enemy => withinRadius(enemy.position, unit.position, CONTACT_RADIUS));
+    if (contact) return 'enemy_contact';
     if (unit.health && unit.health.current <= unit.health.max * WITHDRAW_HEALTH_RATIO) return 'low_health';
     return null;
   },

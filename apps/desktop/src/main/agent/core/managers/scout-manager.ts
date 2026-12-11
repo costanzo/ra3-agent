@@ -1,4 +1,4 @@
-import { controllableUnit, type AgentModule, type FrameContext, type Intent, type TaskUnits, type Position, type ScoutIntent, type ScoutPolicy, type ScoutProgress,
+import { controllableUnit, type AgentManager, type FrameContext, type Intent, type MatchObservations, type TaskUnits, type Position, type ScoutIntent, type ScoutPolicy, type ScoutProgress,
   type ScoutReturnReason, type ScoutState, type Soldier, type WorldView } from '../contracts';
 import { stepTowards } from '../movement';
 
@@ -12,7 +12,7 @@ interface Route {
   unavailableSince?: number;
 }
 
-export class ScoutPatrol implements AgentModule {
+export class ScoutManager implements AgentManager {
   readonly id = 'scout';
   private units?: TaskUnits;
   private next?: ScoutIntent;
@@ -59,10 +59,10 @@ export class ScoutPatrol implements AgentModule {
     if ('unitId' in intent && this.assignedUnit === intent.unitId) this.stop('blocked');
   }
 
-  onFrame({ frame: { world }, units }: FrameContext): void {
+  onFrame({ frame: { world }, units, observations }: FrameContext): void {
     this.units = units;
     const previous = this.assignedUnit;
-    this.next = this.step(world, units.reserved());
+    this.next = this.step(world, units.reserved(), observations.intel);
     if (previous && previous !== this.assignedUnit) units.release(previous);
     if (this.assignedUnit && !units.claim(this.assignedUnit)) this.stop('blocked');
   }
@@ -71,7 +71,7 @@ export class ScoutPatrol implements AgentModule {
     return this.active && this.next?.unitId === this.assignedUnit ? this.next : undefined;
   }
 
-  step(world: WorldView, reserved: ReadonlySet<string>): ScoutIntent | undefined {
+  step(world: WorldView, reserved: ReadonlySet<string>, intel?: MatchObservations['intel']): ScoutIntent | undefined {
     if (!this.active) return;
     if (!this.route) {
       const id = this.policy.select(world, reserved);
@@ -97,7 +97,7 @@ export class ScoutPatrol implements AgentModule {
       return;
     }
 
-    route.returnReason ??= this.policy.withdraw(unit, world);
+    route.returnReason ??= this.policy.withdraw(unit, world, intel);
 
     while (!route.returnReason && route.visited < route.points.length) {
       const direction = stepTowards(unit.position, route.points[route.visited]);

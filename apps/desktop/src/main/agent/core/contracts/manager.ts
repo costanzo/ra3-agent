@@ -1,6 +1,13 @@
 import type { CommandFailure, Intent } from './commands';
 import type { AgentMode } from './status';
 import type { Frame, WorldView } from './world';
+import type { AbilityManager } from '../managers/ability-manager';
+import type { BaseManager } from '../managers/base-manager';
+import type { CombatManager } from '../managers/combat-manager';
+import type { EconomyManager } from '../managers/economy-manager';
+import type { IntelManager } from '../managers/intel-manager';
+import type { MapManager } from '../managers/map-manager';
+import type { UnitManager } from '../managers/unit-manager';
 
 export type ReadyFrame = Extract<Frame, { world: WorldView }>;
 
@@ -14,13 +21,25 @@ export interface FrameContext {
   readonly frame: ReadyFrame;
   readonly mode: Exclude<AgentMode, 'paused'>;
   readonly units: TaskUnits;
+  readonly observations: MatchObservations;
   /** Hold this module's place in the action order until its frame-local result is ready. */
   defer<T>(work: Promise<T>, accept: (value: T) => void, reject: (error: unknown) => void): void;
 }
 
-export interface AgentModule {
+export interface MatchObservations {
+  readonly units: Pick<UnitManager, 'query'>;
+  readonly map: Pick<MapManager, 'structures' | 'structuresNear'>;
+  readonly intel: Pick<IntelManager, 'visibleNear' | 'lastSeen'>;
+  readonly bases: Pick<BaseManager, 'threats'>;
+  readonly economy: Pick<EconomyManager, 'production' | 'powerMargin'>;
+  readonly abilities: Pick<AbilityManager, 'protocol' | 'protocolPoints' | 'activeProtocols'>;
+  readonly combat: Pick<CombatManager, 'assess'>;
+}
+
+export interface AgentManager {
   readonly id: string;
   onStart?(matchId: string): void;
+  onSnapshot?(frame: ReadyFrame): void;
   onResume?(): void;
   canControl?(frame: ReadyFrame): boolean;
   onFrame?(context: FrameContext): void;

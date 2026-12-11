@@ -1,7 +1,8 @@
 import type { Feed, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../../../feed';
 import type { BridgeClient } from '../../bridge-client';
-import { openingKind, readConstruction } from './construction-adapter';
-import { controllableUnit, type Frame, type InfantryKind, type Intent, type Producer, type ProductionView, type Soldier, type Submission } from '../core/contracts';
+import { isConstructionYard, openingKind, readConstruction } from './construction-adapter';
+import { controllableUnit, type Frame, type InfantryKind, type Intent, type ObservedBuilding, type ObservedUnit,
+  type Producer, type ProductionView, type Soldier, type Submission, type VisibleEnemy } from '../core/contracts';
 
 const MAX_SAMPLE_AGE_MS = 2500;
 const INFANTRY = new Map<string, InfantryKind>([
@@ -9,6 +10,42 @@ const INFANTRY = new Map<string, InfantryKind>([
   ['JavelinSoldier', 'javelin'], ['0x9C5D3BB8', 'javelin'],
 ]);
 const ALLIED_SCOUT_TYPES = new Set(['AttackDog', '0xDDFC28DE']);
+
+function observeUnits(snapshot: Snapshot): { observedUnits: ObservedUnit[]; visibleEnemies: VisibleEnemy[] } {
+  const observedUnits: ObservedUnit[] = [];
+  const visibleEnemies: VisibleEnemy[] = [];
+  function add(units: Snapshot['units'], playerId: number, ownership: ObservedUnit['ownership']) {
+    for (const unit of units) {
+      if (ownership === 'enemy' && (unit.localVisibility !== 'visible' || unit.containment)) continue;
+      const observation = {
+        id: unit.observationId ?? unit.nativeId?.toString() ?? unit.control?.instanceId,
+        playerId, typeId: unit.typeId, faction: unit.faction, position: unit.position, health: unit.health ?? undefined,
+      };
+      observedUnits.push({ ...observation, ownership, contained: !!unit.containment });
+      if (ownership === 'enemy') visibleEnemies.push(observation);
+    }
+  }
+  add(snapshot.units, snapshot.player.id, 'local');
+  for (const ally of snapshot.allies ?? []) add(ally.units, ally.player.id, 'ally');
+  for (const enemy of snapshot.enemies ?? []) add(enemy.units, enemy.playerId, 'enemy');
+  return { observedUnits, visibleEnemies };
+}
+
+function observeBuildings(snapshot: Snapshot): ObservedBuilding[] {
+  const buildings: ObservedBuilding[] = [];
+  function add(items: Snapshot['buildings'], ownership: ObservedBuilding['ownership'], playerId?: number) {
+    for (const building of items ?? []) {
+      if (ownership === 'enemy' && building.localVisibility !== 'visible') continue;
+      buildings.push({ id: building.instanceId, ownership, playerId, typeId: building.typeId, position: building.position,
+        constructionYard: isConstructionYard(building.typeId) });
+    }
+  }
+  add(snapshot.buildings, 'local', snapshot.player.id);
+  add(snapshot.mapBuildings, 'neutral');
+  for (const ally of snapshot.allies ?? []) add(ally.buildings, 'ally', ally.player.id);
+  for (const enemy of snapshot.enemies ?? []) add(enemy.buildings, 'enemy', enemy.playerId);
+  return buildings;
+}
 
 function readProduction(snapshot: Snapshot): ProductionView {
   const infantry = { peacekeeper: 0, javelin: 0 };
@@ -80,15 +117,15 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Fr
       });
     }
   }
-  const visibleEnemies = (snapshot.enemies ?? []).flatMap(enemy => enemy.units
-    .filter(unit => unit.localVisibility === 'visible' && !unit.containment)
-    .map(unit => ({ position: unit.position, health: unit.health ?? undefined })));
+  const { observedUnits, visibleEnemies } = observeUnits(snapshot);
   const production = readProduction(snapshot);
   const canUseNative = nativeAvailable && status.buildSupport === 'supported';
   const construction = status.source === 'native' && status.buildSupport === 'supported' ? readConstruction(snapshot) : undefined;
   return {
     matchId,
-    world: { matchId, sequence: snapshot.sequence, capturedAt, soldiers, dedicatedScouts, infantryRoster, visibleEnemies, production, construction },
+    world: { matchId, sequence: snapshot.sequence, capturedAt, soldiers, dedicatedScouts, infantryRoster,
+      observedUnits, visibleEnemies, buildings: observeBuildings(snapshot), power: snapshot.player.power ?? undefined,
+      protocols: snapshot.player.protocols, protocolPoints: snapshot.player.protocolPoints ?? undefined, production, construction },
     canControl: demo || (canUseNative && (soldiers.size > 0 || dedicatedScouts.size > 0)),
     canTrain: (demo || canUseNative) && [...production.producers.values()].some(producer => producer.options.size > 0),
     canBuild: canUseNative && !!construction?.yards.size,

@@ -1,7 +1,7 @@
 import type { AgentStatus, StrategyProfile, SubmitIntent } from './core/contracts';
 import type { AgentCommandObserver } from './core/command-executor';
 import { StrategyManager } from './core/managers/strategy-manager';
-import type { PreparedScript } from './core/managers/reinforcement-script';
+import type { PreparedScript } from './core/managers/reinforcement-script-manager';
 import { AgentRuntime } from './core/runtime';
 import { alliedBaseline } from './strategies/allied-baseline';
 import { alliedSentry } from './strategies/allied-sentry';

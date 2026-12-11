@@ -1,5 +1,5 @@
-import type { OpeningStep, StrategyProfile } from '../../core/contracts';
-import { assessCombat } from './combat-evaluator';
+import type { MatchObservations, OpeningStep, StrategyProfile } from '../../core/contracts';
+import { assessCombat, combatThresholds } from './combat-evaluator';
 import { baselineReinforcementGoal, planReinforcements } from './production';
 import { scoutPolicy } from './scout';
 import { decideSquad, selectSquad, updateSquad } from './squad';
@@ -21,7 +21,8 @@ export const alliedBaseline = {
       squad: {
         select: selectSquad,
         reinforce: updateSquad,
-        decide: (world, members, retreatUntil, blocked) => decideSquad(world, members, retreatUntil, blocked, assessCombat),
+        decide: (world, members, retreatUntil, blocked, observations?: MatchObservations) => decideSquad(world, members, retreatUntil, blocked,
+          observations ? soldiers => observations.combat.assess(soldiers, combatThresholds) : assessCombat),
       },
       scout: scoutPolicy,
       actionOrder(candidates, phase) {

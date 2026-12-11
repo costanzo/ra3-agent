@@ -1,7 +1,7 @@
-import type { AgentModule, CommandFailure, FrameContext, Intent, SquadDecision, SquadMember,
+import type { AgentManager, CommandFailure, FrameContext, Intent, MatchObservations, SquadDecision, SquadMember,
   SquadPolicy, TaskUnits, WorldView } from '../contracts';
 
-export class DefenseTask implements AgentModule {
+export class SquadManager implements AgentManager {
   readonly id = 'squad';
   private members?: SquadMember[];
   private readonly blocked = new Set<string>();
@@ -15,7 +15,7 @@ export class DefenseTask implements AgentModule {
     return this.members?.map(member => member.id) ?? [];
   }
 
-  onFrame({ frame: { world }, units }: FrameContext): void {
+  onFrame({ frame: { world }, units, observations }: FrameContext): void {
     this.units = units;
     const reserved = units.reserved();
     const candidates = this.members
@@ -31,7 +31,7 @@ export class DefenseTask implements AgentModule {
     });
     for (const id of previous) if (!assigned.has(id) && !this.blocked.has(id)) units.release(id);
     if (this.members || members.length) this.members = members;
-    this.decide(world, members);
+    this.decide(world, members, observations);
   }
 
   candidate() {
@@ -57,8 +57,8 @@ export class DefenseTask implements AgentModule {
     this.blocked.clear();
   }
 
-  private decide(world: WorldView, members: readonly SquadMember[]): void {
-    const decision = this.policy.decide(world, members, this.retreatUntil, this.blocked);
+  private decide(world: WorldView, members: readonly SquadMember[], observations?: MatchObservations): void {
+    const decision = this.policy.decide(world, members, this.retreatUntil, this.blocked, observations);
     this.retreatUntil = decision.retreatUntil;
     const next = decision.next;
     const eligible = next && !this.blocked.has(next.unitId) && members.some(member => member.id === next.unitId);

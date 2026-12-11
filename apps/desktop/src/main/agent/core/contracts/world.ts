@@ -4,6 +4,44 @@ export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Position = Readonly<{ x: number; y: number }>;
 export type Health = Readonly<{ current: number; max: number }>;
 export type InfantryKind = 'peacekeeper' | 'javelin';
+export type Faction = 'allies' | 'soviet' | 'japan';
+export type Ownership = 'local' | 'ally' | 'enemy';
+
+export interface ObservedUnit {
+  readonly id?: string;
+  readonly playerId: number;
+  readonly ownership: Ownership;
+  readonly typeId: string;
+  readonly faction?: Faction;
+  readonly position: Position;
+  readonly health?: Health;
+  readonly contained: boolean;
+}
+
+export interface VisibleEnemy {
+  readonly id?: string;
+  readonly playerId?: number;
+  readonly typeId?: string;
+  readonly faction?: Faction;
+  readonly position: Position;
+  readonly health?: Health;
+}
+
+export interface ObservedBuilding {
+  readonly id?: string;
+  readonly playerId?: number;
+  readonly ownership: Ownership | 'neutral';
+  readonly typeId: string;
+  readonly position: Position;
+  readonly constructionYard: boolean;
+}
+
+export interface ObservedProtocol {
+  readonly id: number;
+  readonly name: string;
+  readonly state: 'active' | 'passive' | 'superseded' | 'cooling_down';
+  readonly cooldownSeconds?: number;
+}
 
 export interface Soldier {
   readonly id: string;
@@ -20,7 +58,12 @@ export interface WorldView {
   readonly soldiers: ReadonlyMap<string, Soldier>;
   readonly dedicatedScouts?: ReadonlyMap<string, Soldier>;
   readonly infantryRoster?: ReadonlySet<string>;
-  readonly visibleEnemies: readonly { readonly position: Position; readonly health?: Health }[];
+  readonly visibleEnemies: readonly VisibleEnemy[];
+  readonly observedUnits?: readonly ObservedUnit[];
+  readonly buildings?: readonly ObservedBuilding[];
+  readonly power?: Readonly<{ generated: number; consumed: number }>;
+  readonly protocols?: readonly ObservedProtocol[];
+  readonly protocolPoints?: number;
   readonly production?: ProductionView;
   readonly construction?: ConstructionView;
 }

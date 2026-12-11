@@ -6,13 +6,13 @@ import { parseOpeningPlan } from '../../opening-plan';
 import { defaultScriptSource, type ProductionInputV1, type ReinforcementGoalV1 } from '../../strategy-script';
 import { validateDraft } from '../strategy-scripts/compiler';
 import { evaluate } from '../strategy-scripts/program';
-import type { PreparedScript } from './core/managers/reinforcement-script';
+import type { PreparedScript } from './core/managers/reinforcement-script-manager';
 import { readFrame, sendIntent } from './adapters/bridge-adapter';
 import { CommandGate } from './core/command-executor';
-import type { AgentModule, ConstructionKind, Frame, InfantryKind, Intent, OpeningPlan, Soldier, StrategyProfile,
+import type { AgentManager, ConstructionKind, Frame, InfantryKind, Intent, OpeningPlan, Soldier, StrategyProfile,
   Submission, WorldPoint, WorldView } from './core/contracts';
-import { OpeningRun } from './core/managers/opening';
-import { ScoutPatrol } from './core/managers/scout';
+import { OpeningRun } from './core/opening-run';
+import { ScoutManager } from './core/managers/scout-manager';
 import { agentProfiles, configureAgent, createAgent } from './index';
 import { alliedBaseline, openingSteps } from './strategies/allied-baseline';
 import { assessCombat } from './strategies/allied-baseline/combat-evaluator';
@@ -329,7 +329,7 @@ test('reserves fill confirmed vacancies without replacing contained or manually 
 });
 
 test('a scout prefers the dog and completes one circuit back to its starting position', () => {
-  const patrol = new ScoutPatrol(scoutPolicy);
+  const patrol = new ScoutManager(scoutPolicy);
   const reserved = new Set(['lead', 'second']);
   patrol.start();
   assert.equal(patrol.step(world(1), reserved), undefined);
@@ -350,7 +350,7 @@ test('a scout prefers the dog and completes one circuit back to its starting pos
 });
 
 test('a scout returns immediately on verified contact and does not resume the outbound route', () => {
-  const patrol = new ScoutPatrol(scoutPolicy);
+  const patrol = new ScoutManager(scoutPolicy);
   patrol.start();
   const reserved = new Set(['lead']);
   const initial = world(1, 0);
@@ -366,7 +366,7 @@ test('a scout returns immediately on verified contact and does not resume the ou
 });
 
 test('scouting recovers from a transient missing unit and expires a lost assignment', () => {
-  const patrol = new ScoutPatrol(scoutPolicy);
+  const patrol = new ScoutManager(scoutPolicy);
   patrol.start();
   const reserved = new Set(['lead']);
   const missing = (seq: number) => ({ ...world(seq), soldiers: new Map() });
@@ -791,6 +791,74 @@ function scriptFrame(sequence: number, queue: readonly InfantryKind[] = [], matc
   return { ...ready({ ...productionWorld(sequence, queue), matchId }), canControl: false };
 }
 
+test('observation managers share confirmed data before strategy execution and reset on a new match', () => {
+  const position = { x: 0, y: 0, z: 0 };
+  const nearby = { x: 100, y: 0, z: 0 };
+  const power = { generated: 100, consumed: 125 };
+  const building = { typeId: 'AlliedConstructionYard', name: 'Yard', position, health: null, production: null };
+  const tank = { observationId: 'tank', typeId: 'Tank', name: 'Tank', position: nearby, health: { current: 90, max: 100 } };
+  const report: unknown[] = [];
+  const profile: StrategyProfile = {
+    id: 'observe-managers', version: 1,
+    create: () => ({
+      managers: [{
+        id: 'probe',
+        onFrame({ frame, observations }) {
+          report.push({
+            friendly: observations.units.query({ ownership: 'local', typeId: 'Peacekeeper', near: { position, radius: 10 } }).length,
+            enemy: observations.units.query({ ownership: 'enemy' }).length,
+            memory: observations.intel.lastSeen(2, 'tank')?.enemy.position.x,
+            hidden: observations.intel.lastSeen(2, 'hidden'),
+            hostileStructures: observations.map.structures('enemy').length,
+            threats: observations.bases.threats().map(base => base.enemies.length),
+            powerMargin: observations.economy.powerMargin(),
+            credits: observations.economy.production(frame.world).credits,
+            activeProtocols: observations.abilities.activeProtocols()?.map(protocol => protocol.id),
+            cooldown: observations.abilities.protocol(8)?.cooldownSeconds,
+          });
+        },
+      }],
+    }),
+  };
+  const runtime = configureAgent([profile], profile.id)(() => { throw new Error('observation should not submit'); }, () => {});
+  const emit = (sequence: number, at: number, first: boolean, matchId = 'one') => {
+    const snapshot: Snapshot = {
+      matchId, sequence, capturedAt: new Date(at).toISOString(), freshness: 'fresh',
+      player: { id: 1, credits: 1500, power, protocols: first ? [
+        { id: 7, name: 'Ready', state: 'active' },
+        { id: 8, name: 'Waiting', state: 'cooling_down', cooldownSeconds: 6 },
+      ] : undefined },
+      unitCount: 1, units: [{ observationId: 'own', typeId: 'Peacekeeper', name: 'Infantry', position }],
+      buildings: [building],
+      enemies: [{ playerId: 2, unitCount: 2, units: [
+        { ...tank, localVisibility: first ? 'visible' : 'hidden', position: first ? nearby : position },
+        { ...tank, observationId: 'hidden', localVisibility: 'unknown' },
+      ], buildings: [{ ...building, localVisibility: 'hidden' }] }],
+    };
+    runtime.receive(readFrame(rosterFeed(snapshot), at, false));
+  };
+  emit(1, 1000, true);
+  runtime.setMode('observe', 'one');
+  const initial = {
+    friendly: 1, enemy: 1, memory: 100, hidden: undefined, hostileStructures: 0, threats: [1],
+    powerMargin: -25, credits: 1500, activeProtocols: [7], cooldown: 6,
+  };
+  assert.deepEqual(report[0], initial);
+  runtime.setMode('paused', 'one');
+  emit(2, 2000, false);
+  runtime.setMode('observe', 'one');
+  const hidden = { ...initial, enemy: 0, threats: [0], activeProtocols: undefined, cooldown: undefined };
+  assert.deepEqual(report[1], hidden);
+  emit(3, 16_000, false);
+  const expired = { ...hidden, memory: undefined };
+  assert.deepEqual(report[2], expired);
+  emit(4, 16_500, true);
+  runtime.receive({ matchId: null, world: null, reason: 'not_in_match' });
+  emit(1, 17_000, false, 'two');
+  runtime.setMode('observe', 'two');
+  assert.deepEqual(report[4], expired);
+});
+
 test('the registered sentry strategy runs without a defense squad or production manager', async () => {
   const sent: Intent[] = [];
   const runtime = configureAgent(agentProfiles, 'allied-sentry')(async intent => {
@@ -828,19 +896,19 @@ test('ordered modules share observations, reserve in-flight units and end once p
     id: 'claims', version: 1,
     create() {
       let sequence = 0;
-      const manager: AgentModule = { id: 'observations', onStart: id => events.push('start ' + id),
+      const manager: AgentManager = { id: 'observations', onStart: id => events.push('start ' + id),
         onFrame: ({ frame }) => { sequence = frame.world.sequence; }, onEnd: () => events.push('end') };
-      const first: AgentModule = { id: 'first',
+      const first: AgentManager = { id: 'first',
         onFrame({ units }) { if (sequence === 1) units.claim('lead'); else units.release('lead'); },
         candidate: frame => ({ matchId: frame.matchId, sequence, unitId: 'lead',
           reason: 'task', label: 'A', action: { type: 'move', direction: 'right' } }),
       };
-      const second: AgentModule = { id: 'second',
+      const second: AgentManager = { id: 'second',
         onFrame({ units }) { events.push(sequence + ' ' + units.claim('lead')); },
         candidate: frame => ({ matchId: frame.matchId, sequence, unitId: 'lead',
           reason: 'task', label: 'B', action: { type: 'move', direction: 'right' } }),
       };
-      return { modules: [manager, first, second] };
+      return { managers: [manager, first, second] };
     },
   };
   const sent: Intent[] = [];
