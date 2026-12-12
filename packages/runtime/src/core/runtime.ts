@@ -124,10 +124,14 @@ export class AgentRuntime {
   }
 
   close(): void {
-    this.receive({ matchId: null, world: null, reason: 'not_in_match' });
+    this.update({ matchId: null, world: null, reason: 'not_in_match' }, true);
   }
 
   receive(frame: Frame): void {
+    this.update(frame, false);
+  }
+
+  private update(frame: Frame, closing: boolean): void {
     if (frame.world && frame.matchId !== frame.world.matchId) return;
     if (this.previousSession && frame.matchId !== this.previousSession.matchId
       && (frame.world || frame.reason !== 'disconnected')) {
@@ -136,7 +140,7 @@ export class AgentRuntime {
     }
     if (this.session && frame.matchId !== this.session.matchId && (frame.world || frame.reason !== 'disconnected')) {
       this.mode = 'paused';
-      for (const session of this.sessions) session.pipeline.end();
+      for (const session of this.sessions) session.pipeline.end(!closing);
       this.defaultSession = this.assaultSession = undefined;
       this.usingAssault = false;
       this.commands.reset();

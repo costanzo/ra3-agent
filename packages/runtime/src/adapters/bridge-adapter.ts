@@ -32,7 +32,7 @@ function readRoster(snapshot: Snapshot) {
   };
 }
 
-function observeUnits(snapshot: Snapshot, handles: ReadonlyMap<Snapshot['units'][number], string>): {
+function observeUnits(snapshot: Snapshot, handles: ReadonlyMap<Snapshot['units'][number], string>, demo: boolean): {
   observedUnits: ObservedUnit[]; visibleEnemies: VisibleEnemy[];
 } {
   const observedUnits: ObservedUnit[] = [];
@@ -44,8 +44,10 @@ function observeUnits(snapshot: Snapshot, handles: ReadonlyMap<Snapshot['units']
         id: unit.observationId ?? unit.nativeId?.toString() ?? unit.control?.instanceId,
         playerId, typeId: unit.typeId, faction: unit.faction, position: unit.position, health: unit.health ?? undefined,
       };
-      observedUnits.push({ ...observation, ownership, contained: !!unit.containment,
-        controlId: ownership === 'local' ? handles.get(unit) : undefined });
+      const controlId = ownership === 'local' ? handles.get(unit) : undefined;
+      // The demo assigns trained-N only after a job completes (bridge/demo/production.rs).
+      const produced = demo && controlId && /^trained-\d+$/.test(controlId) ? true : undefined;
+      observedUnits.push({ ...observation, ownership, contained: !!unit.containment, controlId, produced });
       if (ownership === 'enemy') visibleEnemies.push({ ...observation, targetKind: unit.targetKind });
     }
   }
@@ -145,13 +147,14 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Fr
       });
     }
   }
-  const { observedUnits, visibleEnemies } = observeUnits(snapshot, handles);
+  const { observedUnits, visibleEnemies } = observeUnits(snapshot, handles, demo);
   const production = readProduction(snapshot);
   const canUseNative = nativeAvailable && status.buildSupport === 'supported';
   const construction = status.source === 'native' && status.buildSupport === 'supported' ? readConstruction(snapshot) : undefined;
   return {
     matchId,
-    world: { matchId, sequence: snapshot.sequence, capturedAt, roster: readRoster(snapshot), soldiers, dedicatedScouts, infantryRoster,
+    world: { matchId, sequence: snapshot.sequence, capturedAt, source: status.source, roster: readRoster(snapshot),
+      soldiers, dedicatedScouts, infantryRoster,
       observedUnits, visibleEnemies, buildings: observeBuildings(snapshot), navigationGrid: readNavigationGrid(snapshot.navigationGrid),
       power: snapshot.player.power ?? undefined,
       protocols: snapshot.player.protocols, protocolPoints: snapshot.player.protocolPoints ?? undefined, production, construction },

@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-12。基于 `e7f58f9` 完成 W02–W07，具体改动和验证见[记录](verification.md#evidence) |
-| 当前阶段 | 第一阶段 W01–W07 已完成。[World v1 用法](../../packages/sdk/README.md#world-v1-查询)与[测试](../../apps/bot-runner/src/world.test.ts)已落地。V0.1 仍需 M 和 A 阶段的验收 |
-| 下一项 | **M01** [实现逐局快照差分器](plan.md#managers)。先读 [World](../../packages/sdk/src/world.ts)、[worker](../../packages/runtime/src/bot/worker.ts) 和 [Bot 宿主](../../packages/runtime/src/bot/manager.ts) |
-| 第一个操作 | 新增连续输入用例，覆盖首帧、乱序/重复、跳帧、失效恢复、重载和切局复用 ID。先明确 worker 如何获知暂停与断开，再实现每局独立的基线和重置逻辑 |
-| 当前阻塞 | M01 可离线开发。完整性标记只反映明细与计数是否相符，不能证明死亡。运行时会合并慢决策期间的快照，序号不保证连续 |
-| 验证 | [W02–W07 验证记录](verification.md#evidence)。自动化、独立项目、隔离演示与回放、原生只读核对。未对实机发令 |
+| 最近更新 | 2026-12-12。基于 `b506a18` 完成 M01–M06，见[记录](verification.md#evidence) |
+| 当前阶段 | W01–W07、M01–M06 已完成。公开 [World、事件与 Manager](../../packages/sdk/README.md#事件与-manager) 已接入两种宿主。V0.1 仍需第三阶段 A06 验收 |
+| 下一项 | **A01** [行为与 ActionManager](plan.md#actions)。先读 [Action/compose](../../packages/sdk/src/index.ts)、[公开 Manager](../../packages/sdk/src/managers.ts)、[worker](../../packages/runtime/src/bot/worker.ts)和[宿主仲裁](../../packages/runtime/src/bot/manager.ts) |
+| 第一个操作 | 先用旧 Action 数组和 compose 顺序写兼容测试，再为带来源、任务 ID、优先级、有效期和取消信息的候选定义公开类型。验证重复候选、同级稳定顺序和回放确定性 |
+| 当前阻塞 | A01 可离线开发。保留 128 个候选上限、每份快照最多一条自动命令、手动接管和最新帧校验。原生模式不能凭对象消失或队列清空推断销毁、生产完成或胜负 |
+| 验证 | [M01–M06 验证记录](verification.md#evidence)。自动化、独立项目、隔离演示与回放、原生只读核对。未对实机发令 |
 
 ## 无上下文时如何接手
 

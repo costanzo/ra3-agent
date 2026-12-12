@@ -16,6 +16,7 @@ export interface NavigationGrid {
 }
 
 export interface ObservedUnit {
+  readonly produced?: true;
   readonly controlId?: string;
   readonly id?: string;
   readonly playerId: number;
@@ -64,6 +65,7 @@ export interface Soldier {
 }
 
 export interface WorldView {
+  readonly source?: 'demo' | 'native';
   readonly roster?: Roster;
   readonly matchId: string;
   readonly sequence: number;

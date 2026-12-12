@@ -12,6 +12,7 @@ await build({
     'bot-worker': 'packages/runtime/src/bot/worker.ts',
     'runner.test': 'apps/bot-runner/src/runner.test.ts',
     'world.test': 'apps/bot-runner/src/world.test.ts',
+    'events.test': 'apps/bot-runner/src/events.test.ts',
   },
   entryNames: '[name]', outdir: output, outExtension: { '.js': '.cjs' },
 });

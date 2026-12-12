@@ -26,7 +26,7 @@ npm.cmd --prefix apps/desktop run build
 git diff --check
 ```
 
-根目录 `npm test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../scripts/build.mjs) 显式打包 [runner.test.ts](../../apps/bot-runner/src/runner.test.ts) 和 [world.test.ts](../../apps/bot-runner/src/world.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
+根目录 `npm test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../scripts/build.mjs) 显式打包 [runner.test.ts](../../apps/bot-runner/src/runner.test.ts)、[world.test.ts](../../apps/bot-runner/src/world.test.ts) 和 [events.test.ts](../../apps/bot-runner/src/events.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
 
 ## 演示与离线回放
 
@@ -83,6 +83,20 @@ node apps/bot-runner/dist/cli.cjs $bot --replay $file
 | 2026-12-12 · W03–W05 原生只读 | Steam TUC 1.12，本地玩家 2，快照序号 21353 | 从同一份 HTTP 数据执行 readFrame → snapshotForBot → createWorld，按归属逐一核对。己方 5 个单位、13 座建筑、3 个可用单位，队友 3 有 35 个单位、17 座建筑，可见敌方单位 2 个 | 未向游戏发令，不能作为 A06 操作验证 |
 | 2026-12-12 · W07 演示与回放 | 本机已有原生服务，另用临时构建将演示 Bridge 绑定到 39133。独立 Electron 配置，观察模式，测试入口只允许 GET | 外部 allied-baseline 加测试记录，经过菜单、载入、对局、过期、退局、再入局。两局 248 帧的己方单位数、队友分组及单位建筑数、可见敌方单位数、中立建筑数和候选动作与 CLI 回放逐帧相符 | 无控制模式验证。复查方法见下方 |
 | 2026-12-12 · W07 独立包 | 仓库外新建 custom-manager 项目 | 五个示例均构建通过。新项目用打包的 SDK、Runner 离线安装，模板和 [World 指南](../../packages/sdk/README.md#world-v1-查询) 的示例均通过独立 tsc，Runner 回放输出 248 帧 | 下一项 M01 |
+
+### 2026-12-12 · M01–M06
+
+代码基线为 `b506a18`。Windows 环境，按上方命令验证 Rust 格式、检查、30 项测试、框架 29 项测试、桌面 Agent 55 项测试和 Electron 构建，均通过。没有变更 HTTP 契约或 Rust 采集逻辑。
+
+| 项目 | 验证依据与结果 |
+| --- | --- |
+| M01–M03 | [差分测试](../../apps/bot-runner/src/events.test.ts) 覆盖首帧、重复、乱序、重置、切局、换主、驻留、ID 复用、名单不完整、可见性、取消建造和电力变化。[映射测试](../../apps/bot-runner/src/world.test.ts) 核对演示训练完成标记不会从原生 ID 推断 |
+| M04 | [宿主测试](../../apps/bot-runner/src/runner.test.ts) 核对暂停、断开、过期、切局、停止和重载。worker 与 CLI 用例检查异步顺序、超时、异常、尾部回执、显式退局和录制结束的区别 |
+| M05–M06 | 依赖排序、重复 ID、缺依赖、环、失败隔离、逆序清理和只清理一次通过。CLI 回放同一目标仍可见但生命值降到零时，替换后的 EnemyManager 不再触发固守。仓库外创建 custom-manager 并离线安装 SDK 和 Runner，模板与指南示例均独立编译和回放成功 |
+| Electron 观察与 CLI 回放 | 独立演示服务绑定 39133，Electron 使用临时配置，测试入口限 GET。经历菜单、载入、观察、过期、退局及再次入局。初测从序号 29 跳到 31，逐帧重建基线会漏报电力变化。改为比较 2500 毫秒内的新鲜端点，显式失效仍重置。复测两局共 248 帧，事件、Manager 更新状态、双方单位数及候选一致。缺电和恢复各一次，两次训练完成，首次退局均收到结果 unknown |
+| 原生只读 | Steam TUC 1.12 单机，连续获取 12 份快照，经 readFrame、snapshotForBot、WorldDiffer 和 Manager 更新，1 份基线、8 份连续帧、3 份短时合帧。两次敌方出现、两次失去观测，未误报阵亡。未在实机发令，建造状态转换仅由合成样本验证，实际落地仍待 B06 |
+
+复查两端一致性时沿用下方 W07 的方法，改用 custom-manager，记录每帧的 `onEvent` 顺序、`onFrame` 中的 `changes.state` 和单位统计。用带 `resetEvents`、`match_end` 的测试录制另验中断和终局，文件尾不等同于自然终局。
 
 ### W07 复查方法
 

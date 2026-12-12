@@ -1,0 +1,91 @@
+import type { BotContext, Point } from './index';
+import type { WorldChanges } from './events';
+import { nextStep, type PathLimit } from './navigation';
+import type { World } from './world';
+
+type HookResult = void | Promise<void>;
+
+export interface Manager {
+  readonly id: string;
+  readonly requires?: readonly string[];
+  onStart?(context: BotContext): HookResult;
+  onFrame?(world: World, changes: WorldChanges): HookResult;
+  onEnd?(): HookResult;
+}
+
+abstract class WorldQuery {
+  private current?: World;
+
+  onFrame(world: World) { this.current = world; }
+
+  protected get world() {
+    if (!this.current) throw new Error('查询需要当前帧，请在 Manager 更新后使用');
+    return this.current;
+  }
+}
+
+export class UnitManager extends WorldQuery {
+  readonly id = 'unit';
+  get units() { return this.world.self.units; }
+  get available() { return this.units.available; }
+}
+
+export class BuildingManager extends WorldQuery {
+  readonly id = 'building';
+  get buildings() { return this.world.self.buildings; }
+  get mainBase() { return this.world.self.mainBase; }
+}
+
+export class EconomyManager extends WorldQuery {
+  readonly id = 'economy';
+  get economy() { return this.world.self.economy; }
+  get powerMargin() {
+    const power = this.economy.power;
+    return power ? power.generated - power.consumed : undefined;
+  }
+}
+
+export class ProductionManager extends WorldQuery {
+  readonly id = 'production';
+  get production() { return this.world.self.production; }
+  get idleProducers() { return this.production.producers.filter(p => p.available && p.queue?.length === 0); }
+}
+
+export class MapManager extends WorldQuery {
+  readonly id = 'map';
+  get navigationGrid() { return this.world.map.navigationGrid; }
+  get neutralBuildings() { return this.world.neutral.buildings; }
+}
+
+export class PathManager implements Manager {
+  readonly id = 'path';
+  readonly requires = ['map'];
+  constructor(private readonly map: () => MapManager) {}
+  nextStep(from: Point, target: Point, limit?: PathLimit) {
+    return nextStep(from, target, this.map().navigationGrid, limit);
+  }
+}
+
+export class EnemyManager extends WorldQuery {
+  readonly id = 'enemy';
+  get units() { return this.world.enemies.units; }
+  get buildings() { return this.world.enemies.buildings; }
+  nearby(point: Point, radius: number) { return this.units.withinDistance(point, radius); }
+}
+
+export interface DefaultManagers {
+  unit: UnitManager;
+  building: BuildingManager;
+  economy: EconomyManager;
+  production: ProductionManager;
+  map: MapManager;
+  path: PathManager;
+  enemy: EnemyManager;
+}
+
+export interface ManagerRegistry {
+  register(manager: Manager): void;
+  replace(manager: DefaultManagers[keyof DefaultManagers]): void;
+  get<K extends keyof DefaultManagers>(id: K): DefaultManagers[K];
+  get(id: string): Manager;
+}

@@ -21,7 +21,7 @@ npm run dev
 | `hello-bot`（默认） | 收到移动确认后再固守 |
 | `sentry-bot` | 组合基地防守与步兵警戒，按顺序选择动作 |
 | `production-bot` | 统计已有和在训步兵，预留 500 资金 |
-| `custom-manager` | 将自己的附近单位查询和决策写成独立模块 |
+| `custom-manager` | 替换 EnemyManager，查询附近仍存活或生命值未知的可见单位 |
 | `allied-baseline` | 按基地位置生成侦察路线，组合防守、补员、侦察和固守 |
 
 也可在仓库根目录执行 `npm run build` 后直接运行示例，例如 `node apps/bot-runner/dist/cli.cjs examples/sentry-bot/dist/bot.cjs`。
@@ -50,9 +50,12 @@ export default class MyBot extends Bot {
 
 | 回调 | 时机 |
 | --- | --- |
+| `configureManagers(managers)` | 每局注册、替换查询模块，依赖排序和初始化在此之后执行 |
 | `onStart({ matchId, log })` | 第一份有效决策输入前调用，保存 `log` 可供后续输出 |
-| `onStep(world)` | 返回一个动作、有优先顺序的动作数组或空值 `undefined` |
 | `onCommandResult(result)` | 下次决策前接收上一批状态变化，按 `id` 关联同一条指令 |
+| `onEvent(event, world)` | 按顺序接收本轮变化，可直接读当前 World。此时 Manager 尚未更新 |
+| `onStep(snapshot)` | Manager 更新后，返回一个动作、有优先顺序的动作数组或空值 `undefined` |
+| `onGameEnd({ matchId, result })` | 退局或切局时通知。当前结果固定为 `unknown`，停止和重载不表示对局结束 |
 | `onEnd()` | 正常退局或关闭时调用，子进程有 500 毫秒清理时间 |
 
 观察模式下 `world.mode` 为 `observe`。框架只展示候选动作，切到 `control` 后重新决策。两种模式共用本局 Bot 实例。需要实际执行才推进的状态应依据确认结果或新观测更新。暂停期间停止决策，重启指挥后继续使用本局实例。子进程异常、超时或动作格式错误时，桌面端暂停并显示错误。修复入口后在桌面端选择「重新加载」，或重新启动命令行运行器。
@@ -111,6 +114,80 @@ export default class WatchBot extends Bot {
 
 更多用法见 [custom-manager](../../examples/custom-manager/src/bot.ts) 和 [allied-baseline](../../examples/allied-baseline/src/bot.ts)。已有独立项目如使用旧的 `vendor/` 包，请先用当前仓库生成新项目并迁移源码，以便获得新增导出。
 
+## 事件与 Manager
+
+以下示例在缺电时记录信息，并通过默认 Manager 查询可用单位。继承 `Bot` 的旧脚本可以继续只实现 `onStep(snapshot)`。新脚本需要同时更新 SDK 和运行它的 Runner 或 Electron。
+
+```ts
+import { Bot, type BotContext, type ManagerRegistry, type WorldEvent, type World } from '@ra3-agent/sdk';
+
+export default class MonitorBot extends Bot {
+  private managers!: ManagerRegistry;
+  private log!: BotContext['log'];
+
+  configureManagers(managers: ManagerRegistry) {
+    this.managers = managers;
+    managers.register({
+      id: 'monitor',
+      requires: ['economy'],
+      onFrame: (world, changes) => {
+        if (changes.state === 'baseline') {
+          this.log(`从第 ${world.game.sequence} 帧开始观察，电力余量 ${managers.get('economy').powerMargin ?? '未知'}`);
+        }
+      },
+    });
+  }
+
+  onStart(context: BotContext) { this.log = context.log; }
+
+  onEvent(event: WorldEvent, world: World) {
+    if (event.type === 'power_shortage') {
+      this.log(`第 ${world.game.sequence} 帧缺电 ${event.consumed - event.generated}`);
+    }
+  }
+
+  onStep() {
+    const units = this.managers.get('unit').available;
+    if (units.exists) this.log(`可用单位 ${units.count}`);
+  }
+}
+```
+
+### 事件依据
+
+| `event.type` | 触发条件 |
+| --- | --- |
+| `unit_appeared`、`unit_disappeared` | 己方或队友的可识别单位进入或离开观测明细。名册已知不完整时不比较相关玩家 |
+| `enemy_spotted`、`enemy_lost` | 敌方单位进入或离开本地可见集合。离开时携带的是上次观测，不推断死亡 |
+| `unit_owner_changed`、`unit_containment_changed` | 前后唯一且同类型的对象 ID 换主，或同一单位进入或离开驻留状态。可读 `previous` 和 `unit` |
+| `unit_created`、`production_completed` | 演示模式在完整的本地名册里新增有训练完成标记的单位。先通知出现，再通知创建和生产完成。取消或清空队列不会单独触发 |
+| `unit_destroyed` | 仅演示模式下同一可见敌军生命值由正值降至零 |
+| `building_started` | 完整建造数据中，同一建造场的队列从空变为已识别的建筑任务 |
+| `building_completed` | 上次已就绪的建筑离开待放置队列，且新位置出现对应类型的己方建筑。只覆盖已识别的开局建筑 |
+| `power_shortage`、`power_restored` | 两次有效电力观测间跨过供需平衡点。持续缺电不重复通知，缺失读数不视为零 |
+
+用 `eventSupport(world)` 查看当前来源能提供哪些确认信号。原生模式缺少可靠的单位创建、销毁、生产完成和胜负信号。无 ID 的对象仅用于帧内查询。回调收到的 `unit.id` 仅用于识别，发令前重新查询本帧的 `available` 与 `control.id`。
+
+可独立使用 `new WorldDiffer().update(world)`，连续比较时保留同一实例。首帧、换局、来源变化、采样时间倒退或间隔至少 2500 毫秒时建立 `baseline`，不补发历史事件。连续帧为 `continuous`。短时跳帧为 `coalesced`，只比较实际观测到的两个端点。重复或乱序帧为 `ignored`，不会覆盖上次有效观测。调用 `reset()` 可手动清空基线。
+
+两个宿主共用同一 worker。暂停、切换模式、断线和过期会使下一次有效决策重建基线。重载创建新实例。每一轮依次等待回执、事件、Manager 的 `onFrame(world, changes)` 和 Bot 的 `onStep`。退局先交付剩余回执和 `onGameEnd`，随后执行 Bot 的 `onEnd`，最后逆序清理已启动的 Manager。脚本超时或进程被强制终止时无法保证清理回调运行。
+
+### 注册和替换
+
+实现 `configureManagers` 后会自动提供以下查询。可以调用 `managers.replace(new MyEnemyManager())` 替换同 ID 的默认模块，完整代码见 [custom-manager](../../examples/custom-manager/src/bot.ts)。
+
+| 注册名 | 默认实现 | 查询 |
+| --- | --- | --- |
+| `unit` | UnitManager | `units`、`available` |
+| `building` | BuildingManager | `buildings`、`mainBase` |
+| `economy` | EconomyManager | `economy`、`powerMargin` |
+| `production` | ProductionManager | `production`、`idleProducers` |
+| `map` | MapManager | `navigationGrid`、`neutralBuildings` |
+| `path` | PathManager | `nextStep(from, target, limit?)`，依赖 `map` |
+| `enemy` | EnemyManager | `units`、`buildings`、`nearby(point, radius)` |
+
+第三方模块实现 `Manager`，注册时给出唯一 `id` 和可选 `requires`。依赖先启动、先更新，最后清理。重复 ID、找不到依赖和循环依赖会使启动失败。模块启动或更新抛错时，当前局停用该模块及其依赖方，其他模块继续执行。访问已停用模块会抛错，避免使用旧数据。Bot 回调直接抛错或整轮超时会使宿主暂停。Manager 不持有宿主的指令通道，候选动作仍需通过宿主校验。
+
 ## 观测与动作
 
 | 字段 | 说明 |
@@ -148,7 +225,7 @@ npm.cmd start -- --record session.jsonl
 npm.cmd start -- --replay session.jsonl
 ```
 
-`--control` 会在每局具备操作能力时启用自动指挥。录制可与 `--control` 同用，文件路径需要尚未存在。每行保存一次实际的 Bot 输入和之前收到的命令结果。回放使用录制时的模式与结果，在本地重新计算候选动作，输出 JSON 行，整个过程可以离线运行。历史结果反映当时的对局，修改策略后产生的新动作不会改变录制数据。
+`--control` 会在每局具备操作能力时启用自动指挥。录制可与 `--control` 同用，文件路径需要尚未存在。每个决策行保存实际的 Bot 输入和之前收到的命令结果。可选 `resetEvents` 记录基线重置，退局时另写 `match_end` 行及剩余回执。回放仍支持旧录制，切局或显式退局行触发 `onGameEnd`，单纯读到文件尾只做清理。回放使用录制时的模式与结果，在本地重新计算候选动作，每次决策输出一行 JSON，整个过程可以离线运行。历史结果反映当时的对局，修改策略后产生的新动作不会改变录制数据。
 
 宿主只允许一个决策在运行。计算期间新快照合并到最新一份，超过一秒采样时间差的候选失效。首轮加载和决策合计限时三秒，后续每次限时一秒。暂停、切换模式、手动接管、观测过期或切局均使旧决策失效。
 

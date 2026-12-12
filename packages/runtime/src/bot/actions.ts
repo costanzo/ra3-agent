@@ -20,10 +20,11 @@ export function snapshotForBot({ frame, mode, units }: Pick<FrameContext, 'frame
     available: canBuild && !manual.has(yard.id) && !blocked.has('production'),
   }));
   return {
-    matchId: world.matchId, sequence: world.sequence, capturedAt: world.capturedAt, mode, roster: world.roster,
+    matchId: world.matchId, sequence: world.sequence, capturedAt: world.capturedAt, mode, roster: world.roster, source: world.source,
     capabilities: { canControl, canTrain, canBuild }, units: local, observedUnits: world.observedUnits ?? [],
     enemies: world.visibleEnemies, buildings: world.buildings ?? [], producers, yards,
-    structures: world.construction?.owned ?? [], navigationGrid: world.navigationGrid,
+    structures: world.construction?.owned ?? [], constructionComplete: world.construction?.complete,
+    navigationGrid: world.navigationGrid,
     economy: { ...productionInput(world), power: world.power },
   };
 }

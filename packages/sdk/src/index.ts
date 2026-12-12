@@ -1,3 +1,7 @@
+import type { WorldEvent, GameEnd } from './events';
+import type { ManagerRegistry } from './managers';
+import type { World } from './world';
+
 export const apiVersion = 1;
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type UnitKind = 'peacekeeper' | 'javelin' | 'attack_dog';
@@ -57,6 +61,7 @@ export interface Yard {
 }
 
 export interface Snapshot {
+  readonly source?: 'demo' | 'native';
   readonly matchId: string;
   readonly sequence: number;
   readonly capturedAt: number;
@@ -70,11 +75,14 @@ export interface Snapshot {
     contained: boolean;
     /** Explicit link to a local Unit. Observation IDs can differ from action handles. */
     readonly controlId?: string;
+    /** Set only when the source identifies this object as a completed training job. */
+    readonly produced?: true;
   })[];
   readonly enemies: readonly Contact[];
   readonly buildings: readonly (Contact & { ownership: 'local' | 'ally' | 'enemy' | 'neutral'; constructionYard: boolean })[];
   readonly producers: readonly Producer[];
   readonly yards: readonly Yard[];
+  readonly constructionComplete?: boolean;
   readonly structures: readonly { readonly kind: Structure; readonly position: Location }[];
   readonly economy: {
     readonly credits: number | null;
@@ -116,9 +124,12 @@ export interface BotContext {
 /** Export a default Bot subclass. Every match gets a fresh instance. */
 export abstract class Bot implements Behavior {
   static readonly apiVersion = apiVersion;
+  configureManagers?(managers: ManagerRegistry): MaybeAsync<void>;
   onStart?(context: BotContext): MaybeAsync<void>;
+  onEvent?(event: WorldEvent, world: World): MaybeAsync<void>;
   abstract onStep(snapshot: Snapshot): MaybeAsync<Decision>;
   onCommandResult?(result: CommandResult): MaybeAsync<void>;
+  onGameEnd?(end: GameEnd): MaybeAsync<void>;
   onEnd?(): MaybeAsync<void>;
 }
 
@@ -145,5 +156,7 @@ export function nearby<T extends { position: Point }>(items: readonly T[], cente
 
 export * from './behaviors';
 export * from './world';
+export * from './events';
+export * from './managers';
 export { Collection } from './collection';
 export { nextStep, type PathStep, type PathLimit } from './navigation';

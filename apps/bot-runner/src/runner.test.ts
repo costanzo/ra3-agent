@@ -70,6 +70,25 @@ test('observation previews priority without sending, mode switch invalidates del
   agent.close();
 });
 
+test('pausing or losing observation resets event comparison, manual takeover leaves it intact', async () => {
+  const { agent, steps, finish } = setup();
+  for (let index = 0; index < 5; index++) {
+    await setImmediate();
+    assert.equal(!!steps[index].resetEvents, index > 1);
+    finish[index]([]);
+    await setImmediate();
+    if (index === 0) agent.takeOver('a', 'one');
+    if (index === 1) agent.receive({ world: null, matchId: 'a', reason: 'stale' });
+    if (index === 2) agent.receive({ world: null, matchId: null, reason: 'disconnected' });
+    if (index === 3) {
+      agent.setMode('paused', 'a');
+      agent.receive(frame(5));
+      agent.setMode('observe', 'a');
+    } else if (index < 3) agent.receive(frame(index + 2));
+  }
+  agent.close();
+});
+
 test('slow bot uses one worker call, revalidates on the latest frame and receives command feedback', async () => {
   const { agent, finish, steps, sent } = setup();
   await setImmediate();
@@ -141,6 +160,37 @@ test('external module loads, worker faults and incompatible versions are isolate
     }
   } finally {
     rmSync(dir, { recursive: true });
+  }
+});
+
+test('only leaving or switching a match emits a recorded end, never disconnect or host shutdown', async () => {
+  for (const reason of ['leave', 'switch', 'stop', 'reload']) {
+    const calls: boolean[] = [];
+    const records: string[] = [];
+    const profile: StrategyProfile = {
+      id: 'end', version: 1,
+      create() {
+        const manager = new BotManager('end', {
+          async step() { return { type: 'decision', actions: [], logs: [], elapsedMs: 0 }; },
+          end(_results, ended) { calls.push(!!ended); },
+        }, value => records.push('type' in value ? value.type : value.snapshot.matchId));
+        return { managers: [manager], bot: manager.status };
+      },
+    };
+    const agent = configureAgent([profile], profile.id)(async () => ({ kind: 'submitted' }), () => {});
+    agent.receive(frame(1));
+    await setImmediate();
+    agent.receive({ world: null, matchId: null, reason: 'disconnected' });
+    assert.equal(calls.length, 0);
+    if (reason === 'switch') agent.receive(frame(1, 'b'));
+    else if (reason === 'reload') agent.selectBot(profile, frame(2));
+    else if (reason === 'leave') agent.receive({ world: null, matchId: null, reason: 'not_in_match' });
+    else agent.close();
+    const ended = reason === 'leave' || reason === 'switch';
+    assert.deepEqual(calls, [ended]);
+    assert.deepEqual(records, ended ? ['a', 'match_end'] : ['a']);
+    await setImmediate();
+    agent.close();
   }
 });
 

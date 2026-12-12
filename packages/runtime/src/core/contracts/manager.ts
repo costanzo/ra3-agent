@@ -65,7 +65,7 @@ export interface AgentManager {
   onTakeOver?(unitId: string, world: WorldView | null): void;
   onBuildingTakeOver?(buildingId: string): void;
   onFailure?(intent: Intent, failure: CommandFailure): 'observe' | void;
-  onEnd?(): void;
+  onEnd?(matchEnded: boolean): void;
 }
 
 export type BuiltinTask = 'squad' | 'scout' | 'construction' | 'reinforcement';

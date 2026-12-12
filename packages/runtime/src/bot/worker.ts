@@ -1,15 +1,19 @@
 import { pathToFileURL } from 'node:url';
-import { apiVersion, type Bot, type CommandResult } from '../../../sdk/src';
+import { apiVersion, createWorld, WorldDiffer, type Bot, type CommandResult } from '../../../sdk/src';
+import { ManagerPipeline } from '../../../sdk/src/manager-pipeline';
 import type { Reply, Request } from './protocol';
 
 const logs: string[] = [];
 let bot: Bot | undefined;
+let matchId: string | undefined;
+let managers: ManagerPipeline | undefined;
+const differ = new WorldDiffer();
 
 function log(message: string) {
   if (logs.length < 20) logs.push(String(message).slice(0, 500));
 }
 
-async function load(matchId: string): Promise<Bot> {
+async function load(id: string) {
   const module = await import(pathToFileURL(process.argv[2]).href);
   const Entry = module.default?.default ?? module.default;
   if (typeof Entry !== 'function' || Entry.apiVersion !== apiVersion) {
@@ -17,8 +21,23 @@ async function load(matchId: string): Promise<Bot> {
   }
   const instance: Bot = new Entry();
   if (typeof instance.onStep !== 'function') throw new Error('Bot 需要实现 onStep');
-  await instance.onStart?.({ matchId, log });
-  return instance;
+  bot = instance;
+  matchId = id;
+  const context = { matchId: id, log };
+  if (instance.configureManagers) {
+    managers = new ManagerPipeline();
+    await instance.configureManagers(managers);
+    await managers.start(context);
+  }
+  await instance.onStart?.(context);
+}
+
+async function finish() {
+  const current = bot;
+  bot = undefined;
+  differ.reset();
+  try { await current?.onEnd?.(); }
+  finally { await managers?.end(); }
 }
 
 async function deliver(results: CommandResult[]) {
@@ -28,13 +47,23 @@ async function deliver(results: CommandResult[]) {
 async function handle(request: Request): Promise<Reply> {
   if (request.type === 'end') {
     await deliver(request.results);
-    await bot?.onEnd?.();
+    if (request.matchEnded && matchId) await bot?.onGameEnd?.({ matchId, result: 'unknown' });
+    await finish();
     return { type: 'end' };
   }
   const { snapshot, results } = request.step;
-  bot ??= await load(snapshot.matchId);
+  if (!bot) await load(snapshot.matchId);
+  if (!bot || snapshot.matchId !== matchId) throw new Error('Bot 对局不匹配');
   const start = performance.now();
   await deliver(results);
+  if (bot.onEvent || managers) {
+    if (request.step.resetEvents) differ.reset();
+    const world = createWorld(snapshot);
+    const changes = differ.update(world);
+    if (changes.state === 'ignored') return { type: 'decision', actions: [], logs: logs.splice(0), elapsedMs: 0 };
+    for (const event of changes.events) await bot.onEvent?.(event, world);
+    await managers?.update(world, changes);
+  }
   const output = await bot.onStep(snapshot);
   const actions = output === undefined ? [] : Array.isArray(output) ? output : [output];
   if (actions.length > 128) throw new Error('一次决策最多返回 128 个动作');
@@ -48,6 +77,7 @@ process.on('message', (request: Request) => {
       const reply = await handle(request);
       process.send?.(reply);
     } catch (error) {
+      await finish().catch(() => {});
       process.send?.({ type: 'error', message: String(error).slice(0, 500) });
     }
   });

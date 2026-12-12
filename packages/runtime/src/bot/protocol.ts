@@ -3,9 +3,11 @@ import type { Action, CommandResult, Snapshot } from '../../../sdk/src';
 export interface Step {
   snapshot: Snapshot;
   results: CommandResult[];
+  resetEvents?: boolean;
 }
 
-export type Request = { type: 'step'; step: Step } | { type: 'end'; results: CommandResult[] };
+export type Recording = Step | { type: 'match_end'; matchId: string; results: CommandResult[] };
+export type Request = { type: 'step'; step: Step } | { type: 'end'; results: CommandResult[]; matchEnded?: boolean };
 export type Reply = { type: 'error'; message: string } | { type: 'end' }
   | { type: 'decision'; actions: Action[]; logs: string[]; elapsedMs: number };
 

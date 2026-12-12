@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { createWorld, type Snapshot, type World } from '@ra3-agent/sdk';
+import { createWorld, WorldDiffer, type Snapshot, type World } from '@ra3-agent/sdk';
 import { readFrame } from '../../../packages/runtime/src/adapters/bridge-adapter';
 import { snapshotForBot } from '../../../packages/runtime/src/bot/actions';
 import type { Snapshot as BridgeSnapshot } from '../../../packages/runtime/src/feed';
@@ -91,6 +91,16 @@ test('native control IDs are independent of observation IDs, containment and tak
   assert.equal(createWorld(capture(input, true, ['42'])).self.units.available.exists, false);
 });
 
+test('only a newly observed completed demo job proves creation and production', () => {
+  const differ = new WorldDiffer();
+  differ.update(createWorld(capture()));
+  const trained = { ...unit, observationId: 'trained-1', control: { ...unit.control, instanceId: 'trained-1' } };
+  const next = { sequence: 2, units: [...sample.units, trained], unitCount: 3 };
+  const changes = differ.update(createWorld(capture(next)));
+  assert.deepEqual(changes.events.map(e => e.type), ['unit_appeared', 'unit_created', 'production_completed']);
+  assert.equal(capture(next, true).observedUnits[2].produced, undefined);
+});
+
 test('legacy SDK input supports unknown identity, health, queue and absent player lists', () => {
   const old: Snapshot = {
     matchId: 'legacy', capturedAt: 0, sequence: 1, mode: 'observe',
@@ -161,7 +171,7 @@ test('old and World examples load in the worker and return action handles, not o
   }
 });
 
-test('CLI replays the same World decisions for pre-roster and current recordings', () => {
+test('CLI replay uses the replacement enemy manager and supports pre-roster input', () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-world-'));
   try {
     const snapshot = capture();
@@ -170,12 +180,17 @@ test('CLI replays the same World decisions for pre-roster and current recordings
       observedUnits: snapshot.observedUnits.map(({ controlId, ...row }) => ({ ...row, id: controlId ?? row.id })),
     };
     const file = resolve(dir, 'steps.jsonl');
-    writeFileSync(file, [snapshot, legacy].map(snapshot => JSON.stringify({ snapshot, results: [] })).join('\n'));
+    const defeated = capture({ sequence: 2, enemies: [{ playerId: 3, unitCount: 1, units: [
+      { ...unit, localVisibility: 'visible', health: { current: 0, max: 80 } },
+    ] }] });
+    assert.equal(createWorld(defeated).enemies.units.withinDistance(position, 250).count, 1);
+    writeFileSync(file, [snapshot, defeated, legacy].map(snapshot => JSON.stringify({ snapshot, results: [] })).join('\n'));
     const output = execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'),
       resolve('examples/custom-manager/dist/bot.cjs'), '--replay', file], { encoding: 'utf8' });
     const results = output.trim().split('\n').map(line => JSON.parse(line));
-    assert.deepEqual(results.map(row => row.matchId), ['one', 'legacy']);
-    for (const result of results) assert.deepEqual(result.actions, [{ type: 'hold_ground', unitId: 'command' }]);
+    assert.deepEqual(results.map(row => row.matchId), ['one', 'one', 'legacy']);
+    const hold = [{ type: 'hold_ground', unitId: 'command' }];
+    assert.deepEqual(results.map(row => row.actions), [hold, [], hold]);
   } finally {
     rmSync(dir, { recursive: true });
   }

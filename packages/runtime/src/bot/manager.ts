@@ -4,7 +4,7 @@ import type { CommandUpdate } from '../command-history';
 import type { AgentManager, BotStatus, FrameContext, Intent, ReadyFrame, StrategyProfile } from '../core/contracts';
 import { describe, snapshotForBot, toIntent, validAction } from './actions';
 import { BotProcess } from './process';
-import type { Decision, Step } from './protocol';
+import type { Decision, Recording, Step } from './protocol';
 
 interface Evaluation {
   source: Snapshot;
@@ -28,9 +28,12 @@ export class BotManager implements AgentManager {
   private readonly manual = new Set<string>();
   private readonly results: CommandResult[] = [];
   private counter = 0;
+  private resetEvents = false;
+  private recordedMatch?: string;
+  private ended = false;
 
   constructor(name: string, private readonly process: Pick<BotProcess, 'step' | 'end'>,
-    private readonly record?: (step: Step) => void) {
+    private readonly record?: (step: Recording) => void) {
     this.status = { name, actions: [], skipped: [], logs: [] };
   }
 
@@ -39,18 +42,29 @@ export class BotManager implements AgentManager {
   }
 
   onInvalidate() {
+    this.resetEvents = true;
+    this.invalidateDecision();
+  }
+
+  private invalidateDecision() {
     if (this.evaluation) this.evaluation.invalid = true;
     this.next = undefined;
     this.status.actions = [];
     this.status.skipped = [];
   }
 
-  onEnd() { this.process.end(this.results.splice(0)); }
+  onEnd(matchEnded: boolean) {
+    if (this.ended) return;
+    this.ended = true;
+    const results = this.results.splice(0);
+    this.process.end(results, matchEnded);
+    if (matchEnded && this.recordedMatch) this.record?.({ type: 'match_end', matchId: this.recordedMatch, results });
+  }
   onBuildingTakeOver(id: string) {
     this.manual.add(id);
-    this.onInvalidate();
+    this.invalidateDecision();
   }
-  onTakeOver() { this.onInvalidate(); }
+  onTakeOver() { this.invalidateDecision(); }
   candidate() { return this.next; }
 
   onFrame(context: FrameContext) {
@@ -60,9 +74,12 @@ export class BotManager implements AgentManager {
     if (this.status.error) return;
     if (!this.evaluation) {
       const snapshot = snapshotForBot(context, this.blocked, this.manual);
-      const step = { snapshot, results: this.results.splice(0) };
+      const step: Step = { snapshot, results: this.results.splice(0), resetEvents: this.resetEvents || undefined };
+      this.resetEvents = false;
       const work = Promise.resolve().then(() => {
+        if (this.ended) throw new Error('Bot 已结束');
         this.record?.(step);
+        this.recordedMatch = snapshot.matchId;
         return this.process.step(step);
       });
       const evaluation = { source: snapshot, work, invalid: false };
@@ -137,7 +154,7 @@ export class BotManager implements AgentManager {
   }
 }
 
-export function externalProfile(entry: string, record?: (step: Step) => void,
+export function externalProfile(entry: string, record?: (step: Recording) => void,
   options?: { name: string; cwd: string }): StrategyProfile {
   return {
     id: 'external-bot', version: 1,

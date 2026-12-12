@@ -43,9 +43,9 @@ export class FramePipeline {
     for (const manager of this.managers.values()) manager.onResume?.();
   }
 
-  end(): void {
+  end(matchEnded = false): void {
     this.invalidate();
-    for (const manager of this.managers.values()) manager.onEnd?.();
+    for (const manager of this.managers.values()) manager.onEnd?.(matchEnded);
   }
 
   takeOver(unitId: string, world: WorldView | null): void {

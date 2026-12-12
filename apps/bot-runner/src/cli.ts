@@ -7,7 +7,7 @@ import { CommandGate } from '../../../packages/runtime/src/core/command-executor
 import { configureAgent } from '../../../packages/runtime/src';
 import { externalProfile } from '../../../packages/runtime/src/bot/manager';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
-import type { Step } from '../../../packages/runtime/src/bot/protocol';
+import type { Recording } from '../../../packages/runtime/src/bot/protocol';
 
 async function replay(entry: string, file: string) {
   const input = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
@@ -16,10 +16,18 @@ async function replay(entry: string, file: string) {
   try {
     for await (const line of input) {
       if (!line.trim()) continue;
-      const step = JSON.parse(line) as Step;
+      const step = JSON.parse(line) as Recording;
+      if ('type' in step) {
+        if (step.type !== 'match_end' || !worker || match !== step.matchId || !Array.isArray(step.results)) {
+          throw new Error('无效的退局记录');
+        }
+        worker.end(step.results, true);
+        worker = undefined;
+        continue;
+      }
       if (!step.snapshot?.matchId || !Array.isArray(step.results)) throw new Error('无效的快照记录');
       if (!worker || match !== step.snapshot.matchId) {
-        worker?.end();
+        worker?.end([], true);
         match = step.snapshot.matchId;
         worker = new BotProcess(entry);
       }
