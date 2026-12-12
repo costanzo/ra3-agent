@@ -1,16 +1,6 @@
 import type { Snapshot } from '../feed';
 import type { ConstructionKind, ConstructionView, ConstructionYard } from '../core/contracts';
-
-const ALLIED_YARDS = new Set(['0x61A093F6', '0x3C2F364B', '0xECFE8555']);
-const CONSTRUCTION_YARDS = new Set([
-  ...ALLIED_YARDS, 'AlliedConstructionYard', 'SovietConstructionYard', 'JapanConstructionYard',
-  '0xC16FF13F', '0x95D63EC0', '0x8B74D99F', '0x356FA3A9', '0x4580C4BD',
-]);
-const STRUCTURES = new Map<string, ConstructionKind>([
-  ['0x89B86E3D', 'power_plant'], ['0x15FB0A56', 'power_plant'], ['0x261BE7D9', 'power_plant'],
-  ['0x509BD329', 'barracks'], ['0x9841C73C', 'barracks'], ['0xD2F9ED39', 'barracks'],
-  ['0x8ECE261C', 'refinery'], ['0xB8C56CA3', 'refinery'], ['0xD28A8AB1', 'refinery'], ['0x301A7EAE', 'refinery'],
-]);
+import { ALLIED_YARDS, CONSTRUCTION_YARDS, STRUCTURES } from '../../../sdk/src/catalog';
 
 export function openingKind(typeId: string): ConstructionKind | undefined {
   return STRUCTURES.get(typeId);

@@ -3,7 +3,8 @@ import { controllableUnit, type FrameContext, type Intent, type ReadyFrame } fro
 import { productionInput } from '../core/production-planner';
 import { validWorldPoint } from '../core/placement';
 
-export function snapshotForBot({ frame, mode, units }: FrameContext, blocked: ReadonlySet<string>, manual: ReadonlySet<string>): Snapshot {
+export function snapshotForBot({ frame, mode, units }: Pick<FrameContext, 'frame' | 'mode' | 'units'>,
+  blocked: ReadonlySet<string>, manual: ReadonlySet<string>): Snapshot {
   const { world, canControl, canTrain, canBuild } = frame;
   const reserved = units.reserved();
   const local: Unit[] = [];
@@ -19,7 +20,7 @@ export function snapshotForBot({ frame, mode, units }: FrameContext, blocked: Re
     available: canBuild && !manual.has(yard.id) && !blocked.has('production'),
   }));
   return {
-    matchId: world.matchId, sequence: world.sequence, capturedAt: world.capturedAt, mode,
+    matchId: world.matchId, sequence: world.sequence, capturedAt: world.capturedAt, mode, roster: world.roster,
     capabilities: { canControl, canTrain, canBuild }, units: local, observedUnits: world.observedUnits ?? [],
     enemies: world.visibleEnemies, buildings: world.buildings ?? [], producers, yards,
     structures: world.construction?.owned ?? [], navigationGrid: world.navigationGrid,

@@ -8,7 +8,11 @@ await build({
   banner: { js: '#!/usr/bin/env node' },
 });
 await build({
-  ...common, entryPoints: { 'bot-worker': 'packages/runtime/src/bot/worker.ts', 'runner.test': 'apps/bot-runner/src/runner.test.ts' },
+  ...common, entryPoints: {
+    'bot-worker': 'packages/runtime/src/bot/worker.ts',
+    'runner.test': 'apps/bot-runner/src/runner.test.ts',
+    'world.test': 'apps/bot-runner/src/world.test.ts',
+  },
   entryNames: '[name]', outdir: output, outExtension: { '.js': '.cjs' },
 });
 for (const item of await readdir('examples', { withFileTypes: true })) {

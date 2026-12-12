@@ -1,6 +1,13 @@
 # W01 · World v1 数据来源审计
 
-审计基线为 `d2b5fa0`，仅描述已有代码路径和契约。下一项是 [W02](plan.md#world)。变更数据路径时在本文注明变化和对应任务。
+下方审计表保留 `d2b5fa0` 的原始结论，用于理解旧录制和升级差异。当前实现见 [World v1](../../packages/sdk/src/world.ts) 和[使用指南](../../packages/sdk/README.md#world-v1-查询)。
+
+## W02–W07 实现差异
+
+- W02、W04 在 Bot 进程通过 `createWorld(snapshot)` 创建只读视图，保留旧 `onStep` 签名。按玩家索引，只有恰好一座已观测建造场时才返回 `mainBase`。
+- W03 复用现有 HTTP 字段。Runtime 增加 `roster`，区分未知名单、空名单和零单位玩家，提供本地及队友的单位和建筑总数、完整性及中立建筑统计。敌方名单只传 ID，明细保留可见性过滤。建筑透传血量。旧快照通过对象归属推断部分名单。
+- W03 为本地观测提供显式 `controlId`。旧录制缺名单时才尝试用相同 ID 和已知类型关联。用 `unit.control.id` 提交候选。无可靠空闲信号，未提供 idle 查询。
+- W05、W06 提供[集合与空间查询](../../packages/sdk/src/collection.ts)，支持 SDK、演示、原生已识别模板[别名](../../packages/sdk/src/catalog.ts)。W07 用例见 [world.test.ts](../../apps/bot-runner/src/world.test.ts)。
 
 ## 先区分三种模型
 
@@ -8,7 +15,7 @@
 2. [readFrame](../../packages/runtime/src/adapters/bridge-adapter.ts) 校验时效、归属与可见性，构造内部 [WorldView](../../packages/runtime/src/core/contracts/world.ts)。[readConstruction](../../packages/runtime/src/adapters/construction-adapter.ts) 负责开局建筑识别。
 3. [snapshotForBot](../../packages/runtime/src/bot/actions.ts) 导出 [SDK Snapshot](../../packages/sdk/src/index.ts)。[Bot worker](../../packages/runtime/src/bot/worker.ts) 在新局创建 Bot，先投递指令结果再调用 `onStep(snapshot)`。[回放](../../apps/bot-runner/src/cli.ts) 直接读取此层快照和历史结果，不再读取 HTTP。
 
-## 字段流向与缺口
+## 字段流向与缺口（W01 历史基线）
 
 | 领域 | HTTP → Runtime → SDK 现状 | 对后续实现的约束 |
 | --- | --- | --- |
@@ -32,4 +39,4 @@
 | 缺失数据 | 旧录制没有新增字段，缺 ID、血量、建造场或生产队列。查询不抛异常，未知值不伪装成零、空闲、完成或可操作 |
 | 后续适配器用例 | 在 HTTP 层分别输入未知名单、空名单、无单位队友、敌人不可见、超出明细上限，再检查 W03 输出。用两局相同对象 ID 复用验证 M01 状态隔离 |
 
-建议先在 SDK 中提供从现有 Snapshot 构造只读 World 的纯函数。集合方法在 Bot 进程本地创建，保留原始数据和旧回调签名。具体命名、缺省值及关联键由 W02 的契约测试固定。
+本表用于第一阶段回归。连续快照、暂停及重置语义将在 [M01](plan.md#managers) 继续验证。

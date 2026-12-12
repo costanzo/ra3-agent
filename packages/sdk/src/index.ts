@@ -24,6 +24,24 @@ export interface Contact {
   readonly health?: Health;
 }
 
+/** Totals refer to captured objects, not necessarily the number of detail rows. */
+export interface PlayerInfo {
+  readonly id: number;
+  readonly unitCount?: number;
+  readonly buildingCount?: number;
+  readonly unitsComplete?: boolean;
+  readonly buildingsComplete?: boolean;
+}
+
+export interface Roster {
+  readonly self: PlayerInfo;
+  /** null means unavailable, [] means a known empty roster. Enemy totals are private. */
+  readonly allies: readonly PlayerInfo[] | null;
+  readonly enemies: readonly Pick<PlayerInfo, 'id'>[] | null;
+  readonly neutralBuildingCount?: number;
+  readonly neutralBuildingsComplete?: boolean;
+}
+
 export interface Producer {
   readonly id: string;
   readonly available: boolean;
@@ -43,10 +61,16 @@ export interface Snapshot {
   readonly sequence: number;
   readonly capturedAt: number;
   readonly mode: 'observe' | 'control';
+  readonly roster?: Roster;
   readonly capabilities: Readonly<{ canControl: boolean; canTrain: boolean; canBuild: boolean }>;
   /** Recognized local units with action handles. */
   readonly units: readonly Unit[];
-  readonly observedUnits: readonly (Contact & { ownership: 'local' | 'ally' | 'enemy'; contained: boolean })[];
+  readonly observedUnits: readonly (Contact & {
+    ownership: 'local' | 'ally' | 'enemy';
+    contained: boolean;
+    /** Explicit link to a local Unit. Observation IDs can differ from action handles. */
+    readonly controlId?: string;
+  })[];
   readonly enemies: readonly Contact[];
   readonly buildings: readonly (Contact & { ownership: 'local' | 'ally' | 'enemy' | 'neutral'; constructionYard: boolean })[];
   readonly producers: readonly Producer[];
@@ -120,4 +144,6 @@ export function nearby<T extends { position: Point }>(items: readonly T[], cente
 }
 
 export * from './behaviors';
+export * from './world';
+export { Collection } from './collection';
 export { nextStep, type PathStep, type PathLimit } from './navigation';

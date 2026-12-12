@@ -12,12 +12,12 @@
 起点为现有 Snapshot。入口在 [SDK](../../packages/sdk/src/)、[Bridge 适配器](../../packages/runtime/src/adapters/bridge-adapter.ts)、[外部 Bot 映射](../../packages/runtime/src/bot/actions.ts)和 [Runner 测试](../../apps/bot-runner/src/runner.test.ts)。
 
 - [x] **W01** 梳理 HTTP、WorldView、SDK 三层模型，记录来源、身份、完整性、可见性和模式差异。交付 [数据表及测试输入](world-data.md)。
-- [ ] **W02** 定义 World、Player、Unit、Building、Position 的公开类型和缺省语义。确定兼容旧 `onStep(snapshot)` 的入口，加入完整、缺失两类样本及旧脚本编译用例。验收时类型检查通过，能从公开包表达预期输入输出，不要求本步完成所有查询。
-- [ ] **W03** 补足玩家名单、归属、观测与控制 ID 关联、对象总数和完整性标志。从现有 HTTP 字段开始按需透传。测试空名单与未知名单、零单位玩家、截断、驻留、隐藏敌军和旧录制降级。
-- [ ] **W04** 构建每帧只读 World，按 `self/allies/enemies/neutral/map/game` 分组，提供按玩家索引、主基地、经济和生产视图。验证同一对象不重复、队友只读、主基地缺失可处理、跨局不复用旧索引。
-- [ ] **W05** 实现单位和建筑集合。提供 `ofType/excludeType/filter/take/first/count/exists`，以及适用的 `available/damaged/healthPercentage`。类型别名统一，集合不修改原数组。空闲状态仅在有可靠信号时提供，未知不得归为 idle。
-- [ ] **W06** 实现 `closestTo/furthestFrom/withinDistance/sortedByDistance/center`，支持点和带位置对象。测试空集、同距稳定顺序、距离边界、无效坐标和多个玩家同类单位。
-- [ ] **W07** 用新查询改写 `custom-manager` 和一个实用示例，保留旧版兼容样本。五个示例构建通过，CLI 离线回放与 Electron 观察可复现相同分组和决策。SDK 指南给出筛选最近单位、队友和建筑的完整用法。
+- [x] **W02** 定义 World、Player、Unit、Building、Position 的公开类型和缺省语义。确定兼容旧 `onStep(snapshot)` 的入口，加入完整、缺失两类样本及旧脚本编译用例。验收时类型检查通过，能从公开包表达预期输入输出，不要求本步完成所有查询。
+- [x] **W03** 补足玩家名单、归属、观测与控制 ID 关联、对象总数和完整性标志。从现有 HTTP 字段开始按需透传。测试空名单与未知名单、零单位玩家、截断、驻留、隐藏敌军和旧录制降级。
+- [x] **W04** 构建每帧只读 World，按 `self/allies/enemies/neutral/map/game` 分组，提供按玩家索引、主基地、经济和生产视图。验证同一对象不重复、队友只读、主基地缺失可处理、跨局不复用旧索引。
+- [x] **W05** 实现单位和建筑集合。提供 `ofType/excludeType/filter/take/first/count/exists`，以及适用的 `available/damaged/healthPercentage`。类型别名统一，集合不修改原数组。空闲状态仅在有可靠信号时提供，未知不得归为 idle。
+- [x] **W06** 实现 `closestTo/furthestFrom/withinDistance/sortedByDistance/center`，支持点和带位置对象。测试空集、同距稳定顺序、距离边界、无效坐标和多个玩家同类单位。
+- [x] **W07** 用新查询改写 `custom-manager` 和一个实用示例，保留旧版兼容样本。五个示例构建通过，CLI 离线回放与 Electron 观察可复现相同分组和决策。SDK 指南给出筛选最近单位、队友和建筑的完整用法。
 
 <a id="managers"></a>
 ## 第二阶段 · 事件与可替换 Manager

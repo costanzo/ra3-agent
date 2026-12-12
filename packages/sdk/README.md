@@ -57,6 +57,60 @@ export default class MyBot extends Bot {
 
 观察模式下 `world.mode` 为 `observe`。框架只展示候选动作，切到 `control` 后重新决策。两种模式共用本局 Bot 实例。需要实际执行才推进的状态应依据确认结果或新观测更新。暂停期间停止决策，重启指挥后继续使用本局实例。子进程异常、超时或动作格式错误时，桌面端暂停并显示错误。修复入口后在桌面端选择「重新加载」，或重新启动命令行运行器。
 
+## World v1 查询
+
+在 `onStep(snapshot)` 中调用 `createWorld(snapshot)`。每次调用生成独立的只读视图，可以在同一帧传给多个行为。原来的 Snapshot、动作和回调继续可用。World 不跨进程序列化，旧录制也可以生成视图。
+
+下面的 Bot 统计队友的单位和建筑，找到离己方建造场最近的可控维和步兵，并在附近出现可见敌人时提出固守。
+
+```ts
+import { Bot, createWorld, type Action, type BotContext, type Snapshot } from '@ra3-agent/sdk';
+
+export default class WatchBot extends Bot {
+  private log!: BotContext['log'];
+
+  onStart(context: BotContext) {
+    this.log = context.log;
+  }
+
+  onStep(snapshot: Snapshot): Action | undefined {
+    const world = createWorld(snapshot);
+    for (const ally of world.allies.players) {
+      this.log(`玩家 ${ally.id}，观测到 ${ally.units.count} 个单位、${ally.buildings.count} 座建筑`);
+    }
+    const base = world.self.mainBase;
+    if (!base) return;
+    const guard = world.self.units.ofType('peacekeeper').available.closestTo(base);
+    if (!guard || guard.control.stance !== 'guard') return;
+    if (world.enemies.units.withinDistance(guard, 250).exists) {
+      return { type: 'hold_ground', unitId: guard.control.id };
+    }
+  }
+}
+```
+
+| 入口 | 含义 |
+| --- | --- |
+| `world.game` | 对局 ID、序号、采样时间、模式和操作能力。采样时间是 Unix 毫秒 |
+| `world.self` | 本地 Player，附带 `economy` 和 `production`。后者包含 `producers/yards/structures` |
+| `world.player(id)` | 查询本局玩家，未知返回 `undefined`。各玩家有 `units/buildings`，恰好观测到一座建造场时提供 `mainBase` |
+| `world.allies`、`world.enemies` | 玩家列表、合并后的单位及建筑集合。名单已知时 `rosterKnown` 为 true，零单位玩家也保留。敌方集合只含本地可见对象 |
+| `world.neutral.buildings` | 未被占领的中立科技建筑，不代表矿点 |
+| `world.map.navigationGrid` | 可选通行网格。当前原生对局可能没有此数据 |
+
+### 单位和建筑集合
+
+- 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。已识别的三类步兵和三类开局建筑统一接受 SDK 种类、演示名称和已知模板 ID。使用 `construction_yard` 查询各阵营建造场，其他类型按原始 ID 匹配。
+- 用 `count`、`exists`、`first`、`items`、`map(fn)` 或 `for...of` 读取结果。`damaged` 只包含已知受损对象，`healthPercentage` 范围 0 到 1，未知为 `undefined`。
+- `closestTo(target)`、`furthestFrom(target)`、`withinDistance(target, radius)` 和 `sortedByDistance(target)` 接受 XY 点或有 `position` 的对象。按世界坐标平面距离计算，半径含边界，同距保持输入顺序。无效坐标不参加空间计算，负数或非有限半径返回空集合。空集合的极值、`first` 和 `center` 返回 `undefined`。
+- `world.self.units` 包含只能观测的对象。`available` 筛选可提交候选的对象，不表示空闲。用筛选后单位的 **`control.id`** 发令，`id` 是可能缺失的观测标识。建筑的 `available` 表示关联了当前可用的本地生产者或建造场，仍需检查队列、成本和余额。
+
+### 不完整观测
+
+`units.count` 和 `buildings.count` 只统计明细。本地及队友的 `unitCount/buildingCount` 为采集总数，`unitsComplete/buildingsComplete` 表示明细是否齐全。敌方不提供总数和完整性。旧录制缺少 `roster` 时按对象恢复已知玩家，名单、总数或血量未知时不推断为零。驻留、超出明细上限或失去视野均可能造成观测变化。
+
+更多用法见 [custom-manager](../../examples/custom-manager/src/bot.ts) 和 [allied-baseline](../../examples/allied-baseline/src/bot.ts)。已有独立项目如使用旧的 `vendor/` 包，请先用当前仓库生成新项目并迁移源码，以便获得新增导出。
+
 ## 观测与动作
 
 | 字段 | 说明 |

@@ -40,7 +40,7 @@ npm --prefix ../my-ra3-bot run dev
 
 进入对局后可以看到移动预览。点击「自动指挥」后，示例会让一名可用的盟军维和步兵向右移动，收到移动确认再固守。指令动态显示每一步的结果。每局只使用一个宿主控制 Bot，手动接管和指令仲裁由该宿主管理。
 
-更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](packages/sdk/README.md)。
+在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](packages/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](packages/sdk/README.md)。
 
 ## 项目目录
 

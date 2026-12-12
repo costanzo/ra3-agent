@@ -1,11 +1,12 @@
-import { Bot, type Behavior, type Snapshot, type Action, nearby } from '@ra3-agent/sdk';
+import { Bot, createWorld, type Behavior, type Snapshot, type Action } from '@ra3-agent/sdk';
 
 class WatchManager implements Behavior {
-  onStep(world: Snapshot): Action[] {
-    return world.units
-      .filter(unit => unit.available && unit.stance && unit.stance !== 'hold_ground')
-      .filter(unit => nearby(world.enemies, unit.position, 250).length > 0)
-      .map(unit => ({ type: 'hold_ground', unitId: unit.id }));
+  onStep(snapshot: Snapshot): Action[] {
+    const world = createWorld(snapshot);
+    return world.self.units.available
+      .filter(({ control }) => !!control.stance && control.stance !== 'hold_ground')
+      .filter(unit => world.enemies.units.withinDistance(unit, 250).exists)
+      .map(({ control }) => ({ type: 'hold_ground', unitId: control.id }));
   }
 }
 

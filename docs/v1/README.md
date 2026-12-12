@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-12。代码基线 `d2b5fa0`，本轮只整理文档和验证基线 |
-| 当前阶段 | 第一阶段，World 查询。已完成 **W01** [数据来源审计](world-data.md)。公开 World API 仍待实现 |
-| 下一项 | **W02** [定义 World v1 契约和兼容用例](plan.md#world)。先读 [SDK 入口](../../packages/sdk/src/index.ts)、[快照映射](../../packages/runtime/src/bot/actions.ts) 和 [Runner 测试](../../apps/bot-runner/src/runner.test.ts) |
-| 第一个操作 | 用两份输入固定语义。一份包含己方、队友、可见敌军和中立建筑，另一份缺名单、身份或队列。写出期望的查询结果和旧 Bot 兼容测试，再确定新增字段 |
-| 当前阻塞 | W02 无阻塞，可离线开发。原生通行网格、矿点、放置、整局结果等证据缺口见 [W01](world-data.md)，在对应任务解决 |
-| 验证 | [验证记录](verification.md#evidence)。本轮通过框架和桌面 Agent 自动化测试，未启动游戏 |
+| 最近更新 | 2026-12-12。基于 `e7f58f9` 完成 W02–W07，具体改动和验证见[记录](verification.md#evidence) |
+| 当前阶段 | 第一阶段 W01–W07 已完成。[World v1 用法](../../packages/sdk/README.md#world-v1-查询)与[测试](../../apps/bot-runner/src/world.test.ts)已落地。V0.1 仍需 M 和 A 阶段的验收 |
+| 下一项 | **M01** [实现逐局快照差分器](plan.md#managers)。先读 [World](../../packages/sdk/src/world.ts)、[worker](../../packages/runtime/src/bot/worker.ts) 和 [Bot 宿主](../../packages/runtime/src/bot/manager.ts) |
+| 第一个操作 | 新增连续输入用例，覆盖首帧、乱序/重复、跳帧、失效恢复、重载和切局复用 ID。先明确 worker 如何获知暂停与断开，再实现每局独立的基线和重置逻辑 |
+| 当前阻塞 | M01 可离线开发。完整性标记只反映明细与计数是否相符，不能证明死亡。运行时会合并慢决策期间的快照，序号不保证连续 |
+| 验证 | [W02–W07 验证记录](verification.md#evidence)。自动化、独立项目、隔离演示与回放、原生只读核对。未对实机发令 |
 
 ## 无上下文时如何接手
 

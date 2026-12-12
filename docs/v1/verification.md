@@ -26,7 +26,7 @@ npm.cmd --prefix apps/desktop run build
 git diff --check
 ```
 
-根目录 `npm test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../scripts/build.mjs) 显式打包 [runner.test.ts](../../apps/bot-runner/src/runner.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
+根目录 `npm test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../scripts/build.mjs) 显式打包 [runner.test.ts](../../apps/bot-runner/src/runner.test.ts) 和 [world.test.ts](../../apps/bot-runner/src/world.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
 
 ## 演示与离线回放
 
@@ -79,6 +79,16 @@ node apps/bot-runner/dist/cli.cjs $bot --replay $file
 | 日期 / 任务 | 基线与环境 | 验证与结果 | 未验证或后续 |
 | --- | --- | --- | --- |
 | 2026-12-12 · W01 | `d2b5fa0`，Windows，Node 22.13.0，npm 10.9.2 | 源码与契约比对见[字段表](world-data.md)。上列 Rust 格式、检查和 30 项测试通过，Runner 9 项、桌面 Agent 55 项测试通过，Electron 构建通过 | 仅作开发基线。未启动演示、Electron 窗口或实机，未验证新 World API。下一项 W02 |
+| 2026-12-12 · W02–W06 | `e7f58f9` 之上的 World v1 变更，Windows | 上列格式、编译、构建通过。Rust 30 项、框架 17 项、桌面 Agent 55 项测试通过。新增 [World 回归](../../apps/bot-runner/src/world.test.ts) 覆盖两类输入、控制 ID、可见性、完整性、查询边界与旧录制 | 未提供无可靠数据来源的 idle、游戏时间等查询 |
+| 2026-12-12 · W03–W05 原生只读 | Steam TUC 1.12，本地玩家 2，快照序号 21353 | 从同一份 HTTP 数据执行 readFrame → snapshotForBot → createWorld，按归属逐一核对。己方 5 个单位、13 座建筑、3 个可用单位，队友 3 有 35 个单位、17 座建筑，可见敌方单位 2 个 | 未向游戏发令，不能作为 A06 操作验证 |
+| 2026-12-12 · W07 演示与回放 | 本机已有原生服务，另用临时构建将演示 Bridge 绑定到 39133。独立 Electron 配置，观察模式，测试入口只允许 GET | 外部 allied-baseline 加测试记录，经过菜单、载入、对局、过期、退局、再入局。两局 248 帧的己方单位数、队友分组及单位建筑数、可见敌方单位数、中立建筑数和候选动作与 CLI 回放逐帧相符 | 无控制模式验证。复查方法见下方 |
+| 2026-12-12 · W07 独立包 | 仓库外新建 custom-manager 项目 | 五个示例均构建通过。新项目用打包的 SDK、Runner 离线安装，模板和 [World 指南](../../packages/sdk/README.md#world-v1-查询) 的示例均通过独立 tsc，Runner 回放输出 248 帧 | 下一项 M01 |
+
+### W07 复查方法
+
+1. 用演示 Bridge 和独立的 Electron 用户目录，在外部 allied-baseline 上临时扩展 `onStep`。每次记录 `snapshot`、`results`、`createWorld` 返回的上述分组统计及父类返回的候选动作。仅观察时回执为空数组。用 `context.log` 同时输出分组供界面核对。
+2. 从「机器人管理」加载编译后的入口，确认观察模式有日志和候选。等待一次过期及下局首帧，按 JSONL 每帧保存一行。回放时关闭记录写入，避免覆盖输入。
+3. 用同一入口执行 `--replay`，按输入顺序对比分组及候选动作，排除耗时。自动化最小复现为 [world.test.ts](../../apps/bot-runner/src/world.test.ts) 中的外部 worker 及 CLI 新旧录制测试。
 
 ### 未完成任务交接模板
 

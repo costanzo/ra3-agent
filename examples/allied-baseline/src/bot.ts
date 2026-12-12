@@ -1,11 +1,12 @@
-import { Bot, autoReinforcement, baseDefense, compose, scout, sentry, type Snapshot, type CommandResult, type Behavior } from '@ra3-agent/sdk';
+import { Bot, autoReinforcement, baseDefense, compose, createWorld, scout, sentry, type Snapshot, type CommandResult, type Behavior } from '@ra3-agent/sdk';
 
 export default class AlliedBot extends Bot {
   private tasks?: Behavior;
 
   onStep(snapshot: Snapshot) {
     if (!this.tasks) {
-      const base = snapshot.buildings.find(item => item.ownership === 'local' && item.constructionYard);
+      const { self } = createWorld(snapshot);
+      const base = self.mainBase ?? self.buildings.filter(item => item.constructionYard).first;
       if (!base) return;
       const { x, y } = base.position;
       this.tasks = compose(

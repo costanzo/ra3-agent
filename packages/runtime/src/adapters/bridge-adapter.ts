@@ -3,13 +3,9 @@ import type { BridgeClient } from '../bridge-client';
 import { isConstructionYard, openingKind, readConstruction } from './construction-adapter';
 import { controllableUnit, type Frame, type TrainableUnitKind, type Intent, type ObservedBuilding, type ObservedUnit,
   type Producer, type ProductionView, type Soldier, type Submission, type VisibleEnemy } from '../core/contracts';
+import { UNIT_KINDS } from '../../../sdk/src/catalog';
 
 const MAX_SAMPLE_AGE_MS = 2500;
-const UNIT_KINDS = new Map<string, TrainableUnitKind>([
-  ['Peacekeeper', 'peacekeeper'], ['0x139CBC97', 'peacekeeper'],
-  ['JavelinSoldier', 'javelin'], ['0x9C5D3BB8', 'javelin'],
-  ['AttackDog', 'attack_dog'], ['0xDDFC28DE', 'attack_dog'],
-]);
 
 function readNavigationGrid(grid: Snapshot['navigationGrid']): Snapshot['navigationGrid'] {
   if (!grid || !Number.isFinite(grid.originX) || !Number.isFinite(grid.originY) || !Array.isArray(grid.rows)
@@ -17,7 +13,28 @@ function readNavigationGrid(grid: Snapshot['navigationGrid']): Snapshot['navigat
   if (grid.rows.every(row => typeof row === 'string' && /^[.#]{1,128}$/.test(row) && row.length === grid.rows[0].length)) return grid;
 }
 
-function observeUnits(snapshot: Snapshot): { observedUnits: ObservedUnit[]; visibleEnemies: VisibleEnemy[] } {
+function readRoster(snapshot: Snapshot) {
+  function friendly({ player, unitCount, units, buildingCount, buildings }: Pick<Snapshot,
+    'player' | 'unitCount' | 'units' | 'buildingCount' | 'buildings'>) {
+    return {
+      id: player.id, unitCount, buildingCount, unitsComplete: units.length === unitCount,
+      buildingsComplete: buildingCount === undefined ? undefined : buildings?.length === buildingCount,
+    };
+  }
+  return {
+    self: friendly(snapshot),
+    allies: snapshot.allies?.map(friendly) ?? null,
+    // Never expose counts or completeness inferred from hidden enemy objects.
+    enemies: snapshot.enemies?.map(enemy => ({ id: enemy.playerId })) ?? null,
+    neutralBuildingCount: snapshot.mapBuildingCount,
+    neutralBuildingsComplete: snapshot.mapBuildingCount === undefined
+      ? undefined : snapshot.mapBuildings?.length === snapshot.mapBuildingCount,
+  };
+}
+
+function observeUnits(snapshot: Snapshot, handles: ReadonlyMap<Snapshot['units'][number], string>): {
+  observedUnits: ObservedUnit[]; visibleEnemies: VisibleEnemy[];
+} {
   const observedUnits: ObservedUnit[] = [];
   const visibleEnemies: VisibleEnemy[] = [];
   function add(units: Snapshot['units'], playerId: number, ownership: ObservedUnit['ownership']) {
@@ -27,7 +44,8 @@ function observeUnits(snapshot: Snapshot): { observedUnits: ObservedUnit[]; visi
         id: unit.observationId ?? unit.nativeId?.toString() ?? unit.control?.instanceId,
         playerId, typeId: unit.typeId, faction: unit.faction, position: unit.position, health: unit.health ?? undefined,
       };
-      observedUnits.push({ ...observation, ownership, contained: !!unit.containment });
+      observedUnits.push({ ...observation, ownership, contained: !!unit.containment,
+        controlId: ownership === 'local' ? handles.get(unit) : undefined });
       if (ownership === 'enemy') visibleEnemies.push({ ...observation, targetKind: unit.targetKind });
     }
   }
@@ -43,6 +61,7 @@ function observeBuildings(snapshot: Snapshot): ObservedBuilding[] {
     for (const building of items ?? []) {
       if (ownership === 'enemy' && building.localVisibility !== 'visible') continue;
       buildings.push({ id: building.instanceId, ownership, playerId, typeId: building.typeId, position: building.position,
+        health: building.health ?? undefined,
         constructionYard: isConstructionYard(building.typeId) });
     }
   }
@@ -107,6 +126,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Fr
   const demo = status.source === 'demo';
   const soldiers = new Map<string, Soldier>();
   const dedicatedScouts = new Map<string, Soldier>();
+  const handles = new Map<Snapshot['units'][number], string>();
   let infantryRoster = snapshot.units.length === snapshot.unitCount ? new Set<string>() : undefined;
   for (const unit of snapshot.units) {
     const kind = UNIT_KINDS.get(unit.typeId);
@@ -119,18 +139,19 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Fr
     }
     const control = demo ? unit.control : unit.nativeControl;
     if (id && control && !unit.containment) {
+      handles.set(unit, id);
       (infantry ? soldiers : dedicatedScouts).set(id, {
         id, kind, name: unit.name, position: unit.position, health: unit.health ?? undefined, stance: control.stance,
       });
     }
   }
-  const { observedUnits, visibleEnemies } = observeUnits(snapshot);
+  const { observedUnits, visibleEnemies } = observeUnits(snapshot, handles);
   const production = readProduction(snapshot);
   const canUseNative = nativeAvailable && status.buildSupport === 'supported';
   const construction = status.source === 'native' && status.buildSupport === 'supported' ? readConstruction(snapshot) : undefined;
   return {
     matchId,
-    world: { matchId, sequence: snapshot.sequence, capturedAt, soldiers, dedicatedScouts, infantryRoster,
+    world: { matchId, sequence: snapshot.sequence, capturedAt, roster: readRoster(snapshot), soldiers, dedicatedScouts, infantryRoster,
       observedUnits, visibleEnemies, buildings: observeBuildings(snapshot), navigationGrid: readNavigationGrid(snapshot.navigationGrid),
       power: snapshot.player.power ?? undefined,
       protocols: snapshot.player.protocols, protocolPoints: snapshot.player.protocolPoints ?? undefined, production, construction },

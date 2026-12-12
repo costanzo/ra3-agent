@@ -1,4 +1,5 @@
 import type { ConstructionKind, WorldPoint } from './construction';
+import type { Roster } from '../../../../sdk/src';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Position = Readonly<{ x: number; y: number }>;
@@ -15,6 +16,7 @@ export interface NavigationGrid {
 }
 
 export interface ObservedUnit {
+  readonly controlId?: string;
   readonly id?: string;
   readonly playerId: number;
   readonly ownership: Ownership;
@@ -36,6 +38,7 @@ export interface VisibleEnemy {
 }
 
 export interface ObservedBuilding {
+  readonly health?: Health;
   readonly id?: string;
   readonly playerId?: number;
   readonly ownership: Ownership | 'neutral';
@@ -61,6 +64,7 @@ export interface Soldier {
 }
 
 export interface WorldView {
+  readonly roster?: Roster;
   readonly matchId: string;
   readonly sequence: number;
   readonly capturedAt: number;
