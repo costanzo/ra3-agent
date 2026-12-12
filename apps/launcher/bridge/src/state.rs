@@ -1,4 +1,5 @@
 use crate::api::{sound, telemetry::*};
+use axum::body::Bytes;
 use std::{
     sync::RwLock,
     time::{Duration, Instant},
@@ -20,6 +21,8 @@ struct Match {
     local_player_credits: Option<i32>,
     id: Uuid,
     snapshot: Option<(Snapshot, Instant)>,
+    terrain: Option<Terrain>,
+    map_preview: Option<Bytes>,
 }
 
 struct State {
@@ -100,10 +103,48 @@ impl GameState {
                 local_player_credits: credits,
                 id: Uuid::new_v4(),
                 snapshot: None,
+                terrain: None,
+                map_preview: None,
             });
         } else if let Some(current) = state.current_match.as_mut() {
             current.local_player_credits = credits;
         }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn set_match_terrain(
+        &self,
+        source_key: u64,
+        mut terrain: ra3_agent_game::MapTerrain,
+    ) {
+        let mut state = self.0.write().expect("game state");
+        if let Some(current) = state
+            .current_match
+            .as_mut()
+            .filter(|m| m.source_key == source_key)
+        {
+            current.map_preview = terrain.preview.take().map(Bytes::from);
+            current.terrain = Some(terrain.into());
+        }
+    }
+
+    pub(crate) fn match_map(&self) -> Option<MatchMap> {
+        let state = self.0.read().expect("game state");
+        let current = state.current_match.as_ref()?;
+        Some(MatchMap {
+            match_id: current.id,
+            terrain: current.terrain.clone()?,
+        })
+    }
+
+    pub(crate) fn map_preview(&self, match_id: Uuid) -> Option<Bytes> {
+        let state = self.0.read().expect("game state");
+        state
+            .current_match
+            .as_ref()
+            .filter(|current| current.id == match_id)?
+            .map_preview
+            .clone()
     }
 
     #[cfg(any(windows, test))]

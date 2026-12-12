@@ -97,6 +97,36 @@ paths:
                 captureUnavailable:
                   value:
                     reason: capture_unavailable
+  /v1/map:
+    get:
+      operationId: getMatchMap
+      summary: Read the static terrain of the current match.
+      responses:
+        '200':
+          description: Downsampled terrain associated with the current match ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchMap'
+        '204':
+          description: No static terrain is available for the current match or capture source.
+  /v1/map/{matchId}/preview:
+    get:
+      operationId: getMatchMapPreview
+      summary: Read the installed TGA map art for the given active match.
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The unpacked map art from the same source as the terrain.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '204':
+          description: The preview is unavailable or the match is no longer active.
   /sound:
     get:
       operationId: getSound
@@ -852,6 +882,32 @@ components:
           description: Hostile players as reported by the local relationship table. Empty when there are no enemies and null or absent when enemy capture is unavailable.
           items:
             $ref: '#/components/schemas/EnemySnapshot'
+    MatchMap:
+      type: object
+      additionalProperties: false
+      required: [matchId, terrain]
+      properties:
+        matchId: { type: string, format: uuid }
+        terrain:
+          $ref: '#/components/schemas/MapTerrain'
+    MapTerrain:
+      type: object
+      additionalProperties: false
+      required: [name, width, height, step, columns, rows, waterHeight, elevations]
+      description: Visual terrain sampled from the map file. The playable map starts at world X=0 and Y=0.
+      properties:
+        name: { type: string }
+        width: { type: integer, minimum: 1, description: Playable width in world units. }
+        height: { type: integer, minimum: 1, description: Playable height in world units. }
+        step: { type: integer, minimum: 1, description: Nominal distance between samples in world units. The last column and row are clamped to the respective map edges. }
+        columns: { type: integer, minimum: 2, maximum: 193 }
+        rows: { type: integer, minimum: 2, maximum: 193 }
+        waterHeight: { type: [number, 'null'], description: Global water plane height when available. }
+        elevations:
+          type: array
+          description: Terrain elevations in world units in row-major order. Columns increase along X and rows increase along Y.
+          maxItems: 37249
+          items: { type: number }
     NavigationGrid:
       type: object
       additionalProperties: false

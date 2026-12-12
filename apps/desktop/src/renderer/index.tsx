@@ -12,6 +12,7 @@ import { ObjectPortrait } from '@/components/object-portrait';
 import { BackgroundSound } from '@/components/background-sound';
 import { AgentControls } from '@/components/agent-controls';
 import { CommandHistory } from '@/components/command-history';
+import { MatchMapPanel } from '@/components/match-map-panel';
 
 const phases: Record<Status['gamePhase'], string> = {
   waiting_for_game: '等待游戏',
@@ -105,6 +106,7 @@ function useUnitRoster(): UnitRosterView | undefined {
 function MatchOverview() {
   const feed = useRa3Feed();
   const roster = useUnitRoster();
+  const [mapOpen, setMapOpen] = useState(false);
   const status = feed.connection === 'connected' ? feed.status : null;
   const currentRoster = roster?.matchId === status?.matchId ? roster : undefined;
   const snapshot = feed.connection === 'connected' ? feed.snapshot : null;
@@ -123,17 +125,26 @@ function MatchOverview() {
       </header>
       <main>
         <div className="page-heading">
-          <h1>对局概览</h1>
-          {status && (
-            <span id="source-label" className="source-label">
-              {status.source === 'demo' ? '演示数据' : '原生检测'}
-            </span>
-          )}
+          <h1>{mapOpen ? '对局地图' : '对局概览'}</h1>
+          <div className="page-actions">
+            {status && (
+              <span id="source-label" className="source-label">
+                {status.source === 'demo' ? '演示数据' : '原生检测'}
+              </span>
+            )}
+            <button type="button" className="agent-button" onClick={() => setMapOpen(open => !open)}>
+              {mapOpen ? '返回概览' : '对局地图'}
+            </button>
+          </div>
         </div>
-        <AgentControls roster={currentRoster} />
-        <CommandHistory />
-        <PlayerOverview key={status?.matchId ?? 'no-match'} status={status} snapshot={snapshot}
-          roster={currentRoster} waiting={waitingMessage(feed)} />
+        <div hidden={mapOpen}>
+          <AgentControls roster={currentRoster} />
+          <CommandHistory />
+          <PlayerOverview key={status?.matchId ?? 'no-match'} status={status} snapshot={snapshot}
+            roster={currentRoster} waiting={waitingMessage(feed)} />
+        </div>
+        {mapOpen && <MatchMapPanel key={status?.matchId ?? 'no-map'} snapshot={snapshot}
+          source={status?.source} waiting={mapWaitingMessage(feed)} />}
       </main>
     </>
   );
@@ -668,6 +679,15 @@ function waitingMessage(feed: Feed): string {
     return feed.snapshotReason === 'temporarily_unavailable' ? '暂时无法取得当前快照。' : '正在等待当前对局的第一份快照。';
   }
   return '进入对局后会显示资金和单位。';
+}
+
+function mapWaitingMessage(feed: Feed): string {
+  if (feed.connection === 'connected') {
+    if (feed.status.gamePhase === 'menu') return '游戏菜单 · 等待进入对局';
+    if (feed.status.gamePhase === 'loading') return '地图载入中…';
+    if (feed.status.gamePhase === 'in_match') return '正在等待对局快照…';
+  }
+  return waitingMessage(feed);
 }
 
 const root = document.getElementById('root');

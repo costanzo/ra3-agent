@@ -66,6 +66,42 @@ pub struct Snapshot {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct MatchMap {
+    pub match_id: Uuid,
+    pub terrain: Terrain,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Terrain {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub step: u32,
+    pub columns: u32,
+    pub rows: u32,
+    pub water_height: Option<f32>,
+    pub elevations: Vec<f32>,
+}
+
+#[cfg(windows)]
+impl From<ra3_agent_game::MapTerrain> for Terrain {
+    fn from(terrain: ra3_agent_game::MapTerrain) -> Self {
+        Self {
+            name: terrain.name,
+            width: terrain.width,
+            height: terrain.height,
+            step: terrain.step,
+            columns: terrain.columns,
+            rows: terrain.rows,
+            water_height: terrain.water_height,
+            elevations: terrain.elevations,
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Telemetry {
     #[serde(flatten)]
     pub local: PlayerTelemetry,

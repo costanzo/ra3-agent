@@ -1,4 +1,5 @@
 import { net } from 'electron';
+import type { DesktopMatchMap, MatchMap } from '../feed';
 import type { Feed, HudOrder, HudOrderReason, HudOrderResult, NativeUnitFailure, NativeUnitRequest, NativeUnitResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from '../feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
@@ -27,6 +28,21 @@ export class BridgeClient {
     this.stopped = true;
     clearTimeout(this.timer);
     this.controller?.abort();
+  }
+
+  async getMatchMap(matchId: string): Promise<DesktopMatchMap | null> {
+    const active = () => this.current.connection === 'connected' && this.current.status.matchId === matchId;
+    if (!active()) return null;
+    try {
+      const response = await request('/v1/map', AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+      if (response.status !== 200) return null;
+      const map = await response.json() as MatchMap;
+      if (!active() || map.matchId !== matchId) return null;
+      const preview = await readMapPreview(matchId);
+      return active() ? { ...map, preview } : null;
+    } catch {
+      return null;
+    }
   }
 
   async orderProduction(order: ProductionOrder): Promise<ProductionResult> {
@@ -148,6 +164,21 @@ export class BridgeClient {
   }
 }
 
+async function readMapPreview(matchId: string): Promise<ArrayBuffer | null> {
+  try {
+    const response = await net.fetch(`${BRIDGE_URL}/v1/map/${encodeURIComponent(matchId)}/preview`, {
+      redirect: 'error',
+      headers: { Accept: 'application/octet-stream' },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    return response.status === 200 && response.headers.get('content-type') === 'application/octet-stream'
+      ? await response.arrayBuffer()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 async function readFeed(signal: AbortSignal): Promise<Feed> {
   const sound = readSound(signal);
   let status: Status;
@@ -191,13 +222,13 @@ async function readSound(signal: AbortSignal): Promise<SoundStatus | null> {
   }
 }
 
-async function request(path: '/v1/status' | '/v1/snapshot' | '/sound', signal: AbortSignal): Promise<Response> {
+async function request(path: '/v1/status' | '/v1/snapshot' | '/v1/map' | '/sound', signal: AbortSignal): Promise<Response> {
   const response = await net.fetch(`${BRIDGE_URL}${path}`, {
     redirect: 'error',
     headers: { Accept: 'application/json' },
     signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
   });
-  if (!response.headers.get('content-type')?.startsWith('application/json')) {
+  if (response.status !== 204 && !response.headers.get('content-type')?.startsWith('application/json')) {
     throw new Error('Unexpected bridge response');
   }
   return response;

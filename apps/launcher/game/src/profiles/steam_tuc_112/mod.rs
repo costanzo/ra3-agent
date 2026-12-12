@@ -10,5 +10,6 @@ pub(crate) mod observation;
 mod players;
 #[cfg(windows)]
 pub(crate) mod sound;
+pub(crate) mod terrain;
 pub(super) mod unit_modes;
 pub(super) mod units;

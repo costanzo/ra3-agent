@@ -16,3 +16,7 @@ pub use errors::*;
 mod sound;
 #[cfg(windows)]
 pub use sound::*;
+#[cfg(any(windows, test))]
+mod terrain;
+#[cfg(any(windows, test))]
+pub use terrain::*;

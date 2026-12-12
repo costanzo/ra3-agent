@@ -183,12 +183,21 @@ impl NativeRuntime {
                 units,
             })) => {
                 let player_id = current.player_id;
-                if self.current_match.as_ref() != Some(&current) {
+                let new_match = self.current_match.as_ref() != Some(&current);
+                if new_match {
                     self.reset_match();
                     self.match_sequence += 1;
-                    self.current_match = Some(current);
                 }
                 state.begin_match(self.match_sequence, player_id, credits);
+                if new_match {
+                    if let Some(game) = &self.inspection {
+                        match game.map_terrain(&current) {
+                            Ok(terrain) => state.set_match_terrain(self.match_sequence, terrain),
+                            Err(error) => eprintln!("cannot read native RA3 terrain: {error}"),
+                        }
+                    }
+                    self.current_match = Some(current);
+                }
                 if let Some(sample) = units {
                     self.publish_units(
                         state,

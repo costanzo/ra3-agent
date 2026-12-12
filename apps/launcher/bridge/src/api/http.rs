@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::{State, rejection::JsonRejection},
+    extract::{Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -39,6 +39,8 @@ pub fn router(game: Arc<GameState>, commands: CommandService) -> Router {
     Router::new()
         .route("/v1/status", get(status))
         .route("/v1/snapshot", get(snapshot))
+        .route("/v1/map", get(match_map))
+        .route("/v1/map/{match_id}/preview", get(map_preview))
         .route("/sound", get(get_sound).put(set_sound))
         .route("/v1/command", post(command))
         .route("/v1/move", post(move_unit))
@@ -66,6 +68,22 @@ async fn snapshot(State(state): State<HttpState>) -> Response {
             (StatusCode::SERVICE_UNAVAILABLE, Json(NoSnapshot { reason })).into_response()
         }
     };
+    ([(header::CACHE_CONTROL, "no-store")], response).into_response()
+}
+
+async fn match_map(State(state): State<HttpState>) -> Response {
+    let response = state.game.match_map().map_or_else(
+        || StatusCode::NO_CONTENT.into_response(),
+        |map| Json(map).into_response(),
+    );
+    ([(header::CACHE_CONTROL, "no-store")], response).into_response()
+}
+
+async fn map_preview(State(state): State<HttpState>, Path(match_id): Path<Uuid>) -> Response {
+    let response = state.game.map_preview(match_id).map_or_else(
+        || StatusCode::NO_CONTENT.into_response(),
+        IntoResponse::into_response,
+    );
     ([(header::CACHE_CONTROL, "no-store")], response).into_response()
 }
 

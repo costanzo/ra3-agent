@@ -8,6 +8,8 @@ import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 
 export type Status = components['schemas']['Status'];
 export type Snapshot = components['schemas']['Snapshot'];
+export type MatchMap = components['schemas']['MatchMap'];
+export type DesktopMatchMap = MatchMap & { preview: ArrayBuffer | null };
 export type HudOrder = components['schemas']['HudOrder'];
 export type HudOrderReason = components['schemas']['HudFailure']['reason'] | 'input_busy' | 'request_failed';
 export type HudOrderResult = OrderResult<HudOrderReason>;
@@ -50,6 +52,7 @@ export type Feed =
 
 export interface DesktopApi {
   getFeed(): Promise<Feed>;
+  getMatchMap(matchId: string): Promise<DesktopMatchMap | null>;
   onFeedChanged(callback: (feed: Feed) => void): () => void;
   getUnitRoster(): Promise<UnitRosterView>;
   onUnitRosterChanged(callback: (roster: UnitRosterView) => void): () => void;
@@ -78,6 +81,7 @@ export interface DesktopApi {
 
 export const feedChannels = {
   get: 'ra3:feed:get',
+  map: 'ra3:map:get',
   changed: 'ra3:feed:changed',
   sound: 'ra3:sound:set',
   production: 'ra3:production:order',

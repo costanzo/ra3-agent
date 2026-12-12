@@ -1,5 +1,5 @@
 use crate::{
-    model::{Click, InputError, InputFailure, LocalMatch, Observation, SoundStatus},
+    model::{Click, InputError, InputFailure, LocalMatch, MapTerrain, Observation, SoundStatus},
     platform::windows::{
         input,
         process::{DetectedGame, open_game, read_memory, write_memory, write_opcode},
@@ -8,6 +8,7 @@ use crate::{
         build_info::{self, BuildSupport},
         commands, observation,
         sound::Sound,
+        terrain,
     },
 };
 use std::io;
@@ -41,6 +42,15 @@ impl DetectedGame {
 }
 
 impl GameInspection {
+    pub fn map_terrain(&self, current: &LocalMatch) -> io::Result<MapTerrain> {
+        let image = self
+            .readable_game
+            .as_ref()
+            .and_then(|game| game.image.as_deref())
+            .ok_or(io::ErrorKind::NotFound)?;
+        terrain::read(image, &current.map_path)
+    }
+
     pub fn observe_match(&self, capture_units: bool) -> io::Result<Option<Observation>> {
         self.readable_game
             .as_ref()

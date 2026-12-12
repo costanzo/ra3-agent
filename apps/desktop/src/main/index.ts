@@ -187,6 +187,12 @@ void app.whenReady().then(async () => {
     event => event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame,
     () => readFrame(client.feed, Date.now(), nativeAvailable));
   ipcMain.handle(feedChannels.get, () => client.feed);
+  ipcMain.handle(feedChannels.map, (event, matchId: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame || typeof matchId !== 'string') {
+      return null;
+    }
+    return client.getMatchMap(matchId);
+  });
   ipcMain.handle(unitRosterChannels.get, event => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
       throw new Error('Invalid unit roster request');

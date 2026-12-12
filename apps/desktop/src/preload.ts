@@ -7,6 +7,7 @@ import { unitRosterChannels, type UnitRosterView } from './unit-roster';
 
 const api: DesktopApi = {
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
+  getMatchMap: (matchId) => ipcRenderer.invoke(feedChannels.map, matchId),
   getUnitRoster: () => ipcRenderer.invoke(unitRosterChannels.get),
   onUnitRosterChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, roster: UnitRosterView) => callback(roster);
