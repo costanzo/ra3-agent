@@ -114,6 +114,7 @@ export function AgentControls({ roster }: { roster?: UnitRosterView }) {
   }
 
   const mode = status?.mode ?? 'paused';
+  const bot = status?.bot;
   const command = status?.command;
   const reinforcement = status?.reinforcement;
   const scouting = status?.scouting;
@@ -138,9 +139,12 @@ export function AgentControls({ roster }: { roster?: UnitRosterView }) {
   return (
     <section className="agent-controls" aria-labelledby="agent-heading">
       <div className="agent-info">
-        <h2 id="agent-heading">小队指挥</h2>
-        <div className="agent-detail" role="status" data-error={error || command?.state === 'unknown' || command?.state === 'rejected'}>
-          {error ? '读取或切换失败，请重试' : description}
+        <h2 id="agent-heading">{bot?.name ?? '小队指挥'}</h2>
+        <div className="agent-detail" role="status" data-error={error || !!bot?.error || command?.state === 'unknown' || command?.state === 'rejected'}>
+          {error ? '读取或切换失败，请重试' : bot?.error ?? description}
+          {bot && status?.canObserve && mode !== 'paused' && !bot.error && (
+            bot.sequence === undefined ? ' · 正在加载' : <> · 快照 {bot.sequence} · {bot.elapsedMs} ms</>
+          )}
         </div>
       </div>
       <div className="agent-actions">
@@ -152,20 +156,35 @@ export function AgentControls({ roster }: { roster?: UnitRosterView }) {
           aria-pressed={mode === 'observe'} disabled={pending || !status?.canObserve}>仅观察</button>
         <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('control', id))}
           aria-pressed={mode === 'control'} disabled={pending || !status?.canControl}>自动指挥</button>
-        <button className="agent-button" type="button"
-          onClick={() => void updateStatus(id => window.ra3.setAgentAssault(!assault?.active, id))}
-          disabled={pending || (!assault?.active && !assault?.canStart)}>{assault?.active ? '停止进攻' : '发起进攻'}</button>
-        <button className="agent-button" type="button"
-          onClick={() => void updateStatus(id => window.ra3.setAgentReinforcements(!reinforcement?.enabled, id))}
-          aria-pressed={reinforcement?.enabled ?? false}
-          disabled={pending || (!reinforcement?.enabled && !reinforcement?.canEnable)}>自动补员</button>
-        <button className="agent-button" type="button"
-          onClick={() => void updateStatus(id => window.ra3.setAgentScouting(!scouting?.active, id))}
-          disabled={pending || (!scouting?.active && !scouting?.canStart)}>{scouting?.active ? '停止侦察' : '近程侦察'}</button>
-        <button className="agent-button" type="button" aria-expanded={scriptEditor === 'open'}
-          aria-controls={scriptEditor === 'initial' ? undefined : 'strategy-script-editor'}
-          onClick={() => setScriptEditor(current => current === 'open' ? 'hidden' : 'open')}>策略脚本</button>
+        {!bot && <>
+          <button className="agent-button" type="button"
+            onClick={() => void updateStatus(id => window.ra3.setAgentAssault(!assault?.active, id))}
+            disabled={pending || (!assault?.active && !assault?.canStart)}>{assault?.active ? '停止进攻' : '发起进攻'}</button>
+          <button className="agent-button" type="button"
+            onClick={() => void updateStatus(id => window.ra3.setAgentReinforcements(!reinforcement?.enabled, id))}
+            aria-pressed={reinforcement?.enabled ?? false}
+            disabled={pending || (!reinforcement?.enabled && !reinforcement?.canEnable)}>自动补员</button>
+          <button className="agent-button" type="button"
+            onClick={() => void updateStatus(id => window.ra3.setAgentScouting(!scouting?.active, id))}
+            disabled={pending || (!scouting?.active && !scouting?.canStart)}>{scouting?.active ? '停止侦察' : '近程侦察'}</button>
+          <button className="agent-button" type="button" aria-expanded={scriptEditor === 'open'}
+            aria-controls={scriptEditor === 'initial' ? undefined : 'strategy-script-editor'}
+            onClick={() => setScriptEditor(current => current === 'open' ? 'hidden' : 'open')}>策略脚本</button>
+        </>}
       </div>
+      {bot && status?.canObserve && mode !== 'paused' && bot.sequence !== undefined && (
+        <div className="agent-detail agent-task-detail bot-report">
+          <span>{bot.actions.length ? '计划 ' + bot.actions.join('、') : '本次无需操作'}</span>
+          {!!bot.skipped.length && <details>
+            <summary>跳过 {bot.skipped.length} 项</summary>
+            {bot.skipped.map((item, index) => <div key={index}>{item}</div>)}
+          </details>}
+          {!!bot.logs.length && <details>
+            <summary>运行日志</summary>
+            {bot.logs.map((item, index) => <div key={index}>{item}</div>)}
+          </details>}
+        </div>
+      )}
       {squads.map(squad => <details className="agent-squad" key={squad.id}>
         <summary>
           <strong>{squad.name}</strong><span>{squad.memberIds.length} 人</span>

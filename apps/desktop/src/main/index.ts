@@ -1,14 +1,19 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { botChannels } from '../bot-api';
+import { LocalBotLibrary } from './bot-library';
+import { registerBotHandlers } from './bot-ipc';
+import { BridgeLauncher } from './bridge-launcher';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
 import { parseOpeningPlan } from '../opening-plan';
 import { feedChannels, type Feed, type HudOrder, type HudOrderResult, type NativeAbilityTarget, type NativeUnitFailure, type NativeUnitRequest, type NativeUnitResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
-import { BridgeClient } from './bridge-client';
-import { readFrame, sendIntent } from './agent/adapters/bridge-adapter';
-import { CommandGate } from './agent/core/command-executor';
-import { agentProfiles, configureAgent } from './agent';
-import type { Intent } from './agent/core/contracts';
+import { BridgeClient } from '@runtime/bridge-client';
+import { readFrame, sendIntent } from '@runtime/adapters/bridge-adapter';
+import { CommandGate } from '@runtime/core/command-executor';
+import { externalProfile } from '@runtime/bot/manager';
+import { agentProfiles, configureAgent } from '@runtime/index';
+import type { Intent } from '@runtime/core/contracts';
 import { CommandJournal, manualCommandResult } from './command-journal';
 import { describeAgent, describeManual } from './command-labels';
 import { registerScriptHandlers } from './strategy-scripts/ipc';
@@ -56,6 +61,11 @@ const agent = createAgent(
   },
   () => scriptLibrary?.defaultScript() ?? null,
 );
+
+function activeFrame() { return readFrame(client.feed, Date.now(), nativeAvailable); }
+
+const launcher = new BridgeLauncher(() => client.feed, app.getAppPath());
+let bots: LocalBotLibrary | undefined;
 
 function syncAgentSquad(): void {
   const membership = agent.squadMembership;
@@ -183,6 +193,14 @@ void app.whenReady().then(async () => {
   app.dock?.setIcon(iconPath);
   scriptLibrary = new ScriptLibrary(join(app.getPath('userData'), 'strategy-scripts.json'), join(__dirname, 'strategy-worker.cjs'));
   await scriptLibrary.initialize();
+  bots = new LocalBotLibrary(join(app.getPath('userData'), 'robots.json'), join(__dirname, 'hello-bot.cjs'),
+    bot => agent.selectBot(bot ? externalProfile(bot.entry, undefined, bot) : undefined, activeFrame(), bot?.name),
+    () => { agent.setMode('paused', null); },
+    state => {
+      if (window && !window.isDestroyed()) window.webContents.send(botChannels.change, state);
+    });
+  await bots.load(app.commandLine.getSwitchValue('bot') ? resolve(app.commandLine.getSwitchValue('bot')) : undefined);
+  registerBotHandlers(bots, launcher, () => window);
   registerScriptHandlers(scriptLibrary, agent,
     event => event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame,
     () => readFrame(client.feed, Date.now(), nativeAvailable));
@@ -331,8 +349,10 @@ void app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
-  agent.setMode('paused', null);
+  bots?.close();
+  agent.close();
   client.stop();
+  launcher.close();
   scriptLibrary?.close();
 });
 app.on('window-all-closed', () => {

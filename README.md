@@ -1,6 +1,6 @@
 # RA3 Agent
 
-红色警戒 3 战况查看器。Electron 显示对局状态、己方资金和单位坐标。Rust Bridge 通过本地 HTTP 提供查询，并支持向 Windows 前台游戏窗口发送指挥和生产操作。
+红色警戒 3 单机遭遇战的 TypeScript Bot 开发框架。Rust Bridge 提供战场观测和游戏操作，Bot 可以通过命令行独立运行，也可以在 Electron 桌面端预览决策、启停指挥和查看指令记录。
 
 ## 快速开始
 
@@ -21,12 +21,35 @@ npm --prefix apps/desktop start
 
 演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 Steam TUC 1.12 构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
 
+## 编写第一个 Bot
+
+启动上面的演示服务。在仓库根目录执行以下 PowerShell 命令，创建一个独立项目。目标目录需要尚未存在。
+
+```powershell
+npm ci
+npm.cmd run create:bot -- ../my-ra3-bot
+npm --prefix ../my-ra3-bot install
+npm --prefix ../my-ra3-bot run dev
+```
+
+运行 `npm run dev` 后，命令行运行器默认以观察模式打印决策。编辑 `../my-ra3-bot/src/bot.ts` 后可重新运行以更新 Bot。按 Ctrl+C 停止运行器。
+
+也可以在 Electron 的「对局概览」打开「机器人管理」。选择内置 `hello-bot`，或点「导入项目」选择自己的目录。「安装依赖」和「构建并观察」都可以在应用内完成。启动器未连接时，点「启动演示」或「连接实机」，应用会查找已构建的启动器。
+
+进入对局后可以看到移动预览。点击「自动指挥」后，示例会让一名可用的盟军维和步兵向右移动，收到移动确认再固守。指令动态显示每一步的结果。每局只使用一个宿主控制 Bot，手动接管和指令仲裁由该宿主管理。
+
+更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](packages/sdk/README.md)。
+
 ## 项目目录
 
 | 目录 | 内容 |
 | --- | --- |
 | `apps/launcher/` | Rust workspace，包含启动器 `cli/`、本地 HTTP 服务 `bridge/` 和游戏接入库 `game/` |
 | `apps/desktop/` | Electron、React 和 shadcn/ui 界面 |
+| `apps/bot-runner/` | 命令行运行器、录制和离线回放 |
+| `packages/runtime/` | Node.js 和 Electron 共用的 Bridge 客户端、对局调度、命令仲裁与执行确认 |
+| `packages/sdk/` | Bot 公共类型、行为和路径查询 |
+| `examples/` | 五个可单独运行的 TypeScript Bot |
 | `apps/site/` | Astro 项目站和红色警戒 3 三阵营单位图鉴，[本地运行与部署说明](apps/site/README.md) |
 | `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义状态、快照、指挥和生产接口 |
 

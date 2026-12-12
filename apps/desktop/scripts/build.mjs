@@ -17,6 +17,8 @@ const portraitUrls = Object.fromEntries(portraitFiles.map(file => [basename(file
 await build({
   entryPoints: {
     'main/index': 'src/main/index.ts',
+    'main/bot-worker': '../../packages/runtime/src/bot/worker.ts',
+    'main/hello-bot': '../../examples/hello-bot/src/bot.ts',
     'main/strategy-worker': 'src/main/strategy-scripts/worker.ts',
     preload: 'src/preload.ts',
   },
@@ -25,6 +27,7 @@ await build({
   bundle: true,
   platform: 'node',
   external: ['electron'],
+  alias: { '@ra3-agent/sdk': '../../packages/sdk/src/index.ts' },
   format: 'cjs',
 });
 

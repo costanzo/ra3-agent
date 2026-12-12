@@ -1,0 +1,234 @@
+import type { DesktopMatchMap, MatchMap } from './feed';
+import type { Feed, HudOrder, HudOrderReason, HudOrderResult, NativeUnitFailure, NativeUnitRequest, NativeUnitResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from './feed';
+
+const BRIDGE_URL = 'http://127.0.0.1:38133';
+const POLL_INTERVAL_MS = 100;
+const REQUEST_TIMEOUT_MS = 1250;
+const COMMAND_TIMEOUT_MS = 4500;
+
+export class BridgeClient {
+  private current: Feed = { connection: 'connecting' };
+  private timer?: NodeJS.Timeout;
+  private controller?: AbortController;
+  private stopped = false;
+  private soundRevision = 0;
+
+  constructor(private readonly onChange: (feed: Feed) => void) {}
+
+  get feed(): Feed {
+    return this.current;
+  }
+
+  start(): void {
+    void this.poll();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    this.controller?.abort();
+  }
+
+  async getMatchMap(matchId: string): Promise<DesktopMatchMap | null> {
+    const active = () => this.current.connection === 'connected' && this.current.status.matchId === matchId;
+    if (!active()) return null;
+    try {
+      const response = await request('/v1/map', AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+      if (response.status !== 200) return null;
+      const map = await response.json() as MatchMap;
+      if (!active() || map.matchId !== matchId) return null;
+      const preview = await readMapPreview(matchId);
+      return active() ? { ...map, preview } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async orderProduction(order: ProductionOrder): Promise<ProductionResult> {
+    return this.sendOrder<ProductionReason>('/v1/production', order, COMMAND_TIMEOUT_MS);
+  }
+
+  async orderHud(order: HudOrder): Promise<HudOrderResult> {
+    return this.sendOrder<HudOrderReason>('/v1/hud-action', order, COMMAND_TIMEOUT_MS);
+  }
+
+  async orderUnit(order: UnitOrder): Promise<UnitOrderResult> {
+    return this.sendOrder<UnitOrderReason>('/v1/unit-command', order);
+  }
+
+  async setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null> {
+    try {
+      const response = await fetch(`${BRIDGE_URL}/sound`, {
+        method: 'PUT',
+        redirect: 'error',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (response.headers.get('content-type')?.startsWith('application/json')) {
+        if (response.ok) {
+          const sound = await response.json() as SoundStatus;
+          if (sound.state === 'ready' && sound.sessionId === settings.sessionId) {
+            const current = this.current;
+            if (!this.stopped && current.connection === 'connected' && current.sound?.state === 'ready'
+              && current.sound.sessionId === sound.sessionId) {
+              this.soundRevision++;
+              this.current = { ...current, sound };
+              this.onChange(this.current);
+            }
+            return null;
+          }
+        } else {
+          const failure = await response.json() as { reason?: SoundFailure };
+          if (failure.reason) return failure.reason;
+        }
+      }
+    } catch {
+      // A later poll can confirm the setting if the bridge did not reply.
+    }
+    return 'request_failed';
+  }
+
+  async orderNativeUnit(order: NativeUnitRequest, signal: AbortSignal): Promise<NativeUnitResult> {
+    const path = 'unitMove' in order ? '/v1/move' : '/v1/native-unit-command';
+    try {
+      const response = await fetch(`${BRIDGE_URL}${path}`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(order),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(COMMAND_TIMEOUT_MS)]),
+      });
+      if (response.status === 204) return { ok: true };
+      if (response.status === 404) return { ok: false, reason: 'unsupported_source' };
+      if (response.headers.get('content-type')?.startsWith('application/json')) {
+        const failure = await response.json() as { reason?: NativeUnitFailure; clicksSent?: number };
+        if (failure.reason) return { ok: false, reason: failure.reason, clicksSent: failure.clicksSent };
+      }
+    } catch {
+      // The game may have received some input before the request was interrupted.
+    }
+    return { ok: false, reason: 'request_failed' };
+  }
+
+  private async sendOrder<Reason extends string>(
+    path: '/v1/production' | '/v1/unit-command' | '/v1/hud-action',
+    order: ProductionOrder | UnitOrder | HudOrder,
+    timeout = REQUEST_TIMEOUT_MS,
+  ): Promise<OrderResult<Reason>> {
+    try {
+      const response = await fetch(`${BRIDGE_URL}${path}`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(order),
+        signal: AbortSignal.timeout(timeout),
+      });
+      if (response.headers.get('content-type')?.startsWith('application/json')) {
+        if (response.ok) {
+          const receipt = await response.json() as { sequence: number };
+          if (Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0) return { ok: true, receipt };
+        } else {
+          const failure = await response.json() as { reason?: Reason };
+          if (failure.reason) return { ok: false, reason: failure.reason };
+        }
+      }
+    } catch {
+      // The snapshot remains authoritative when delivery is uncertain.
+    }
+    return { ok: false, reason: 'request_failed' };
+  }
+
+  private async poll(): Promise<void> {
+    const controller = new AbortController();
+    const soundRevision = this.soundRevision;
+    this.controller = controller;
+    try {
+      const feed = await readFeed(controller.signal);
+      if (!this.stopped) {
+        if (soundRevision !== this.soundRevision && feed.connection === 'connected' && feed.sound?.state === 'ready'
+          && this.current.connection === 'connected' && this.current.sound?.state === 'ready'
+          && this.current.sound.sessionId === feed.sound.sessionId) {
+          feed.sound = this.current.sound;
+        }
+        this.current = feed;
+        this.onChange(feed);
+      }
+    } finally {
+      this.controller = undefined;
+      if (!this.stopped) {
+        this.timer = setTimeout(() => void this.poll(), POLL_INTERVAL_MS);
+      }
+    }
+  }
+}
+
+async function readMapPreview(matchId: string): Promise<ArrayBuffer | null> {
+  try {
+    const response = await fetch(`${BRIDGE_URL}/v1/map/${encodeURIComponent(matchId)}/preview`, {
+      redirect: 'error',
+      headers: { Accept: 'application/octet-stream' },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    return response.status === 200 && response.headers.get('content-type') === 'application/octet-stream'
+      ? await response.arrayBuffer()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readFeed(signal: AbortSignal): Promise<Feed> {
+  const sound = readSound(signal);
+  let status: Status;
+  try {
+    const response = await request('/v1/status', signal);
+    if (!response.ok) return { connection: 'disconnected' };
+    status = await response.json() as Status;
+    if (status.source !== 'native' && status.source !== 'demo') {
+      return { connection: 'disconnected' };
+    }
+  } catch {
+    return { connection: 'disconnected' };
+  }
+
+  let snapshot: Snapshot | null = null;
+  let snapshotReason: SnapshotReason | 'temporarily_unavailable' | null = null;
+  if (status.gamePhase === 'in_match') {
+    try {
+      const response = await request('/v1/snapshot', signal);
+      if (response.ok) {
+        const sample = await response.json() as Snapshot;
+        if (sample.matchId === status.matchId) snapshot = sample;
+      } else if (response.status === 503) {
+        snapshotReason = (await response.json() as { reason: SnapshotReason }).reason;
+      }
+    } catch {
+      // A failed snapshot request does not imply that the bridge disappeared.
+    }
+    if (!snapshot && !snapshotReason) snapshotReason = 'temporarily_unavailable';
+  }
+  return { connection: 'connected', status, snapshot, snapshotReason, sound: await sound };
+}
+
+async function readSound(signal: AbortSignal): Promise<SoundStatus | null> {
+  try {
+    const response = await request('/sound', signal);
+    const status = response.ok ? await response.json() as SoundStatus : null;
+    return status?.state === 'ready' || status?.state === 'unavailable' ? status : null;
+  } catch {
+    return null;
+  }
+}
+
+async function request(path: '/v1/status' | '/v1/snapshot' | '/v1/map' | '/sound', signal: AbortSignal): Promise<Response> {
+  const response = await fetch(`${BRIDGE_URL}${path}`, {
+    redirect: 'error',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+  });
+  if (response.status !== 204 && !response.headers.get('content-type')?.startsWith('application/json')) {
+    throw new Error('Unexpected bridge response');
+  }
+  return response;
+}

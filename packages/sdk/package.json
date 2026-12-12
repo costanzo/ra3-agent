@@ -1,0 +1,9 @@
+{
+  "name": "@ra3-agent/sdk",
+  "version": "0.1.0",
+  "description": "TypeScript Bot SDK for RA3 Agent",
+  "license": "MIT",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"]
+}

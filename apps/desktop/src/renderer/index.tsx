@@ -1,4 +1,4 @@
-import { Fragment, type KeyboardEvent, useEffect, useState } from 'react';
+import { Fragment, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import type { Faction, Feed, Snapshot, Status } from '../feed';
@@ -12,6 +12,7 @@ import { ObjectPortrait } from '@/components/object-portrait';
 import { BackgroundSound } from '@/components/background-sound';
 import { AgentControls } from '@/components/agent-controls';
 import { CommandHistory } from '@/components/command-history';
+import { BotManagerPage } from '@/components/bot-manager';
 import { MatchMapPanel } from '@/components/match-map-panel';
 
 const phases: Record<Status['gamePhase'], string> = {
@@ -106,7 +107,13 @@ function useUnitRoster(): UnitRosterView | undefined {
 function MatchOverview() {
   const feed = useRa3Feed();
   const roster = useUnitRoster();
-  const [mapOpen, setMapOpen] = useState(false);
+  const [page, setPage] = useState<'overview' | 'map' | 'bots'>('overview');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const mapOpen = page === 'map';
+  function navigate(next: typeof page) {
+    setPage(next);
+    requestAnimationFrame(() => heading.current?.focus());
+  }
   const status = feed.connection === 'connected' ? feed.status : null;
   const currentRoster = roster?.matchId === status?.matchId ? roster : undefined;
   const snapshot = feed.connection === 'connected' ? feed.snapshot : null;
@@ -125,24 +132,26 @@ function MatchOverview() {
       </header>
       <main>
         <div className="page-heading">
-          <h1>{mapOpen ? '对局地图' : '对局概览'}</h1>
+          <h1 ref={heading} tabIndex={-1}>{mapOpen ? '对局地图' : page === 'bots' ? '机器人管理' : '对局概览'}</h1>
           <div className="page-actions">
             {status && (
               <span id="source-label" className="source-label">
                 {status.source === 'demo' ? '演示数据' : '原生检测'}
               </span>
             )}
-            <button type="button" className="agent-button" onClick={() => setMapOpen(open => !open)}>
-              {mapOpen ? '返回概览' : '对局地图'}
-            </button>
+            {page === 'overview' ? <>
+              <button type="button" className="agent-button" onClick={() => navigate('bots')}>机器人管理</button>
+              <button type="button" className="agent-button" onClick={() => navigate('map')}>对局地图</button>
+            </> : <button type="button" className="agent-button" onClick={() => navigate('overview')}>返回概览</button>}
           </div>
         </div>
-        <div hidden={mapOpen}>
+        <div hidden={page !== 'overview'}>
           <AgentControls roster={currentRoster} />
           <CommandHistory />
           <PlayerOverview key={status?.matchId ?? 'no-match'} status={status} snapshot={snapshot}
             roster={currentRoster} waiting={waitingMessage(feed)} />
         </div>
+        {page === 'bots' && <BotManagerPage feed={feed} />}
         {mapOpen && <MatchMapPanel key={status?.matchId ?? 'no-map'} snapshot={snapshot}
           source={status?.source} waiting={mapWaitingMessage(feed)} />}
       </main>

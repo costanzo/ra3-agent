@@ -1,0 +1,21 @@
+import { build } from 'esbuild';
+import { readdir } from 'node:fs/promises';
+
+const output = 'apps/bot-runner/dist';
+const common = { bundle: true, platform: 'node', target: 'node22', format: 'cjs' };
+await build({
+  ...common, entryPoints: ['apps/bot-runner/src/cli.ts'], outfile: output + '/cli.cjs',
+  banner: { js: '#!/usr/bin/env node' },
+});
+await build({
+  ...common, entryPoints: { 'bot-worker': 'packages/runtime/src/bot/worker.ts', 'runner.test': 'apps/bot-runner/src/runner.test.ts' },
+  entryNames: '[name]', outdir: output, outExtension: { '.js': '.cjs' },
+});
+for (const item of await readdir('examples', { withFileTypes: true })) {
+  if (!item.isDirectory()) continue;
+  const name = item.name;
+  await build({
+    ...common, entryPoints: ['examples/' + name + '/src/bot.ts'],
+    outfile: 'examples/' + name + '/dist/bot.cjs', packages: 'external',
+  });
+}

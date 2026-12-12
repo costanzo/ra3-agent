@@ -46,7 +46,7 @@ flowchart LR
 | `apps/launcher/cli/` | 解析启动模式，定位同目录的动态库，调用 Bridge 入口并处理退出信号。 | [CLI 入口](apps/launcher/cli/src/main.rs) |
 | `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native/runtime.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/api/http.rs) |
 | `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建、采集对局数据，并读取和控制当前游戏进程的后台声音。 | [进程访问](apps/launcher/game/src/platform/windows/process.rs) · [对局识别](apps/launcher/game/src/profiles/steam_tuc_112/observation.rs) · [后台声音](apps/launcher/game/src/profiles/steam_tuc_112/sound.rs) |
-| `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](apps/desktop/src/main/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
+| `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](packages/runtime/src/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
 | `contracts/` | 以 OpenAPI 3.1 定义 HTTP 路由、字段、响应码和示例。 | [OpenAPI 契约](contracts/openapi.yaml) |
 
 ### Rust workspace 与加载边界
@@ -86,8 +86,8 @@ Game 模型独立于平台和构建实现。Windows 平台模块使用模型定�
 
 | 模式 | 数据来源 | 当前行为 |
 | --- | --- | --- |
-| `--native`（默认） | Windows 进程列表、PE 头及匹配构建中的游戏数据。 | 每轮采集按 500 毫秒定时，识别到本地玩家后尝试采集单位。其他平台下保持 `waiting_for_game`。 |
-| `--demo` | Bridge 内部生成的玩家与单位样本。 | 循环展示菜单、载入、对局和退局。演示对局中每 500 毫秒发布样本，随后暂停发布以呈现过期状态。 |
+| `--native`（默认） | Windows 进程列表、PE 头及匹配构建中的游戏数据。 | 每轮采集按 100 毫秒定时，识别到本地玩家后尝试采集单位。其他平台下保持 `waiting_for_game`。 |
+| `--demo` | Bridge 内部生成的玩家与单位样本。 | 循环展示菜单、载入、对局和退局。演示对局中每 100 毫秒发布样本，随后暂停发布以呈现过期状态。 |
 
 构建指纹由 PE 头中的机器类型、时间戳、映像大小和入口地址组成。Game 库还检查完整文件的 SHA-256，仅对匹配的 Steam TUC 1.12 构建启用对局探测。它用对局、脚本引擎、地图和本地玩家信号交叉检查，连续读取两次一致时向 Bridge 返回对局结果。[构建指纹](apps/launcher/game/src/profiles/steam_tuc_112/build_info.rs)
 
@@ -115,13 +115,13 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 | `POST /v1/native-unit-command` | 单机遭遇战按己方单位 ID 设置姿态、指定模式或使用已公布的技能。 |
 | `POST /v1/production` | 按建筑实例操作生产。支持的动作由数据来源和生产者能力决定。 |
 
-Electron 主进程并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 500 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](apps/desktop/src/main/bridge-client.ts)
+Electron 主进程并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 100 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](packages/runtime/src/bridge-client.ts)
 
 preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.onFeedChanged()` 订阅后续更新。React 用 `useState` 保存一份最新战况，用 `useEffect` 建立和释放 IPC 订阅。渲染进程启用沙箱和上下文隔离，并区分启动器断连、已连接但暂无快照，以及有数据但快照已过期等状态。[主进程](apps/desktop/src/main/index.ts) · [preload](apps/desktop/src/preload.ts) · [界面状态](apps/desktop/src/renderer/index.tsx)
 
 ## TypeScript Agent
 
-Agent 运行在 Electron 主进程，使用 Bridge OpenAPI 提供的观测和动作。每局装配及有序更新参考 AresSC2 的 Hub，任务认领和生命周期参考 Sharky 的 Manager 与 MicroTask。盟军策略沿用受 CommandCenter 和 UAlbertaBot 启发的编队、生产规划和交战评估。
+共享运行时位于 `packages/runtime/src/`，由 Electron 主进程或独立 Node.js CLI 托管，使用 Bridge OpenAPI 提供的观测和动作。每局装配及有序更新参考 AresSC2 的 Hub，任务认领和生命周期参考 Sharky 的 Manager 与 MicroTask。盟军策略沿用受 CommandCenter 和 UAlbertaBot 启发的编队、生产规划和交战评估。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -175,7 +175,9 @@ flowchart LR
 
 Manager 类使用 PascalCase 并以 `Manager` 结尾，文件使用 kebab-case 和 `-manager.ts` 后缀，例如 `SquadManager` 对应 `squad-manager.ts`。注册 ID 使用描述职责的稳定字符串，供候选优先级使用。
 
-在 `strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `main/agent/index.ts` 的 `agentProfiles`。策略的 `managers` 列表可以混合内置任务 ID 和每局新建的 `AgentManager` 实例。省略列表时，框架依次装配有相应策略规则的防守、侦察、开局和补员 Manager。最小示例见 [allied-sentry](apps/desktop/src/main/agent/strategies/allied-sentry/index.ts)。
+外部开发者使用 [SDK v1](packages/sdk/README.md) 编写 Bot。桌面端通过 `--bot` 接收编译后的 JS 入口，CLI 通过位置参数接收入口。两者使用同一套 `externalProfile`，每局创建一个 `BotManager` 和独立子进程，通过 JSON IPC 交换快照、命令结果和候选动作。宿主用本局最新快照重新检查指令，再交给现有仲裁器。每次只运行一个 Bot 决策。暂停、切换指挥模式、手动接管、丢失有效快照或切局时，待处理结果失效。录制文件保留每次实际决策使用的输入，离线回放只调用子进程。
+
+内置策略在 `packages/runtime/src/strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `packages/runtime/src/index.ts` 的 `agentProfiles`。策略的 `managers` 列表可以混合内置任务 ID 和每局新建的 `AgentManager` 实例。省略列表时，框架依次装配有相应策略规则的防守、侦察、开局和补员 Manager。最小示例见 [allied-sentry](packages/runtime/src/strategies/allied-sentry/index.ts)。
 
 任务 Manager 在 `onFrame` 中按列表顺序读取同一份快照。单位任务通过 `units.claim(id)` 取得控制权，通过 `units.release(id)` 交还单位，再由 `candidate(frame)` 返回意图。框架核对归属、手动接管和在途命令，将执行失败通知原任务。
 
@@ -228,5 +230,6 @@ Electron 和演示 Bridge 已验证观察、移动与姿态反馈、手动接管
 ## 构建与变更位置
 
 - Rust workspace 一起构建 CLI 和 Bridge，产物输出到同一目标目录。运行时将启动器与同次构建的动态库放在同一目录。[构建和启动](apps/README.md)
+- 仓库根目录的 `npm ci` 安装框架工具链，`npm test` 构建 SDK、运行器、示例并运行框架测试。桌面集成测试使用 `npm --prefix apps/desktop run test:agent`。两套构建从同一个契约生成 `contracts/generated/openapi.d.ts`。
 - Electron 构建先通过 `openapi-typescript` 生成 TypeScript 类型，再进行类型检查、用 esbuild 打包 JavaScript，并用 Tailwind 编译本地样式。shadcn/ui 组件源码位于 `src/renderer/components/ui/`。接口变更时同步更新契约、Bridge 的 Rust 响应和 Electron 消费端。[桌面构建](apps/desktop/package.json) · [组件配置](apps/desktop/components.json) · [OpenAPI 契约](contracts/openapi.yaml)
 - 游戏构建适配和内存解析集中在 `game/src/`，对局标识、快照生命周期和新鲜度集中在 `bridge/src/state.rs`。界面布局、排版和配色由设计规范记录。[设计规范](DESIGN.md)

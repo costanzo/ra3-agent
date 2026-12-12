@@ -1,0 +1,83 @@
+import { nextStep } from './navigation';
+import type { Action, Behavior, CommandResult, Location, Point, Snapshot, Structure, Unit } from './index';
+
+export function autoReinforcement(targets: { peacekeeper: number; javelin: number }, reserve = 500): Behavior {
+  return {
+    onStep({ economy, producers, capabilities }) {
+      if (!capabilities.canTrain || !economy.complete || economy.credits === null) return;
+      const budget = economy.credits - economy.remainingQueueCost - reserve;
+      for (const kind of ['peacekeeper', 'javelin'] as const) {
+        if (economy.owned[kind] + economy.queued[kind] >= targets[kind]) continue;
+        const producer = producers.find(p => p.available && p.queue?.length === 0 && (p.costs[kind] ?? Infinity) <= budget);
+        if (producer) return { type: 'train', kind, buildingId: producer.id };
+      }
+    },
+  };
+}
+
+export function sentry(): Behavior {
+  return {
+    onStep: world => world.units
+      .filter(unit => unit.available && unit.kind !== 'attack_dog' && unit.stance && unit.stance !== 'hold_ground')
+      .map(unit => ({ type: 'hold_ground' as const, unitId: unit.id })),
+  };
+}
+
+export function rally(point: Point, select: (unit: Unit) => boolean = () => true): Behavior {
+  return {
+    onStep(world) {
+      const actions: Action[] = [];
+      for (const unit of world.units) {
+        if (!unit.available || !select(unit)) continue;
+        const step = nextStep(unit.position, point, world.navigationGrid);
+        if (step.state === 'move') actions.push({ type: 'move', unitId: unit.id, direction: step.direction });
+      }
+      return actions;
+    },
+  };
+}
+
+export function baseDefense(radius = 350): Behavior {
+  return {
+    onStep(world) {
+      const base = world.buildings.find(building => building.ownership === 'local' && building.constructionYard
+        && world.enemies.some(enemy => Math.hypot(enemy.position.x - building.position.x, enemy.position.y - building.position.y) <= radius));
+      if (base) return rally(base.position, unit => unit.kind !== 'attack_dog').onStep(world);
+    },
+  };
+}
+
+export function scout(route: readonly Point[]): Behavior {
+  let index = 0;
+  let scoutId: string | undefined;
+  return {
+    onStep(world) {
+      if (index >= route.length) return;
+      const unit = world.units.find(item => item.available && (scoutId ? item.id === scoutId : item.kind === 'attack_dog'));
+      if (!unit) return;
+      if (world.mode === 'control') scoutId = unit.id;
+      const step = nextStep(unit.position, route[index], world.navigationGrid);
+      if (step.state === 'move') return { type: 'move', unitId: unit.id, direction: step.direction };
+      if (world.mode === 'control') index++;
+    },
+    onCommandResult({ action, status }: CommandResult) {
+      if (action.type === 'move' && action.unitId === scoutId && (status === 'rejected' || status === 'unknown')) index = route.length;
+    },
+  };
+}
+
+/** Place one of each listed structure at a map-specific location. */
+export function opening(steps: readonly { kind: Structure; position: Location }[]): Behavior {
+  return {
+    onStep(world: Snapshot) {
+      if (!world.capabilities.canBuild) return;
+      const next = steps.find(step => !world.structures.some(item => item.kind === step.kind));
+      if (!next) return;
+      const yard = world.yards.find(item => item.available && item.costs[next.kind] !== undefined);
+      if (!yard) return;
+      const queued = yard.queue.find(item => item.kind === next.kind);
+      if (yard.queue.length && !queued?.ready) return;
+      return { ...next, buildingId: yard.id, type: queued?.ready ? 'place' : 'build' };
+    },
+  };
+}

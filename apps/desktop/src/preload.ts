@@ -5,7 +5,16 @@ import { commandHistoryChannels, type CommandHistoryChange } from './command-his
 import { strategyScriptChannels } from './strategy-script';
 import { unitRosterChannels, type UnitRosterView } from './unit-roster';
 
+import { botChannels, type BotLibrary } from './bot-api';
+
 const api: DesktopApi = {
+  getBotLibrary: () => ipcRenderer.invoke(botChannels.get),
+  requestBot: request => ipcRenderer.invoke(botChannels.request, request),
+  onBotLibraryChanged(callback) {
+    const receive = (_event: Electron.IpcRendererEvent, library: BotLibrary) => callback(library);
+    ipcRenderer.on(botChannels.change, receive);
+    return () => ipcRenderer.removeListener(botChannels.change, receive);
+  },
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
   getMatchMap: (matchId) => ipcRenderer.invoke(feedChannels.map, matchId),
   getUnitRoster: () => ipcRenderer.invoke(unitRosterChannels.get),

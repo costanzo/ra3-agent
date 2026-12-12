@@ -3,7 +3,7 @@ import { Card } from '@/components/ui/card';
 import { createMapScene, decodeMapPreview, gridCellSize, type MapBounds } from '@/lib/match-map-scene';
 import type { DesktopMatchMap, MatchMap, Snapshot } from '../../feed';
 
-const sides = { self: '己方', enemy: '可见敌方' } as const;
+const sides = { self: '己方', ally: '队友', enemy: '可见敌方' } as const;
 const coordinates = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 0 });
 const counts = new Intl.NumberFormat('zh-CN');
 type Side = keyof typeof sides;
@@ -13,11 +13,13 @@ type Marker = Pick<Unit, 'name' | 'position'> & {
   id: string;
   kind: 'unit' | 'building';
   side: Side;
+  owner: number;
 };
 
 function mapObjects(snapshot: Snapshot) {
   const groups = [
     { side: 'self' as const, owner: snapshot.player.id, data: snapshot },
+    ...(snapshot.allies ?? []).map(data => ({ side: 'ally' as const, owner: data.player.id, data })),
     ...(snapshot.enemies ?? []).map(data => ({ side: 'enemy' as const, owner: data.playerId, data })),
   ];
   const markers: Marker[] = [];
@@ -33,13 +35,13 @@ function mapObjects(snapshot: Snapshot) {
         omitted++;
         return;
       }
-      markers.push({ id: prefix + '/' + kind + '/' + (id ?? index), name, position, side, kind });
+      markers.push({ id: prefix + '/' + kind + '/' + (id ?? index), name, position, side, owner, kind });
       if (kind === 'unit') units++;
       else buildings++;
     };
     data.units.forEach((row, index) => collect(row, row.observationId ?? row.nativeId?.toString(), index, 'unit'));
     data.buildings?.forEach((row, index) => collect(row, row.instanceId, index, 'building'));
-    if (side === 'self') {
+    if (side !== 'enemy') {
       omitted += Math.max(0, data.unitCount - data.units.length)
         + Math.max(0, (data.buildingCount ?? 0) - (data.buildings?.length ?? 0));
     }
@@ -66,9 +68,10 @@ function mapBounds(terrain: MatchMap['terrain'] | undefined, snapshot: Snapshot,
   return { x: left, y: bottom, width: right - left, height: top - bottom };
 }
 
-function describe({ side, position: { x, y, z } }: Marker): string {
+function describe({ side, owner, position: { x, y, z } }: Marker): string {
   const position = [x, y, z].map(value => coordinates.format(value)).join(' / ');
-  return sides[side] + ' · ' + position;
+  const affiliation = side === 'ally' ? `队友（玩家 ${owner}）` : sides[side];
+  return affiliation + ' · ' + position;
 }
 
 function validTerrain(terrain: MatchMap['terrain'] | undefined): terrain is MatchMap['terrain'] {

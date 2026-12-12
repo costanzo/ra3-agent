@@ -1,0 +1,261 @@
+import { randomUUID } from 'node:crypto';
+import { watch, type FSWatcher } from 'node:fs';
+import { readFile, realpath, rename, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import type { ChildProcess } from 'node:child_process';
+import type { BotLibrary, BotReply, BotRequest, BotWork, LocalBot } from '../bot-api';
+import { describeProject, isBotScript, isFile, projectEntry, runNpm, stopBuild } from './bot-project';
+
+const example: LocalBot = { id: 'hello-bot', name: 'hello-bot', kind: 'example', path: '', autoReload: false };
+const ok = { ok: true } as const;
+const failed = (reason: string) => ({ ok: false, reason } as const);
+
+export class LocalBotLibrary {
+  private items = [example];
+  private selectedId: string | null = null;
+  private activeId: string | null = null;
+  private entry?: string;
+  private work: BotLibrary['work'] = {};
+  private busy = false;
+  private closed = false;
+  private watching?: FSWatcher;
+  private timer?: ReturnType<typeof setTimeout>;
+  private queuedReloadId?: string;
+  private child?: ChildProcess;
+  private stoppedGeneration = 0;
+
+  constructor(private readonly file: string, private readonly exampleEntry: string,
+    private readonly activate: (bot?: { entry: string; name: string; cwd: string }) => void,
+    private readonly pause: () => void, private readonly change: (value: BotLibrary) => void) {}
+
+  get state(): BotLibrary {
+    return { items: this.items, selectedId: this.selectedId, activeId: this.activeId, work: this.work, busy: this.busy };
+  }
+
+  async load(commandLineEntry?: string) {
+    try {
+      const saved = JSON.parse(await readFile(this.file, 'utf8'));
+      if (Array.isArray(saved.items)) this.items = [example, ...saved.items.filter(validSavedBot)];
+      if (this.items.some(item => item.id === saved.selectedId)) this.selectedId = saved.selectedId;
+    } catch {
+      // A first launch has no library.
+    }
+    if (commandLineEntry) {
+      const bot = await this.add('script', commandLineEntry);
+      if (bot.ok && this.selectedId) await this.run({ type: 'start', id: this.selectedId });
+    }
+  }
+
+  private publish() { this.change(this.state); }
+
+  private finishOperation() {
+    this.busy = false;
+    this.publish();
+    if (this.queuedReloadId) {
+      const id = this.queuedReloadId;
+      this.queuedReloadId = undefined;
+      this.scheduleReload(id);
+    }
+  }
+
+  private async save() {
+    const contents = JSON.stringify({ items: this.items.filter(item => item.kind !== 'example'), selectedId: this.selectedId }, null, 2);
+    await writeFile(this.file + '.tmp', contents, 'utf8');
+    await rename(this.file + '.tmp', this.file);
+  }
+
+  async add(kind: 'project' | 'script', path: string): Promise<BotReply> {
+    if (this.busy || this.closed) return failed('当前有一项操作正在进行。');
+    this.busy = true;
+    this.publish();
+    try {
+      path = await realpath(path);
+      const existing = this.items.find(item => item.kind === kind && item.path === path);
+      if (existing) this.selectedId = existing.id;
+      else {
+        if (kind === 'script' && (!isBotScript(path) || !await isFile(path))) {
+          return failed('请选择已编译的 .js、.cjs 或 .mjs 文件。');
+        }
+        const project = kind === 'project' ? await describeProject(path) : undefined;
+        const bot = { id: randomUUID(), name: project?.name ?? basename(path), path, kind, autoReload: false,
+          entry: project?.entry ? relative(path, project.entry) : undefined };
+        this.items = [...this.items, bot];
+        this.selectedId = bot.id;
+      }
+      await this.save();
+      return ok;
+    } catch (error) {
+      return failed(errorMessage(error));
+    } finally {
+      this.finishOperation();
+    }
+  }
+
+  async run(request: Exclude<BotRequest, { type: 'import' | 'launcher' }>): Promise<BotReply> {
+    if (request.type === 'stop' && !this.closed) {
+      this.stop();
+      return ok;
+    }
+    if (this.busy || this.closed || request.type === 'stop') return failed('当前有一项操作正在进行。');
+    const bot = this.items.find(item => item.id === request.id);
+    if (!bot) return failed('找不到这个机器人。');
+
+    const generation = this.stoppedGeneration;
+    this.busy = true;
+    this.publish();
+    try {
+      switch (request.type) {
+        case 'select':
+          this.selectedId = bot.id;
+          await this.save();
+          break;
+        case 'remove':
+          if (bot.kind === 'example') return failed('内置示例可以随时使用。');
+          if (bot.id === this.activeId) this.stop();
+          this.items = this.items.filter(item => item.id !== bot.id);
+          if (this.selectedId === bot.id) this.selectedId = null;
+          this.work = Object.fromEntries(Object.entries(this.work).filter(([id]) => id !== bot.id));
+          await this.save();
+          break;
+        case 'watch':
+          if (bot.kind === 'example') return failed('内置示例无需重载。');
+          this.items = this.items.map(item => item.id === bot.id ? { ...item, autoReload: request.enabled } : item);
+          this.watchActive();
+          await this.save();
+          break;
+        case 'install':
+          if (bot.kind !== 'project') return failed('请先导入一个项目。');
+          await this.npm(bot, 'install');
+          this.setWork(bot.id, { phase: 'ready', message: '依赖已安装。' });
+          break;
+        case 'start':
+        case 'reload':
+          await this.start(bot, generation);
+          break;
+      }
+      return ok;
+    } catch (error) {
+      if (this.stoppedGeneration !== generation) {
+        this.setWork(bot.id, { phase: 'ready', message: '操作已取消。' });
+        return ok;
+      }
+      const message = errorMessage(error);
+      this.setWork(bot.id, { phase: 'error', message });
+      return failed(message);
+    } finally {
+      this.finishOperation();
+    }
+  }
+
+  private async start(bot: LocalBot, generation: number) {
+    if (this.activeId === bot.id) this.pause();
+    let entry = bot.kind === 'example' ? this.exampleEntry : bot.path;
+    if (bot.kind === 'project') {
+      await this.npm(bot, 'build');
+      entry = await projectEntry(bot.path);
+    }
+    if (!await isFile(entry)) throw new Error('入口文件已移动或删除。请重新导入 Bot。');
+    if (this.closed || generation !== this.stoppedGeneration) {
+      this.setWork(bot.id, { phase: 'ready', message: '操作已取消。' });
+      return;
+    }
+    this.activeId = bot.id;
+    this.entry = entry;
+    this.activate({ entry, name: bot.name, cwd: bot.kind === 'project' ? bot.path : dirname(entry) });
+    this.setWork(bot.id, { phase: 'ready', message: undefined, entry: bot.kind === 'project' ? relative(bot.path, entry) : undefined });
+    this.watchActive();
+  }
+
+  private async npm(bot: LocalBot, task: 'build' | 'install') {
+    if (task === 'build') await describeProject(bot.path);
+    this.setWork(bot.id, { phase: task === 'build' ? 'building' : 'installing', lines: [], message: undefined });
+    const { child, result } = runNpm(bot.path, task, line => this.setWork(bot.id, {
+      lines: [...this.work[bot.id]?.lines ?? [], line].slice(-120),
+    }));
+    this.child = child;
+    try {
+      await result;
+    } finally {
+      this.child = undefined;
+    }
+  }
+
+  private setWork(id: string, update: Partial<BotWork>) {
+    this.work = { ...this.work, [id]: { phase: 'ready', lines: [], ...this.work[id], ...update } };
+    this.publish();
+  }
+
+  private watchActive() {
+    this.unwatch();
+    if (this.queuedReloadId !== this.activeId) this.queuedReloadId = undefined;
+    const bot = this.items.find(item => item.id === this.activeId);
+    if (!bot?.autoReload || !this.entry || this.closed) return;
+    const root = bot.kind === 'project' ? bot.path : dirname(bot.path);
+    const output = relative(root, this.entry);
+    const buildDirectory = dirname(output);
+    try {
+      this.watching = watch(root, { recursive: bot.kind === 'project' }, (_event, file) => {
+        if (!file) return;
+        if (bot.kind === 'script' && file !== output) return;
+        if (bot.kind === 'project' && (
+          file === output || (buildDirectory !== '.' && file.startsWith(buildDirectory + sep))
+          || file.split(sep).some(part => part === 'node_modules' || part === '.git' || part === 'dist')
+          || !/\.(?:[cm]?[jt]sx?|json)$/i.test(file)
+        )) return;
+        if (this.busy) this.queuedReloadId = bot.id;
+        else this.scheduleReload(bot.id);
+      });
+      this.watching.on('error', () => {
+        this.unwatch();
+        this.setWork(bot.id, { phase: 'error', message: '无法监视文件，仍可手动重新加载。' });
+      });
+    } catch {
+      this.setWork(bot.id, { phase: 'error', message: '无法监视文件，仍可手动重新加载。' });
+    }
+  }
+
+  private scheduleReload(id: string) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      if (this.closed || this.activeId !== id || !this.watching) return;
+      if (this.busy) this.queuedReloadId = id;
+      else void this.run({ type: 'reload', id });
+    }, 500);
+  }
+
+  private unwatch() {
+    this.watching?.close();
+    this.watching = undefined;
+    clearTimeout(this.timer);
+  }
+
+  private stop() {
+    this.stoppedGeneration++;
+    this.queuedReloadId = undefined;
+    if (this.child) stopBuild(this.child);
+    this.unwatch();
+    this.activeId = null;
+    this.entry = undefined;
+    this.activate();
+    this.publish();
+  }
+
+  close() {
+    this.closed = true;
+    this.unwatch();
+    if (this.child) stopBuild(this.child);
+  }
+}
+
+function validSavedBot(value: unknown): value is LocalBot {
+  if (!value || typeof value !== 'object') return false;
+  const bot = value as Partial<LocalBot>;
+  return typeof bot.id === 'string' && bot.id !== example.id && typeof bot.name === 'string'
+    && typeof bot.path === 'string' && isAbsolute(bot.path)
+    && (bot.kind === 'project' || bot.kind === 'script') && typeof bot.autoReload === 'boolean'
+    && (bot.entry === undefined || typeof bot.entry === 'string');
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}

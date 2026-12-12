@@ -1,8 +1,8 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { strategyScriptChannels, type ScriptActivation, type ScriptActivationResult, type ScriptPreview,
   type ScriptSaveResult } from '../../strategy-script';
-import type { AgentRuntime } from '../agent/core/runtime';
-import type { Frame } from '../agent/core/contracts';
+import type { AgentRuntime } from '@runtime/core/runtime';
+import type { Frame } from '@runtime/core/contracts';
 import { isScriptDraft, scriptError, type ScriptLibrary } from './library';
 import { isRecord } from './program';
 

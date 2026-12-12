@@ -1,6 +1,6 @@
-import type { ConstructionKind, OpeningPlan, OpeningStep, WorldPoint } from './main/agent/core/contracts';
-import { validWorldPoint } from './main/agent/core/placement';
-export type { OpeningPlan } from './main/agent/core/contracts';
+import type { ConstructionKind, OpeningPlan, OpeningStep, WorldPoint } from '@runtime/core/contracts';
+import { validWorldPoint } from '@runtime/core/placement';
+export type { OpeningPlan } from '@runtime/core/contracts';
 
 function record(value: unknown): Record<string, unknown> | undefined {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;

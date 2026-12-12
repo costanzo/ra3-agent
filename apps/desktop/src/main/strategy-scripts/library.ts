@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { scriptLimits, type ScriptActivationResult, type ScriptDraft, type ScriptLibrarySnapshot, type ScriptSaveResult,
   type ScriptValidation, type ScriptVersion } from '../../strategy-script';
-import type { PreparedScript } from '../agent/core/managers/reinforcement-script-manager';
+import type { PreparedScript } from '@runtime/core/managers/reinforcement-script-manager';
 import type { CompiledDraft } from './compiler';
 import { isRecord, type RuleProgram } from './program';
 import { ScriptWorker } from './worker-client';

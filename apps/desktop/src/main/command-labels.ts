@@ -1,6 +1,6 @@
 import type { CommandDraft } from '../command-history';
 import type { HudOrder, NativeMoveRequest, NativeUnitOrder, NativeUnitRequest, ProductionOrder, Snapshot, UnitOrder } from '../feed';
-import type { Intent } from './agent/core/contracts';
+import type { Intent } from '@runtime/core/contracts';
 
 type Unit = Snapshot['units'][number];
 type UnitAction = UnitOrder['action'] | NativeUnitOrder['action'];
@@ -123,7 +123,7 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
         action: `训练${products[action.kind]}`, details: script
           ? [`补员脚本 ${script.name} v${script.revision}`] : [('label' in intent ? intent.label : undefined) ?? '自动补员'] };
     }
-    const details = ['盟军开局'];
+    const details = [intent.label ?? '盟军开局'];
     if (action.type === 'place') details.push(`世界坐标 ${point(action.position)}`);
     return { ...base, target: building?.name ?? '建造场', targetId: intent.buildingId,
       action: `${action.type === 'build' ? '建造' : '放置'}${products[action.kind]}`, details };

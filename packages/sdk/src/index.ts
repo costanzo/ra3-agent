@@ -1,0 +1,123 @@
+export const apiVersion = 1;
+export type Direction = 'up' | 'down' | 'left' | 'right';
+export type UnitKind = 'peacekeeper' | 'javelin' | 'attack_dog';
+export type Structure = 'power_plant' | 'barracks' | 'refinery';
+export type Point = Readonly<{ x: number; y: number }>;
+export type Location = Point & { readonly z: number };
+export type Health = Readonly<{ current: number; max: number }>;
+
+export interface Unit {
+  readonly id: string;
+  readonly kind: UnitKind;
+  readonly position: Point;
+  readonly health?: Health;
+  readonly stance?: 'guard' | 'aggressive' | 'hold_ground' | 'hold_fire';
+  /** False while manually controlled or waiting for command confirmation. */
+  readonly available: boolean;
+}
+
+export interface Contact {
+  readonly id?: string;
+  readonly playerId?: number;
+  readonly typeId?: string;
+  readonly position: Point;
+  readonly health?: Health;
+}
+
+export interface Producer {
+  readonly id: string;
+  readonly available: boolean;
+  readonly costs: Readonly<Partial<Record<UnitKind, number>>>;
+  readonly queue: readonly (UnitKind | null)[] | null;
+}
+
+export interface Yard {
+  readonly id: string;
+  readonly available: boolean;
+  readonly costs: Readonly<Partial<Record<Structure, number>>>;
+  readonly queue: readonly { readonly kind: Structure | null; readonly ready: boolean }[];
+}
+
+export interface Snapshot {
+  readonly matchId: string;
+  readonly sequence: number;
+  readonly capturedAt: number;
+  readonly mode: 'observe' | 'control';
+  readonly capabilities: Readonly<{ canControl: boolean; canTrain: boolean; canBuild: boolean }>;
+  /** Recognized local units with action handles. */
+  readonly units: readonly Unit[];
+  readonly observedUnits: readonly (Contact & { ownership: 'local' | 'ally' | 'enemy'; contained: boolean })[];
+  readonly enemies: readonly Contact[];
+  readonly buildings: readonly (Contact & { ownership: 'local' | 'ally' | 'enemy' | 'neutral'; constructionYard: boolean })[];
+  readonly producers: readonly Producer[];
+  readonly yards: readonly Yard[];
+  readonly structures: readonly { readonly kind: Structure; readonly position: Location }[];
+  readonly economy: {
+    readonly credits: number | null;
+    readonly complete: boolean;
+    readonly remainingQueueCost: number;
+    readonly owned: Readonly<Record<'peacekeeper' | 'javelin', number>>;
+    readonly queued: Readonly<Record<'peacekeeper' | 'javelin', number>>;
+    readonly power?: Readonly<{ generated: number; consumed: number }>;
+  };
+  readonly navigationGrid?: { readonly originX: number; readonly originY: number; readonly rows: readonly string[] };
+}
+
+export type Action =
+  | { type: 'move'; unitId: string; direction: Direction }
+  | { type: 'hold_ground'; unitId: string }
+  | { type: 'train'; buildingId: string; kind: UnitKind }
+  | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location };
+
+export interface CommandResult {
+  readonly id: string;
+  readonly action: Action;
+  readonly status: 'skipped' | 'submitted' | 'confirmed' | 'rejected' | 'unknown';
+  readonly reason?: string;
+}
+
+export type Decision = Action | readonly Action[] | void;
+type MaybeAsync<T> = T | Promise<T>;
+
+export interface Behavior {
+  onStep(snapshot: Snapshot): MaybeAsync<Decision>;
+  onCommandResult?(result: CommandResult): MaybeAsync<void>;
+}
+
+export interface BotContext {
+  readonly matchId: string;
+  log(message: string): void;
+}
+
+/** Export a default Bot subclass. Every match gets a fresh instance. */
+export abstract class Bot implements Behavior {
+  static readonly apiVersion = apiVersion;
+  onStart?(context: BotContext): MaybeAsync<void>;
+  abstract onStep(snapshot: Snapshot): MaybeAsync<Decision>;
+  onCommandResult?(result: CommandResult): MaybeAsync<void>;
+  onEnd?(): MaybeAsync<void>;
+}
+
+/** Earlier behaviors have priority. The host validates every proposal. */
+export function compose(...behaviors: Behavior[]): Behavior {
+  return {
+    async onStep(snapshot) {
+      const actions: Action[] = [];
+      for (const behavior of behaviors) {
+        const result = await behavior.onStep(snapshot);
+        if (result) actions.push(...('type' in result ? [result] : result));
+      }
+      return actions;
+    },
+    async onCommandResult(result) {
+      for (const behavior of behaviors) await behavior.onCommandResult?.(result);
+    },
+  };
+}
+
+export function nearby<T extends { position: Point }>(items: readonly T[], center: Point, radius: number): T[] {
+  return items.filter(item => Math.hypot(item.position.x - center.x, item.position.y - center.y) <= radius);
+}
+
+export * from './behaviors';
+export { nextStep, type PathStep, type PathLimit } from './navigation';

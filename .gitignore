@@ -2,6 +2,14 @@
 /apps/desktop/node_modules/
 /apps/desktop/dist/
 /apps/desktop/src/generated/
+/contracts/generated/
+/packages/*/dist/
+/packages/*/node_modules/
+/apps/bot-runner/dist/
+/node_modules/
+/examples/*/node_modules/
+/examples/*/dist/
+/artifacts/
 
 # Rust build output
 /apps/launcher/target/

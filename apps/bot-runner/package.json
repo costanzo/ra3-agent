@@ -1,0 +1,8 @@
+{
+  "name": "@ra3-agent/runner",
+  "version": "0.1.0",
+  "license": "MIT",
+  "bin": { "ra3-bot": "dist/cli.cjs" },
+  "engines": { "node": ">=22.12" },
+  "files": ["dist/cli.cjs", "dist/bot-worker.cjs"]
+}
