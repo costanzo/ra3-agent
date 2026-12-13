@@ -7,7 +7,7 @@ import { readFrame, sendIntent } from '../../../packages/runtime/src/adapters/br
 import { CommandGate } from '../../../packages/runtime/src/core/command-executor';
 import { configureAgent } from '../../../packages/runtime/src';
 import { externalProfile } from '../../../packages/runtime/src/bot/manager';
-import { benchmark } from './benchmark';
+import { benchmark } from '../../../packages/runtime/src/bot/benchmark';
 
 function live(entry: string, control: boolean, record?: string) {
   const output = record ? openSync(record, 'wx') : undefined;
@@ -67,9 +67,9 @@ async function main() {
   if (values.benchmark !== undefined) {
     if (!values.report || values.control || values.faults || values.replay !== undefined
       || values.record !== undefined || values.simulate !== undefined) throw new Error('批量测试需要 --report 新目录，且仅支持离线运行');
-    const report = await benchmark(positionals[0], values.benchmark, values.report, values.compare);
-    console.log(JSON.stringify(report));
-    if (!report.passed) process.exitCode = 1;
+    const { passed, directory, candidate, baseline } = await benchmark(positionals[0], values.benchmark, values.report, values.compare);
+    console.log(JSON.stringify({ passed, directory, candidate, baseline }));
+    if (!passed) process.exitCode = 1;
     return;
   }
   if (values.compare !== undefined || values.report !== undefined) throw new Error('--compare 和 --report 仅用于 --benchmark');

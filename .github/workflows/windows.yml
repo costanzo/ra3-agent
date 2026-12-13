@@ -1,0 +1,71 @@
+name: Windows verification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package-lock.json
+      - name: Install locked dependencies
+        run: |
+          npm.cmd ci
+          npm.cmd --prefix apps/desktop ci
+      - name: Build and test Windows Launcher and Bridge
+        run: |
+          rustup default stable
+          rustup component add rustfmt
+          cargo fmt --check --all --manifest-path apps/launcher/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --workspace --manifest-path apps/launcher/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release --workspace --manifest-path apps/launcher/Cargo.toml
+      - name: Build and test desktop
+        run: |
+          npm.cmd test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd --prefix apps/desktop run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd --prefix apps/desktop run test:agent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd --prefix apps/desktop run test:workbench
+      - name: Assemble portable Windows test package
+        shell: pwsh
+        run: |
+          ./scripts/pack-windows.ps1
+      - name: Exercise the packaged app against Demo
+        shell: pwsh
+        run: |
+          $Expected = (Get-Content artifacts/windows/RA3-Agent.zip.sha256).Split(' ')[0]
+          $Actual = (Get-FileHash -Algorithm SHA256 artifacts/windows/RA3-Agent.zip).Hash
+          if ($Expected -ne $Actual) { throw 'Incorrect package checksum.' }
+          $TestPackage = Join-Path $env:RUNNER_TEMP 'ra3-package'
+          Expand-Archive -LiteralPath artifacts/windows/RA3-Agent.zip -DestinationPath $TestPackage
+          node scripts/test-desktop-demo.mjs (Join-Path $TestPackage 'RA3-Agent')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ra3-agent-windows-x64
+          path: |
+            artifacts/windows/RA3-Agent.zip
+            artifacts/windows/RA3-Agent.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

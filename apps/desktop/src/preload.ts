@@ -8,6 +8,7 @@ import { unitRosterChannels, type UnitRosterView } from './unit-roster';
 import { botChannels, type BotLibrary } from './bot-api';
 
 const api: DesktopApi = {
+  matchDiagnostics: action => ipcRenderer.invoke(botChannels.diagnostics, action),
   getBotLibrary: () => ipcRenderer.invoke(botChannels.get),
   requestBot: request => ipcRenderer.invoke(botChannels.request, request),
   onBotLibraryChanged(callback) {

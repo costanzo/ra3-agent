@@ -810,6 +810,34 @@ components:
         matchId:
           type: [string, 'null']
           format: uuid
+        captureHealth:
+          type: object
+          additionalProperties: false
+          description: Native capture diagnostics. CPU time is cumulative for the observed game process.
+          required: [window, capture, pollMs]
+          properties:
+            pid:
+              type: integer
+              minimum: 1
+            window:
+              type: string
+              enum: [unknown, no_visible_window, responsive, unresponsive]
+            capture:
+              type: string
+              enum: [unavailable, observed, window_unresponsive, read_failed]
+            pollMs:
+              type: integer
+              minimum: 0
+            metricsAtMs:
+              type: integer
+              minimum: 0
+              description: Unix timestamp in milliseconds of the game resource sample.
+            cpuTimeMs:
+              type: integer
+              minimum: 0
+            workingSetBytes:
+              type: integer
+              minimum: 0
         localPlayerId:
           type: integer
           minimum: 0

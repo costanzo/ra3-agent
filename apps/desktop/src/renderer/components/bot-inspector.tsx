@@ -67,6 +67,23 @@ function Timings({ data }: { data?: Timing[] }) {
   </details>;
 }
 
+function DecisionTimeline({ points, current, select }: {
+  points: { id: number; label: string; ms: number; state: 'picked' | 'empty' | 'changed' }[];
+  current?: number; select(id: number): void;
+}) {
+  if (points.length < 2) return null;
+  const maximum = Math.max(1, ...points.map(point => point.ms));
+  return <div className="bot-timeline" aria-label="决策时间线">
+    <div className="bot-timeline-plot">
+      {points.map(point => <button key={point.id} type="button" data-state={point.state}
+        aria-pressed={point.id === current} aria-label={point.label} title={point.label} onClick={() => select(point.id)}>
+        <span style={{ height: Math.max(8, Math.round(point.ms / maximum * 100)) + '%' }} />
+      </button>)}
+    </div>
+    <div className="bot-timeline-labels"><span>{points[0].label}</span><span>{points.at(-1)?.label}</span></div>
+  </div>;
+}
+
 export function LiveInspector({ frames }: { frames: Trace[] }) {
   const [query, setQuery] = useState('');
   const [sequence, setSequence] = useState<number>();
@@ -74,6 +91,8 @@ export function LiveInspector({ frames }: { frames: Trace[] }) {
   const filtered = frames.filter(f => !search || String(f.sequence) === search || f.candidates.some(({ action }) =>
     [action.task?.id, action.task?.source, describe(action)].some(value => value?.toLowerCase().includes(search))));
   const frame = sequence === undefined ? filtered.at(-1) : filtered.find(f => f.sequence === sequence);
+  const index = frame ? filtered.indexOf(frame) : filtered.length - 1;
+  const start = Math.max(0, Math.min(index - 11, filtered.length - 24));
   return <>
     <div className="bot-filters">
       <input type="search" value={query} placeholder="帧号、对象或任务" aria-label="筛选决策"
@@ -85,6 +104,10 @@ export function LiveInspector({ frames }: { frames: Trace[] }) {
       </select>
       {frame && <span>快照 {frame.sequence} · {frame.elapsedMs} ms · {frame.mode === 'observe' ? '仅预测' : '自动指挥'}</span>}
     </div>
+    <DecisionTimeline current={frame?.sequence} select={setSequence} points={filtered.slice(start, start + 24).map(item => ({
+      id: item.sequence, label: '快照 ' + item.sequence + ' · ' + item.elapsedMs + ' ms', ms: item.elapsedMs,
+      state: item.candidates.some(candidate => candidate.selected) ? 'picked' : 'empty',
+    }))} />
     {!frame ? <p>{sequence === undefined ? '没有匹配的决策' : '该帧已移出最近 120 帧，请重新选择。'}</p> : <>
       <Candidates rows={frame.candidates} feedback={frame.feedback} />
       <Timings data={frame.timings} />
@@ -97,6 +120,7 @@ export function ReplayInspector({ review }: { review: Review }) {
   const { frames, file, summary } = review;
   const frame = frames[index] ?? frames[0];
   const different = frames.filter(f => f.matchesRecording === false).length;
+  const start = Math.max(0, Math.min(index - 11, frames.length - 24));
   const next = frames.findIndex((f, i) => i > index && f.matchesRecording === false);
   return <div className="bot-review">
     <p>{file}</p>
@@ -110,6 +134,11 @@ export function ReplayInspector({ review }: { review: Review }) {
       {!!different && <button className="bot-text-button" onClick={() => setIndex(next < 0
         ? frames.findIndex(f => f.matchesRecording === false) : next)}>定位差异 ({different})</button>}
     </div>
+    <DecisionTimeline current={index} select={setIndex} points={frames.slice(start, start + 24).map((item, offset) => ({
+      id: start + offset, label: '第 ' + (start + offset + 1) + ' 帧 · ' + item.elapsedMs + ' ms', ms: item.elapsedMs,
+      state: item.matchesRecording === false || item.discarded ? 'changed'
+        : item.recordedCandidates?.some(candidate => candidate.selected) ? 'picked' : 'empty',
+    }))} />
     <p>对局 {frame.matchId} · 快照 {frame.sequence} · {frame.discarded ?? (frame.matchesRecording === undefined
       ? '无调度记录' : frame.matchesRecording ? '决策一致' : '决策有差异')}</p>
     <h3>原始决策</h3>

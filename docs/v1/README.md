@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-13。基于 `6297e23` 完成 T01–T03 [离线回归和交付预检](verification.md#offline-bench) |
-| 当前阶段 | **41/47 项**。第七阶段已通过演示验收。T01–T03 属于发布前子任务，未改变里程碑分母。V0.5 保留实机验收 |
-| 下一项 | **S06** [完整对局](plan.md#squads)。先读[首局异常与复测条件](verification.md#s06)、[外部示例](../../examples/allied-baseline/src/bot.ts)和[原生轮询](../../apps/launcher/bridge/src/native/runtime.rs) |
-| 第一个操作 | Windows 上用同一次构建录制正常出生到自然结算，核对胜负来源、清理和下一局。通过后按[交付清单](release.md)冻结 R01。macOS 按[离线回归指南](../../benchmarks/README.md)复查，CI 首次远端执行待核对 |
-| 当前阻塞 | 对局 `12264758` 窗口无响应，根因未知。修复后第二局启动被自动审批拒绝，本次 macOS 未运行 Windows 游戏。原生无通行网格、指定目标攻击和胜负信号。仅在明确授权的盟军单机测试局发令 |
-| 验证 | macOS 框架 73、桌面 Agent 55、工作台 4、Rust 28 项通过。压力 120/120，长局 3/3，Electron 演示录制 37 帧与解压版 Runner 一致。上次 Windows 实机证据见 [S05](verification.md#s05) |
+| 最近更新 | 2026-12-13。基于 `e58c26c` 实现 T04–T06，见 [Windows 验证、实机诊断和工作台记录](verification.md#p0-p1) |
+| 当前阶段 | **41/47 项**。第七阶段已通过演示验收。macOS 远端 CI 通过，离线回归与工作台已可用 |
+| 下一项 | **T04** 核对首次 Windows CI 和便携包。**S06** [完整对局](plan.md#squads) 仍为下一正式里程碑 |
+| 第一个操作 | 检查 [Windows 验证工作流](../../.github/workflows/windows.yml) 的构建、Demo 和 ZIP。随后在 Windows 上用同一次构建，从正常出生录制到自然结算并核对清理和下一局。按[交付清单](release.md)冻结 R01 |
+| 当前阻塞 | 上次实机窗口无响应，根因未知。Windows 游戏测试待进行，原生无通行网格、指定目标攻击和胜负信号 |
+| 验证 | 最新功能已在 macOS 验证构建、工作台、Demo 以及 Windows x64 目标类型检查。正式对局证据见 [S05](verification.md#s05) 与 [S06](verification.md#s06) |
 
 ## 无上下文时如何接手
 

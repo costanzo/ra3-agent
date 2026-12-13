@@ -11,6 +11,7 @@ import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 import type { BotLibrary, BotReply, BotRequest } from './bot-api';
 
 export interface DesktopApi {
+  matchDiagnostics(action: 'export' | 'open'): Promise<BotReply>;
   getBotLibrary(): Promise<BotLibrary>;
   onBotLibraryChanged(callback: (library: BotLibrary) => void): () => void;
   requestBot(request: BotRequest): Promise<BotReply>;

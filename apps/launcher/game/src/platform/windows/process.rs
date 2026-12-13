@@ -15,7 +15,10 @@ use windows_sys::Win32::{
             },
         },
         Memory::{PAGE_EXECUTE_READWRITE, VirtualProtectEx},
-        ProcessStatus::{K32EnumProcessModulesEx, K32GetModuleBaseNameW, LIST_MODULES_32BIT},
+        ProcessStatus::{
+            K32EnumProcessModulesEx, K32GetModuleBaseNameW, K32GetProcessMemoryInfo,
+            LIST_MODULES_32BIT, PROCESS_MEMORY_COUNTERS,
+        },
         Threading::{
             GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION,
             PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ, QueryFullProcessImageNameW,
@@ -30,6 +33,42 @@ pub struct DetectedGame {
     pub(crate) image: Option<PathBuf>,
     pub(crate) created_at: Option<u64>,
     pub(crate) id: u32,
+}
+
+pub struct ProcessMetrics {
+    pub cpu_time_ms: Option<u64>,
+    pub working_set_bytes: Option<u64>,
+}
+
+impl DetectedGame {
+    pub fn pid(&self) -> u32 {
+        self.id
+    }
+
+    pub fn metrics(&self) -> io::Result<ProcessMetrics> {
+        let process = open_process(self.id, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        verify_process(self, &process)?;
+        let mut created = FILETIME::default();
+        let mut exited = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        let valid = unsafe {
+            GetProcessTimes(process.0, &mut created, &mut exited, &mut kernel, &mut user)
+        } != 0;
+        let ticks = |value: FILETIME| {
+            (u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime)
+        };
+        let mut memory = PROCESS_MEMORY_COUNTERS {
+            cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+            ..Default::default()
+        };
+        let can_read_memory =
+            unsafe { K32GetProcessMemoryInfo(process.0, &mut memory, memory.cb) } != 0;
+        Ok(ProcessMetrics {
+            cpu_time_ms: valid.then(|| (ticks(kernel) + ticks(user)) / 10_000),
+            working_set_bytes: can_read_memory.then_some(memory.WorkingSetSize as u64),
+        })
+    }
 }
 
 pub(crate) struct OwnedHandle(pub(crate) HANDLE);
@@ -272,4 +311,25 @@ fn creation_time(process: &OwnedHandle) -> Option<u64> {
         unsafe { GetProcessTimes(process.0, &mut created, &mut exited, &mut kernel, &mut user) };
     (found != 0)
         .then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resource_metrics_use_verified_process_identity() {
+        let id = std::process::id();
+        let handle = open_process(id, PROCESS_QUERY_LIMITED_INFORMATION).expect("current process");
+        let mut game = DetectedGame {
+            id,
+            image: image_path(&handle),
+            created_at: creation_time(&handle),
+        };
+        let metrics = game.metrics().expect("verified process");
+        assert!(metrics.cpu_time_ms.is_some());
+        assert!(metrics.working_set_bytes.is_some_and(|bytes| bytes > 0));
+        game.created_at = None;
+        assert!(game.metrics().is_err());
+    }
 }

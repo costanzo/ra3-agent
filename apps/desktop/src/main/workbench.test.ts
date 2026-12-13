@@ -1,7 +1,10 @@
+import { readBenchmarkReport } from './benchmark-report';
+import { MatchDiagnostics } from './match-diagnostics';
+import { LocalBotLibrary } from './bot-library';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -9,7 +12,7 @@ import { createBot, templates } from '../../../../scripts/bot-kit.mjs';
 import { collect, draw, measure } from '../../../../packages/sdk/src/debug';
 import type { Snapshot as BotSnapshot } from '../../../../packages/sdk/src';
 import { overlays } from '../renderer/lib/map-diagnostics';
-import type { Snapshot } from '../feed';
+import type { Feed, Snapshot } from '../feed';
 import { openCode, upgrade, versions } from './bot-versions';
 import { projectEntry, runNpm } from './bot-project';
 import { Recorder, review } from './bot-recording';
@@ -162,4 +165,78 @@ test('map layers respect visibility, layer switches, stale feeds and match ident
   assert.equal(overlays(snapshot, undefined, layers, { ...trace, matchId: 'old' }).length, 1);
   assert.equal(overlays(snapshot, undefined, { ...layers, sdk: false, threats: false }, trace).length, 0);
   assert.equal(overlays({ ...snapshot, freshness: 'stale' }, undefined, layers, trace).length, 0);
+});
+
+test('desktop strategy labels persist and the same benchmark report can be opened again', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-versions-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const metadata = join(dir, 'robots.json');
+  const a = join(dir, 'candidate.cjs'), b = join(dir, 'baseline.cjs');
+  const script = 'module.exports = class { static apiVersion = 1; onStep() {} }';
+  await writeFile(a, script);
+  await writeFile(b, script);
+  const buildLibrary = () => new LocalBotLibrary(metadata, a, () => {}, () => {}, () => {});
+  const library = buildLibrary();
+  t.after(() => library.close());
+  assert.ok((await library.add('script', a)).ok);
+  const candidate = library.state.selectedId!;
+  assert.ok((await library.run({ type: 'label-version', id: candidate, label: '新开局' })).ok);
+  assert.ok((await library.add('script', b)).ok);
+  const baseline = library.state.selectedId!;
+  const reopened = buildLibrary();
+  t.after(() => reopened.close());
+  await reopened.load();
+  assert.equal(reopened.state.items.find(item => item.id === candidate)?.versionLabel, '新开局');
+  const result = await library.run({ type: 'benchmark', id: candidate, baseline, preset: 'smoke' }, join(dir, 'report'));
+  assert.ok(result.ok && result.file && result.report);
+  assert.equal(result.report.candidate.games, 3);
+  assert.equal(result.report.baseline?.games, 3);
+  assert.equal(result.report.comparison?.changed, 0);
+  const report = await readBenchmarkReport(result.file);
+  assert.equal(report.versions?.candidate, 'candidate.cjs · 新开局');
+  assert.deepEqual(report.scenarios, JSON.parse(JSON.stringify(result.report.scenarios)));
+  assert.equal(library.state.benchmark, undefined);
+  assert.equal(library.offline, false);
+});
+
+test('native hang saves one incident with poll, resources and correlated command updates', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-diagnostics-'));
+  t.after(() => rm(dir, { recursive: true }));
+  let now = 10_000;
+  const diagnostics = new MatchDiagnostics(join(dir, 'incidents'), 'test', () => now);
+  const feed: Feed = {
+    connection: 'connected', sound: null, snapshotReason: null,
+    status: {
+      source: 'native', gameBuild: 'build', buildSupport: 'supported', gamePhase: 'in_match',
+      snapshotState: 'fresh', matchId: 'match',
+      captureHealth: { pid: 17, window: 'responsive', capture: 'observed', pollMs: 12, metricsAtMs: now, cpuTimeMs: 400, workingSetBytes: 1048576 },
+    },
+    snapshot: {
+      matchId: 'match', sequence: 17, capturedAt: new Date(now - 120).toISOString(), freshness: 'fresh',
+      player: { id: 1, credits: 0 }, unitCount: 0, units: [],
+    },
+  };
+  diagnostics.observe(feed, 16);
+  const command = { id: 3, createdAt: now, matchId: 'match', source: 'agent', target: 'unit', action: '移动' } as const;
+  diagnostics.command({ ...command, state: 'sending' });
+  diagnostics.command({ ...command, state: 'confirmed' });
+  now += 5000;
+  diagnostics.observe({
+    ...feed, snapshot: { ...feed.snapshot!, freshness: 'stale' },
+    status: { ...feed.status, snapshotState: 'stale',
+      captureHealth: { ...feed.status.captureHealth!, window: 'unresponsive', capture: 'window_unresponsive', metricsAtMs: now, cpuTimeMs: 1400 } },
+  }, 17);
+  await diagnostics.flush();
+  const incidents = await readdir(join(dir, 'incidents'));
+  assert.equal(incidents.length, 1);
+  const incident = JSON.parse(await readFile(join(dir, 'incidents', incidents[0]), 'utf8'));
+  assert.equal(incident.reason, 'window_unresponsive');
+  assert.deepEqual(incident.timeline.filter((row: { type: string }) => row.type === 'command')
+    .map((row: { id: number; sequence: number; state: string }) => [row.id, row.sequence, row.state]), [[3, 17, 'sending'], [3, 17, 'confirmed']]);
+  assert.equal(incident.resources.at(-1).gameCpuPercent, 20);
+  diagnostics.observe({ ...feed, status: { ...feed.status, gamePhase: 'menu', matchId: null }, snapshot: null });
+  const manual = join(dir, 'manual.json');
+  await diagnostics.export(manual);
+  assert.equal(JSON.parse(await readFile(manual, 'utf8')).reason, 'manual');
+  await assert.rejects(diagnostics.export(manual), /EEXIST/);
 });

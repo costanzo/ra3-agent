@@ -43,9 +43,15 @@ impl DetectedGame {
 
 impl GameInspection {
     pub fn window_unresponsive(&self) -> bool {
+        matches!(self.window_health(), input::WindowHealth::Unresponsive)
+    }
+
+    pub fn window_health(&self) -> input::WindowHealth {
         self.readable_game
             .as_ref()
-            .is_some_and(|game| input::window_unresponsive(game.id))
+            .map_or(input::WindowHealth::Unknown, |game| {
+                input::window_health(game.id)
+            })
     }
 
     pub fn map_terrain(&self, current: &LocalMatch) -> io::Result<MapTerrain> {

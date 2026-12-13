@@ -1,7 +1,9 @@
 import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
-import { botChannels, type BotRequest } from '../bot-api';
+import { benchmarkPresets, botChannels, type BotRequest } from '../bot-api';
 import type { LocalBotLibrary } from './bot-library';
 import type { BridgeLauncher } from './bridge-launcher';
+import { readBenchmarkReport } from './benchmark-report';
+import { join } from 'node:path';
 
 export function registerBotHandlers(library: LocalBotLibrary, launcher: BridgeLauncher,
   currentWindow: () => BrowserWindow | null) {
@@ -32,6 +34,21 @@ export function registerBotHandlers(library: LocalBotLibrary, launcher: BridgeLa
         if (save.canceled || !save.filePath || window.isDestroyed()) return { ok: true };
         return request.type === 'create' ? await library.create(save.filePath, request.template)
           : await library.run(request, save.filePath);
+      }
+      if (request.type === 'benchmark') {
+        if (library.state.busy || library.state.activeId) return { ok: false, reason: '请先停止当前 Bot 或等待其他操作。' };
+        const answer = await dialog.showOpenDialog(window, {
+          title: '选择测试报告的保存位置', properties: ['openDirectory', 'createDirectory'],
+        });
+        if (answer.canceled || !answer.filePaths[0] || window.isDestroyed()) return { ok: true };
+        return await library.run(request, join(answer.filePaths[0], 'ra3-' + request.preset + '-' + Date.now()));
+      }
+      if (request.type === 'open-benchmark') {
+        const answer = await dialog.showOpenDialog(window, { title: '打开批量测试报告', properties: ['openFile'],
+          filters: [{ name: 'JSON', extensions: ['json'] }] });
+        const file = answer.filePaths[0];
+        if (answer.canceled || !file || window.isDestroyed()) return { ok: true };
+        return { ok: true, file, report: await readBenchmarkReport(file) };
       }
       if (request.type === 'replay') {
         const open = await dialog.showOpenDialog(window, { title: '打开录制', properties: ['openFile'],
@@ -64,6 +81,20 @@ function parseRequest(value: unknown): BotRequest | undefined {
     case 'launcher':
       if (request.mode === 'demo' || request.mode === 'native') return { type: 'launcher', mode: request.mode };
       return;
+    case 'benchmark':
+      if (typeof request.id === 'string' && request.preset && benchmarkPresets.includes(request.preset)
+        && (request.baseline === undefined || typeof request.baseline === 'string')) {
+        return { type: request.type, id: request.id, preset: request.preset, baseline: request.baseline };
+      }
+      return;
+    case 'label-version':
+      if (typeof request.id === 'string' && typeof request.label === 'string' && request.label.length <= 60) {
+        return { type: request.type, id: request.id, label: request.label };
+      }
+      return;
+    case 'open-benchmark':
+    case 'cancel-benchmark':
+      return { type: request.type };
     case 'create':
       if (typeof request.template === 'string') return { type: 'create', template: request.template };
       return;

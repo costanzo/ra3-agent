@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readdir } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { packKit } from '../../../scripts/pack-kit.mjs';
 import { build } from 'esbuild';
@@ -54,3 +54,4 @@ await Promise.all([
 
 // Bundle standalone npm artifacts so project creation never needs npm pack at runtime.
 await packKit(resolve('dist/kit'));
+await cp('../../benchmarks', 'dist/benchmarks', { recursive: true });

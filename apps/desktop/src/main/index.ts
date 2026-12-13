@@ -1,9 +1,11 @@
+import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { botChannels } from '../bot-api';
 import { LocalBotLibrary } from './bot-library';
 import { registerBotHandlers } from './bot-ipc';
 import { BridgeLauncher } from './bridge-launcher';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
 import { parseOpeningPlan } from '../opening-plan';
@@ -25,9 +27,11 @@ const iconPath = join(__dirname, '../icon.png');
 
 let window: BrowserWindow | null = null;
 let scriptLibrary: ScriptLibrary | undefined;
+let diagnostics: MatchDiagnostics | undefined;
 const nativeAvailable = process.platform === 'win32';
 const commands = new CommandGate();
 const journal = new CommandJournal(change => {
+  if (change.type === 'entry') diagnostics?.command(change.entry);
   if (window && !window.isDestroyed()) window.webContents.send(commandHistoryChannels.changed, change);
 });
 const roster = new MatchRoster(view => {
@@ -35,7 +39,8 @@ const roster = new MatchRoster(view => {
 });
 const unitLabel = (matchId: string, unitId: string) => roster.labelForUnit(matchId, unitId);
 const agentEntries = new WeakMap<Intent, number>();
-const client: BridgeClient = new BridgeClient((feed) => {
+const client: BridgeClient = new BridgeClient((feed, pollMs) => {
+  diagnostics?.observe(feed, pollMs);
   const frame = readFrame(feed, Date.now(), nativeAvailable, client.matchMap);
   roster.receive(feed, frame.world !== null, nativeAvailable);
   if (feed.connection === 'connected') journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
@@ -49,6 +54,7 @@ const agent = createAgent(
     ? Promise.resolve({ kind: 'busy' as const, notSent: true, reason: 'input_busy' })
     : sendIntent(client, intent, Date.now(), nativeAvailable)),
   status => {
+    diagnostics?.agent(status);
     syncAgentSquad();
     if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
   },
@@ -194,6 +200,33 @@ function createWindow(): void {
 
 void app.whenReady().then(async () => {
   app.dock?.setIcon(iconPath);
+  const incidentDirectory = join(app.getPath('userData'), 'diagnostics');
+  diagnostics = new MatchDiagnostics(incidentDirectory, app.getVersion());
+  ipcMain.handle(botChannels.diagnostics, async (event, action: unknown) => {
+    const current = window;
+    if (!current || event.sender !== current.webContents || event.senderFrame !== event.sender.mainFrame || !diagnostics) {
+      return { ok: false, reason: '诊断请求无效。' };
+    }
+    try {
+      if (action === 'open') {
+        await mkdir(incidentDirectory, { recursive: true });
+        const reason = await shell.openPath(incidentDirectory);
+        return reason ? { ok: false, reason } : { ok: true };
+      }
+      if (action !== 'export') return { ok: false, reason: '诊断请求无效。' };
+      const file = await dialog.showSaveDialog(current, {
+        title: '导出故障报告', defaultPath: 'ra3-diagnostics-' + Date.now() + '.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+        properties: ['showOverwriteConfirmation'],
+      });
+      if (file.canceled || !file.filePath || current.isDestroyed()) return { ok: true };
+      await diagnostics.export(file.filePath);
+      return { ok: true, file: file.filePath };
+    } catch (error) {
+      return { ok: false, reason: (error as NodeJS.ErrnoException).code === 'EEXIST'
+        ? '文件已存在，请选择新文件名。' : String(error) };
+    }
+  });
   scriptLibrary = new ScriptLibrary(join(app.getPath('userData'), 'strategy-scripts.json'), join(__dirname, 'strategy-worker.cjs'));
   await scriptLibrary.initialize();
   bots = new LocalBotLibrary(join(app.getPath('userData'), 'robots.json'), join(__dirname, 'hello-bot.cjs'),

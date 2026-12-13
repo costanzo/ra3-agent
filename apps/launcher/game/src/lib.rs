@@ -25,7 +25,10 @@ pub use model::{
     UnitSnapshot, Visibility, WorldObject,
 };
 #[cfg(windows)]
-pub use platform::windows::process::{DetectedGame, find_game};
+pub use platform::windows::{
+    input::WindowHealth,
+    process::{DetectedGame, ProcessMetrics, find_game},
+};
 #[cfg(windows)]
 pub use profiles::steam_tuc_112::build_info::BuildSupport;
 #[cfg(windows)]

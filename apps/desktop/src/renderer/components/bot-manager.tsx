@@ -1,3 +1,5 @@
+import { BenchmarkPanel } from './bot-benchmark';
+import type { BenchmarkSummary } from '../../bot-api';
 import { LiveInspector, ReplayInspector, useHistory, type Review } from './bot-inspector';
 import type { Versions } from '../../bot-api';
 import { useEffect, useState } from 'react';
@@ -12,14 +14,18 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
   const [agent, setAgent] = useState<AgentStatus>();
   const [pending, setPending] = useState<BotRequest['type'] | 'mode'>();
   const [error, setError] = useState('');
-  const [view, setView] = useState<'decision' | 'logs' | 'replay' | 'versions'>('decision');
+  const [view, setView] = useState<'decision' | 'logs' | 'replay' | 'versions' | 'benchmark'>('decision');
   const [template, setTemplate] = useState('allied-baseline');
   const [creating, setCreating] = useState(false);
   const [versions, setVersions] = useState<Versions>();
+  const [report, setReport] = useState<{ value: BenchmarkSummary; file?: string }>();
+  const [diagnosticMessage, setDiagnosticMessage] = useState('');
+  const [diagnosticBusy, setDiagnosticBusy] = useState(false);
   const [review, setReview] = useState<Review>();
   const frames = useHistory(agent);
   useEffect(() => {
     setReview(undefined);
+    setReport(undefined);
     setVersions(undefined);
     setView('decision');
   }, [library?.selectedId]);
@@ -67,6 +73,9 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
       const reply = await window.ra3.requestBot(value);
       if (!reply.ok) {
         setError(reply.reason);
+      } else if (reply.report) {
+        setReport({ value: reply.report, file: reply.file });
+        setView('benchmark');
       } else if (reply.frames) {
         setReview({ ...reply, frames: reply.frames });
         setView('replay');
@@ -81,6 +90,24 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
     } finally {
       setPending(undefined);
     }
+  }
+
+  async function diagnostic(action: 'export' | 'open') {
+    setDiagnosticMessage('');
+    setDiagnosticBusy(true);
+    try {
+      const reply = await window.ra3.matchDiagnostics(action);
+      if (!reply.ok) setDiagnosticMessage(reply.reason);
+      else if (reply.file) setDiagnosticMessage('报告已保存至 ' + reply.file);
+    } catch { setDiagnosticMessage('无法完成诊断操作。'); }
+    finally { setDiagnosticBusy(false); }
+  }
+
+  async function cancelBenchmark() {
+    try {
+      const reply = await window.ra3.requestBot({ type: 'cancel-benchmark' });
+      if (!reply.ok) setError(reply.reason);
+    } catch { setError('无法停止测试。'); }
   }
 
   async function changeMode(mode: AgentMode) {
@@ -117,7 +144,7 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
   const entry = work?.entry ?? selected?.entry ?? 'dist/bot.*';
 
   const select = (id: string) => { if (id) void request({ type: 'select', id }); };
-  const itemName = (item: LocalBot) => item.name + (item.id === active?.id ? ' · 当前 Bot' : '');
+  const itemName = (item: LocalBot) => item.name + (item.versionLabel ? ' · ' + item.versionLabel : '') + (item.id === active?.id ? ' · 当前 Bot' : '');
 
   return (
     <section aria-label="机器人管理">
@@ -128,6 +155,17 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
           {library?.nativeAvailable && <button className="agent-button" type="button" disabled={busy} onClick={() => void request({ type: 'launcher', mode: 'native' })}>连接实机</button>}
         </div>
       </div>}
+      <details className="bot-health">
+        <summary>实机诊断</summary>
+        <div className="bot-filters">
+          <button className="agent-button" disabled={diagnosticBusy} onClick={() => void diagnostic('export')}>导出故障报告</button>
+          <button className="agent-button" disabled={diagnosticBusy} onClick={() => void diagnostic('open')}>打开自动报告目录</button>
+          {status?.captureHealth && <span>{status.captureHealth.pid ? '进程 ' + status.captureHealth.pid + ' · ' : ''}
+            {{ unknown: '窗口未知', no_visible_window: '未发现可见窗口', responsive: '窗口正常', unresponsive: '窗口无响应' }
+              [status.captureHealth.window]} · 采集 {status.captureHealth.pollMs} ms</span>}
+        </div>
+        {diagnosticMessage && <p role="status" className="bot-path">{diagnosticMessage}</p>}
+      </details>
       {issue && <p className="bot-issue" role="alert">{issue}</p>}
       <div className="bot-layout">
         <aside className="bot-list" aria-label="本地机器人">
@@ -158,7 +196,7 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
           <ul>
             {library?.items.map(item => <li key={item.id}>
               <button type="button" aria-pressed={selected?.id === item.id} disabled={busy} onClick={() => select(item.id)}>
-                <strong>{item.name}</strong>
+                <strong>{item.name}{item.versionLabel ? ' · ' + item.versionLabel : ''}</strong>
                 <span>{item.id === active?.id ? '当前 Bot' : item.kind === 'example' ? '内置示例' : item.kind === 'project' ? '本地项目' : '脚本'}</span>
               </button>
             </li>)}
@@ -171,7 +209,7 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
           </div> : <>
             <header className="bot-heading">
               <div>
-                <h2>{selected.name}</h2>
+                <h2>{selected.name}{selected.versionLabel ? ' · ' + selected.versionLabel : ''}</h2>
                 {selected.path && <p className="bot-path" title={selected.path}>{selected.path}</p>}
               </div>
               <span className="bot-activity" data-control={isActive && agent?.mode === 'control'} role="status">{activity}</span>
@@ -221,8 +259,12 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
               <div className="bot-tabs" aria-label="机器人诊断">
                 <button type="button" aria-pressed={view === 'decision'} onClick={() => setView('decision')}>实时决策</button>
                 <button type="button" aria-pressed={view === 'replay'} onClick={() => setView('replay')}>录制与回放</button>
-                {selected.kind === 'project' && <button type="button" disabled={busy} aria-pressed={view === 'versions'}
-                  onClick={() => void request({ type: 'versions', id: selected.id })}>版本</button>}
+                <button type="button" aria-pressed={view === 'benchmark'} onClick={() => setView('benchmark')}>批量测试</button>
+                {selected.kind !== 'example' && <button type="button" disabled={busy} aria-pressed={view === 'versions'}
+                  onClick={() => {
+                    setView('versions');
+                    if (selected.kind === 'project') void request({ type: 'versions', id: selected.id });
+                  }}>版本</button>}
                 <button type="button" aria-pressed={view === 'logs'} onClick={() => setView('logs')}>运行日志</button>
               </div>
               {view === 'decision' ? (
@@ -232,8 +274,23 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
                   </>}
                   {(bot?.sequence === undefined || waiting || agent?.mode === 'paused') && <p>{isActive ? (bot?.error ? '重新加载后继续观察。' : agent?.mode === 'paused' && !waiting ? '决策已暂停。' : decisionWaiting) : '启动后在这里查看下一步动作。'}</p>}
                 </div>
-              ) : view === 'versions' && versions ? (
+              ) : view === 'benchmark' ? (
+                <BenchmarkPanel key={selected.id} library={library} selected={selected} busy={busy}
+                  report={report} request={request} cancel={cancelBenchmark} />
+              ) : view === 'versions' ? (
                 <div className="bot-diagnostic-body">
+                  <form className="bot-filters bot-bench-controls" key={selected.id + '/' + (selected.versionLabel ?? '')}
+                    onSubmit={event => {
+                      event.preventDefault();
+                      const data = new FormData(event.currentTarget);
+                      void request({ type: 'label-version', id: selected.id, label: String(data.get('version') ?? '') });
+                    }}>
+                    <label>策略版本名称
+                      <input name="version" type="text" maxLength={60} defaultValue={selected.versionLabel} placeholder="例如 开局改版" />
+                    </label>
+                    <button className="agent-button" disabled={busy}>保存名称</button>
+                  </form>
+                  {versions && <>
                   <p>宿主 API v{versions.host} · {versions.declared ? '项目 API v' + versions.declared : '旧项目，加载时校验 API'}
                     {!versions.compatible && ' · 不兼容，请先迁移项目'}</p>
                   {versions.rows.map(row => <p key={row.name}>{row.name}　{row.current ?? '未安装'} · 随附版本 {row.target}
@@ -242,6 +299,7 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
                     <p>将替换 SDK 和 Runner 依赖并重新安装。源码保留，失败时恢复原依赖。</p>
                     <button className="agent-button" disabled={busy || isActive}
                       onClick={() => void request({ type: 'upgrade', id: selected.id })}>{isActive ? '停止后可更新' : '更新到随附版本'}</button>
+                  </>}
                   </>}
                 </div>
               ) : view === 'replay' ? (

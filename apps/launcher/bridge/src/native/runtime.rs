@@ -2,7 +2,7 @@ use std::{io, sync::Arc, time::Instant};
 
 use ra3_agent_game::{
     BuildSupport as GameBuildSupport, DetectedGame, GameInspection, LocalMatch, MatchUnits,
-    Observation, find_game,
+    Observation, WindowHealth, find_game,
 };
 use tokio::{
     sync::mpsc,
@@ -19,7 +19,8 @@ use crate::{
     api::{
         sound::{self, Unavailable},
         telemetry::{
-            BuildSupport, EnemyTelemetry, GamePhase, Player, Power, Telemetry, Visibility,
+            BuildSupport, CaptureHealth, CaptureState, EnemyTelemetry, GamePhase, Player, Power,
+            Telemetry, Visibility, WindowState,
         },
     },
     commands::{Failure, Input, InputRequest, Reason, Request, validation},
@@ -69,6 +70,8 @@ struct NativeRuntime {
     reported_unit_error: bool,
     enemy_visibility: EnemyVisibility,
     sound: NativeSound,
+    health: CaptureHealth,
+    last_metrics: Option<Instant>,
 }
 
 impl NativeRuntime {
@@ -176,6 +179,8 @@ impl NativeRuntime {
     }
 
     fn poll(&mut self, state: &GameState) {
+        let started = Instant::now();
+        self.health.capture = CaptureState::Unavailable;
         match self.observe(state) {
             Ok(Some(Observation::InMatch {
                 player: current,
@@ -231,6 +236,7 @@ impl NativeRuntime {
             }
             Ok(None) => self.reported_observation_error = false,
             Err(error) => {
+                self.health.capture = CaptureState::ReadFailed;
                 if self
                     .inspection
                     .as_ref()
@@ -245,12 +251,15 @@ impl NativeRuntime {
                 }
             }
         }
+        self.health.poll_ms = started.elapsed().as_millis() as u64;
+        state.set_capture_health(self.health.clone());
     }
 
     fn publish_units(&mut self, state: &GameState, player: Player, result: io::Result<MatchUnits>) {
         let mut sample = match result {
             Ok(sample) => sample,
             Err(error) => {
+                self.health.capture = CaptureState::ReadFailed;
                 if !self.reported_unit_error {
                     eprintln!("cannot read native RA3 units: {error}");
                     self.reported_unit_error = true;
@@ -337,6 +346,11 @@ impl NativeRuntime {
             });
         })?;
         if self.observed_process != game {
+            self.health = CaptureHealth {
+                pid: game.as_ref().map(DetectedGame::pid),
+                ..Default::default()
+            };
+            self.last_metrics = None;
             self.reset_match();
             self.observed_process = None;
             self.inspection = None;
@@ -362,16 +376,40 @@ impl NativeRuntime {
         }
 
         self.sound.refresh(state, self.inspection.as_ref());
-        match self.inspection.as_ref() {
-            Some(game) if game.window_unresponsive() => {
-                // A hung game can still yield readable data. Preserve the match
-                // identity but do not refresh its timestamps or advance the sequence.
-                state.invalidate_snapshot();
-                Ok(None)
-            }
-            Some(game) => game.observe_match(true),
-            None => Ok(None),
+        if let Some(game) = &self.observed_process
+            && self
+                .last_metrics
+                .is_none_or(|last| last.elapsed().as_secs() >= 5)
+        {
+            let metrics = game.metrics().ok();
+            self.health.metrics_at_ms = metrics.as_ref().and_then(|_| {
+                u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
+                    .ok()
+            });
+            self.health.cpu_time_ms = metrics.as_ref().and_then(|m| m.cpu_time_ms);
+            self.health.working_set_bytes = metrics.and_then(|m| m.working_set_bytes);
+            self.last_metrics = Some(Instant::now());
         }
+        let Some(inspection) = &self.inspection else {
+            return Ok(None);
+        };
+        self.health.window = match inspection.window_health() {
+            WindowHealth::Unknown => WindowState::Unknown,
+            WindowHealth::NoVisibleWindow => WindowState::NoVisibleWindow,
+            WindowHealth::Responsive => WindowState::Responsive,
+            WindowHealth::Unresponsive => WindowState::Unresponsive,
+        };
+        if matches!(self.health.window, WindowState::Unresponsive) {
+            // A hung game can still yield readable data. Preserve match identity and timestamps.
+            self.health.capture = CaptureState::WindowUnresponsive;
+            state.invalidate_snapshot();
+            return Ok(None);
+        }
+        let result = inspection.observe_match(true)?;
+        if result.is_some() {
+            self.health.capture = CaptureState::Observed;
+        }
+        Ok(result)
     }
 
     fn reset_match(&mut self) {

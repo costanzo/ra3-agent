@@ -142,28 +142,41 @@ fn belongs_to(window: HWND, process_id: u32) -> bool {
 
 // A responsive game can be minimized or in the background. Only a positive
 // Windows hang indication on a visible top-level window invalidates a sample.
-pub(crate) fn window_unresponsive(process_id: u32) -> bool {
+#[derive(Clone, Copy)]
+pub enum WindowHealth {
+    NoVisibleWindow,
+    Responsive,
+    Unresponsive,
+    Unknown,
+}
+
+pub(crate) fn window_health(process_id: u32) -> WindowHealth {
     struct Probe {
         process_id: u32,
-        hung: bool,
+        health: WindowHealth,
     }
     unsafe extern "system" fn inspect(window: HWND, data: isize) -> i32 {
         // EnumWindows calls this synchronously with our stack-local probe.
         let probe = unsafe { &mut *(data as *mut Probe) };
-        if belongs_to(window, probe.process_id)
-            && unsafe { IsWindowVisible(window) != 0 && IsHungAppWindow(window) != 0 }
-        {
-            probe.hung = true;
-            return 0;
+        if belongs_to(window, probe.process_id) && unsafe { IsWindowVisible(window) != 0 } {
+            if unsafe { IsHungAppWindow(window) != 0 } {
+                probe.health = WindowHealth::Unresponsive;
+                return 0;
+            }
+            probe.health = WindowHealth::Responsive;
         }
         1
     }
     let mut probe = Probe {
         process_id,
-        hung: false,
+        health: WindowHealth::NoVisibleWindow,
     };
-    unsafe { EnumWindows(Some(inspect), (&raw mut probe) as isize) };
-    probe.hung
+    let success = unsafe { EnumWindows(Some(inspect), (&raw mut probe) as isize) } != 0;
+    if success || matches!(probe.health, WindowHealth::Unresponsive) {
+        probe.health
+    } else {
+        WindowHealth::Unknown
+    }
 }
 
 fn foreground_for(process_id: u32) -> HWND {

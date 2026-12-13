@@ -179,6 +179,7 @@ interface MatchOptions {
   seed?: number;
   cwd?: string;
   interrupt?: boolean;
+  signal?: AbortSignal;
   write?: (row: Recording) => void;
   sample?: (sequence: number, elapsedMs: number, candidates: Candidate[], rssBytes?: number) => void;
 }
@@ -195,6 +196,7 @@ export async function runMatch(entry: string, matchId: string, options: MatchOpt
   const delayed: { event: Recovery; result: CommandResult; due: number }[] = [];
   try {
     for (let sequence = 1; sequence <= frames; sequence++) {
+      options.signal?.throwIfAborted();
       const snapshot = game.advance(matchId, sequence);
       if (!game.observe(sequence) || interrupt && (sequence === 30 || sequence === 31)) {
         resetEvents = true;

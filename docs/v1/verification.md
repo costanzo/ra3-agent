@@ -309,6 +309,19 @@ npm --prefix apps/desktop run test:workbench
 - **桌面回归** 使用临时用户目录和项目、实际 Electron 窗口和 Rust --demo，文件选择框及写入测试注释由自动化代办。新建、安装、模拟、观察并录制、自动指挥、暂停、重载、停止、打开录制通过。地图 15 个己方、3 个队友、4 个可见敌方标记。过期清零，返回菜单和下一局通过。解压的独立 Runner 复核 37/37 帧一致。未操作真实游戏。
 - **交付与 CI** 本机 `artifacts/offline-20261213/` 下有压缩包、摘要和 stress、soak、comparison 三组报告。构建和报告均留在忽略目录。[GitHub Actions 配置](../../.github/workflows/offline.yml)通过 actionlint v1.7.9 和本地等效命令验证，未触发远端运行。S06 与正式 R01–R05 待 Windows 和版本冻结。
 
+<a id="p0-p1"></a>
+### 2026-12-13 · T04–T06 · Windows 验证准备与工作台
+
+基线 `e58c26c`。此前提交的 [macOS 远端 CI](https://github.com/costanzo/ra3-agent/actions/runs/49080271929) 已成功。本轮核对 macOS 本地工作区和 Windows x64 目标。
+
+| 子任务 | 本轮证据 | 继续验证 |
+| --- | --- | --- |
+| T04 | [Windows 工作流](../../.github/workflows/windows.yml)通过 actionlint。Windows x64 MSVC 目标含测试代码通过 Rust 类型检查。macOS 使用真实 Electron、Launcher 和 Bridge 验证菜单、加载、新鲜/过期快照、退局和不同 ID 的下一局。CI 使用相同脚本验证解压后的 Windows 包 | 首次 Windows workflow 构建、执行 Windows 测试、验 ZIP 和上传产物 |
+| T05 | [诊断回归](../../apps/desktop/src/main/workbench.test.ts)模拟窗口无响应，核对单份自动报告、同一指令两次状态更新、快照序号、RSS 和按原生采样间隔得出的 20% CPU 利用率。Electron 手动导出经真实 IPC 写出 JSON | 实机 S06 验证 Win32 窗口状态、资源采样和报告 |
+| T06 | Electron 在 1060 和 680 像素宽度下检查布局。创建候选项目并保存版本名称，导入另一个脚本作对照，实际运行三局，候选 3/3、对照 0/3。打开同一报告并查看三组差异。实际 Demo 中点击实时决策图定位帧。测试验证命名持久化、重新打开报告以及停止批量任务后保留结果 | 在 Windows CI 包复验桌面流程 |
+
+框架 74/74，桌面 Agent 55/55，工作台 6/6，Rust 28/28。共享 Runner 通过 120/120 局与 440/440 次故障恢复，报告在 `artifacts/p01-20261213/stress/`。格式、锁定构建、Electron 构建和 Impeccable 检测通过。本机截图在 `artifacts/p01-20261213/`。本轮未取得 Windows 红警自然结算或卡死复现，S06 仍待实机。
+
 ### 未完成任务交接模板
 
 ```text

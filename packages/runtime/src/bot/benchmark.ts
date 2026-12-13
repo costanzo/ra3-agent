@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { runMatch } from '../../../packages/runtime/src/bot/scenario';
-import { parseSuite, type ScenarioConfig } from '../../../packages/runtime/src/bot/scenario-config';
+import { runMatch } from './scenario';
+import { parseSuite, type ScenarioConfig } from './scenario-config';
 
 const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
@@ -34,7 +34,7 @@ class Distribution {
 type Role = 'candidate' | 'baseline';
 
 async function trial(entry: string, role: Role, config: ScenarioConfig, seed: number, matchId: string,
-  distribution: Distribution, recording?: string) {
+  distribution: Distribution, recording?: string, cwd?: string, signal?: AbortSignal) {
   const elapsed = new Distribution();
   const digest = createHash('sha256');
   const started = performance.now();
@@ -46,7 +46,7 @@ async function trial(entry: string, role: Role, config: ScenarioConfig, seed: nu
   let error: string | undefined;
   try {
     result = await runMatch(entry, matchId, {
-      config, seed,
+      config, seed, cwd, signal,
       write: output === undefined ? undefined : row => writeFileSync(output, JSON.stringify(row) + '\n'),
       sample(sequence, ms, candidates, rss) {
         lastFrame = sequence;
@@ -70,12 +70,12 @@ async function trial(entry: string, role: Role, config: ScenarioConfig, seed: nu
       },
     });
   } catch (cause) {
-    error = String(cause).slice(0, 500);
+    if (!signal?.aborted) error = String(cause).slice(0, 500);
   } finally {
     if (output !== undefined) closeSync(output);
   }
   return { role, name: config.name, matchId, seed, lastFrame, selected, blocked, error, result,
-    outcome: result?.outcome ?? 'error', recording: recording && basename(recording), decisionHash: digest.digest('hex'),
+    outcome: result?.outcome ?? (signal?.aborted ? 'cancelled' : 'error'), recording: recording && basename(recording), decisionHash: digest.digest('hex'),
     wallMs: Math.round(performance.now() - started), decisionMs: elapsed.summary(),
     rssBytes: { workerFirst, workerPeak, workerLast, hostPeak, hostLast: process.memoryUsage.rss(), samples } };
 }
@@ -86,10 +86,10 @@ function totals(rows: Row[], times: Distribution) {
   const passed = rows.filter(r => r.outcome === 'goal_met').length;
   const events = rows.flatMap(r => r.result?.events ?? []);
   return {
-    games: rows.length, passed, completion: passed / rows.length,
+    games: rows.length, passed, completion: rows.length ? passed / rows.length : 0,
     errors: rows.filter(r => r.error).length, missed: rows.filter(r => r.outcome === 'goal_missed').length,
     events: events.length, recovered: events.filter(e => e.recoveredAt !== undefined).length,
-    workerPeakBytes: Math.max(...rows.map(r => r.rssBytes.workerPeak)),
+    workerPeakBytes: Math.max(0, ...rows.map(r => r.rssBytes.workerPeak)),
     decisionMs: times.summary(),
   };
 }
@@ -99,11 +99,29 @@ function summaryLine(label: string, summary: ReturnType<typeof totals>) {
   return `| ${label} | ${passed}/${games} (${(completion * 100).toFixed(1)}%) | ${missed} | ${errors} | ${recovered}/${events} | ${ms.samples} | ${ms.p50 ?? '—'} | ${ms.p95 ?? '—'} | ${ms.p99 ?? '—'} | ${ms.max ?? '—'} | ${mib(workerPeakBytes)} |`;
 }
 
-export async function benchmark(entry: string, suitePath: string, directory: string, compare?: string) {
+export interface BenchmarkOptions {
+  cwd?: string;
+  compareCwd?: string;
+  label?: string;
+  compareLabel?: string;
+  signal?: AbortSignal;
+  progress?: (completed: number, total: number) => void;
+}
+
+export type BenchmarkReport = Awaited<ReturnType<typeof benchmark>>['report'];
+
+export async function benchmark(entry: string, suitePath: string, directory: string, compare?: string,
+  options: BenchmarkOptions = {}) {
   const suite = parseSuite(JSON.parse(readFileSync(suitePath, 'utf8')));
+  options.signal?.throwIfAborted();
   const roles: Role[] = compare === undefined ? ['candidate'] : ['candidate', 'baseline'];
-  const files = { candidate: entry, baseline: compare! };
-  const bots = roles.map(role => ({ role, entry: resolve(files[role]), sha256: sha256(files[role]) }));
+  const files = { candidate: entry, baseline: compare ?? entry };
+  const workingDirectories = { candidate: options.cwd, baseline: options.compareCwd };
+  const total = roles.length * suite.repeat * suite.cases.length;
+  const bots = roles.map(role => ({
+    role, entry: resolve(files[role]), sha256: sha256(files[role]),
+    label: role === 'candidate' ? options.label : options.compareLabel,
+  }));
   const metadata = { schema: 1, started: new Date().toISOString(), platform: process.platform, arch: process.arch,
     node: process.version, runnerSha256: sha256(__filename), workerSha256: sha256(join(__dirname, 'bot-worker.cjs')), bots };
   const started = performance.now();
@@ -118,18 +136,21 @@ export async function benchmark(entry: string, suitePath: string, directory: str
   writeFileSync(path('environment.json'), json(metadata), { flag: 'wx' });
   const log = openSync(path('games.jsonl'), 'wx');
   try {
-    for (let i = 0; i < suite.repeat; i++) {
+    rounds: for (let i = 0; i < suite.repeat; i++) {
       const seed = (suite.seed + i) >>> 0;
       for (const config of suite.cases) {
         const matchId = config.name + '-' + seed;
         const pair = new Map<Role, Row>();
         // Alternate ordering so neither build always runs first in a pair.
         for (const role of i % 2 ? roles.toReversed() : roles) {
+          if (options.signal?.aborted) break rounds;
           const recording = suite.recordFirst && i === 0 ? path(role + '-' + matchId + '.jsonl') : undefined;
-          const row = await trial(files[role], role, config, seed, matchId, times[role], recording);
+          const row = await trial(files[role], role, config, seed, matchId, times[role], recording,
+            workingDirectories[role], options.signal);
           writeFileSync(log, JSON.stringify(row) + '\n');
           pair.set(role, row);
           rows.push(row);
+          options.progress?.(rows.length, total);
         }
         const a = pair.get('candidate')!, b = pair.get('baseline');
         if (b) pairs.push({ matchId, sameDecisions: !a.error && !b.error && a.decisionHash === b.decisionHash,
@@ -152,12 +173,22 @@ export async function benchmark(entry: string, suitePath: string, directory: str
   const host = { startBytes: rssStart, peakBytes: Math.max(rssStart, rssEnd,
     ...rows.map(r => Math.max(r.rssBytes.hostPeak, r.rssBytes.hostLast))), endBytes: rssEnd };
   const wallMs = Math.round(performance.now() - started);
-  const passed = candidate.passed === candidate.games && !baseline?.errors;
-  const report = { ...metadata, wallMs, passed, host, candidate, baseline, comparison };
+  const cancelled = options.signal?.aborted === true;
+  const passed = !cancelled && candidate.games === suite.cases.length * suite.repeat
+    && candidate.passed === candidate.games && !baseline?.errors;
+  const scenarios = suite.cases.map(item => {
+    const count = (role: Role) => {
+      const games = rows.filter(r => r.role === role && r.name === item.name);
+      return { games: games.length, passed: games.filter(r => r.outcome === 'goal_met').length };
+    };
+    return { name: item.name, map: item.map, spawn: item.spawn, frames: item.frames,
+      candidate: count('candidate'), baseline: baseline && count('baseline') };
+  });
+  const report = { ...metadata, wallMs, passed, cancelled, host, candidate, baseline, comparison, scenarios };
   writeFileSync(path('report.json'), json(report), { flag: 'wx' });
   const lines = [
     '# Bot 离线回归报告', '',
-    `${passed ? '通过' : '未通过'} · ${metadata.platform} ${metadata.arch} · Node ${metadata.node} · 用时 ${(wallMs / 1000).toFixed(1)} 秒`, '',
+    `${cancelled ? '已停止' : passed ? '通过' : '未通过'} · ${metadata.platform} ${metadata.arch} · Node ${metadata.node} · 用时 ${(wallMs / 1000).toFixed(1)} 秒`, '',
     '每局要求至少两座精炼厂、五个单位，且所有计划事件实际触发并恢复。此结果仅用于离线运营验证。', '',
     '| 版本 | 达标 | 未达标 | 异常 | 恢复事件 | 决策帧 | P50 ms | P95 ms | P99 ms | 最大 ms | 单个 Bot 峰值 MiB |',
     '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
@@ -169,20 +200,21 @@ export async function benchmark(entry: string, suitePath: string, directory: str
   }
   lines.push('', `Runner RSS 起始 / 采样峰值 / 结束为 ${mib(host.startBytes)} / ${mib(host.peakBytes)} / ${mib(host.endBytes)} MiB。决策耗时不含进程启动和 IPC。`, '',
     '## 场景结果', '', '| 场景 | 地图 | 出生位 | 帧数上限 | 候选达标 | 对照达标 |', '|---|---|---:|---:|---:|---:|');
-  for (const item of suite.cases) {
-    const count = (role: Role) => rows.filter(r => r.role === role && r.name === item.name && r.outcome === 'goal_met').length;
-    lines.push(`| ${item.name} | ${item.map} | ${item.spawn} | ${item.frames} | ${count('candidate')}/${suite.repeat} | ${baseline ? count('baseline') + '/' + suite.repeat : '—'} |`);
+  for (const item of scenarios) {
+    const label = (result: typeof item.candidate) => result.passed + '/' + result.games;
+    lines.push(`| ${item.name} | ${item.map} | ${item.spawn} | ${item.frames} | ${label(item.candidate)} | ${item.baseline ? label(item.baseline) : '—'} |`);
   }
   const failed = rows.filter(r => r.outcome !== 'goal_met');
   if (failed.length) {
     lines.push('', '## 未通过的对局', '');
     for (const row of failed) {
       const missing = row.result?.events.filter(e => !e.recoveredAt).map(e => e.kind + '@' + e.at);
-      const reason = row.error?.replace(/[\r\n`<>]/g, ' ') ?? (missing?.length ? '未恢复 ' + missing.join(', ') : '运营目标未达成');
+      const reason = row.outcome === 'cancelled' ? '测试已停止'
+        : row.error?.replace(/[\r\n`<>]/g, ' ') ?? (missing?.length ? '未恢复 ' + missing.join(', ') : '运营目标未达成');
       lines.push(`- ${row.role} · ${row.matchId} · 最后决策帧 ${row.lastFrame} · ${reason}`);
     }
   }
   lines.push('', '[配置](suite.json) · [版本与环境](environment.json) · [逐局数据](games.jsonl) · [汇总与对比](report.json)', '');
   writeFileSync(path('report.md'), lines.join('\n'), { flag: 'wx' });
-  return { passed, directory, candidate, baseline };
+  return { passed, directory, candidate, baseline, report };
 }

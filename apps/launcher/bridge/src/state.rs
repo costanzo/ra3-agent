@@ -26,6 +26,7 @@ struct Match {
 }
 
 struct State {
+    capture_health: Option<CaptureHealth>,
     source: Source,
     game_build: Option<String>,
     build_support: BuildSupport,
@@ -40,6 +41,7 @@ impl GameState {
     pub fn new(source: Source) -> Self {
         Self(RwLock::new(State {
             source,
+            capture_health: None,
             game_build: None,
             build_support: BuildSupport::Unknown,
             game_phase: GamePhase::WaitingForGame,
@@ -67,6 +69,7 @@ impl GameState {
 
     pub fn set_build(&self, build: Option<String>, support: BuildSupport) {
         let mut state = self.0.write().expect("game state");
+        state.capture_health = None;
         state.game_build = build;
         state.build_support = support;
         state.game_phase = GamePhase::Unknown;
@@ -76,6 +79,7 @@ impl GameState {
     #[cfg(windows)]
     pub fn disconnect(&self) {
         let mut state = self.0.write().expect("game state");
+        state.capture_health = None;
         state.game_build = None;
         state.build_support = BuildSupport::Unknown;
         state.game_phase = GamePhase::WaitingForGame;
@@ -269,9 +273,15 @@ impl GameState {
         Ok(sample.sequence + 1)
     }
 
+    #[cfg(any(windows, test))]
+    pub(crate) fn set_capture_health(&self, health: CaptureHealth) {
+        self.0.write().expect("game state").capture_health = Some(health);
+    }
+
     pub fn status(&self) -> Status {
         let state = self.0.read().expect("game state");
         Status {
+            capture_health: state.capture_health.clone(),
             source: state.source,
             game_build: state.game_build.clone(),
             build_support: state.build_support,
@@ -441,6 +451,13 @@ mod tests {
         state.publish(1, sample());
         let id = state.status().match_id.unwrap();
         state.invalidate_snapshot();
+        state.set_capture_health(CaptureHealth {
+            pid: Some(17),
+            capture: CaptureState::WindowUnresponsive,
+            window: WindowState::Unresponsive,
+            ..CaptureHealth::default()
+        });
+        assert_eq!(state.status().capture_health.unwrap().pid, Some(17));
         assert!(matches!(
             state.status().snapshot_state,
             SnapshotState::Stale

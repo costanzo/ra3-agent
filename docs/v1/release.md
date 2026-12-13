@@ -33,6 +33,12 @@
 
 离线门槛为候选全部达标、无运行或清理异常、计划事件全部恢复。延迟按同一台机器、相同输入和同一 Node 版本比较。分开观察进程 RSS 与垃圾回收后的堆占用。加速模拟时长不能替代实机长时间运行。
 
+### Windows 测试包
+
+[Windows CI](../../.github/workflows/windows.yml)以 Windows x64 Runner 构建和测试 Launcher、Bridge、SDK 与桌面端。它将相邻的 Launcher 和 Bridge 放入便携 Electron 包，在实际桌面进程中启动 Demo，核对菜单、加载、当局快照、过期、退局和不同 ID 的下一局。成功后从该次 Actions 运行的 `ra3-agent-windows-x64` 下载 `RA3-Agent.zip` 及 SHA-256。解压后启动 `RA3-Agent.exe`。项目编译需要在 PATH 安装 Node.js 22.12+ 与 npm。
+
+运行 S06 时启用录制。出现采集异常可从「实机诊断」导出 JSON，并记录同一时间的游戏画面。测试包和诊断配合使用，Windows 游戏验收仍按上文 R01 记录。
+
 ## R04 生成和核验独立项目包
 
 从已完成根目录 npm ci 的仓库执行。使用新的输出路径，系统需有 tar。压缩包内包含项目源码、SDK、Runner、编译器、本地依赖锁、场景、SDK 文档和使用指南。

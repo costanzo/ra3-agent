@@ -15,7 +15,7 @@ export class BridgeClient {
   private soundRevision = 0;
   private mapRequest?: { matchId: string; result: Promise<MatchMap | null>; map?: MatchMap; retryAt: number };
 
-  constructor(private readonly onChange: (feed: Feed) => void) {}
+  constructor(private readonly onChange: (feed: Feed, pollMs?: number) => void) {}
 
   get feed(): Feed {
     return this.current;
@@ -159,6 +159,7 @@ export class BridgeClient {
 
   private async poll(): Promise<void> {
     const controller = new AbortController();
+    const started = performance.now();
     const soundRevision = this.soundRevision;
     this.controller = controller;
     try {
@@ -171,7 +172,7 @@ export class BridgeClient {
         }
         this.current = feed;
         this.refreshMap(feed);
-        this.onChange(feed);
+        this.onChange(feed, Math.round(performance.now() - started));
       }
     } finally {
       this.controller = undefined;

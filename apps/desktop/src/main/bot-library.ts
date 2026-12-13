@@ -1,3 +1,5 @@
+import { benchmark } from '@runtime/bot/benchmark';
+import type { BenchmarkProgress, BenchmarkPreset } from '../bot-api';
 import { createBot, templates } from '../../../../scripts/bot-kit.mjs';
 import { openCode, upgrade, versions } from './bot-versions';
 import { Recorder, review } from './bot-recording';
@@ -29,6 +31,8 @@ export class LocalBotLibrary {
   readonly recorder = new Recorder(() => this.publish());
   private readonly kit = join(__dirname, '../kit');
   offline = false;
+  private batch?: AbortController;
+  private progress?: BenchmarkProgress;
 
   constructor(private readonly file: string, private readonly exampleEntry: string,
     private readonly activate: (bot?: { entry: string; name: string; cwd: string }) => void,
@@ -36,7 +40,7 @@ export class LocalBotLibrary {
 
   get state(): BotLibrary {
     return {
-      templates, nativeAvailable: process.platform === 'win32',
+      templates, benchmark: this.progress, nativeAvailable: process.platform === 'win32',
       recording: this.recorder.path, recordingError: this.recorder.error,
       items: this.items, selectedId: this.selectedId, activeId: this.activeId, work: this.work, busy: this.busy,
     };
@@ -111,6 +115,12 @@ export class LocalBotLibrary {
   }
 
   async run(request: Exclude<BotRequest, { type: 'import' | 'launcher' | 'create' }>, path?: string): Promise<BotReply> {
+    if (request.type === 'cancel-benchmark') {
+      this.batch?.abort(new Error('批量测试已停止。'));
+      if (this.batch && this.child) stopBuild(this.child);
+      return ok;
+    }
+    if (request.type === 'open-benchmark') return failed('请先选择报告。');
     if (request.type === 'finish-record') {
       this.recorder.close();
       return ok;
@@ -128,6 +138,17 @@ export class LocalBotLibrary {
     this.publish();
     try {
       switch (request.type) {
+        case 'benchmark':
+          if (!path) return failed('请选择新报告目录。');
+          return await this.runBenchmark(bot, request.preset, path, request.baseline);
+        case 'label-version': {
+          if (bot.kind === 'example') return failed('内置示例无需命名版本。');
+          const label = request.label.trim();
+          const original = this.items;
+          this.items = original.map(item => item.id === bot.id ? { ...item, versionLabel: label || undefined } : item);
+          try { await this.save(); } catch (error) { this.items = original; throw error; }
+          return ok;
+        }
         case 'versions':
         case 'upgrade':
         case 'edit':
@@ -151,12 +172,7 @@ export class LocalBotLibrary {
           if (!path || this.activeId) return failed('请先停止当前 Bot。');
           this.offline = true;
           this.pause();
-          let entry = bot.kind === 'example' ? this.exampleEntry : bot.path;
-          if (bot.kind === 'project') {
-            await this.npm(bot, 'build');
-            entry = await projectEntry(bot.path);
-            this.setWork(bot.id, { phase: 'ready', entry: relative(bot.path, entry) });
-          }
+          const entry = await this.prepare(bot);
           return await review(entry, path, bot.kind === 'project' ? bot.path : dirname(entry), request.type === 'simulate');
         }
         case 'select':
@@ -190,6 +206,7 @@ export class LocalBotLibrary {
       }
       return ok;
     } catch (error) {
+      if (this.batch?.signal.aborted) return ok;
       if (this.stoppedGeneration !== generation) {
         this.setWork(bot.id, { phase: 'ready', message: '操作已取消。' });
         return ok;
@@ -199,18 +216,55 @@ export class LocalBotLibrary {
       return failed(message);
     } finally {
       this.offline = false;
+      this.progress = undefined;
+      this.batch = undefined;
       this.finishOperation();
     }
   }
 
-  private async start(bot: LocalBot, generation: number, recordPath?: string) {
-    if (this.activeId === bot.id) this.pause();
+  private async runBenchmark(bot: LocalBot, preset: BenchmarkPreset, path: string, baselineId?: string): Promise<BotReply> {
+    if (this.activeId) return failed('请先停止当前 Bot。');
+    const baseline = this.items.find(item => item.id === baselineId);
+    if (baselineId && (!baseline || baseline === bot)) return failed('请选择另一个策略版本作为对照。');
+    const controller = new AbortController();
+    this.batch = controller;
+    this.offline = true;
+    this.pause();
+    this.progress = { completed: 0, total: 0 };
+    this.publish();
+    const entry = await this.prepare(bot);
+    controller.signal.throwIfAborted();
+    const compare = baseline && await this.prepare(baseline);
+    controller.signal.throwIfAborted();
+    const label = (item: LocalBot) => item.versionLabel ? item.name + ' · ' + item.versionLabel : item.name;
+    const versions = { candidate: label(bot), baseline: baseline && label(baseline) };
+    const { report } = await benchmark(entry, join(__dirname, '../benchmarks', preset + '.json'), path, compare, {
+      cwd: bot.kind === 'project' ? bot.path : dirname(entry),
+      compareCwd: baseline?.kind === 'project' ? baseline.path : compare && dirname(compare),
+      label: versions.candidate, compareLabel: versions.baseline,
+      signal: controller.signal,
+      progress: (completed, total) => {
+        this.progress = { completed, total };
+        this.publish();
+      },
+    });
+    return { ok: true, file: join(path, 'report.json'), report: { ...report, versions } };
+  }
+
+  private async prepare(bot: LocalBot) {
     let entry = bot.kind === 'example' ? this.exampleEntry : bot.path;
     if (bot.kind === 'project') {
       await this.npm(bot, 'build');
       entry = await projectEntry(bot.path);
+      this.setWork(bot.id, { phase: 'ready', entry: relative(bot.path, entry) });
     }
     if (!await isFile(entry)) throw new Error('入口文件已移动或删除。请重新导入 Bot。');
+    return entry;
+  }
+
+  private async start(bot: LocalBot, generation: number, recordPath?: string) {
+    if (this.activeId === bot.id) this.pause();
+    const entry = await this.prepare(bot);
     if (this.closed || generation !== this.stoppedGeneration) {
       this.setWork(bot.id, { phase: 'ready', message: '操作已取消。' });
       return;
@@ -304,6 +358,7 @@ export class LocalBotLibrary {
 
   close() {
     this.closed = true;
+    this.batch?.abort(new Error('桌面端已关闭。'));
     this.recorder.close();
     this.unwatch();
     if (this.child) stopBuild(this.child);
@@ -316,6 +371,7 @@ function validSavedBot(value: unknown): value is LocalBot {
   return typeof bot.id === 'string' && bot.id !== example.id && typeof bot.name === 'string'
     && typeof bot.path === 'string' && isAbsolute(bot.path)
     && (bot.kind === 'project' || bot.kind === 'script') && typeof bot.autoReload === 'boolean'
+    && (bot.versionLabel === undefined || typeof bot.versionLabel === 'string' && bot.versionLabel.length <= 60)
     && (bot.entry === undefined || typeof bot.entry === 'string');
 }
 

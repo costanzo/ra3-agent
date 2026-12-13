@@ -37,9 +37,53 @@ pub(crate) enum SnapshotState {
     Stale,
 }
 
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CaptureHealth {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    pub window: WindowState,
+    pub capture: CaptureState,
+    pub poll_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metrics_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_time_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub working_set_bytes: Option<u64>,
+}
+
+#[derive(Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WindowState {
+    #[default]
+    Unknown,
+    #[cfg(windows)]
+    NoVisibleWindow,
+    #[cfg(windows)]
+    Responsive,
+    #[cfg(any(windows, test))]
+    Unresponsive,
+}
+
+#[derive(Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CaptureState {
+    #[default]
+    Unavailable,
+    #[cfg(windows)]
+    Observed,
+    #[cfg(any(windows, test))]
+    WindowUnresponsive,
+    #[cfg(windows)]
+    ReadFailed,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) capture_health: Option<CaptureHealth>,
     pub(crate) source: Source,
     pub(crate) game_build: Option<String>,
     pub(crate) build_support: BuildSupport,

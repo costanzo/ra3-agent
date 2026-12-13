@@ -10,7 +10,7 @@ import { layout, parseSuite } from '../../../packages/runtime/src/bot/scenario-c
 import { runMatch } from '../../../packages/runtime/src/bot/scenario';
 import { replay } from '../../../packages/runtime/src/bot/replay';
 import type { Recording, Step } from '../../../packages/runtime/src/bot/protocol';
-import { benchmark } from './benchmark';
+import { benchmark } from '../../../packages/runtime/src/bot/benchmark';
 
 const entry = resolve('examples/allied-baseline/dist/bot.cjs');
 const suite = { seed: 123, repeat: 1, cases: [{ name: 'case', map: 'plain', spawn: 1, credits: 3500, frames: 150 }] };
@@ -91,6 +91,22 @@ test('comparison is paired and deterministic, records progress and never overwri
   assert.deepEqual(lines.map(row => row.seed), [123, 123, 124, 124]);
   assert.equal(lines.filter(row => row.recording).length, 2);
   await assert.rejects(benchmark(entry, configPath, output), /EEXIST/);
+});
+
+test('stopping a batch preserves the completed games and marks the report cancelled', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-cancel-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const configPath = join(dir, 'suite.json');
+  await writeFile(configPath, JSON.stringify({ ...suite, repeat: 2 }));
+  const controller = new AbortController();
+  const result = await benchmark(entry, configPath, join(dir, 'result'), undefined, {
+    signal: controller.signal,
+    progress: completed => { if (completed === 1) controller.abort(); },
+  });
+  assert.equal(result.report.cancelled, true);
+  assert.equal(result.passed, false);
+  assert.equal(result.candidate.passed, 1);
+  assert.equal(result.candidate.errors, 0);
 });
 
 test('a failing cleanup is recorded, the next Bot starts fresh, CLI fails without touching live mode', async t => {
