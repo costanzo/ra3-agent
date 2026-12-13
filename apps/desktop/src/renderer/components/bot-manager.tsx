@@ -1,3 +1,5 @@
+import { LiveInspector, ReplayInspector, useHistory, type Review } from './bot-inspector';
+import type { Versions } from '../../bot-api';
 import { useEffect, useState } from 'react';
 import type { AgentMode, AgentStatus } from '../../agent-api';
 import type { BotLibrary, BotRequest, LocalBot } from '../../bot-api';
@@ -10,7 +12,17 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
   const [agent, setAgent] = useState<AgentStatus>();
   const [pending, setPending] = useState<BotRequest['type'] | 'mode'>();
   const [error, setError] = useState('');
-  const [view, setView] = useState<'decision' | 'logs'>('decision');
+  const [view, setView] = useState<'decision' | 'logs' | 'replay' | 'versions'>('decision');
+  const [template, setTemplate] = useState('allied-baseline');
+  const [creating, setCreating] = useState(false);
+  const [versions, setVersions] = useState<Versions>();
+  const [review, setReview] = useState<Review>();
+  const frames = useHistory(agent);
+  useEffect(() => {
+    setReview(undefined);
+    setVersions(undefined);
+    setView('decision');
+  }, [library?.selectedId]);
 
   useEffect(() => {
     const api = window.ra3;
@@ -49,11 +61,20 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
     setError('');
     if (value.type === 'select' || value.type === 'import') setView('decision');
     if (value.type === 'install') setView('logs');
-    if (value.type === 'start' || value.type === 'reload') setView('decision');
+    if (value.type === 'simulate' || value.type === 'replay') setReview(undefined);
+    if (value.type === 'start' || value.type === 'reload' || value.type === 'record') setView('decision');
     try {
       const reply = await window.ra3.requestBot(value);
       if (!reply.ok) {
         setError(reply.reason);
+      } else if (reply.frames) {
+        setReview({ ...reply, frames: reply.frames });
+        setView('replay');
+      } else if (reply.versions) {
+        setVersions(reply.versions);
+        setView('versions');
+      } else if (value.type === 'create') {
+        setCreating(false);
       }
     } catch {
       setError('操作失败，请重试。');
@@ -92,7 +113,7 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
     : isActive ? bot?.error ? '运行失败'
       : waiting || modeNames[agent?.mode ?? 'observe']
     : '未启动';
-  const issue = error || (work?.phase === 'error' ? work.message : undefined) || bot?.error;
+  const issue = error || library?.recordingError || (work?.phase === 'error' ? work.message : undefined) || bot?.error;
   const entry = work?.entry ?? selected?.entry ?? 'dist/bot.*';
 
   const select = (id: string) => { if (id) void request({ type: 'select', id }); };
@@ -104,12 +125,23 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
         <span>{pending === 'launcher' ? '正在启动并连接…' : '游戏连接'}</span>
         <div className="agent-actions">
           <button className="agent-button" type="button" disabled={busy} onClick={() => void request({ type: 'launcher', mode: 'demo' })}>启动演示</button>
-          <button className="agent-button" type="button" disabled={busy} onClick={() => void request({ type: 'launcher', mode: 'native' })}>连接实机</button>
+          {library?.nativeAvailable && <button className="agent-button" type="button" disabled={busy} onClick={() => void request({ type: 'launcher', mode: 'native' })}>连接实机</button>}
         </div>
       </div>}
       {issue && <p className="bot-issue" role="alert">{issue}</p>}
       <div className="bot-layout">
         <aside className="bot-list" aria-label="本地机器人">
+          <div className="bot-create">
+            <button className="agent-button" aria-expanded={creating} type="button" disabled={busy || !library}
+              onClick={() => setCreating(!creating)}>新建项目</button>
+            {creating && <div className="bot-filters">
+              <select aria-label="项目模板" value={template} onChange={e => setTemplate(e.target.value)}>
+                {library?.templates.map(name => <option key={name}>{name}</option>)}
+              </select>
+              <button className="agent-button" data-tone="primary" disabled={busy}
+                onClick={() => void request({ type: 'create', template })}>选择位置并创建</button>
+            </div>}
+          </div>
           <div className="agent-actions bot-import">
             <button className="agent-button" type="button" disabled={busy || !library}
               onClick={() => void request({ type: 'import', kind: 'project' })}>导入项目</button>
@@ -135,7 +167,7 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
         <div className="bot-main">
           {!selected ? <div className="bot-empty">
             <h2>{library ? '选择要运行的机器人' : '正在读取机器人'}</h2>
-            {library && <p>从 hello-bot 示例开始，或导入你自己的 TypeScript 项目。</p>}
+            {library && <p>从内置示例开始，或新建 TypeScript 项目。</p>}
           </div> : <>
             <header className="bot-heading">
               <div>
@@ -152,6 +184,7 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
               {agent?.mode === 'control' && <button type="button" className="agent-button" disabled={!!pending}
                 onClick={() => void changeMode('paused')}>暂停当前 Bot</button>}
             </p>}
+            {selected.kind !== 'example' && !isActive && <p className="bot-path">仅安装、运行或回放可信项目。</p>}
             <div className="agent-actions bot-actions">
               {!isActive && <button className="agent-button" data-tone="primary" type="button" disabled={busy}
                 onClick={() => void request({ type: 'start', id: selected.id })}>
@@ -170,6 +203,8 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
                 <button className="agent-button" type="button" disabled={pending === 'stop'} onClick={() => void request({ type: 'stop' })}>停止</button>
               </>}
               {selected.kind === 'project' && <button className="agent-button" type="button" disabled={busy}
+                onClick={() => void request({ type: 'edit', id: selected.id })}>在 VS Code 打开</button>}
+              {selected.kind === 'project' && <button className="agent-button" type="button" disabled={busy || isActive}
                 onClick={() => void request({ type: 'install', id: selected.id })}>安装依赖</button>}
             </div>
             {selected.kind !== 'example' && <div className="bot-options">
@@ -178,21 +213,51 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
               <button type="button" className="bot-text-button" disabled={busy}
                 onClick={() => void request({ type: 'remove', id: selected.id })}>从列表移除</button>
             </div>}
+            {library?.recording && <div className="bot-active-hint">
+              <span className="bot-path" title={library.recording}>录制中 · {library.recording}</span>
+              <button className="agent-button" onClick={() => void request({ type: 'finish-record' })}>结束录制</button>
+            </div>}
             <div className="bot-diagnostics">
               <div className="bot-tabs" aria-label="机器人诊断">
-                <button type="button" aria-pressed={view === 'decision'} onClick={() => setView('decision')}>决策预览</button>
+                <button type="button" aria-pressed={view === 'decision'} onClick={() => setView('decision')}>实时决策</button>
+                <button type="button" aria-pressed={view === 'replay'} onClick={() => setView('replay')}>录制与回放</button>
+                {selected.kind === 'project' && <button type="button" disabled={busy} aria-pressed={view === 'versions'}
+                  onClick={() => void request({ type: 'versions', id: selected.id })}>版本</button>}
                 <button type="button" aria-pressed={view === 'logs'} onClick={() => setView('logs')}>运行日志</button>
               </div>
               {view === 'decision' ? (
                 <div className="bot-diagnostic-body">
                   {bot?.sequence !== undefined && !waiting && agent?.mode !== 'paused' && <>
-                    <p className="bot-sample">快照 {bot.sequence} · {bot.elapsedMs} ms</p>
-                    {bot.actions.length > 0 ? <ul>{bot.actions.map((action, index) => <li key={index}>{action}</li>)}</ul> : <p>本次无需操作</p>}
-                    {!!bot.skipped.length && <details><summary>跳过 {bot.skipped.length} 项</summary>
-                      <ul>{bot.skipped.map((action, index) => <li key={index}>{action}</li>)}</ul>
-                    </details>}
+                    <LiveInspector key={agent?.matchId} frames={frames} />
                   </>}
                   {(bot?.sequence === undefined || waiting || agent?.mode === 'paused') && <p>{isActive ? (bot?.error ? '重新加载后继续观察。' : agent?.mode === 'paused' && !waiting ? '决策已暂停。' : decisionWaiting) : '启动后在这里查看下一步动作。'}</p>}
+                </div>
+              ) : view === 'versions' && versions ? (
+                <div className="bot-diagnostic-body">
+                  <p>宿主 API v{versions.host} · {versions.declared ? '项目 API v' + versions.declared : '旧项目，加载时校验 API'}
+                    {!versions.compatible && ' · 不兼容，请先迁移项目'}</p>
+                  {versions.rows.map(row => <p key={row.name}>{row.name}　{row.current ?? '未安装'} · 随附版本 {row.target}
+                    {!row.managed ? ' · 手动管理' : row.changed ? ' · 内容或版本不同' : ' · 已匹配'}</p>)}
+                  {versions.upgradable && <>
+                    <p>将替换 SDK 和 Runner 依赖并重新安装。源码保留，失败时恢复原依赖。</p>
+                    <button className="agent-button" disabled={busy || isActive}
+                      onClick={() => void request({ type: 'upgrade', id: selected.id })}>{isActive ? '停止后可更新' : '更新到随附版本'}</button>
+                  </>}
+                </div>
+              ) : view === 'replay' ? (
+                <div className="bot-diagnostic-body">
+                  <div className="bot-filters">
+                    {!library?.recording && <button className="agent-button" disabled={busy || (!!active && !isActive)}
+                      onClick={() => void request({ type: 'record', id: selected.id })}>{isActive ? '重启并录制' : '观察并录制'}</button>}
+                    <button className="agent-button" disabled={busy || !!active}
+                      onClick={() => void request({ type: 'replay', id: selected.id })}>打开录制</button>
+                    <button className="agent-button" disabled={busy || !!active}
+                      onClick={() => void request({ type: 'simulate', id: selected.id })}>离线模拟两局</button>
+                  </div>
+                  {active ? <p>停止当前 Bot 后可离线模拟或回放。</p>
+                    : pending === 'replay' || pending === 'simulate' ? <p role="status">正在重新计算决策…</p>
+                    : review ? <ReplayInspector key={review.file} review={review} />
+                    : <p>回放只重算策略，不会向游戏发令。模拟目标为两座精炼厂和五个单位。</p>}
                 </div>
               ) : (
                 <div className="bot-diagnostic-body">

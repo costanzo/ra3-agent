@@ -235,3 +235,10 @@ Electron 和演示 Bridge 已验证观察、移动与姿态反馈、手动接管
 - 仓库根目录的 `npm ci` 安装框架工具链，`npm test` 构建 SDK、运行器、示例并运行框架测试。桌面集成测试使用 `npm --prefix apps/desktop run test:agent`。两套构建从同一个契约生成 `contracts/generated/openapi.d.ts`。
 - Electron 构建先通过 `openapi-typescript` 生成 TypeScript 类型，再进行类型检查、用 esbuild 打包 JavaScript，并用 Tailwind 编译本地样式。shadcn/ui 组件源码位于 `src/renderer/components/ui/`。接口变更时同步更新契约、Bridge 的 Rust 响应和 Electron 消费端。[桌面构建](apps/desktop/package.json) · [组件配置](apps/desktop/components.json) · [OpenAPI 契约](contracts/openapi.yaml)
 - 游戏构建适配和内存解析集中在 `game/src/`，对局标识、快照生命周期和新鲜度集中在 `bridge/src/state.rs`。界面布局、排版和配色由设计规范记录。[设计规范](DESIGN.md)
+
+
+## 离线工作台
+
+[模板打包](scripts/pack-kit.mjs)从锁定依赖和构建产物生成离线包。[项目生成](scripts/bot-kit.mjs)供 CLI 与桌面主进程共用。桌面构建会调用根目录构建，先在两个目录运行 npm ci。安装、版本检测、升级与回退都在主进程执行，渲染层通过受限 IPC 传递模板名和项目 ID。文件选择由主进程完成。
+
+[离线场景](packages/runtime/src/bot/scenario.ts)只依赖 SDK 快照、独立 Bot 进程与调度器，不创建 Bridge 客户端。[回放](packages/runtime/src/bot/replay.ts)在 CLI 流式输出，在桌面按文件、帧数和结果大小限制内存。两者消费同一录制格式。实时图形和耗时由 worker 按帧采集，随调度记录传递，过期时由宿主失效处理和视图共同清空。工作台回归在桌面构建后执行 `npm --prefix apps/desktop run test:workbench`。

@@ -19,6 +19,8 @@ export interface Arbitration {
   validatedAt: number;
   mode: Snapshot['mode'];
   elapsedMs: number;
+  timings?: import('../../../sdk/src').Timing[];
+  drawings?: import('../../../sdk/src').Drawing[];
   candidates: Candidate[];
 }
 

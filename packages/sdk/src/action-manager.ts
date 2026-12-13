@@ -1,3 +1,4 @@
+import { measure } from './debug';
 import type { Action, Behavior, CommandResult, Snapshot } from './index';
 import { budget } from './economy';
 
@@ -73,7 +74,7 @@ export class ActionManager implements Behavior {
     const proposals: { id: string; entry: Entry; action: Action }[] = [];
     for (const [id, entry] of [...this.entries]) {
       if (this.entries.get(id) !== entry) continue;
-      const output = await entry.behavior.onStep(snapshot);
+      const output = await measure(snapshot, id, () => entry.behavior.onStep(snapshot));
       if (output) for (const action of 'type' in output ? [output] : output) proposals.push({ id, entry, action });
     }
     const total = [...this.reservations.values()].reduce((sum, cost) => sum + cost, 0);

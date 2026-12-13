@@ -1,3 +1,6 @@
+import { createBot, templates } from '../../../../scripts/bot-kit.mjs';
+import { openCode, upgrade, versions } from './bot-versions';
+import { Recorder, review } from './bot-recording';
 import { randomUUID } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile, realpath, rename, writeFile } from 'node:fs/promises';
@@ -23,13 +26,20 @@ export class LocalBotLibrary {
   private queuedReloadId?: string;
   private child?: ChildProcess;
   private stoppedGeneration = 0;
+  readonly recorder = new Recorder(() => this.publish());
+  private readonly kit = join(__dirname, '../kit');
+  offline = false;
 
   constructor(private readonly file: string, private readonly exampleEntry: string,
     private readonly activate: (bot?: { entry: string; name: string; cwd: string }) => void,
     private readonly pause: () => void, private readonly change: (value: BotLibrary) => void) {}
 
   get state(): BotLibrary {
-    return { items: this.items, selectedId: this.selectedId, activeId: this.activeId, work: this.work, busy: this.busy };
+    return {
+      templates, nativeAvailable: process.platform === 'win32',
+      recording: this.recorder.path, recordingError: this.recorder.error,
+      items: this.items, selectedId: this.selectedId, activeId: this.activeId, work: this.work, busy: this.busy,
+    };
   }
 
   async load(commandLineEntry?: string) {
@@ -91,7 +101,20 @@ export class LocalBotLibrary {
     }
   }
 
-  async run(request: Exclude<BotRequest, { type: 'import' | 'launcher' }>): Promise<BotReply> {
+  async create(path: string, template: string) {
+    if (this.closed || this.busy) return failed('当前有一项操作正在进行。');
+    this.busy = true;
+    this.publish();
+    try { await createBot(this.kit, path, template); }
+    finally { this.finishOperation(); }
+    return this.add('project', path);
+  }
+
+  async run(request: Exclude<BotRequest, { type: 'import' | 'launcher' | 'create' }>, path?: string): Promise<BotReply> {
+    if (request.type === 'finish-record') {
+      this.recorder.close();
+      return ok;
+    }
     if (request.type === 'stop' && !this.closed) {
       this.stop();
       return ok;
@@ -105,6 +128,37 @@ export class LocalBotLibrary {
     this.publish();
     try {
       switch (request.type) {
+        case 'versions':
+        case 'upgrade':
+        case 'edit':
+          if (bot.kind !== 'project') return failed('请选择项目。');
+          if (request.type === 'edit') {
+            await openCode(bot.path);
+            return ok;
+          }
+          if (request.type === 'upgrade') {
+            if (bot.id === this.activeId) return failed('请先停止此项目。');
+            await upgrade(bot.path, this.kit, () => this.npm(bot, 'install'));
+            this.setWork(bot.id, { phase: 'ready', message: '依赖已更新，请重新构建。', entry: undefined });
+          }
+          return { ok: true, versions: await versions(bot.path, this.kit) };
+        case 'record':
+          if (!path || this.recorder.path) return failed('请先结束当前录制。');
+          await this.start(bot, generation, path);
+          break;
+        case 'replay':
+        case 'simulate': {
+          if (!path || this.activeId) return failed('请先停止当前 Bot。');
+          this.offline = true;
+          this.pause();
+          let entry = bot.kind === 'example' ? this.exampleEntry : bot.path;
+          if (bot.kind === 'project') {
+            await this.npm(bot, 'build');
+            entry = await projectEntry(bot.path);
+            this.setWork(bot.id, { phase: 'ready', entry: relative(bot.path, entry) });
+          }
+          return await review(entry, path, bot.kind === 'project' ? bot.path : dirname(entry), request.type === 'simulate');
+        }
         case 'select':
           this.selectedId = bot.id;
           await this.save();
@@ -124,6 +178,7 @@ export class LocalBotLibrary {
           await this.save();
           break;
         case 'install':
+          if (bot.id === this.activeId) return failed('请先停止此项目。');
           if (bot.kind !== 'project') return failed('请先导入一个项目。');
           await this.npm(bot, 'install');
           this.setWork(bot.id, { phase: 'ready', message: '依赖已安装。' });
@@ -143,11 +198,12 @@ export class LocalBotLibrary {
       this.setWork(bot.id, { phase: 'error', message });
       return failed(message);
     } finally {
+      this.offline = false;
       this.finishOperation();
     }
   }
 
-  private async start(bot: LocalBot, generation: number) {
+  private async start(bot: LocalBot, generation: number, recordPath?: string) {
     if (this.activeId === bot.id) this.pause();
     let entry = bot.kind === 'example' ? this.exampleEntry : bot.path;
     if (bot.kind === 'project') {
@@ -159,6 +215,8 @@ export class LocalBotLibrary {
       this.setWork(bot.id, { phase: 'ready', message: '操作已取消。' });
       return;
     }
+    this.recorder.close();
+    if (recordPath) this.recorder.start(recordPath);
     this.activeId = bot.id;
     this.entry = entry;
     this.activate({ entry, name: bot.name, cwd: bot.kind === 'project' ? bot.path : dirname(entry) });
@@ -167,7 +225,10 @@ export class LocalBotLibrary {
   }
 
   private async npm(bot: LocalBot, task: 'build' | 'install') {
-    if (task === 'build') await describeProject(bot.path);
+    if (task === 'build') {
+      await describeProject(bot.path);
+      if (!(await versions(bot.path, this.kit)).compatible) throw new Error('项目 API 与宿主不兼容，请检查版本。');
+    }
     this.setWork(bot.id, { phase: task === 'build' ? 'building' : 'installing', lines: [], message: undefined });
     const { child, result } = runNpm(bot.path, task, line => this.setWork(bot.id, {
       lines: [...this.work[bot.id]?.lines ?? [], line].slice(-120),
@@ -230,6 +291,7 @@ export class LocalBotLibrary {
   }
 
   private stop() {
+    this.recorder.close();
     this.stoppedGeneration++;
     this.queuedReloadId = undefined;
     if (this.child) stopBuild(this.child);
@@ -242,6 +304,7 @@ export class LocalBotLibrary {
 
   close() {
     this.closed = true;
+    this.recorder.close();
     this.unwatch();
     if (this.child) stopBuild(this.child);
   }

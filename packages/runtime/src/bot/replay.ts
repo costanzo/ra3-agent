@@ -1,0 +1,100 @@
+import { createReadStream } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { isDeepStrictEqual } from 'node:util';
+import { validAction } from './actions';
+import { BotProcess } from './process';
+import type { Decision, Recording, Step } from './protocol';
+import { Scheduler, type Arbitration } from './scheduler';
+
+export interface ReplayFrame extends Decision {
+  matchId: string;
+  sequence: number;
+  feedback: Step['results'];
+  matchesRecording?: boolean;
+  discarded?: string;
+  recordedCandidates?: Arbitration['candidates'];
+}
+
+export async function replay(entry: string, file: string, output: (frame: ReplayFrame) => void, cwd?: string) {
+  const stream = createReadStream(file);
+  const input = createInterface({ input: stream, crlfDelay: Infinity });
+  let worker: BotProcess | undefined;
+  let match: string | undefined;
+  let scheduler = new Scheduler();
+  let pending: { input: Step; result: Decision } | undefined;
+  function emit(trace?: Arbitration, discarded?: string) {
+    if (!pending) return;
+    const { input, result } = pending;
+    const { matchId, sequence } = input.snapshot;
+    let matchesRecording: boolean | undefined;
+    if (trace) {
+      // Use the recorded host gates. Offline replay cannot submit or re-read the live world.
+      const expected = trace.candidates;
+      const rows = scheduler.choose(expected.map(c => c.action), expected.map(c => c.id),
+        expected.map(c => c.blocked), trace.validatedAt);
+      matchesRecording = isDeepStrictEqual(result.actions, expected.map(c => c.action)) && isDeepStrictEqual(rows, expected);
+    }
+    output({ matchId, sequence, ...result, feedback: input.results, matchesRecording, discarded,
+      recordedCandidates: trace?.candidates });
+    pending = undefined;
+  }
+  let lineNumber = 0;
+  try {
+    for await (const line of input) {
+      lineNumber++;
+      if (!line.trim()) continue;
+      const step = JSON.parse(line) as Recording;
+      if (!step || typeof step !== 'object') throw new Error('无效的回放记录');
+      if ('type' in step && step.type === 'discarded') {
+        if (typeof step.reason !== 'string' || !pending || step.matchId !== match || step.sequence !== pending.input.snapshot.sequence) {
+          throw new Error('失效记录与决策帧不匹配');
+        }
+        emit(undefined, step.reason);
+        continue;
+      }
+      if ('type' in step && step.type === 'arbitration') {
+        if (!pending || step.trace?.matchId !== match || step.trace.sequence !== pending.input.snapshot.sequence
+          || !Array.isArray(step.trace.candidates) || step.trace.candidates.length > 128
+          || step.trace.candidates.some(c => !c || typeof c.id !== 'string' || typeof c.reason !== 'string'
+            || typeof c.selected !== 'boolean' || !Number.isFinite(c.priority) || !validAction(c.action)
+            || c.blocked !== undefined && typeof c.blocked !== 'string')) throw new Error('无效的调度记录');
+        emit(step.trace);
+        continue;
+      }
+      emit();
+      if (!Array.isArray(step.results) || step.results.some(r => !r || typeof r.id !== 'string'
+        || !validAction(r.action) || typeof r.status !== 'string' || r.reason !== undefined && typeof r.reason !== 'string'
+        || r.sequence !== undefined && !Number.isSafeInteger(r.sequence))) throw new Error('无效的历史回执');
+      if ('type' in step) {
+        if ((step.type !== 'match_end' && step.type !== 'match_interrupted')
+          || !worker || match !== step.matchId) {
+          throw new Error('无效的退局记录');
+        }
+        if (step.type === 'match_end') worker.end(step.results, true, step.reason);
+        else worker.end(step.results);
+        worker = undefined;
+        continue;
+      }
+      if (!step.snapshot?.matchId || typeof step.snapshot.matchId !== 'string'
+        || !Number.isSafeInteger(step.snapshot.sequence)) throw new Error('无效的快照记录');
+      if (!worker || match !== step.snapshot.matchId) {
+        worker?.end([], true, 'match_changed');
+        match = step.snapshot.matchId;
+        scheduler = new Scheduler();
+        worker = new BotProcess(entry, undefined, cwd);
+      }
+      if (step.resetEvents) scheduler.resetTurns();
+      for (const result of step.results) scheduler.feedback(result);
+      const result = await worker.step(step);
+      if (!result.actions.every(validAction)) throw new Error('策略返回无效的动作');
+      pending = { input: step, result };
+    }
+    emit();
+  } catch (error) {
+    throw new Error('回放第 ' + lineNumber + ' 行 · ' + String(error).slice(0, 300));
+  } finally {
+    worker?.end();
+    input.close();
+    stream.destroy();
+  }
+}

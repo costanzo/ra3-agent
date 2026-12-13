@@ -1,4 +1,4 @@
-import { AlliedEconomy, AlliedSquads, Bot, ProductionPlan, opening, propose, unitActionReason,
+import { measure, AlliedEconomy, AlliedSquads, Bot, ProductionPlan, opening, propose, unitActionReason,
   type Action, type BotContext, type Snapshot, type CommandResult, type ManagerRegistry } from '@ra3-agent/sdk';
 
 const reserveCredits = 3000;
@@ -37,7 +37,7 @@ export default class AlliedBot extends Bot {
 
   onStep(snapshot: Snapshot) {
     const actions: Action[] = [];
-    if (snapshot.source === 'native') {
+    if (snapshot.source === 'native' || snapshot.capabilities.canBuild) {
       if (!this.lastProgress && !snapshot.yards.length) {
         const vehicle = snapshot.deployment?.find(mcv => mcv.available);
         if (!vehicle) return;
@@ -45,7 +45,7 @@ export default class AlliedBot extends Bot {
         if (!unitActionReason(snapshot, deploy)) return propose(snapshot, 'deploy', deploy, { priority: 100 });
         return;
       }
-      const action = this.order.onStep(snapshot);
+      const action = measure(snapshot, 'order', () => this.order.onStep(snapshot));
       const { stepId, state, reason } = this.order.status;
       const progress = [stepId, state, reason].filter(Boolean).join(' · ');
       if (progress !== this.lastProgress) {
@@ -54,7 +54,7 @@ export default class AlliedBot extends Bot {
       }
       if (action) return propose(snapshot, 'opening', action, { source: this.order.status.stepId, priority: 90 });
       if (this.order.status.state !== 'complete') return;
-      const next = this.economy.onStep(snapshot);
+      const next = measure(snapshot, 'economy', () => this.economy.onStep(snapshot));
       if (this.lastEconomy !== this.economy.status) {
         this.lastEconomy = this.economy.status;
         this.context?.log('economy · ' + this.lastEconomy);
@@ -62,14 +62,14 @@ export default class AlliedBot extends Bot {
       if (next) actions.push(next);
       else if (this.economy.status === 'target_met' && snapshot.roster?.self.unitsComplete
         && snapshot.producers.every(p => p.queue && !p.queue.includes(null))) {
-        const scout = this.scoutProduction.onStep(snapshot);
+        const scout = measure(snapshot, 'scoutProduction', () => this.scoutProduction.onStep(snapshot));
         if (scout) actions.push(scout);
       }
     } else {
-      const train = this.demoProduction.onStep(snapshot);
+      const train = measure(snapshot, 'demoProduction', () => this.demoProduction.onStep(snapshot));
       if (train) actions.push(train);
     }
-    actions.push(...this.squads.onStep(snapshot));
+    actions.push(...measure(snapshot, 'squads', () => this.squads.onStep(snapshot)));
     return actions;
   }
 

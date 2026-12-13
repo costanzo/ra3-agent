@@ -16,12 +16,17 @@ cargo build --locked --manifest-path apps/launcher/Cargo.toml --workspace
 再构建并启动 Electron。
 
 ```sh
+npm ci
 npm --prefix apps/desktop ci
 npm --prefix apps/desktop run build
 npm --prefix apps/desktop start
 ```
 
 演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 Steam TUC 1.12 构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
+
+## 在 macOS 离线开发
+
+只做离线模拟和回放时可跳过 Rust 构建及 Launcher 启动。按上面的 Electron 步骤启动桌面端，在「机器人管理 → 新建项目」选择 `allied-baseline`，指定一个新目录。安装依赖后进入「录制与回放 → 离线模拟两局」，保存新 JSONL 文件并逐帧检查结果。详见[工作台指南](apps/README.md#workbench)。
 
 ## 编写第一个 Bot
 

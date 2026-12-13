@@ -9,7 +9,7 @@ export interface Step {
   reuseTerrain?: boolean;
 }
 
-export type Recording = Step | { type: 'match_end'; matchId: string; results: CommandResult[]; reason?: GameEnd['reason'] }
+export type Recording = Step | { type: 'match_end'; simulation?: 'goal_met' | 'goal_missed'; matchId: string; results: CommandResult[]; reason?: GameEnd['reason'] }
   | { type: 'match_interrupted'; matchId: string; results: CommandResult[]; reason: MatchInterruption }
   | { type: 'discarded'; matchId: string; sequence: number; reason: string }
   | { type: 'arbitration'; trace: import('./scheduler').Arbitration };
@@ -17,6 +17,8 @@ export type Request = { type: 'step'; step: Step } | { type: 'end'; results: Com
   matchEnded?: boolean; reason?: GameEnd['reason'] };
 export type Reply = { type: 'error'; message: string } | { type: 'end' }
   | { type: 'decision'; actions: Action[]; logs: string[]; elapsedMs: number;
+      timings?: import('../../../sdk/src').Timing[];
+      drawings?: import('../../../sdk/src').Drawing[];
       squads?: { id: string; memberIds: string[] }[] };
 
 export type Decision = Extract<Reply, { type: 'decision' }>;

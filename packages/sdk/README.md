@@ -4,7 +4,7 @@
 
 ## 创建与启动
 
-在 RA3 Agent 仓库根目录运行。创建命令会构建当前源码，把 SDK 和运行器的 npm 包放入新项目的 `vendor/`，并生成项目清单、TypeScript 配置和 `src/bot.ts`。整个项目可以复制到其他目录。
+在 RA3 Agent 仓库根目录运行。创建命令会构建当前源码，把 SDK、运行器和 TypeScript 编译器的 npm 包放入新项目的 `vendor/`，并生成项目清单、TypeScript 配置和 `src/bot.ts`。整个项目可以复制到其他目录。
 
 ```powershell
 npm ci
@@ -399,3 +399,47 @@ npm.cmd start -- --replay session.jsonl
 宿主只允许一个决策在运行。计算期间新快照合并到最新一份，超过一秒采样时间差的候选失效。首轮加载和决策合计限时三秒，后续每次限时一秒。暂停、切换模式、手动接管、观测过期或切局均使旧决策失效。
 
 当前 npm 包版本为 0.1.0，宿主检查 `Bot.apiVersion === 1`。升级时可以用新版仓库创建新模板，迁移自己的 `src/` 并重新编译。
+
+
+<a id="offline"></a>
+## 离线模拟和调试
+
+在独立项目中运行下列命令。选择新的 JSONL 路径，模拟和回放都无需启动 Bridge。
+
+```sh
+npm install --offline
+npm run build
+npm start -- --simulate normal.jsonl
+npm start -- --simulate faults.jsonl --faults
+npm start -- --replay normal.jsonl
+```
+
+| 输入 | 适用范围 |
+| --- | --- |
+| Launcher `--demo` | 交互式菜单、加载、对局、训练、小队、过期和退局循环。无建造能力 |
+| Runner `--simulate` | 固定平地、已展开建造场、两个矿点、3500 初始资金。每局 100 帧，每帧模拟 250 毫秒。建造和训练占用队列，精炼厂带来收入，电力由建筑计算。使用 SDK 的选址校验与宿主调度器，每帧最多模拟一个动作 |
+| 追加 `--faults` | 首局跳过 30、31 帧并重置事件基线。第 32 帧起首次选中动作只给结果未知的回执。首局以观测中断结束，第二局重新创建 Bot 并按正常场景运行 |
+| `--replay` | 按 JSONL 中的输入和历史回执重算，策略变化不会改变录制后续状态 |
+
+模拟快照的 `source` 为 `demo`，`capabilities.canBuild` 为真。示例按能力选择建造流程。结束时两座精炼厂且至少五个单位记为 `goal_met`，否则记为 `goal_missed`。模拟只评估运营目标，没有完整敌军、战斗、寻路或真实游戏结算。故障注入模拟观测结果，不能验证 Windows 窗口探测。所有正常结束回调的胜负仍为 `unknown`。
+
+### 绘图和耗时
+
+```ts
+import { Bot, draw, measure, type Snapshot } from '@ra3-agent/sdk';
+
+export default class Inspector extends Bot {
+  onStep(input: Snapshot) {
+    const unit = measure(input, 'find-unit', () => input.units.find(u => u.available));
+    if (!unit) return;
+    const from = unit.position;
+    const to = { x: from.x + 100, y: from.y };
+    draw(input, { type: 'circle', center: from, radius: 60 });
+    draw(input, { type: 'line', from, to });
+    draw(input, { type: 'path', points: [from, to, { x: to.x, y: to.y + 100 }] });
+    draw(input, { type: 'text', at: from, text: unit.id });
+  }
+}
+```
+
+`draw` 使用本帧世界坐标，每帧上限 64 项，路径最多 128 点，文字最多 80 字符。桌面「对局地图」中勾选「SDK 绘图」可见。默认采集 Manager 更新、onStep、compose 和 ActionManager 子行为耗时。用 `measure` 标记自定义的同步或异步逻辑，嵌套计时存在重叠，不应相加。耗时和图形不参与决策一致性比较。项目迁移步骤见[桌面指南](../../apps/README.md#版本与迁移)。

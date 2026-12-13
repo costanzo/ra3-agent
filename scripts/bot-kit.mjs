@@ -1,0 +1,46 @@
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { basename, join } from 'node:path';
+
+export const templates = ['hello-bot', 'sentry-bot', 'production-bot', 'custom-manager', 'allied-baseline'];
+export const packages = ['@ra3-agent/sdk', '@ra3-agent/runner'];
+
+export async function installKit(kit, vendor) {
+  const artifacts = JSON.parse(await readFile(join(kit, 'artifacts.json'), 'utf8'));
+  await mkdir(vendor, { recursive: true });
+  const dependencies = {};
+  for (const name of packages) {
+    const { filename } = artifacts[name];
+    await copyFile(join(kit, filename), join(vendor, filename), constants.COPYFILE_EXCL);
+    dependencies[name] = 'file:vendor/' + filename;
+  }
+  return dependencies;
+}
+
+export async function createBot(kit, target, example) {
+  if (!templates.includes(example)) throw new Error('未知的 Bot 模板');
+  // Reserve the name exclusively. Never merge with or clean up a pre-existing directory.
+  try { await mkdir(target); }
+  catch (error) {
+    if (error.code === 'EEXIST') throw new Error('目标目录已存在，请换一个新目录名。');
+    throw error;
+  }
+  const dependencies = await installKit(kit, join(target, 'vendor'));
+  await mkdir(join(target, 'src'));
+  await copyFile(join(kit, example + '.ts'), join(target, 'src/bot.ts'), constants.COPYFILE_EXCL);
+  const { typescript } = JSON.parse(await readFile(join(kit, 'artifacts.json'), 'utf8'));
+  await copyFile(join(kit, typescript.filename), join(target, 'vendor', typescript.filename), constants.COPYFILE_EXCL);
+  const manifest = {
+    name: 'my-ra3-bot', private: true, ra3Bot: { apiVersion: 1, displayName: basename(target) },
+    scripts: { build: 'tsc', dev: 'npm run build && ra3-bot dist/bot.js', start: 'ra3-bot dist/bot.js' },
+    dependencies, devDependencies: { typescript: 'file:vendor/' + typescript.filename },
+  };
+  const config = {
+    compilerOptions: { strict: true, module: 'Node16', target: 'ES2023', rootDir: 'src', outDir: 'dist' },
+    include: ['src'],
+  };
+  for (const [file, content] of [['package.json', manifest], ['tsconfig.json', config]]) {
+    await writeFile(join(target, file), JSON.stringify(content, null, 2) + '\n', { flag: 'wx' });
+  }
+  await writeFile(join(target, '.gitignore'), 'node_modules/\ndist/\n*.jsonl\n', { flag: 'wx' });
+}

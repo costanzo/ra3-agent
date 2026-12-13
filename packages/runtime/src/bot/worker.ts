@@ -1,3 +1,4 @@
+import { collect, measure } from '../../../sdk/src/debug';
 import { pathToFileURL } from 'node:url';
 import { apiVersion, createWorld, WorldDiffer, type Bot, type CommandResult, type Terrain } from '../../../sdk/src';
 import { ManagerPipeline } from '../../../sdk/src/manager-pipeline';
@@ -73,6 +74,7 @@ async function handle(request: Request): Promise<Reply> {
       Object.freeze(terrain);
     }
   }
+  const diagnostics = collect(snapshot);
   const start = performance.now();
   await deliver(results);
   if (bot.onEvent || managers) {
@@ -81,13 +83,13 @@ async function handle(request: Request): Promise<Reply> {
     const changes = differ.update(world);
     if (changes.state === 'ignored') return { type: 'decision', actions: [], logs: logs.splice(0), elapsedMs: 0 };
     for (const event of changes.events) await bot.onEvent?.(event, world);
-    await managers?.update(world, changes);
+    await managers?.update(world, changes, diagnostics.timings);
   }
-  const output = await bot.onStep(snapshot);
+  const output = await measure(snapshot, 'onStep', () => bot!.onStep(snapshot));
   const actions = output === undefined ? [] : Array.isArray(output) ? output : [output];
   if (actions.length > 128) throw new Error('一次决策最多返回 128 个动作');
   const squads = managers?.squadMemberships;
-  return { type: 'decision', actions, squads: squads?.length ? squads : undefined,
+  return { type: 'decision', actions, ...diagnostics, squads: squads?.length ? squads : undefined,
     logs: logs.splice(0), elapsedMs: Math.round((performance.now() - start) * 10) / 10 };
 }
 

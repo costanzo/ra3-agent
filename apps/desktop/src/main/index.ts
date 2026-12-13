@@ -45,7 +45,9 @@ const client: BridgeClient = new BridgeClient((feed) => {
 });
 const createAgent = configureAgent(agentProfiles, app.commandLine.getSwitchValue('agent-strategy') || undefined);
 const agent = createAgent(
-  intent => commands.agent(() => sendIntent(client, intent, Date.now(), nativeAvailable)),
+  intent => commands.agent(() => bots?.offline
+    ? Promise.resolve({ kind: 'busy' as const, notSent: true, reason: 'input_busy' })
+    : sendIntent(client, intent, Date.now(), nativeAvailable)),
   status => {
     syncAgentSquad();
     if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
@@ -87,6 +89,7 @@ type ManualResult = ProductionResult | HudOrderResult | UnitOrderResult | Native
 async function recordManual<T extends ManualResult>(
   order: ManualOrder, run: () => Promise<T>, busy: T, takeOver?: () => void, preflight?: () => T | undefined,
 ): Promise<T> {
+  if (bots?.offline) return busy;
   const id = journal.add(describeManual(order, currentSnapshot(), unitLabel), { state: 'queued' });
   let started = false;
   try {
@@ -194,7 +197,7 @@ void app.whenReady().then(async () => {
   scriptLibrary = new ScriptLibrary(join(app.getPath('userData'), 'strategy-scripts.json'), join(__dirname, 'strategy-worker.cjs'));
   await scriptLibrary.initialize();
   bots = new LocalBotLibrary(join(app.getPath('userData'), 'robots.json'), join(__dirname, 'hello-bot.cjs'),
-    bot => agent.selectBot(bot ? externalProfile(bot.entry, undefined, bot) : undefined, activeFrame(), bot?.name),
+    bot => agent.selectBot(bot ? externalProfile(bot.entry, bots?.recorder.write, bot) : undefined, activeFrame(), bot?.name),
     () => { agent.setMode('paused', null); },
     state => {
       if (window && !window.isDestroyed()) window.webContents.send(botChannels.change, state);
@@ -243,30 +246,35 @@ void app.whenReady().then(async () => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || (mode !== 'paused' && mode !== 'observe' && mode !== 'control')
       || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (bots?.offline) return agent.status;
     if (mode !== 'paused') agent.receive(activeFrame());
     return agent.setMode(mode, matchId);
   });
   ipcMain.handle(agentChannels.reinforcement, (event, enabled: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (bots?.offline) return agent.status;
     if (enabled) agent.receive(activeFrame());
     return agent.setReinforcements(enabled, matchId);
   });
   ipcMain.handle(agentChannels.assault, (event, enabled: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (bots?.offline) return agent.status;
     if (enabled) agent.receive(activeFrame());
     return agent.setAssault(enabled, matchId);
   });
   ipcMain.handle(agentChannels.scouting, (event, enabled: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (bots?.offline) return agent.status;
     if (enabled) agent.receive(activeFrame());
     return agent.setScouting(enabled, matchId);
   });
   ipcMain.handle(agentChannels.opening, (event, value: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (bots?.offline) return agent.status;
     if (value === null) return agent.setOpening(null, matchId);
     agent.receive(activeFrame());
     const plan = parseOpeningPlan(value, agent.status.opening.steps);

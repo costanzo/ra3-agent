@@ -72,9 +72,12 @@ export class ManagerPipeline implements ManagerRegistry {
     }
   }
 
-  async update(world: World, changes: WorldChanges) {
+  async update(world: World, changes: WorldChanges, timings?: import('./debug').Timing[]) {
     for (const manager of this.started) {
+      if (this.disabled.has(manager.id)) continue;
+      const start = performance.now();
       await this.run(manager, () => manager.onFrame?.(world, changes));
+      if (timings && timings.length < 128) timings.push({ kind: 'manager', name: manager.id.slice(0, 100), ms: performance.now() - start });
     }
   }
 

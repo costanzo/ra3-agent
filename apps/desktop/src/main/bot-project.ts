@@ -14,7 +14,7 @@ export function isBotScript(path: string) {
 }
 
 export async function describeProject(root: string) {
-  let data: { name?: unknown; main?: unknown; scripts?: { build?: unknown }; ra3Bot?: { entry?: unknown } };
+  let data: { name?: unknown; main?: unknown; scripts?: { build?: unknown }; ra3Bot?: { entry?: unknown; displayName?: unknown } };
   try {
     data = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   } catch {
@@ -32,7 +32,8 @@ export async function describeProject(root: string) {
       throw new Error('Bot 入口必须是项目内的 .js、.cjs 或 .mjs 文件。请检查 package.json 的 ra3Bot.entry。');
     }
   }
-  const name = typeof data.name === 'string' && data.name.trim() ? data.name.trim().slice(0, 100) : basename(root);
+  const name = typeof data.ra3Bot?.displayName === 'string' ? data.ra3Bot.displayName.slice(0, 100)
+    : typeof data.name === 'string' && data.name.trim() ? data.name.trim().slice(0, 100) : basename(root);
   return { entry, name };
 }
 

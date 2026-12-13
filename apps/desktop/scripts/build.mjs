@@ -1,5 +1,6 @@
 import { copyFile, mkdir, readdir } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
+import { packKit } from '../../../scripts/pack-kit.mjs';
 import { build } from 'esbuild';
 
 const portraitDirectories = ['unit-portraits', 'building-portraits'];
@@ -50,3 +51,6 @@ await Promise.all([
   copyFile('src/renderer/index.html', 'dist/renderer/index.html'),
   ...[...portraitFiles, ...factionIcons].map(file => copyFile(`assets/${file}`, `dist/renderer/${file}`)),
 ]);
+
+// Bundle standalone npm artifacts so project creation never needs npm pack at runtime.
+await packKit(resolve('dist/kit'));

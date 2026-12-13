@@ -1,3 +1,5 @@
+import { measure } from './debug';
+export { draw, measure, type Drawing, type Timing } from './debug';
 import type { WorldEvent, GameEnd } from './events';
 import type { Task } from './action-manager';
 import type { ManagerRegistry } from './managers';
@@ -149,8 +151,8 @@ export function compose(...behaviors: Behavior[]): Behavior {
   return {
     async onStep(snapshot) {
       const actions: Action[] = [];
-      for (const behavior of behaviors) {
-        const result = await behavior.onStep(snapshot);
+      for (const [index, behavior] of behaviors.entries()) {
+        const result = await measure(snapshot, 'compose ' + (index + 1), () => behavior.onStep(snapshot));
         if (result) actions.push(...('type' in result ? [result] : result));
       }
       return actions;

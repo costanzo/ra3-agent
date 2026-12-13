@@ -184,6 +184,7 @@ export class BotManager implements AgentManager {
     });
     const candidates = this.scheduler.choose(decision.actions, ids, blocked, world.capturedAt);
     const trace = { matchId: source.matchId, sequence: source.sequence, mode: context.mode,
+      timings: decision.timings, drawings: decision.drawings,
       validatedSequence: world.sequence, validatedAt: world.capturedAt, elapsedMs: decision.elapsedMs, candidates };
     this.status.trace = trace;
     this.recording = undefined;

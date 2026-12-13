@@ -1,7 +1,9 @@
+import { layerNames, overlays, paint, type Layers } from '@/lib/map-diagnostics';
+import type { Arbitration } from '@runtime/bot/scheduler';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { createMapScene, decodeMapPreview } from '@/lib/match-map-scene';
-import { mapBounds, validTerrain, worldToMap, type MapBounds } from '../../../../../packages/sdk/src/terrain';
+import { elevationAt, mapBounds, validTerrain, worldToMap, type MapBounds } from '../../../../../packages/sdk/src/terrain';
 import type { DesktopMatchMap, MatchMap, Snapshot } from '../../feed';
 
 const sides = { self: '己方', ally: '队友', enemy: '可见敌方' } as const;
@@ -99,6 +101,22 @@ export function MatchMapPanel({ snapshot, source, waiting }: {
 }
 
 function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatchMap }) {
+  const [trace, setTrace] = useState<Arbitration>();
+  const [layers, setLayers] = useState<Layers>({ resources: false, threats: false, tasks: false, sdk: false });
+  const overlay = useRef<HTMLCanvasElement>(null);
+  const marks = useRef<ReturnType<typeof overlays>>([]);
+  useEffect(() => {
+    let active = true;
+    let updated = false;
+    const unsubscribe = window.ra3.onAgentStatusChanged(status => {
+      updated = true;
+      setTrace(status.canObserve && status.mode !== 'paused' ? status.bot?.trace : undefined);
+    });
+    void window.ra3.getAgentStatus().then(status => {
+      if (active && !updated && status.canObserve && status.mode !== 'paused') setTrace(status.bot?.trace);
+    });
+    return () => { active = false; unsubscribe(); };
+  }, []);
   const terrain = map?.terrain;
   const preview = map?.preview;
   const data = useMemo(() => mapObjects(snapshot), [snapshot]);
@@ -131,6 +149,13 @@ function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatch
         fallbackCanvas.style.width = bounds.width * scale + 'px';
         fallbackCanvas.style.height = bounds.height * scale + 'px';
       }
+      if (overlay.current) paint(overlay.current, width, height, marks.current, p => {
+        const point = scene.current?.project({ ...p, z: terrain ? elevationAt(terrain, p) ?? 0 : 0 });
+        if (point) return { x: point.x * width, y: point.y * height };
+        const flat = worldToMap(bounds, p);
+        return { x: width / 2 + (flat.x - 0.5) * bounds.width * scale,
+          y: height / 2 + (flat.y - 0.5) * bounds.height * scale };
+      });
       for (const { id, position } of displayed.current) {
         const button = markerElements.current.get(id);
         if (!button) continue;
@@ -176,9 +201,10 @@ function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatch
   }, [bounds, terrain, grid, preview]);
 
   useLayoutEffect(() => {
+    marks.current = overlays(snapshot, map, layers, trace);
     displayed.current = markers;
     project.current?.();
-  }, [markers]);
+  }, [markers, snapshot, map, layers, trace]);
 
   function toggleTilt() {
     const next = !tilted;
@@ -195,8 +221,14 @@ function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatch
           {data.omitted > 0 && ' · ' + counts.format(data.omitted) + ' 条无坐标'}
         </span>}
       </div>
+      <div className="map-layers">
+        {(Object.keys(layerNames) as (keyof Layers)[]).map(key => <label key={key}>
+          <input type="checkbox" checked={layers[key]} onChange={() => setLayers({ ...layers, [key]: !layers[key] })} />
+          {layerNames[key]}</label>)}
+      </div>
       <div className="match-map-viewport" aria-label="地图视口">
         <div className="match-map-stage" ref={stage} aria-hidden="true" />
+        <canvas className="map-overlay" ref={overlay} aria-hidden="true" />
         <div className="match-map-markers" aria-label="地图对象">
           {markers.map(marker => (
             <button key={marker.id} type="button" className="match-map-marker" data-kind={marker.kind} data-side={marker.side}

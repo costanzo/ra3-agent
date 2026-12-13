@@ -252,7 +252,45 @@ node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs --replay
 
 - 首局已停止。第二局获准后，自动审批拒绝启动新版原生 Launcher，返回 `blocked by policy`，没有开始复测。应在允许正常启动的环境中使用同次构建的 Launcher 和 Bridge。先确认版本、空闲菜单、唯一宿主和授权对局范围，准备好录制再提示开局。
 - 正常出生，记录地图、出生位、对手难度和初始资金。外部示例自动开局、扩张、训练、调度，不额外接管。出现异常立即停止并分开记录。保留真正的游戏结算及胜负来源，退出后检查 `match_end`、`onGameEnd`、`onEnd` 和名册清理。Bridge 无原生胜负信号，`result` 固定为 `unknown`，不得从断线、退局、资金或单位数量推断胜负。
-- 用演示或合成下一局核对新实例、无遗留接管和队员。记录复测版本、回执、异常、耗时与内存。通过后勾选 S06，进度改为 36/47，交接到 [D01](plan.md#desktop)。
+- 用演示或合成下一局核对新实例、无遗留接管和队员。记录复测版本、回执、异常、耗时与内存。通过后勾选 S06，进度改为 42/47，交接到 [R01](plan.md#release)。
+
+<a id="desktop"></a>
+### 2026-12-13 · S06 离线部分、D01–D06
+
+基线 `e3b4087`。macOS arm64，Node 22.23.5，npm 10.9.9，Rust 1.95.0，Electron 45.5.0。此次没有启动 Windows 游戏，也未复验 Windows 编译和原生窗口检测。第七阶段按演示流程验收，S06 保留自然终局验收。
+
+```sh
+cargo fmt --check --all --manifest-path apps/launcher/Cargo.toml
+cargo check --locked --workspace --manifest-path apps/launcher/Cargo.toml
+cargo build --locked --workspace --manifest-path apps/launcher/Cargo.toml
+cargo test --locked --workspace --manifest-path apps/launcher/Cargo.toml
+npm test
+npm --prefix apps/desktop run build
+npm --prefix apps/desktop run test:agent
+npm --prefix apps/desktop run test:workbench
+```
+
+格式、检查、两端构建通过。Rust 28/28（当前目标存在未使用代码警告），框架 68/68，桌面 Agent 55/55，[工作台 3/3](../../apps/desktop/src/main/workbench.test.ts)。先执行桌面构建再运行工作台测试，后者使用生成的真实安装包和 worker。
+
+| 范围 | 证据 |
+| --- | --- |
+| S06 离线 | [宿主测试](../../apps/bot-runner/src/runner.test.ts)区分退局、未知状态、进程消失、断线和对局 ID 缺失，检查清理只做一次和下一局没有遗留接管。[模拟器](../../packages/runtime/src/bot/scenario.ts)从已展开建造场运行外部 allied-baseline，正常两局各 100 帧、6 座新增建筑、10 个单位、结余 9000。独立 Runner 回放 200 帧一致。故障模式首局观测断档、一次未知回执和异常中断，第二局在第 1 帧重新开始并达标。桌面读取同一录制 198 帧一致。未模拟实际游戏卡死或战斗胜负 |
+| D01 | 五个模板均在带空格的中文新目录离线安装、构建。拒绝覆盖已有目录，缺编辑器可诊断。首次演示安装从 npm 镜像获取 TypeScript 元数据时返回截断 JSON，改为在本地包中随附锁定编译器后离线重测通过 |
+| D02 | 版本预览、API 99 不兼容、旧包差异、安装失败后原清单与锁文件逐字节恢复、旧依赖重新编译、成功升级后再次构建通过。源码不变 |
+| D03 | Electron 实际窗口查看优先级、阻塞原因、选中项、回执和耗时，含 Manager、demoProduction、squads、onStep。实时历史上限 120 帧，与离线回放分开 |
+| D04 | 1060×760、680×600 窗口检查地图与投影，修正小队标签堆叠。当前样本己方 15、队友 3、可见敌方 4 个标记。打开图层后画布有内容，关闭后画布清空，快照过期时对象标记为 0。自动化覆盖隐藏、未知敌方、跨局、四种绘图、非法半径和数量限制 |
+| D05 | Electron 录制 38 个 Demo 输入，独立 Runner 复查 38 个决策一致，另有 225 条历史回执（含跳过）。模拟录制支持逐帧、拖动与差异定位。非法 JSON 第 2 行报错，已存在文件拒绝覆盖。回放进程不持有 Bridge 客户端 |
+| D06 | 使用临时 Electron 用户目录，自动化驱动真实窗口和 IPC。文件对话框返回临时目录，编辑步骤向 src/bot.ts 写入测试注释。新建、安装、版本、模拟、启动 Demo、观察并录制、自动指挥、暂停、结束录制、重新加载回到观察、停止、打开录制全部通过。菜单、加载、对局、过期、菜单、下一局完成循环。未人工操作系统对话框或 VS Code 窗口 |
+
+从新目录按[工作台指南](../../apps/README.md#workbench)复查。此次截图和录制在本机忽略目录 `artifacts/workbench-20261213/`。源码检出无需依赖该目录。
+
+<a id="release-preflight"></a>
+### R01–R04 发布前预检
+
+- R01 仍采用[交接页建议](README.md)作为草案。首张复测地图沿用 `map_mp_2_rao1`，目标 Windows Steam TUC 1.12，盟军单机。候选提交、另两张地图、出生位、对手、难度和连续局数待实测固化。
+- R02 已验证五个独立项目和公开 SDK 导入、旧 Bot 与旧录制回归、API 不兼容提示。另用 `npm run create:bot` 生成独立中文路径项目，编译[绘图示例](../../packages/sdk/README.md#offline)和外部模板，在没有 Electron 的进程中运行普通及故障场景。
+- R03 当前自动化、演示、离线故障结果仅限上述源码与平台。尚缺候选版本多地图连续实机矩阵、性能和长期运行证据。
+- R04 已补充[教程与迁移](../../apps/README.md#workbench)、[SDK](../../packages/sdk/README.md#offline)和[架构](../../ARCHITECTURE.md#离线工作台)。冻结候选后再核对版本、包、锁文件、变更记录并重走 D06。R05 待所有前置条件齐全。
 
 ### 未完成任务交接模板
 
