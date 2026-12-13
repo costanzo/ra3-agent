@@ -27,6 +27,7 @@ export interface TaskUnits {
 export interface FrameContext {
   readonly inFlight?: import('../../../../sdk/src').Commitment;
   readonly blockedTargets?: ReadonlySet<string>;
+  readonly manualUnits?: ReadonlySet<string>;
   readonly frame: ReadyFrame;
   readonly mode: Exclude<AgentMode, 'paused'>;
   readonly units: TaskUnits;
@@ -62,12 +63,12 @@ export interface AgentManager {
   canControl?(frame: ReadyFrame): boolean;
   onFrame?(context: FrameContext): void;
   candidate?(frame: ReadyFrame): Intent | undefined;
-  squadMembership?(): { id: string; memberIds: readonly string[] };
+  squadMemberships?(): readonly { id: string; memberIds: readonly string[] }[];
   onCommand?(intent: Intent, update: CommandUpdate): void;
   onTakeOver?(unitId: string, world: WorldView | null): void;
   onBuildingTakeOver?(buildingId: string): void;
   onFailure?(intent: Intent, failure: CommandFailure): 'observe' | void;
-  onEnd?(matchEnded: boolean): void;
+  onEnd?(matchEnded: boolean, reason?: import('../../../../sdk/src').GameEnd['reason']): void;
 }
 
 export type BuiltinTask = 'squad' | 'scout' | 'construction' | 'reinforcement';

@@ -3,6 +3,7 @@ import type { World, WorldUnit } from './world';
 
 export interface GameEnd {
   readonly matchId: string;
+  readonly reason?: 'left_match' | 'match_changed';
   /** The host observed the match ending or changing. No victory signal is available. */
   readonly result: 'unknown';
 }

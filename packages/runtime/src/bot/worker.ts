@@ -48,7 +48,7 @@ async function deliver(results: CommandResult[]) {
 async function handle(request: Request): Promise<Reply> {
   if (request.type === 'end') {
     await deliver(request.results);
-    if (request.matchEnded && matchId) await bot?.onGameEnd?.({ matchId, result: 'unknown' });
+    if (request.matchEnded && matchId) await bot?.onGameEnd?.({ matchId, result: 'unknown', reason: request.reason });
     await finish();
     return { type: 'end' };
   }
@@ -86,7 +86,9 @@ async function handle(request: Request): Promise<Reply> {
   const output = await bot.onStep(snapshot);
   const actions = output === undefined ? [] : Array.isArray(output) ? output : [output];
   if (actions.length > 128) throw new Error('一次决策最多返回 128 个动作');
-  return { type: 'decision', actions, logs: logs.splice(0), elapsedMs: Math.round((performance.now() - start) * 10) / 10 };
+  const squads = managers?.squadMemberships;
+  return { type: 'decision', actions, squads: squads?.length ? squads : undefined,
+    logs: logs.splice(0), elapsedMs: Math.round((performance.now() - start) * 10) / 10 };
 }
 
 let queue = Promise.resolve();

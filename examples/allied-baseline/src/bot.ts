@@ -1,11 +1,15 @@
-import { AlliedEconomy, Bot, autoReinforcement, baseDefense, canAfford, opening, propose, scout, sentry,
-  type BotContext, type Snapshot, type CommandResult, type ManagerRegistry, type ActionManager } from '@ra3-agent/sdk';
+import { AlliedEconomy, AlliedSquads, Bot, ProductionPlan, opening, propose, unitActionReason,
+  type Action, type BotContext, type Snapshot, type CommandResult, type ManagerRegistry } from '@ra3-agent/sdk';
 
 const reserveCredits = 3000;
 
 export default class AlliedBot extends Bot {
-  private managers!: ManagerRegistry;
-  private tasks?: ActionManager;
+  private squads!: AlliedSquads;
+  private readonly demoProduction = new ProductionPlan([
+    { kind: 'peacekeeper', count: 6, priority: 60 }, { kind: 'javelin', count: 4, priority: 60 },
+    { kind: 'attack_dog', count: 1, priority: 55 },
+  ], 500);
+  private readonly scoutProduction = new ProductionPlan([{ kind: 'attack_dog', count: 1 }], reserveCredits);
   private context?: BotContext;
   private lastProgress?: string;
   private lastEconomy?: string;
@@ -25,11 +29,22 @@ export default class AlliedBot extends Bot {
   onStart(context: BotContext) { this.context = context; }
 
   configureManagers(managers: ManagerRegistry) {
-    this.managers = managers;
+    this.squads = new AlliedSquads(managers.get('squad'), {
+      defenseRadius: 700, launchSize: 4, retreatSize: 1, rallyRadius: 350,
+      route: (unit, target) => managers.get('path').nextStep(unit.position, target),
+    }, line => this.context?.log(line));
   }
 
-  async onStep(snapshot: Snapshot) {
-    if (snapshot.source === 'native' && (snapshot.yards.length || this.lastProgress)) {
+  onStep(snapshot: Snapshot) {
+    const actions: Action[] = [];
+    if (snapshot.source === 'native') {
+      if (!this.lastProgress && !snapshot.yards.length) {
+        const vehicle = snapshot.deployment?.find(mcv => mcv.available);
+        if (!vehicle) return;
+        const deploy = { type: 'deploy', unitId: vehicle.id } as const;
+        if (!unitActionReason(snapshot, deploy)) return propose(snapshot, 'deploy', deploy, { priority: 100 });
+        return;
+      }
       const action = this.order.onStep(snapshot);
       const { stepId, state, reason } = this.order.status;
       const progress = [stepId, state, reason].filter(Boolean).join(' · ');
@@ -44,36 +59,24 @@ export default class AlliedBot extends Bot {
         this.lastEconomy = this.economy.status;
         this.context?.log('economy · ' + this.lastEconomy);
       }
-      if (next) return next;
-    }
-    if (!this.tasks) {
-      const buildings = this.managers.get('building');
-      const base = buildings.mainBase ?? buildings.buildings.filter(item => item.constructionYard).first;
-      if (!base) return;
-      const { x, y } = base.position;
-      const route = [{ x: x + 300, y }, { x: x + 300, y: y + 200 }, { x, y }];
-      this.tasks = this.managers.get('action').add('defense', baseDefense(700), { priority: 100 });
-      if (snapshot.source !== 'native') {
-        this.tasks.add('reinforce', autoReinforcement({ peacekeeper: 6, javelin: 4 }, 0), { priority: 60, reserveCredits: 500 });
+      if (next) actions.push(next);
+      else if (this.economy.status === 'target_met' && snapshot.roster?.self.unitsComplete
+        && snapshot.producers.every(p => p.queue && !p.queue.includes(null))) {
+        const scout = this.scoutProduction.onStep(snapshot);
+        if (scout) actions.push(scout);
       }
-      this.tasks.add('scout', scout(route, { trainIfMissing: true }), {
-        priority: 70, reserveCredits: snapshot.source === 'native' ? reserveCredits : 500,
-      })
-        .add('sentry', sentry(), { priority: 30 });
+    } else {
+      const train = this.demoProduction.onStep(snapshot);
+      if (train) actions.push(train);
     }
-    const actions = await this.tasks.onStep(snapshot);
-    if (snapshot.source !== 'native') return actions;
-    // Only spend on a scout after the expansion and infantry goals are covered.
-    return actions.filter(action => {
-      if (action.type !== 'train') return true;
-      const cost = snapshot.producers.find(p => p.id === action.buildingId)?.costs[action.kind];
-      return this.economy.status === 'target_met' && cost !== undefined && canAfford(snapshot.economy, cost, reserveCredits);
-    });
+    actions.push(...this.squads.onStep(snapshot));
+    return actions;
   }
 
   onCommandResult(result: CommandResult) {
     if (result.action.task?.id === 'opening') return this.order.onCommandResult(result);
     if (result.action.task?.id.startsWith('expand-')) return this.economy.onCommandResult(result);
-    return this.tasks?.onCommandResult(result);
   }
+
+  onEnd() { this.squads?.stop(); }
 }

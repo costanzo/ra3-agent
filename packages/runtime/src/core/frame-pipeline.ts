@@ -43,9 +43,9 @@ export class FramePipeline {
     for (const manager of this.managers.values()) manager.onResume?.();
   }
 
-  end(matchEnded = false): void {
+  end(matchEnded = false, reason?: import('../../../sdk/src').GameEnd['reason']): void {
     this.invalidate();
-    for (const manager of this.managers.values()) manager.onEnd?.(matchEnded);
+    for (const manager of this.managers.values()) manager.onEnd?.(matchEnded, reason);
   }
 
   takeOver(unitId: string, world: WorldView | null): void {
@@ -57,6 +57,8 @@ export class FramePipeline {
     this.manualBuildings.set(id, null);
     for (const manager of this.managers.values()) manager.onBuildingTakeOver?.(id);
   }
+
+  returnControl(unitId: string) { this.units.returnControl(unitId); }
 
   inheritTakeOvers(previous: FramePipeline): void {
     for (const id of previous.units.manualIds) this.units.takeOver(id);
@@ -80,10 +82,7 @@ export class FramePipeline {
   }
 
   get squadMemberships() {
-    return [...this.managers.values()].flatMap(manager => {
-      const membership = manager.squadMembership?.();
-      return membership ? [membership] : [];
-    });
+    return [...this.managers.values()].flatMap(manager => manager.squadMemberships?.() ?? []);
   }
 
   step(frame: ReadyFrame, mode: FrameContext['mode'], currentFrame: () => ReadyFrame | undefined, publish: () => void): void {
@@ -120,6 +119,7 @@ export class FramePipeline {
           || this.manualBuildings.get(intent.buildingId) === id);
       manager.onFrame?.({ frame, mode, units: this.units.forTask(id, frame.world), observations: this.observations, canSubmit, defer,
         inFlight: this.commands.pendingProduction(frame.world),
+        manualUnits: id === 'external-bot' ? this.units.manualIds : undefined,
         blockedTargets: id === 'external-bot' ? this.commands.externalReservations() : undefined });
     }
     dispatch();

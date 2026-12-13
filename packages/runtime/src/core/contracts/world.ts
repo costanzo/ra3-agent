@@ -73,6 +73,7 @@ export interface WorldView {
   readonly capturedAt: number;
   readonly soldiers: ReadonlyMap<string, Soldier>;
   readonly dedicatedScouts?: ReadonlyMap<string, Soldier>;
+  readonly deployment?: ReadonlyMap<string, WorldPoint>;
   readonly infantryRoster?: ReadonlySet<string>;
   readonly visibleEnemies: readonly VisibleEnemy[];
   readonly observedUnits?: readonly ObservedUnit[];

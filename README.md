@@ -42,7 +42,7 @@ npm --prefix ../my-ra3-bot run dev
 
 在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](packages/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。通过 [ActionManager](packages/sdk/README.md#任务与指令调度) 可组合行为、设置优先级和预留资金，并查看候选获选或跳过的原因。更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](packages/sdk/README.md)。
 
-[地图与自动建造](packages/sdk/README.md#地图与自动建造)介绍了如何在 Electron 运行外部 `allied-baseline`，让盟军 Bot 从已展开的建造场自动选址，依次建造发电厂、训练营和精炼厂。开局后它会按[运营规则](packages/sdk/README.md#经济与持续生产)补电、建第二座精炼厂和装甲工厂，并按可用预算维持 6 名维和步兵和 4 名标枪兵。
+在 Electron 的「机器人管理」中选择已构建的 `examples/allied-baseline/dist/bot.cjs`，先观察，再启用自动指挥。盟军示例会从建造场[自动选址开局](packages/sdk/README.md#地图与自动建造)，也可在检测到可原地展开的盟军基地车时申请展开。之后按[运营规则](packages/sdk/README.md#经济与持续生产)补电、建第二座精炼厂和装甲工厂，持续补员。用 [SquadManager 与小队策略](packages/sdk/README.md#小队与策略)分别管理防守、突击和侦察，可替换路线、目标选择或整套行为。
 
 ## 项目目录
 

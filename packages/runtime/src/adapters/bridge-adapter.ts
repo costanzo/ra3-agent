@@ -4,6 +4,7 @@ import { isConstructionYard, openingKind, readConstruction } from './constructio
 import { controllableUnit, type Frame, type Intent, type ObservedBuilding, type ObservedUnit,
   type Producer, type ProductionView, type Soldier, type Submission, type VisibleEnemy } from '../core/contracts';
 import { PRODUCTS, UNIT_KINDS } from '../../../sdk/src/catalog';
+import { attackReason } from '../../../sdk/src/unit-actions';
 import type { TrainableKind } from '../../../sdk/src';
 
 const MAX_SAMPLE_AGE_MS = 2500;
@@ -130,11 +131,18 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
   }
 
   const demo = status.source === 'demo';
+  const canUseNative = !demo && nativeAvailable && status.buildSupport === 'supported';
   const soldiers = new Map<string, Soldier>();
+  const deployment = new Map<string, Snapshot['units'][number]['position']>();
   const dedicatedScouts = new Map<string, Soldier>();
   const handles = new Map<Snapshot['units'][number], string>();
   let infantryRoster = snapshot.units.length === snapshot.unitCount ? new Set<string>() : undefined;
   for (const unit of snapshot.units) {
+    if (canUseNative && snapshot.player.faction === 'allies' && unit.typeId === '0x28DA574E'
+      && unit.nativeId && !unit.containment && (unit.health?.current ?? 1) > 0
+      && unit.nativeControl?.abilities?.some(ability => ability.id === 'deploy' && ability.target === 'position')) {
+      deployment.set(String(unit.nativeId), unit.position);
+    }
     const kind = UNIT_KINDS.get(unit.typeId);
     if (!kind) continue;
     const infantry = kind !== 'attack_dog';
@@ -153,12 +161,11 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
   }
   const { observedUnits, visibleEnemies } = observeUnits(snapshot, handles, demo);
   const production = readProduction(snapshot);
-  const canUseNative = nativeAvailable && status.buildSupport === 'supported';
   const construction = status.source === 'native' && status.buildSupport === 'supported' ? readConstruction(snapshot) : undefined;
   return {
     matchId,
     world: { matchId, sequence: snapshot.sequence, capturedAt, source: status.source, roster: readRoster(snapshot),
-      soldiers, dedicatedScouts, infantryRoster,
+      soldiers, dedicatedScouts, infantryRoster, deployment: deployment.size ? deployment : undefined,
       terrain: map?.matchId === matchId ? map.terrain : undefined,
       observedUnits, visibleEnemies, buildings: observeBuildings(snapshot), navigationGrid: readNavigationGrid(snapshot.navigationGrid),
       power: snapshot.player.power ?? undefined,
@@ -206,13 +213,26 @@ export async function sendIntent(
     });
     return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
   }
-  if (!controllableUnit(frame.world, intent.unitId)) return { kind: 'busy', reason: 'unit_unavailable' };
-  if (!frame.canControl) return { kind: 'unavailable', reason: 'command_unavailable' };
   const { action, matchId, unitId } = intent;
+  if (action.type === 'deploy') {
+    const position = frame.world.deployment?.get(unitId);
+    if (!position || !frame.world.construction?.complete || frame.world.construction.yards.size
+      || position.x !== action.position.x || position.y !== action.position.y || position.z !== action.position.z
+      || frame.world.buildings?.some(b => b.ownership === 'local' && b.constructionYard)) {
+      return { kind: 'unavailable', reason: 'deployment_unavailable' };
+    }
+    const result = await client.orderNativeUnit({ matchId, unitId: Number(unitId),
+      action: { type: 'use_ability', abilityId: 'deploy', target: { type: 'position', ...position } } }, new AbortController().signal);
+    return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
+  }
+  const unit = controllableUnit(frame.world, intent.unitId);
+  if (!unit || (unit.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };
+  if (!frame.canControl) return { kind: 'unavailable', reason: 'command_unavailable' };
   if (action.type === 'attack') {
     if (!frame.directAttack) return { kind: 'unavailable', reason: 'command_unavailable' };
-    if (!frame.world.visibleEnemies.some(enemy => enemy.id === action.targetId && enemy.playerId === action.playerId
-      && (enemy.health?.current ?? 0) > 0)) return { kind: 'busy', reason: 'target_unavailable' };
+    const target = frame.world.visibleEnemies.find(enemy => enemy.id === action.targetId && enemy.playerId === action.playerId);
+    const reason = unit.kind ? attackReason({ kind: unit.kind, position: unit.position }, target) : 'unit_unavailable';
+    if (reason) return { kind: 'busy', reason };
     const result = await client.orderUnit({ matchId, unitId, action });
     return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
   }

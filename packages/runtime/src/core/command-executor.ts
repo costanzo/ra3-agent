@@ -43,6 +43,12 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
 
   const before = controllableUnit(world, intent.unitId);
   const { action } = intent;
+  if (action.type === 'deploy') {
+    if (!world.deployment?.has(intent.unitId)) return;
+    return { intent, confirms: next => next.construction?.complete === true
+      && [...next.construction.yards.values()].some(yard =>
+        Math.hypot(yard.position.x - action.position.x, yard.position.y - action.position.y) <= 100) };
+  }
   if (!before) return;
   if (action.type === 'attack') {
     const target = (sample: WorldView) => sample.visibleEnemies.find(enemy => enemy.id === action.targetId && enemy.playerId === action.playerId);
@@ -71,7 +77,8 @@ function observedEffect(command: PendingCommand, world: WorldView | null, now: n
   const minSequence = result.kind === 'submitted' ? result.sequence ?? 0 : 0;
   if (world && world.matchId === intent.matchId && world.sequence > intent.sequence && world.sequence >= minSequence
     && command.confirms(world)) return 'observed';
-  if (now - receipt.receivedAt >= OBSERVATION_TIMEOUT_MS) return 'unknown';
+  const timeout = intent.action.type === 'deploy' ? 12000 : OBSERVATION_TIMEOUT_MS;
+  if (now - receipt.receivedAt >= timeout) return 'unknown';
 }
 
 function tookEffect(action: Action | Extract<TaskUnitIntent['action'], { type: 'set_stance' }>, before: Soldier, unit: Soldier): boolean {
@@ -140,7 +147,9 @@ export class CommandExecutor {
     if (intent.sequence === this.submittedSequence) return false;
     if (owner === 'external-bot' && this.uncertainExternalTargets.has(this.target(intent))) return false;
     if ('buildingId' in intent) return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
-    return frame.canControl && (intent.action.type !== 'attack' || frame.directAttack === true) && !this.unitBusy(owner);
+    if (this.unitBusy(owner)) return false;
+    if (intent.action.type === 'deploy') return frame.world.deployment?.has(intent.unitId) === true;
+    return frame.canControl && (intent.action.type !== 'attack' || frame.directAttack === true);
   }
 
   private target(intent: Intent): string {

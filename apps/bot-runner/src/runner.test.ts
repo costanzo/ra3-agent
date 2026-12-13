@@ -53,6 +53,48 @@ function setup(outcome: 'submitted' | 'unknown' = 'submitted') {
   return { agent, steps, sent, finish };
 }
 
+test('host filters squad membership, retains unrelated teams on takeover and clears stale data', async () => {
+  const inputs: Step[] = [];
+  const profile: StrategyProfile = {
+    id: 'teams', version: 1, create() {
+      const manager = new BotManager('teams', {
+        async step(input) {
+          inputs.push(input);
+          return { type: 'decision', actions: [], elapsedMs: 0, logs: [], squads: [
+            { id: 'a', memberIds: ['one', 'gone'] }, { id: 'b', memberIds: ['one', 'two', 'dead'] },
+          ] };
+        },
+        end() {},
+      });
+      return { managers: [manager], bot: manager.status };
+    },
+  };
+  const agent = configureAgent([profile], profile.id)(() => undefined, () => {});
+  const tick = async (sequence: number) => {
+    const next = frame(sequence);
+    const unit = next.world.soldiers.get('one')!;
+    agent.receive({ ...next, world: { ...next.world, soldiers: new Map([
+      ...next.world.soldiers, ['two', { ...unit, id: 'two' }],
+      ['dead', { ...unit, id: 'dead', health: { current: 0, max: 10 } }],
+    ]) } });
+    await setImmediate();
+  };
+  const groups = [{ id: 'a', memberIds: ['one'] }, { id: 'b', memberIds: ['two'] }];
+  await tick(1);
+  assert.deepEqual(agent.squadMembership?.squads, groups);
+  agent.takeOver('a', 'one');
+  assert.deepEqual(agent.squadMembership?.squads, groups.slice(1));
+  await tick(2);
+  assert.deepEqual(inputs[1].snapshot.manualUnits, ['one']);
+  assert.deepEqual(agent.squadMembership?.squads, groups.slice(1));
+  agent.returnControl('a', 'one');
+  await tick(3);
+  assert.deepEqual(agent.squadMembership?.squads, groups);
+  agent.receive({ matchId: 'a', world: null, reason: 'stale' });
+  assert.deepEqual(agent.squadMembership?.squads, []);
+  agent.close();
+});
+
 test('observation previews priority without sending, mode switch invalidates delayed work', async () => {
   const { agent, finish, sent } = setup();
   await setImmediate();
@@ -173,7 +215,8 @@ test('only leaving or switching a match emits a recorded end, never disconnect o
         const manager = new BotManager('end', {
           async step() { return { type: 'decision', actions: [], logs: [], elapsedMs: 0 }; },
           end(_results, ended) { calls.push(!!ended); },
-        }, value => records.push('type' in value ? value.type : value.snapshot.matchId));
+        }, value => records.push('type' in value
+          ? value.type === 'match_end' ? String(value.reason) : value.type : value.snapshot.matchId));
         return { managers: [manager], bot: manager.status };
       },
     };
@@ -188,7 +231,8 @@ test('only leaving or switching a match emits a recorded end, never disconnect o
     else agent.close();
     const ended = reason === 'leave' || reason === 'switch';
     assert.deepEqual(calls, [ended]);
-    assert.deepEqual(records, ended ? ['a', 'arbitration', 'match_end'] : ['a', 'arbitration']);
+    assert.deepEqual(records, ended ? ['a', 'arbitration', reason === 'switch' ? 'match_changed' : 'left_match']
+      : ['a', 'arbitration']);
     await setImmediate();
     agent.close();
   }

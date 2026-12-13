@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-13。基于 `1f70a43` 完成 P01–P05，见[第五阶段验收记录](verification.md#p05) |
-| 当前阶段 | 第一至第五阶段已完成，共 30/47 项。**V0.3 持续运营验收通过**。外部 allied-baseline 已接入[经济与持续生产](../../packages/sdk/README.md#经济与持续生产) |
-| 下一项 | **S01** [小队、战斗与完整对局](plan.md#squads)。先对照 [SDK 动作](../../packages/sdk/src/index.ts)、[外部动作校验](../../packages/runtime/src/bot/actions.ts)、[Bridge 适配器](../../packages/runtime/src/adapters/bridge-adapter.ts)与 [HTTP 契约](../../contracts/openapi.yaml) |
-| 第一个操作 | 按演示、原生、SDK 三列列出已支持的动作、可用对象、可见性、回执和失败原因。先为未支持动作和不可见目标写测试。训练目录与可指挥单位集合独立，不能从能训练推断能移动 |
-| 当前阻塞 | S01 可离线启动。原生无通行网格。工程师、激流 ACV 只核对了生产列表，没有实机训练。P05 授权已结束，不要在旧局继续发令 |
-| 验证 | [P01–P05 记录](verification.md#p05)含同局两段受限实机测试。6 座建筑、12 次训练（含 2 次补损），支出 10900。达到训练上限后停止，未要求补满全部损失。桌面演示、独立项目、录制回放与自动化回归通过 |
+| 最近更新 | 2026-12-13。基于 `99cfb0e` 完成 S01–S05，见[第六阶段验收记录](verification.md#s05) |
+| 当前阶段 | 第六阶段，共 35/47 项。**V0.4 小队协作通过，V0.5 完整对局待实机**。外部示例已使用 [SquadManager 与 AlliedSquads](../../packages/sdk/README.md#小队与策略) |
+| 下一项 | **S06** [完整对局](plan.md#squads)。先读[首局异常与复测条件](verification.md#s06)、[外部示例](../../examples/allied-baseline/src/bot.ts)和[原生轮询](../../apps/launcher/bridge/src/native/runtime.rs) |
+| 第一个操作 | 复查修复版构建与 [squads.test.ts](../../apps/bot-runner/src/squads.test.ts)。在可正常启动原生 Launcher 的环境中，按 S06 步骤从正常出生录到自然结算，核对下一局全新实例。通过后再进入 D01 |
+| 当前阻塞 | `12264758` 游戏窗口无响应，未取得自然胜负。修复后第二局原生 Launcher 启动被自动审批拒绝，未开局。仅在明确授权的盟军单机测试局发令。原生无通行网格、指定目标攻击和胜负信号 |
+| 验证 | 实机三队同时在册，确认 17 次训练、接管归还和补损。框架 66、桌面 Agent 55、Rust 33 项通过。演示、独立项目、录制回放和窗口无响应模拟通过。实机中断前版本与修复版证据分开统计 |
 
 ## 无上下文时如何接手
 

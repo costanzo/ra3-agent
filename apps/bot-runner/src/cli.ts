@@ -55,13 +55,13 @@ async function replay(entry: string, file: string) {
         if (step.type !== 'match_end' || !worker || match !== step.matchId || !Array.isArray(step.results)) {
           throw new Error('无效的退局记录');
         }
-        worker.end(step.results, true);
+        worker.end(step.results, true, step.reason);
         worker = undefined;
         continue;
       }
       if (!step.snapshot?.matchId || !Array.isArray(step.results)) throw new Error('无效的快照记录');
       if (!worker || match !== step.snapshot.matchId) {
-        worker?.end([], true);
+        worker?.end([], true, 'match_changed');
         match = step.snapshot.matchId;
         scheduler = new Scheduler();
         worker = new BotProcess(entry);

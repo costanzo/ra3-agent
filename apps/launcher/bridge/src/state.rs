@@ -184,6 +184,18 @@ impl GameState {
         ));
     }
 
+    #[cfg(any(windows, test))]
+    pub(crate) fn invalidate_snapshot(&self) {
+        let mut state = self.0.write().expect("game state");
+        if let Some((snapshot, _)) = state
+            .current_match
+            .as_mut()
+            .and_then(|m| m.snapshot.as_mut())
+        {
+            snapshot.freshness = SnapshotState::Stale;
+        }
+    }
+
     #[cfg(windows)]
     pub(crate) fn with_fresh_snapshot<T>(
         &self,
@@ -200,7 +212,7 @@ impl GameState {
             .snapshot
             .as_ref()
             .ok_or(SnapshotError::Unavailable)?;
-        if matches!(freshness(*accepted), SnapshotState::Stale) {
+        if matches!(freshness(sample, *accepted), SnapshotState::Stale) {
             return Err(SnapshotError::Unavailable);
         }
         Ok(read(sample))
@@ -229,7 +241,7 @@ impl GameState {
             .snapshot
             .as_mut()
             .ok_or(SnapshotError::Unavailable)?;
-        if matches!(freshness(*accepted), SnapshotState::Stale) {
+        if matches!(freshness(sample, *accepted), SnapshotState::Stale) {
             return Err(SnapshotError::Unavailable.into());
         }
         apply(&mut sample.telemetry)?;
@@ -262,7 +274,9 @@ impl GameState {
                 .current_match
                 .as_ref()
                 .and_then(|m| m.snapshot.as_ref())
-                .map_or(SnapshotState::Pending, |(_, accepted)| freshness(*accepted)),
+                .map_or(SnapshotState::Pending, |(sample, accepted)| {
+                    freshness(sample, *accepted)
+                }),
             match_id: state.current_match.as_ref().map(|m| m.id),
             local_player_id: state.current_match.as_ref().map(|m| m.local_player_id),
             local_player_credits: state
@@ -290,7 +304,7 @@ impl GameState {
             .and_then(|m| m.snapshot.as_ref())
         {
             let mut snapshot = snapshot.clone();
-            snapshot.freshness = freshness(*accepted);
+            snapshot.freshness = freshness(&snapshot, *accepted);
             return Ok(snapshot);
         }
         Err(match (state.build_support, state.game_phase) {
@@ -307,8 +321,8 @@ impl GameState {
     }
 }
 
-fn freshness(accepted: Instant) -> SnapshotState {
-    if accepted.elapsed() >= STALE_AFTER {
+fn freshness(sample: &Snapshot, accepted: Instant) -> SnapshotState {
+    if matches!(sample.freshness, SnapshotState::Stale) || accepted.elapsed() >= STALE_AFTER {
         SnapshotState::Stale
     } else {
         SnapshotState::Fresh
@@ -412,6 +426,35 @@ mod tests {
             state.snapshot(),
             Err(MissingReason::CaptureUnavailable)
         ));
+    }
+
+    #[test]
+    fn unresponsive_game_invalidates_commands_without_ending_the_match() {
+        let state = GameState::new(Source::Native);
+        state.begin_match(1, 0, None);
+        state.publish(1, sample());
+        let id = state.status().match_id.unwrap();
+        state.invalidate_snapshot();
+        assert!(matches!(
+            state.status().snapshot_state,
+            SnapshotState::Stale
+        ));
+        assert!(
+            matches!(state.snapshot(), Ok(s) if s.match_id == id && s.sequence == 1 && matches!(s.freshness, SnapshotState::Stale))
+        );
+        assert!(matches!(
+            state.update_snapshot::<SnapshotError>(id, |_| panic!("invalid input")),
+            Err(SnapshotError::Unavailable)
+        ));
+        #[cfg(windows)]
+        assert!(matches!(
+            state.with_fresh_snapshot(id, |_| ()),
+            Err(SnapshotError::Unavailable)
+        ));
+        state.publish(1, sample());
+        assert!(
+            matches!(state.snapshot(), Ok(s) if s.match_id == id && s.sequence == 2 && matches!(s.freshness, SnapshotState::Fresh))
+        );
     }
 
     #[test]

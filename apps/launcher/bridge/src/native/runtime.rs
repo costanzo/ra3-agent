@@ -91,6 +91,11 @@ impl NativeRuntime {
             let _ = reply.send(Err(Failure::new(Reason::MatchChanged)));
             return;
         };
+        if game.window_unresponsive() {
+            state.invalidate_snapshot();
+            let _ = reply.send(Err(Failure::new(Reason::SnapshotUnavailable)));
+            return;
+        }
         match input {
             Input::Hud(action) => {
                 let order = match validation::prepare_hud(&state, match_id, action) {
@@ -358,6 +363,12 @@ impl NativeRuntime {
 
         self.sound.refresh(state, self.inspection.as_ref());
         match self.inspection.as_ref() {
+            Some(game) if game.window_unresponsive() => {
+                // A hung game can still yield readable data. Preserve the match
+                // identity but do not refresh its timestamps or advance the sequence.
+                state.invalidate_snapshot();
+                Ok(None)
+            }
             Some(game) => game.observe_match(true),
             None => Ok(None),
         }

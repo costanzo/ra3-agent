@@ -1,5 +1,6 @@
 import type { CommandUpdate } from '../../command-history';
 import { budget } from '../../../../sdk/src/economy';
+import { demoRange as engagementRange } from '../../../../sdk/src/unit-actions';
 import { controllableUnit, type AgentManager, type CommandFailure, type FrameContext, type Intent, type Position,
   type ReadyFrame, type Soldier, type TaskUnitIntent, type TaskUnits, type TrainableUnitKind, type WorldView } from '../../core/contracts';
 import { planUnitTraining } from '../../core/production-planner';
@@ -7,7 +8,6 @@ import { withinRadius } from '../../core/spatial';
 
 const formation = { peacekeeper: 3, javelin: 2, attack_dog: 2 } as const;
 const roles = ['peacekeeper', 'javelin', 'attack_dog'] as const;
-const engagementRange = { peacekeeper: 160, javelin: 225, attack_dog: 90 } as const;
 const RALLY_RADIUS = 180;
 const SEARCH_RADIUS = 2500;
 
@@ -28,7 +28,7 @@ export class AssaultManager implements AgentManager {
 
   canControl(frame: ReadyFrame): boolean { return frame.canControl || frame.canTrain; }
 
-  squadMembership() { return { id: this.id, memberIds: [...this.members.keys()] }; }
+  squadMemberships() { return [{ id: this.id, memberIds: [...this.members.keys()] }]; }
 
   candidate() { return this.next; }
 

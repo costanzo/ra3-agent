@@ -140,7 +140,7 @@ export class AgentRuntime {
     }
     if (this.session && frame.matchId !== this.session.matchId && (frame.world || frame.reason !== 'disconnected')) {
       this.mode = 'paused';
-      for (const session of this.sessions) session.pipeline.end(!closing);
+      for (const session of this.sessions) session.pipeline.end(!closing, frame.matchId ? 'match_changed' : 'left_match');
       this.defaultSession = this.assaultSession = undefined;
       this.usingAssault = false;
       this.commands.reset();
@@ -272,6 +272,13 @@ export class AgentRuntime {
     for (const current of this.sessions) current.pipeline.takeOver(unitId, frame.world);
     this.previousSession?.pipeline.takeOver(unitId, frame.world);
     this.publish();
+  }
+
+  returnControl(matchId: string, unitId: string): void {
+    for (const session of this.sessions) {
+      if (session.matchId === matchId) session.pipeline.returnControl(unitId);
+    }
+    if (this.previousSession?.matchId === matchId) this.previousSession.pipeline.returnControl(unitId);
   }
 
   setReinforcementScript(request: ScriptActivation, target: PreparedScript | null): ScriptActivationResult {

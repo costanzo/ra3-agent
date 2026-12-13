@@ -11,13 +11,14 @@ export type Structure = 'power_plant' | 'barracks' | 'refinery' | 'war_factory';
 export type Point = Readonly<{ x: number; y: number }>;
 export type Location = Point & { readonly z: number };
 export type Health = Readonly<{ current: number; max: number }>;
+export type Stance = 'guard' | 'aggressive' | 'hold_ground' | 'hold_fire';
 
 export interface Unit {
   readonly id: string;
   readonly kind: UnitKind;
   readonly position: Point;
   readonly health?: Health;
-  readonly stance?: 'guard' | 'aggressive' | 'hold_ground' | 'hold_fire';
+  readonly stance?: Stance;
   /** False while manually controlled or waiting for command confirmation. */
   readonly available: boolean;
 }
@@ -72,7 +73,11 @@ export interface Snapshot {
   readonly capturedAt: number;
   readonly mode: 'observe' | 'control';
   readonly roster?: Roster;
-  readonly capabilities: Readonly<{ canControl: boolean; canTrain: boolean; canBuild: boolean }>;
+  readonly capabilities: Readonly<{ canControl: boolean; canTrain: boolean; canBuild: boolean; directAttack?: boolean }>;
+  /** Local Allied MCVs advertising the deploy ability in this snapshot. */
+  readonly deployment?: readonly { readonly id: string; readonly position: Location; readonly available: boolean }[];
+  /** Explicit manual takeovers, separate from temporarily unavailable units. */
+  readonly manualUnits?: readonly string[];
   /** Recognized local units with action handles. */
   readonly units: readonly Unit[];
   readonly observedUnits: readonly (Contact & {
@@ -83,7 +88,7 @@ export interface Snapshot {
     /** Set only when the source identifies this object as a completed training job. */
     readonly produced?: true;
   })[];
-  readonly enemies: readonly Contact[];
+  readonly enemies: readonly (Contact & { readonly targetKind?: 'infantry' | 'vehicle' })[];
   readonly buildings: readonly (Contact & { ownership: 'local' | 'ally' | 'enemy' | 'neutral'; constructionYard: boolean })[];
   readonly producers: readonly Producer[];
   readonly yards: readonly Yard[];
@@ -99,6 +104,9 @@ export interface Snapshot {
 export type Action = { readonly task?: Task } & (
   | { type: 'move'; unitId: string; direction: Direction }
   | { type: 'hold_ground'; unitId: string }
+  | { type: 'set_stance'; unitId: string; stance: Stance }
+  | { type: 'attack'; unitId: string; playerId: number; targetId: string }
+  | { type: 'deploy'; unitId: string }
   | { type: 'train'; buildingId: string; kind: TrainableKind }
   | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean });
 
@@ -168,5 +176,8 @@ export * from './production';
 export * from './events';
 export * from './managers';
 export * from './action-manager';
+export * from './unit-actions';
+export * from './squads';
+export * from './squad-strategy';
 export { Collection } from './collection';
 export { nextStep, type PathStep, type PathLimit } from './navigation';

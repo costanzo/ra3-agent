@@ -42,6 +42,12 @@ impl DetectedGame {
 }
 
 impl GameInspection {
+    pub fn window_unresponsive(&self) -> bool {
+        self.readable_game
+            .as_ref()
+            .is_some_and(|game| input::window_unresponsive(game.id))
+    }
+
     pub fn map_terrain(&self, current: &LocalMatch) -> io::Result<MapTerrain> {
         let image = self
             .readable_game

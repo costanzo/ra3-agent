@@ -1,0 +1,252 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { AlliedSquads, ContactMemory, createWorld, SquadManager, unitActionReason,
+  type Action, type Snapshot } from '@ra3-agent/sdk';
+import { readFrame, sendIntent } from '../../../packages/runtime/src/adapters/bridge-adapter';
+import { snapshotForBot, toIntent, validAction } from '../../../packages/runtime/src/bot/actions';
+import { BotProcess } from '../../../packages/runtime/src/bot/process';
+import type { Decision } from '../../../packages/runtime/src/bot/protocol';
+import { CommandExecutor } from '../../../packages/runtime/src/core/command-executor';
+import type { Feed, Snapshot as BridgeSnapshot } from '../../../packages/runtime/src/feed';
+
+const position = { x: 10, y: 10, z: 12 };
+const health = { current: 80, max: 100 };
+const actor = { typeId: 'Peacekeeper', name: 'PK', position, health,
+  control: { instanceId: 'one', stance: 'guard' } } as const;
+const enemy = { typeId: 'Peacekeeper', name: 'PK', position, health, observationId: 'seen',
+  localVisibility: 'visible', targetKind: 'infantry' } as const;
+const attack = { type: 'attack', unitId: 'one', playerId: 2, targetId: 'seen' } as const;
+const opponents = (units: NonNullable<BridgeSnapshot['enemies']>[number]['units']) =>
+  [{ playerId: 2, units, unitCount: units.length, buildings: [], buildingCount: 0 }];
+const yard = { name: 'Base', typeId: 'AlliedConstructionYard', position, health, production: null };
+function capture(overrides: Partial<BridgeSnapshot> = {}, native = false) {
+  const input: BridgeSnapshot = {
+    capturedAt: new Date(1000).toISOString(), matchId: 'first', sequence: 1, freshness: 'fresh',
+    player: { id: 0, credits: 5000, faction: 'allies' }, units: [actor], unitCount: 1,
+    enemies: opponents([enemy]), buildings: [yard], buildingCount: 1, ...overrides,
+  };
+  const feed: Feed = { connection: 'connected', status: { matchId: input.matchId, gamePhase: 'in_match',
+    source: native ? 'native' : 'demo', gameBuild: null, buildSupport: 'supported', snapshotState: 'fresh' },
+    sound: null, snapshot: input, snapshotReason: null };
+  const frame = readFrame(feed, 1000, native);
+  assert.ok(frame.world);
+  const snapshot = snapshotForBot({ frame, mode: 'control', units: {
+    reserved: () => new Set(), claim: () => false, release() {},
+  } }, new Set(), new Set());
+  return { frame, snapshot, feed };
+}
+
+test('target visibility, life, owner and range are checked on both frames and again at dispatch', async () => {
+  const { frame, snapshot } = capture();
+  const intent = toIntent(attack, snapshot, frame, 'test');
+  assert.ok(intent);
+  assert.equal(validAction({ ...attack, playerId: -1 }), false);
+  assert.equal(validAction({ type: 'move', unitId: 'one', direction: ['up'] } as unknown as Action), false);
+  assert.equal(toIntent({ ...attack, playerId: 3 }, snapshot, frame, 'test'), undefined);
+  assert.equal(unitActionReason(capture({}, true).snapshot, attack), 'direct_attack_unsupported');
+  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
+  for (const target of [{ ...enemy, localVisibility: 'hidden' as const },
+    { ...enemy, health: { ...health, current: 0 } }, { ...enemy, position: { ...position, x: 300 } }]) {
+    const changed = capture({ enemies: opponents([target]) });
+    assert.equal(toIntent(attack, snapshot, changed.frame, 'test'), undefined);
+    assert.equal(toIntent(attack, changed.snapshot, frame, 'test'), undefined);
+    const result = await sendIntent({ feed: changed.feed, orderUnit: reject, orderNativeUnit: reject,
+      orderProduction: reject }, intent, 1000, false);
+    assert.equal(result.kind, 'busy');
+  }
+  const dog = capture({ units: [{ ...actor, typeId: 'AttackDog' }],
+    enemies: opponents([{ ...enemy, targetKind: 'vehicle' }]) });
+  assert.equal(unitActionReason(dog.snapshot, attack), 'target_incompatible');
+});
+
+const mcv = { name: 'MCV', typeId: '0x28DA574E', nativeId: 17, position, health,
+  nativeControl: { abilities: [{ id: 'deploy', label: '展开', target: 'position' as const }] } };
+const spawn = { units: [mcv], buildings: [], buildingCount: 0 };
+const deploy = { type: 'deploy', unitId: '17' } as const;
+
+test('only an eligible MCV can deploy and the host binds the position', async () => {
+  const { snapshot, frame, feed } = capture(spawn, true);
+  const intent = toIntent(deploy, snapshot, frame, 'deploy');
+  assert.ok(intent);
+  assert.deepEqual(intent.action, { type: 'deploy', position });
+  for (const unit of [{ ...mcv, typeId: '0xE1E9179B' }, { ...mcv, nativeControl: {} },
+    { ...mcv, position: { ...position, y: 100 } }]) {
+    assert.equal(toIntent(deploy, snapshot, capture({ ...spawn, units: [unit] }, true).frame, 'test'), undefined);
+  }
+  assert.equal(unitActionReason(capture({ units: [mcv] }, true).snapshot, deploy), 'yard_exists');
+  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
+  const result = await sendIntent({ feed, orderUnit: reject, orderProduction: reject, async orderNativeUnit(request) {
+    assert.ok('action' in request);
+    assert.deepEqual(request.action, { type: 'use_ability', abilityId: 'deploy', target: { type: 'position', ...position } });
+    return { ok: true } as const;
+  } }, intent, 1000, true);
+  assert.equal(result.kind, 'submitted');
+});
+
+test('stance, attack and deployment need a subsequent effect, with an extended deployment timeout', async () => {
+  const base = capture();
+  const deployed = capture({ buildings: [{ ...yard, typeId: '0x61A093F6', instanceId: 'yard', production: [],
+    trainable: [{ typeId: '0x8ECE261C', name: 'ore', structure: true, cost: 2000 }] }] }, true);
+  const start = capture(spawn, true);
+  const stance = { type: 'set_stance', unitId: 'one', stance: 'aggressive' } as const;
+  for (const [from, action, to] of [
+    [base, stance, capture({ units: [{ ...actor, control: { ...actor.control, stance: 'aggressive' } }] })],
+    [base, attack, capture({ enemies: opponents([{ ...enemy, health: { ...health, current: 5 } }]) })],
+    [start, deploy, deployed], [start, deploy, undefined],
+  ] as const) {
+    let now = 0, world = from.frame.world;
+    const states: string[] = [];
+    const commands = new CommandExecutor(async () => ({ kind: 'submitted' }), () => world, () => {}, () => {},
+      () => now, (_, update) => states.push(update.state));
+    const intent = toIntent(action, from.snapshot, from.frame, 'test');
+    assert.ok(intent && commands.dispatch('external-bot', intent, from.frame));
+    await Promise.resolve();
+    world = { ...world, sequence: 2 };
+    now = action.type === 'deploy' ? 4000 : 200;
+    commands.reconcile();
+    assert.deepEqual(states, ['sending', 'submitted']);
+    if (to) world = { ...to.frame.world, sequence: 3 };
+    else now = 12000;
+    commands.reconcile();
+    assert.equal(states.at(-1), to ? 'confirmed' : 'unknown');
+  }
+});
+
+function team(size: number, sequence = 1): Snapshot {
+  return capture({ sequence, unitCount: size, enemies: [],
+    units: Array.from({ length: size }, (_, i) => ({ ...actor,
+      control: { instanceId: String(i), stance: 'hold_ground' } })) }).snapshot;
+}
+
+test('squad ownership distinguishes busy, missing, manual, released and lost members', () => {
+  const roles = [{ id: 'guard', kind: 'peacekeeper', count: 1 }] as const;
+  const manager = new SquadManager().create('a', roles).create('b', roles);
+  const update = (s: Snapshot) => manager.onFrame(createWorld(s));
+  const s = team(2);
+  update(s);
+  manager.reinforce('a');
+  assert.equal(manager.assign('b', 'guard', '0'), false);
+  update({ ...s, units: s.units.map(u => ({ ...u, available: false })) });
+  assert.equal(manager.owner('0'), 'a');
+  update(capture({ unitCount: 3, units: [] }).snapshot);
+  assert.equal(manager.owner('0'), 'a');
+  update({ ...s, manualUnits: ['0'] });
+  assert.equal(manager.owner('0'), undefined);
+  assert.equal(manager.assign('b', 'guard', '0'), false);
+  update(s);
+  assert.equal(manager.assign('b', 'guard', '0'), true);
+  assert.ok(manager.release('b', '0'));
+  update(s);
+  assert.equal(manager.reinforce('a')[0].unitId, '1');
+  manager.allowRecruitment('0');
+  update(team(1));
+  assert.equal(manager.owner('1'), undefined);
+  assert.equal(manager.reinforce('a')[0].unitId, '0');
+  manager.rally('a', { x: 400, y: 10 });
+  assert.equal(manager.movement('a', team(1))[0].task?.priority, 52);
+  manager.retreat('a', { x: -400, y: 10 });
+  assert.equal(manager.movement('a', team(1))[0].task?.priority, 90);
+  assert.deepEqual(manager.movement('a', team(1, 2)), []);
+  manager.disband('a');
+  assert.equal(manager.owner('0'), undefined);
+  update({ ...s, matchId: 'next' });
+  assert.deepEqual(manager.memberships, []);
+});
+
+test('contact memory expires, never authorizes hidden targets and clears on discontinuities', () => {
+  const first = capture().snapshot;
+  const memory = new ContactMemory(500);
+  memory.update(first);
+  const lost = { ...first, enemies: [], capturedAt: 1200 };
+  memory.update(lost);
+  assert.equal(memory.sightings[0].lastSeenAt, 1000);
+  assert.equal(unitActionReason(lost, attack), 'target_unavailable');
+  memory.update({ ...lost, capturedAt: 1500 });
+  assert.deepEqual(memory.sightings, []);
+  for (const change of [{ matchId: 'second' }, { capturedAt: 4000 }, { capturedAt: 900 }]) {
+    memory.update(first);
+    memory.update({ ...lost, ...change });
+    assert.deepEqual(memory.sightings, []);
+  }
+});
+
+test('policy replans on new contacts, loss of vision, blocked routes, retreat and stop', () => {
+  const manager = new SquadManager();
+  let blocked = false, stop = false;
+  const orders = new AlliedSquads(manager, {
+    objective: () => ({ x: 1200, y: 10 }),
+    route: () => blocked ? { state: 'unreachable' } : { state: 'move', direction: 'right' },
+    selectTarget: (_, visible) => visible[0] && { ...visible[0] },
+    stopWhen: () => stop,
+  });
+  const run = (s: Snapshot) => { manager.onFrame(createWorld(s)); return orders.onStep(s); };
+  const first = team(6);
+  assert.equal(run(first).filter(a => a.task?.source === 'assault/attack').length, 4);
+  const contact = capture().snapshot.enemies[0];
+  for (const id of ['a', 'b']) {
+    const actions = run({ ...first, enemies: [{ ...contact, id }] });
+    assert.ok(actions.length === 6 && actions.every(a => a.type === 'attack' && a.targetId === id));
+  }
+  blocked = true;
+  assert.deepEqual(run(first), []);
+  blocked = false;
+  const remaining = team(3);
+  const retreat = run({ ...remaining, units: remaining.units.map(u => u.id === '2'
+    ? { ...u, position: { x: 900, y: 0 } } : u) });
+  assert.equal(retreat[0].task?.source, 'assault/retreat');
+  stop = true;
+  assert.deepEqual(run(first), []);
+  assert.deepEqual(manager.memberships, []);
+  assert.deepEqual(run(first), []);
+  assert.deepEqual(orders.memory.sightings, []);
+});
+
+test('CLI replay never attacks a lost contact or moves through a blocked route', () => {
+  const directory = mkdtempSync(resolve(tmpdir(), 'ra3-squads-'));
+  try {
+    const file = resolve(directory, 'match.jsonl');
+    const initial = team(3);
+    const contact = capture().snapshot.enemies[0];
+    const frames = [
+      { enemies: [contact] },
+      { enemies: [] },
+      { enemies: [{ ...contact, id: 'new', position: { x: 400, y: 10 } }],
+        navigationGrid: { originX: 0, originY: 0, rows: ['.###.'] } },
+      { enemies: [{ ...contact, id: 'new' }] },
+      { matchId: 'second', sequence: 1, enemies: [] },
+    ];
+    writeFileSync(file, frames.map((changes, index) => JSON.stringify({
+      snapshot: { ...initial, sequence: index + 1, capturedAt: 1000 + index * 100, ...changes }, results: [],
+    })).join('\n'));
+    const output = execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'),
+      resolve('examples/allied-baseline/dist/bot.cjs'), '--replay', file], { encoding: 'utf8' });
+    const rows: Decision[] = output.trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(rows.map(r => r.actions.map(a => a.type === 'attack' ? a.targetId : a.type)),
+      [['seen', 'seen', 'seen'], [], [], ['new', 'new', 'new'], []]);
+    assert.ok(rows[4].logs.some(line => line.includes('defense/hold')));
+  } finally { rmSync(directory, { recursive: true }); }
+});
+
+test('external worker runs production alongside independent teams and resets for a new match', async () => {
+  const s = team(4);
+  for (const matchId of ['a', 'b']) {
+    const worker = new BotProcess('examples/allied-baseline/dist/bot.cjs');
+    try {
+      const snapshot = { ...s, matchId, capabilities: { ...s.capabilities, canTrain: true },
+        producers: [{ id: 'p', costs: { peacekeeper: 200 }, queue: [], available: true }],
+        enemies: capture().snapshot.enemies };
+      const result = await worker.step({ snapshot, results: [] });
+      assert.deepEqual(result.squads?.map(group => group.memberIds), [['0', '1'], ['2', '3'], []]);
+      assert.equal(result.actions.filter(a => a.type === 'train').length, 1);
+      assert.equal(result.actions.filter(a => a.type === 'attack').length, 4);
+      const change = await worker.step({ snapshot: { ...snapshot, sequence: 2, manualUnits: ['2'],
+        units: snapshot.units.map(u => ({ ...u, available: u.id !== '2' })) }, results: [] });
+      assert.deepEqual(change.squads?.[1].memberIds, ['3']);
+      assert.equal(change.actions.some(a => 'unitId' in a && a.unitId === '2'), false);
+    } finally { worker.end([], true, 'left_match'); }
+  }
+});

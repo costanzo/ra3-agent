@@ -23,7 +23,7 @@ export class UnitRoleManager {
       reserved,
       claim: id => {
         if (this.owns(owner, id)) return true;
-        if (this.owners.has(id) || this.manual.has(id) || !controllableUnit(world, id)) return false;
+        if (this.owners.has(id) || this.manual.has(id) || (!controllableUnit(world, id) && !world.deployment?.has(id))) return false;
         for (const [pendingId, task] of this.pending()) if (pendingId === id && task !== owner) return false;
         this.owners.set(id, owner);
         return true;
@@ -38,6 +38,8 @@ export class UnitRoleManager {
     this.owners.delete(id);
     this.manual.add(id);
   }
+
+  returnControl(id: string) { this.manual.delete(id); }
 
   resume(): void {
     this.manual.clear();

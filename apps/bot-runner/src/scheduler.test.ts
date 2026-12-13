@@ -10,7 +10,7 @@ import { configureAgent } from '../../../packages/runtime/src';
 import { BotManager } from '../../../packages/runtime/src/bot/manager';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
 import type { Recording, Step } from '../../../packages/runtime/src/bot/protocol';
-import { Scheduler } from '../../../packages/runtime/src/bot/scheduler';
+import { Scheduler, unitLaneBusy } from '../../../packages/runtime/src/bot/scheduler';
 import { snapshotForBot, toIntent, validAction } from '../../../packages/runtime/src/bot/actions';
 import type { Intent, ReadyFrame, StrategyProfile, Submission } from '../../../packages/runtime/src/core/contracts';
 
@@ -33,6 +33,25 @@ const sample = snapshotForBot({ frame: frame(1), mode: 'control',
 function rank(scheduler: Scheduler, actions: Action[], time = sample.capturedAt) {
   return scheduler.choose(actions, actions.map((_, i) => 'candidate-' + i), [], time);
 }
+
+test('slow unit confirmations preserve turns across busy samples without delaying production', () => {
+  const scheduler = new Scheduler();
+  const actions = ['a', 'b', 'c'].map(unitId => propose(sample, 'team',
+    { type: 'move', direction: 'left', unitId }, { priority: 80 }));
+  for (const next of [0, 1, 2, 0]) {
+    const round = rank(scheduler, actions);
+    assert.equal(round.findIndex(c => c.selected), next);
+    for (let i = 0; i < 8; i++) {
+      const rows = scheduler.choose([...actions, train], ['a', 'b', 'c', 'p'],
+        [unitLaneBusy, unitLaneBusy, unitLaneBusy], sample.capturedAt);
+      assert.equal(rows[3].selected, true);
+      const other = (next + 1) % 3;
+      assert.equal(rows[other].waited, round[other].waited + 1);
+    }
+  }
+  scheduler.choose(actions, ['a', 'b', 'c'], [unitLaneBusy, '已被接管', unitLaneBusy], sample.capturedAt);
+  assert.equal(rank(scheduler, actions)[1].waited, 0);
+});
 
 test('plain compose preserves order, stronger duplicate wins, invalid and expired tasks cannot run', async () => {
   const order = await compose({ onStep: () => [hold, move] }, { onStep: () => train }).onStep(sample);

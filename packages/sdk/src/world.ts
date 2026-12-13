@@ -35,7 +35,7 @@ export interface PlayerGroup extends Objects {
 }
 
 export interface World {
-  readonly game: Pick<Snapshot, 'source' | 'matchId' | 'sequence' | 'capturedAt' | 'mode' | 'capabilities'>;
+  readonly game: Pick<Snapshot, 'source' | 'matchId' | 'sequence' | 'capturedAt' | 'mode' | 'capabilities' | 'manualUnits'>;
   readonly self: Player & {
     readonly economy: Snapshot['economy'];
     readonly production: Pick<Snapshot, 'producers' | 'yards' | 'structures' | 'constructionComplete'>;
@@ -146,7 +146,7 @@ export function createWorld(input: Snapshot): World {
     buildings.filter(b => b.ownership === 'enemy'));
   const players = new Map([self, ...allies.players, ...enemies.players].map(player => [player.id, player]));
   return Object.freeze({
-    game: Object.freeze({ source: snapshot.source, matchId, sequence, capturedAt, mode, capabilities }),
+    game: Object.freeze({ source: snapshot.source, matchId, sequence, capturedAt, mode, capabilities, manualUnits: snapshot.manualUnits }),
     self, allies, enemies,
     neutral: Object.freeze({ buildings: buildings.filter(item => item.ownership === 'neutral'),
       buildingCount: roster?.neutralBuildingCount, buildingsComplete: roster?.neutralBuildingsComplete }),

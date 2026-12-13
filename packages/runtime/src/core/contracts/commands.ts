@@ -41,7 +41,8 @@ export interface ScoutIntent {
 
 export interface TaskUnitIntent extends Omit<SquadIntent, 'reason' | 'action'> {
   action: Action | { type: 'set_stance'; stance: NonNullable<Soldier['stance']> }
-    | { type: 'attack'; playerId: number; targetId: string };
+    | { type: 'attack'; playerId: number; targetId: string }
+    | { type: 'deploy'; position: WorldPoint };
   reason: 'task';
   label: string;
 }

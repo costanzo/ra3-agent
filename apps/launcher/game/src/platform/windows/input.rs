@@ -19,8 +19,9 @@ use windows_sys::Win32::{
             VK_CONTROL, VK_LBUTTON, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_SHIFT,
         },
         WindowsAndMessaging::{
-            GA_ROOT, GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow,
-            GetWindowThreadProcessId, SetCursorPos, WindowFromPoint,
+            EnumWindows, GA_ROOT, GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow,
+            GetWindowThreadProcessId, IsHungAppWindow, IsWindowVisible, SetCursorPos,
+            WindowFromPoint,
         },
     },
 };
@@ -137,6 +138,32 @@ fn belongs_to(window: HWND, process_id: u32) -> bool {
     !window.is_null()
         && unsafe { GetWindowThreadProcessId(window, &mut owner) } != 0
         && owner == process_id
+}
+
+// A responsive game can be minimized or in the background. Only a positive
+// Windows hang indication on a visible top-level window invalidates a sample.
+pub(crate) fn window_unresponsive(process_id: u32) -> bool {
+    struct Probe {
+        process_id: u32,
+        hung: bool,
+    }
+    unsafe extern "system" fn inspect(window: HWND, data: isize) -> i32 {
+        // EnumWindows calls this synchronously with our stack-local probe.
+        let probe = unsafe { &mut *(data as *mut Probe) };
+        if belongs_to(window, probe.process_id)
+            && unsafe { IsWindowVisible(window) != 0 && IsHungAppWindow(window) != 0 }
+        {
+            probe.hung = true;
+            return 0;
+        }
+        1
+    }
+    let mut probe = Probe {
+        process_id,
+        hung: false,
+    };
+    unsafe { EnumWindows(Some(inspect), (&raw mut probe) as isize) };
+    probe.hung
 }
 
 fn foreground_for(process_id: u32) -> HWND {

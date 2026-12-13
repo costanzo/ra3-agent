@@ -7,6 +7,7 @@ import { mapBounds, terrainAt } from './terrain';
 import { resourceView } from './resources';
 import { budget } from './economy';
 import { productionCount } from './production';
+import type { SquadManager } from './squads';
 
 type HookResult = void | Promise<void>;
 
@@ -107,6 +108,7 @@ export interface DefaultManagers {
   resource: ResourceManager;
   path: PathManager;
   enemy: EnemyManager;
+  squad: SquadManager;
 }
 
 export interface ManagerRegistry {

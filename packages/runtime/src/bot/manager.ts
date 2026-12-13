@@ -1,10 +1,11 @@
 import { basename } from 'node:path';
-import type { Action, CommandResult, Snapshot } from '../../../sdk/src';
+import { unitActionReason, type Action, type CommandResult, type Snapshot } from '../../../sdk/src';
 import type { CommandUpdate } from '../command-history';
-import type { AgentManager, BotStatus, FrameContext, Intent, ReadyFrame, StrategyProfile } from '../core/contracts';
+import { controllableUnit, type AgentManager, type BotStatus, type FrameContext, type Intent, type ReadyFrame,
+  type StrategyProfile } from '../core/contracts';
 import { describe, snapshotForBot, toIntent, validAction } from './actions';
 import { BotProcess } from './process';
-import { Scheduler } from './scheduler';
+import { Scheduler, unitLaneBusy } from './scheduler';
 import type { Decision, Recording, Step } from './protocol';
 
 interface Evaluation {
@@ -38,6 +39,9 @@ export class BotManager implements AgentManager {
   private sentTerrain?: Snapshot['terrain'];
   private recording?: Snapshot;
   private ended = false;
+  private squads: NonNullable<Decision['squads']> = [];
+
+  squadMemberships() { return this.squads; }
 
   constructor(name: string, private readonly process: Pick<BotProcess, 'step' | 'end'>,
     private readonly record?: (step: Recording) => void) {
@@ -45,10 +49,11 @@ export class BotManager implements AgentManager {
   }
 
   canControl(frame: ReadyFrame) {
-    return !this.status.error && (frame.canControl || frame.canTrain || frame.canBuild);
+    return !this.status.error && (frame.canControl || frame.canTrain || frame.canBuild || !!frame.world.deployment?.size);
   }
 
   onInvalidate(reason = '对局或快照失效') {
+    this.squads = [];
     this.resetEvents = true;
     this.scheduler.resetTurns();
     this.invalidateDecision(reason);
@@ -70,18 +75,23 @@ export class BotManager implements AgentManager {
     this.status.skipped = [];
   }
 
-  onEnd(matchEnded: boolean) {
+  onEnd(matchEnded: boolean, reason?: import('../../../sdk/src').GameEnd['reason']) {
     if (this.ended) return;
     this.ended = true;
     const results = this.results.splice(0);
-    this.process.end(results, matchEnded);
-    if (matchEnded && this.recordedMatch) this.record?.({ type: 'match_end', matchId: this.recordedMatch, results });
+    this.process.end(results, matchEnded, reason);
+    if (matchEnded && this.recordedMatch) this.record?.({ type: 'match_end', matchId: this.recordedMatch, reason, results });
   }
   onBuildingTakeOver(id: string) {
     this.manual.add(id);
     this.invalidateDecision('建筑已接管');
   }
-  onTakeOver() { this.invalidateDecision('单位已接管'); }
+  onTakeOver(unitId: string) {
+    this.squads = this.squads.map(group => ({
+      id: group.id, memberIds: group.memberIds.filter(id => id !== unitId),
+    })).filter(group => group.memberIds.length);
+    this.invalidateDecision('单位已接管');
+  }
   candidate() { return this.next; }
 
   onFrame(context: FrameContext) {
@@ -122,6 +132,7 @@ export class BotManager implements AgentManager {
   }
 
   private fault(message: string) {
+    this.squads = [];
     this.discard(message);
     this.status.error = message;
     this.status.actions = [];
@@ -137,6 +148,23 @@ export class BotManager implements AgentManager {
     if (decision.logs.length) this.status.logs = [...this.status.logs, ...decision.logs].slice(-8);
     const { world } = context.frame;
     const reserved = context.units.reserved();
+    const taken = new Set(reserved);
+    this.squads = [];
+    if (Array.isArray(decision.squads) && world.capturedAt - source.capturedAt <= 1000) {
+      const ids = new Set<string>();
+      for (const squad of decision.squads.slice(0, 128)) {
+        if (!squad || typeof squad.id !== 'string' || !squad.id.trim() || squad.id.length > 90
+          || ids.has(squad.id) || !Array.isArray(squad.memberIds)) continue;
+        ids.add(squad.id);
+        const memberIds = squad.memberIds.filter(id => {
+          const unit = controllableUnit(world, id);
+          if (taken.has(id) || !unit || (unit.health?.current ?? 1) <= 0) return false;
+          taken.add(id);
+          return true;
+        });
+        if (memberIds.length) this.squads.push({ id: squad.id, memberIds });
+      }
+    }
     const ids = decision.actions.map(() => source.matchId + '/' + ++this.counter);
     const intents = decision.actions.map(action => toIntent(action, source, context.frame, action.task?.source ?? this.status.name));
     const blocked = decision.actions.map((action, i) => {
@@ -145,8 +173,13 @@ export class BotManager implements AgentManager {
       if ('unitId' in action ? reserved.has(action.unitId) : this.manual.has(action.buildingId)) return '已被接管';
       const target = 'unitId' in action ? 'unit:' + action.unitId : 'production';
       if (context.blockedTargets?.has(target)) return '通道待确认或已停用';
+      if (!intent && 'unitId' in action) {
+        const before = unitActionReason(source, action);
+        if (before) return before;
+        if (action.type === 'attack') return context.frame.directAttack ? 'target_unavailable' : 'direct_attack_unsupported';
+      }
       if (!intent) return '快照、对象或预算不满足条件';
-      if (!context.canSubmit(intent)) return '通道不可用';
+      if (!context.canSubmit(intent)) return 'unitId' in intent ? unitLaneBusy : '通道不可用';
     });
     const candidates = this.scheduler.choose(decision.actions, ids, blocked, world.capturedAt);
     const trace = { matchId: source.matchId, sequence: source.sequence, mode: context.mode,

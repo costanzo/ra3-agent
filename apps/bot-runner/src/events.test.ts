@@ -159,7 +159,7 @@ test('worker awaits feedback, events, updates and strategy, separates match end 
         async onCommandResult(r) {await Promise.resolve(); mark(r.status)}
         async onEvent(e) {await Promise.resolve(); mark(e.type)}
         onStep() {mark('step')}
-        onGameEnd(e) {mark(e.result)}
+        onGameEnd(e) {mark(e.result); mark(e.reason)}
         onEnd() {mark('end')}
       }`);
     const receipt = { id: 'a', action: { type: 'hold_ground', unitId: 'x' }, status: 'confirmed' };
@@ -170,12 +170,12 @@ test('worker awaits feedback, events, updates and strategy, separates match end 
         { snapshot: snapshot(2, { observedUnits: [enemy] }), results: [receipt] },
         { snapshot: snapshot(3), results: [], resetEvents: true },
       ];
-      if (ended) lines.push({ type: 'match_end', matchId: 'match', results: [receipt] });
+      if (ended) lines.push({ type: 'match_end', matchId: 'match', reason: 'left_match', results: [receipt] });
       writeFileSync(file, lines.map(row => JSON.stringify(row)).join('\n'));
       execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'), entry, '--replay', file]);
       assert.deepEqual(readFileSync(trail, 'utf8').trim().split('\n'), [
         'managerStart', 'start', 'baseline', 'step', 'confirmed', 'enemy_spotted', 'continuous', 'step',
-        'baseline', 'step', ...(ended ? ['confirmed', 'unknown'] : []), 'end', 'managerEnd',
+        'baseline', 'step', ...(ended ? ['confirmed', 'unknown', 'left_match'] : []), 'end', 'managerEnd',
       ]);
     }
   } finally { rmSync(dir, { recursive: true }); }

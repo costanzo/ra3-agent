@@ -26,7 +26,10 @@ export interface Arbitration {
 function commandKey(action: Action) {
   switch (action.type) {
     case 'move': return JSON.stringify([action.type, action.unitId, action.direction]);
-    case 'hold_ground': return JSON.stringify([action.type, action.unitId]);
+    case 'hold_ground': return JSON.stringify(['stance', action.unitId, 'hold_ground']);
+    case 'set_stance': return JSON.stringify(['stance', action.unitId, action.stance]);
+    case 'attack': return JSON.stringify([action.type, action.unitId, action.playerId, action.targetId]);
+    case 'deploy': return JSON.stringify([action.type, action.unitId]);
     case 'train': return JSON.stringify([action.type, action.buildingId, action.kind]);
     case 'build':
     case 'place': {
@@ -46,6 +49,7 @@ function turnKey(action: Action) {
 }
 
 const MAX_RETRIES = 2;
+export const unitLaneBusy = '等待其他单位指令确认';
 
 /** No command is queued across frames. Only freshly proposed, eligible tasks earn scheduling credit. */
 export class Scheduler {
@@ -80,6 +84,13 @@ export class Scheduler {
     const commands = new Set<string>();
     const waiting = new Map<string, number>();
     const winner = eligible[0];
+    // A shared unit lane can be occupied for many samples while a move completes.
+    // Preserve prior turns only for still-valid proposals. Busy frames earn no extra credit.
+    for (const row of candidates) {
+      if (row.reason === unitLaneBusy && row.waited && (!winner || turnKey(row.action) !== turnKey(winner.action))) {
+        waiting.set(turnKey(row.action), row.waited);
+      }
+    }
     for (const row of eligible) {
       const key = commandKey(row.action);
       if (commands.has(key)) {

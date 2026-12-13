@@ -26,7 +26,7 @@ npm.cmd --prefix apps/desktop run build
 git diff --check
 ```
 
-根目录 `npm test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../scripts/build.mjs) 显式打包 [runner.test.ts](../../apps/bot-runner/src/runner.test.ts)、[world.test.ts](../../apps/bot-runner/src/world.test.ts)、[events.test.ts](../../apps/bot-runner/src/events.test.ts)、[scheduler.test.ts](../../apps/bot-runner/src/scheduler.test.ts) 和 [building.test.ts](../../apps/bot-runner/src/building.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
+根目录 `npm test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../scripts/build.mjs) 显式打包 [runner.test.ts](../../apps/bot-runner/src/runner.test.ts)、[world.test.ts](../../apps/bot-runner/src/world.test.ts)、[events.test.ts](../../apps/bot-runner/src/events.test.ts)、[scheduler.test.ts](../../apps/bot-runner/src/scheduler.test.ts)、[building.test.ts](../../apps/bot-runner/src/building.test.ts)、[economy.test.ts](../../apps/bot-runner/src/economy.test.ts) 和 [squads.test.ts](../../apps/bot-runner/src/squads.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
 
 ## 演示与离线回放
 
@@ -208,7 +208,51 @@ Windows Steam TUC 1.12，构建 `014c-50185c01-00950000-000d3ccd`。新版 Launc
 - 第二段在同一局 4641 帧重新启动受限宿主，沿用已支出 10500 和已训练 10 次，只允许训练营 255 补损。自然损失后，4816 → 4818 和 4873 → 4874 两笔维和训练入队，4873 和 4929 帧分别出现新 ID 338、355。达到 12 次训练上限立即停止。5036 帧只读复核，队列空闲，实际存活 3 名维和、4 名标枪。损失多于可补次数，未恢复满编。4929 帧名册仍有生命为 0 的 259，已在后续代码中剔除零生命值生产计数。
 - 合计 6 座建筑 8100，8 名维和步兵 1600，4 名标枪兵 1200，按目录价 10900，24 条指令确认。实机覆盖了两次补损。完整战斗策略、无人值守连续整局和侦察采购不在此次实机范围。测试后恢复了原生示例在运营目标满足且有余款时采购警犬的行为，已离线回归。
 
-本机忽略目录 `artifacts/economy-check/` 的 `second.jsonl` 和 `loss.jsonl` 分别保存两段录制。可用 `node apps/bot-runner/dist/cli.cjs artifacts/economy-check/only.cjs --replay artifacts/economy-check/second.jsonl` 离线复查，第二段替换文件名。干净检出时用 `npm.cmd test` 运行合成场景。实机授权已结束。下一项为 [S01](plan.md#squads)。
+本机忽略目录 `artifacts/economy-check/` 的 `second.jsonl` 和 `loss.jsonl` 分别保存两段录制。可用 `node apps/bot-runner/dist/cli.cjs artifacts/economy-check/only.cjs --replay artifacts/economy-check/second.jsonl` 离线复查，第二段替换文件名。干净检出时用 `npm.cmd test` 运行合成场景。实机授权已结束。
+
+<a id="s05"></a>
+### 2026-12-13 · S01–S05 · V0.4 小队协作
+
+基线 `99cfb0e`。实现见 [SDK 能力表](../../packages/sdk/README.md#动作能力表)、[SquadManager](../../packages/sdk/src/squads.ts)、[AlliedSquads](../../packages/sdk/src/squad-strategy.ts)、[宿主动作校验](../../packages/runtime/src/bot/actions.ts)与[外部示例](../../examples/allied-baseline/src/bot.ts)。没有修改 HTTP 契约。
+
+- S01 复核可用单位、姿态、双方帧中的可见目标与距离、发送前目标检查和展开位置。指定目标攻击只在演示验证，原生用侵略姿态和移动。基地车展开只验证合成输入、请求映射、建造场出现及超时。实机出生时已有建造场。
+- S02–S04 覆盖多个队争用、死亡、缺失明细、手动接管、主动释放、归还重编、集结、撤回、解散和停止。CLI 合成录制覆盖从可见到失联、无路、更换目标与切局。经济与队伍同轮提案，宿主每帧最多选一条。见 [小队用例](../../apps/bot-runner/src/squads.test.ts)、[宿主用例](../../apps/bot-runner/src/runner.test.ts)和[调度用例](../../apps/bot-runner/src/scheduler.test.ts)。
+- S05 使用 Windows Steam TUC 1.12，构建 `014c-50185c01-00950000-000d3ccd`。单机盟军对局 `12264758-121e-4192-9682-b087631f045d`，地图 `map_mp_2_rao1`，建造场 237 在 (3976.06, 2175.77)，初始资金 10000。对手难度未确认。使用单局限定宿主、同一套 Runner 与外部示例，未人为补单。表中箭头为提交流程序号到效果确认帧。
+
+| 快照 | 实机观测 |
+| --- | --- |
+| 2–413 | 从单座建造场自动启动。发电厂 4→5 入队、104→105 放置。训练营 106→107、211→212。第一矿 213→214、412→413 |
+| 413–718 | 413→414 首次维和训练，414→415 第二矿入队、613→614 放置。615→616 补电入队、716→718 放置 |
+| 586–600 | 防守队 251、252，突击队 255。宿主在 586 接管 255，598 归还，600 重入突击队。接管期间 11 份输入携带手动标记，该成员无新指令 |
+| 1136–1335 | 装甲工厂 1136→1137、1334→1335。1143 从固守和集结切到协防，1144–1147 先后确认两队成员切换侵略姿态。1206→1207 继续训练 |
+| 1819–1878 | 防守队 269、276、278、280，突击队 255、258、267、274、281、283，侦察队 286。1878 转入固守、推进和巡逻。实机确认突击队推进，警犬移动没有得到确认 |
+| 2192–2491 | 269 离队，2192→2193 维和补员，2248 新 ID 301 入队。2376→2377 标枪、2433→2435 维和入队，2433、2491 分别补入 318、320 |
+| 2602–3173 | 损失精炼厂后等待预算，2973→2975 重建入队、3172→3173 落地。3014→3016 仍有训练。3065 协防转集结，3084 再次推进 |
+
+共 299 次宿主提交尝试，未发现重复提交帧。283 次确认，包括建造和放置各 7 次、训练 17 次（维和 11、标枪 5、警犬 1）、固守 10 次、其他姿态 20 次、移动 222 次。另有 1 次拒绝、3 次确认超时、12 次未发送。3667 轮仲裁无同一成员重复提案或同帧多个赢家。决策耗时 P50/P95/P99/最大值为 0.4/0.6/0.8/1.9 毫秒。宿主每约 5 秒采样的 RSS 起点 68、范围 54–97、末次 93 MiB，不含游戏和子进程。
+
+<a id="s06"></a>
+### S06 · V0.5 完整对局待实机
+
+**首局异常中断，未取得胜负。** 上述对局从北京时间 09:28:26 运行至 09:34:43。1866 帧有一次 `input_unavailable`。3260、3317、3353 帧的三次移动分别在 3296、3353、3404 超时。第三次包含一次中间状态 `command_unconfirmed`，不另计一次失败。3404–3415 有 12 次 `input_busy` 未发送。窗口无响应期间旧 Bridge 仍报 `fresh`、资金 3250。用户反馈异常，Windows 确认游戏进程仍在但 `Responding=False`。3767 帧后关闭宿主，回到暂停，名册清空。没有 `match_end`，没有游戏结算证据。未找到足以确定卡死原因的系统事件，不能归因于某条指令。
+
+**首局之后的修复与回归**
+
+1. [调度器](../../packages/runtime/src/bot/scheduler.ts)保留其他队员等待同一指令通道时的轮转顺序，避免慢移动让队首连续获选。接管单员时只移除该成员，保留其他小队。原实机录制按当时的宿主拦截原因回放，不能证明新调度在真实游戏中的效果。
+2. [Game 窗口检查](../../apps/launcher/game/src/platform/windows/input.rs)用 Windows 无响应信号识别目标进程的可见顶层窗口。[Bridge](../../apps/launcher/bridge/src/native/runtime.rs)发现无响应时拒绝新输入，立即把缓存标为过期并停止刷新序号，保留对局身份。恢复采样后由新快照更新。它不能识别所有暂停和卡死，也无法撤销已发指令。用独立 Win32 测试窗口停止处理消息 7 秒，验证窗口正常、无响应、关闭后的探测结果。另有 [Rust 状态测试](../../apps/launcher/bridge/src/state.rs)覆盖过期、拒绝与恢复。未在第二场实机复测。
+3. 根目录 `npm.cmd test` 66/66，桌面 `test:agent` 55/55 和构建通过。Rust fmt、locked check、build 与测试 33/33 通过。演示使用独立端口 39133 的临时构建，Electron 仅观察，菜单 → 加载 → 新鲜 → 过期 → 菜单 → 下一局，新鲜地图 21 个标记，玩家、队友与可见敌方均可见，过期清空。训练、防守、突击、侦察四组候选只有一个赢家。独立演示控制录制确认移动 225、训练 2、固守 7、指定目标攻击 14 次，退局写入 `left_match`。
+4. 从中文带空格目录创建独立 `allied-baseline` 项目，离线安装、编译 SDK 小队指南和示例、回放实机数据通过。实机 3669 个输入，3667 个有效仲裁全部一致，2 个已失效。演示 250 个输入，249 个有效仲裁全部一致，1 个已失效。临时录制位于本机忽略目录 `artifacts/squad-check/`，用下列命令离线复查。干净检出可运行上述版本控制内的合成测试。
+
+```powershell
+node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs --replay artifacts/squad-check/live.jsonl
+node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs --replay artifacts/squad-check/demo.jsonl
+```
+
+**恢复步骤**
+
+- 首局已停止。第二局获准后，自动审批拒绝启动新版原生 Launcher，返回 `blocked by policy`，没有开始复测。应在允许正常启动的环境中使用同次构建的 Launcher 和 Bridge。先确认版本、空闲菜单、唯一宿主和授权对局范围，准备好录制再提示开局。
+- 正常出生，记录地图、出生位、对手难度和初始资金。外部示例自动开局、扩张、训练、调度，不额外接管。出现异常立即停止并分开记录。保留真正的游戏结算及胜负来源，退出后检查 `match_end`、`onGameEnd`、`onEnd` 和名册清理。Bridge 无原生胜负信号，`result` 固定为 `unknown`，不得从断线、退局、资金或单位数量推断胜负。
+- 用演示或合成下一局核对新实例、无遗留接管和队员。记录复测版本、回执、异常、耗时与内存。通过后勾选 S06，进度改为 36/47，交接到 [D01](plan.md#desktop)。
 
 ### 未完成任务交接模板
 

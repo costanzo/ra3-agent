@@ -1,5 +1,6 @@
 import type { BotContext } from './index';
 import { ActionManager } from './action-manager';
+import { SquadManager } from './squads';
 import type { WorldChanges } from './events';
 import type { World } from './world';
 import { BuildingManager, EconomyManager, EnemyManager, MapManager, PathManager, ProductionManager, UnitManager,
@@ -15,7 +16,7 @@ export class ManagerPipeline implements ManagerRegistry {
 
   constructor() {
     for (const entry of [new ActionManager(), new UnitManager(), new BuildingManager(), new EconomyManager(), new ProductionManager(),
-      new MapManager(), new ResourceManager(), new PathManager(() => this.get('map')), new EnemyManager()]) this.register(entry);
+      new MapManager(), new ResourceManager(), new PathManager(() => this.get('map')), new EnemyManager(), new SquadManager()]) this.register(entry);
   }
 
   register(manager: Manager) {
@@ -36,6 +37,10 @@ export class ManagerPipeline implements ManagerRegistry {
     const entry = this.entries.get(id);
     if (!entry || this.disabled.has(id) || this.ended) throw new Error('Manager 不可用 ' + id);
     return entry;
+  }
+
+  get squadMemberships() {
+    return this.disabled.has('squad') || this.ended ? [] : this.get('squad').memberships;
   }
 
   private sorted() {

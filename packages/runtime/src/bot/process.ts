@@ -59,12 +59,12 @@ export class BotProcess {
     this.child?.kill();
   }
 
-  end(results: CommandResult[] = [], matchEnded = false) {
+  end(results: CommandResult[] = [], matchEnded = false, reason?: import('../../../sdk/src').GameEnd['reason']) {
     const child = this.child;
     if (this.closed) return;
     this.closed = true;
     if (!child?.connected) return;
-    child.send({ type: 'end', results, matchEnded }, error => { if (error) this.fail(error); });
+    child.send({ type: 'end', results, matchEnded, reason }, error => { if (error) this.fail(error); });
     const timer = setTimeout(() => child.kill(), 500);
     timer.unref();
     child.once('exit', () => clearTimeout(timer));

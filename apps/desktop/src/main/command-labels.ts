@@ -131,7 +131,9 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
   }
   const unit = findUnit(snapshot, intent.unitId);
   const task = intent.reason === 'task' ? intent.label : reasons[intent.reason];
-  const action = intent.action.type === 'hold_ground' ? { action: '固守' } : unitAction(intent.action, unit);
+  const order = intent.action;
+  const action = order.type === 'deploy' ? { action: '展开建造场' }
+    : order.type === 'hold_ground' ? { action: '固守' } : unitAction(order, unit);
   return { ...base, target: labelForUnit?.(matchId, intent.unitId) ?? unit?.name ?? '单位', targetId: intent.unitId,
     action: action.action, details: [task, ...(action.details ?? [])] };
 }
