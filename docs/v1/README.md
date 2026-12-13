@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-13。基于 `2ed6254` 联验 S06 和 T05，外部 allied-baseline 增加地形绕崖 |
-| 当前阶段 | **41/47 项**。[T05 Windows 实机诊断](verification.md#t05-native)及人工退局回调、下一局隔离已通过。S06 待修复版本的自然结算 |
-| 下一项 | **S06** [完整对局](plan.md#squads)。**T04** 本地验包通过，检查 [Windows CI](https://github.com/costanzo/ra3-agent/actions/workflows/windows.yml) 和上传产物 |
-| 第一个操作 | 按 [S06 恢复步骤](verification.md#s06)使用同版 Launcher、Bridge、桌面宿主和外部 Bot，新进程新局验证实际越过坡道并推进到自然结算。通过后按[交付清单](release.md)冻结 R01 |
-| 当前阻塞 | 旧寻路版在山崖附近反复调度。新版在离线地形上能绕崖，实机在开始移动前发生游戏窗口无响应，根因未知。原生无权威通行网格、指定目标攻击和胜负信号 |
-| 验证 | [两矿交货](verification.md#ore-check)、[实机寻路复测与诊断](verification.md#s06-route)、[Windows 本地 ZIP 和 Demo](verification.md#windows-package) |
+| 最近更新 | 2026-12-13。基于 `1a94535` 完成 S06 Windows 原生完整对局验收 |
+| 当前阶段 | **42/47 项**。[V0.5 完整对局](verification.md#s06-complete)已通过。正式结算显示战败，退局回调、隔离和回放均已核验 |
+| 下一项 | **R01** 确定 V1.0 候选版本和正式验收矩阵。**T04** 本地验包通过，检查 [Windows CI](https://github.com/costanzo/ra3-agent/actions/workflows/windows.yml) 和上传产物 |
+| 第一个操作 | 打开[交付清单](release.md)，核对候选构建和三张地图的覆盖范围，将矿车返厂和小队越过坡道纳入实机回归 |
+| 发布前待复验 | 同矿位曾正常运营，本次第二辆矿车在采矿后偏航。突击队使用新路线到达坡脚，战斗中未越过坡顶。原生无权威通行网格、指定目标攻击和胜负信号 |
+| 验证 | [S06 自然结算与隔离](verification.md#s06-complete)、[T05 原生诊断](verification.md#t05-native)、[Windows 本地 ZIP 和 Demo](verification.md#windows-package) |
 
 ## 无上下文时如何接手
 
