@@ -2,7 +2,7 @@
 
 [当前交接](README.md) · [执行清单](plan.md#release) · [验证记录](verification.md#offline-bench)
 
-2026-12-13。当前为 macOS 离线开发构建。SDK 与 Runner 包版本 0.1.0，Bot API v1。V0.5 自然终局证据仍缺，以下为发布前检查和拟定的实机矩阵。
+2026-12-13。已完成 macOS 离线预检、[Windows 本地验包](verification.md#windows-package)和[实机双矿短测](verification.md#ore-check)。SDK 与 Runner 包版本 0.1.0，Bot API v1。V0.5 缺少修复后从正常出生到自然结算、退局回调及下一局隔离的联合证据，以下为发布前检查和拟定的实机矩阵。
 
 ## R01 验收口径
 

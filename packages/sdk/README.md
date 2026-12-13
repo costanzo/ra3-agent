@@ -291,6 +291,7 @@ export default class OpeningBot extends Bot {
 - 步骤按数组顺序执行，`id` 唯一，`requires` 只引用前面的步骤。可指定 `yardId`、偏好位置 `near`、数量 `count`（1–128）或精确位置 `position: { x, y, z }`。精确位置每步一座。已有建筑只能匹配一次，同类多座可用 `count: 2` 或分成两个步骤。无 ID 的旧 `opening([{ kind, position }])` 仍按种类补齐一座。
 - `new BuildOrder(steps, reservedPlots)` 可传入预留地块 `{ kind, position }`。自动选址也会避让后续明确指定的位置。用 `order.candidates` 或 `placementCandidates(snapshot, yard.position, kind)` 检查各候选与淘汰原因。自动选择使用 450 世界单位范围（精炼厂放宽到 465）、估计占地、坡度、水面、导航障碍及已知建筑。按矿点朝向偏移 180 估计配对中心。参数仅供盟军开局筛选，最终由游戏验证。手填坐标沿用旧入口，需自行确认地形与矿点。
 - `order.status` 提供步骤、序号、目标、状态和原因。预算或科技不足、建造场失联、接管、无合适位置时等待，条件恢复后重新评估。明确拒绝自动放置最多换点两次，未知结果不自动重发。确认入队后等待可放置状态，只有完整新快照在目标附近 75 单位内看到相应建筑才完成该次放置。
+- 连续建造同类建筑时，上一座落地后，原建造场的旧记录可能多留几帧。此时计划显示 `waiting_for_queue`，旧记录消失后才继续。新计划仍可接管已有队列。原生盟军精炼厂在配对中心 25 单位内唯一匹配矿点时，Bridge 按矿点轴线朝向矿点放置。建筑确认只表示已落地，采矿还需核对矿车往返和实际收入。
 - `cancel(id)` 跳过该步骤，依赖它的步骤等待。`resume(id)` 恢复计划。它们不撤销已发到游戏的订单。若已观测到队列后项目消失且建筑未落地，状态为 `waiting_for_queue`，原因为 `queue_disappeared`。核实已人工取消后，可先 cancel 再 resume 允许重新排队。
 
 ## 经济与持续生产

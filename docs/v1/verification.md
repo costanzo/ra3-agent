@@ -248,9 +248,15 @@ node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs --replay
 node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs --replay artifacts/squad-check/demo.jsonl
 ```
 
+**第二局与采矿问题**
+
+用户自行启动 Launcher 后完成第二次测试。2026-12-13 09:47:06–09:55:45，`d134358c`，Steam TUC 1.12，`map_mp_2_rao1`，出生位 (3976,2176)，初始资金 10000，对手简单。游戏结算画面显示战败。实际确认 5 次建造、5 次放置、4 次训练及 26 次小队动作，另有两次移动超时。两矿落地后未见收入，余额停在 3100，无法达到装甲工厂含预留的 5000 门槛。用户反馈上矿朝向异常、矿车不能交货。决策 P50/P95/P99/最大耗时 0.3/0.6/0.7/2.8 ms，宿主 RSS 55–96 MiB。退局进入 `loading` 时临时宿主直接关闭，名册清空，仅记录到 `onEnd`，缺少 `match_end` 和 `onGameEnd`。实机自然终局已有证据，S06 仍待全流程复验。原始记录为本机 `artifacts/squad-check/final.{log,jsonl}` 和 `hooks.log`。
+
+同日上午短测 `80a18f2a` 换到另一侧出生。第一矿落地后资金一直为 6700，第二矿未入队。用 `artifacts/squad-check/ore.jsonl` 复现第一矿在第 407 帧落地、同帧旧队列仍可见，408 帧误报第二矿 `queue_disappeared`。[BuildOrder](../../packages/sdk/src/build-order.ts) 已按建造场隔离旧记录。修复前新增两项[回归](../../apps/bot-runner/src/building.test.ts)均失败，修复后通过。原录制逐帧重算 407 帧等待，408 帧在 (1228.95,1974.25) 提出第二矿建造。离线重算不能验证入账。
+
 **恢复步骤**
 
-- 首局已停止。第二局获准后，自动审批拒绝启动新版原生 Launcher，返回 `blocked by policy`，没有开始复测。应在允许正常启动的环境中使用同次构建的 Launcher 和 Bridge。先确认版本、空闲菜单、唯一宿主和授权对局范围，准备好录制再提示开局。
+- 先核对[双矿短测](#ore-check)和 [Windows 打包](#windows-package)，使用同次构建的 Launcher 和 Bridge。确认版本、空闲菜单、唯一宿主和本局授权。优先使用正式宿主，将退局的 `loading` 帧交给 Runtime 后再关闭。同步核验 T05 诊断报告。
 - 正常出生，记录地图、出生位、对手难度和初始资金。外部示例自动开局、扩张、训练、调度，不额外接管。出现异常立即停止并分开记录。保留真正的游戏结算及胜负来源，退出后检查 `match_end`、`onGameEnd`、`onEnd` 和名册清理。Bridge 无原生胜负信号，`result` 固定为 `unknown`，不得从断线、退局、资金或单位数量推断胜负。
 - 用演示或合成下一局核对新实例、无遗留接管和队员。记录复测版本、回执、异常、耗时与内存。通过后勾选 S06，进度改为 42/47，交接到 [R01](plan.md#release)。
 
@@ -321,6 +327,31 @@ npm --prefix apps/desktop run test:workbench
 | T06 | Electron 在 1060 和 680 像素宽度下检查布局。创建候选项目并保存版本名称，导入另一个脚本作对照，实际运行三局，候选 3/3、对照 0/3。打开同一报告并查看三组差异。实际 Demo 中点击实时决策图定位帧。测试验证命名持久化、重新打开报告以及停止批量任务后保留结果 | 在 Windows CI 包复验桌面流程 |
 
 框架 74/74，桌面 Agent 55/55，工作台 6/6，Rust 28/28。共享 Runner 通过 120/120 局与 440/440 次故障恢复，报告在 `artifacts/p01-20261213/stress/`。格式、锁定构建、Electron 构建和 Impeccable 检测通过。本机截图在 `artifacts/p01-20261213/`。本轮未取得 Windows 红警自然结算或卡死复现，S06 仍待实机。
+
+<a id="ore-check"></a>
+### 2026-12-13 · S06 前置双矿短测通过
+
+手动对照使用 `map_mp_4_feasel5`。重播记录第一座精炼厂中心 (5683.791,3798.5105)，离矿点 180，朝向 −45°。第二座离另一矿点约 300，朝向 135°。用户确认两车均能交货，不能据此将早上的异常单独归因于朝向。[Bridge](../../apps/launcher/bridge/src/commands/validation.rs) 对唯一配对的盟军精炼厂按矿点固定轴线反向放置，避免从带偏差的中心反推角度。未匹配、多个匹配和其他建筑沿用原逻辑。无 HTTP 契约变更。
+
+20:23:23–20:25:21，基于 `726890e` 加本次修复，用户启动 Debug Launcher，Bridge DLL SHA-256 为 `9D8D4E205EE58188AF29D4A523F96627C6C92BFAF6C85F6E9AF8E0BB778646D1`。Steam TUC 1.12，`2df55aa4`，`map_mp_2_rao1` 盟军，建造场 237 位于 (3976,2176)。短测脚本只运行 `BuildOrder` 发电厂、训练营和 `refinery` 数量 2。没有训练、移动或出售。以下序号为请求 → 确认。
+
+| 建筑 | 入队 | 放置 | 采矿观测 |
+| --- | --- | --- | --- |
+| 发电厂 | 32 → 35 | 133 → 134 | 支出 800 |
+| 训练营 | 135 → 137 | 236 → 238 | 支出 500 |
+| 第一矿 | 239 → 241 | 438 → 439 | 车 250 从矿点返回厂区 5 次，首次 498 → 542 |
+| 第二矿 | 440 → 441 | 639 → 641 | 车 256 从矿点返回厂区 4 次，首次 699 → 743 |
+
+第 439 帧仍有队列，440 帧清空后立即提出第二矿。按先进入矿点、再进入精炼厂中心各 55 单位范围计数。两矿合计支出 4000，初始 10000，总支出 5300，第二矿落地时余额 4950。只读约 54 秒后余额 6950，整局净入账 2250，与 9 次返厂相符。8 个动作全部确认，宿主自动暂停、名册清空。可用 `node apps/bot-runner/dist/cli.cjs artifacts/squad-check/ore-bot.cjs --replay artifacts/squad-check/dock.jsonl` 在本机回放。1149 个输入中 1148 个有效仲裁一致，1 个失效。历史 demo/live/final 分别 249/3667/5071 个有效仲裁一致。短测未使用完整策略，没有自然终局，不计 S06 或 R03。
+
+<a id="windows-package"></a>
+### 2026-12-13 · T04 Windows 本地验包通过，远端重跑待办
+
+`726890e` 的 [离线 CI](https://github.com/costanzo/ra3-agent/actions/runs/49082279329) 成功。[Windows CI](https://github.com/costanzo/ra3-agent/actions/runs/49082279386/job/150979756425) 的 Rust 和桌面构建测试通过，组装便携包失败，Demo 与上传跳过。远端公开注释只有退出码 1。Windows 本地干净目录用两份锁文件安装并执行桌面构建，确认 Electron 45 未生成 `dist/electron.exe`。[打包脚本](../../scripts/pack-windows.ps1) 现在显式运行锁定版本的安装脚本，检查可执行文件，再复制应用所需的入口和资源，避免带入本地历史测试目录。
+
+- Windows x64，Node 22.13.0。Rust fmt、locked check、Debug/Release 构建及测试 37/37 通过。框架 76/76，Electron 构建、Agent 55/55、工作台 6/6 通过。
+- 干净安装验证使用本机已有的 Electron 镜像缓存，安装包 SHA-256 与依赖自带清单一致。最终 `artifacts/windows/RA3-Agent.zip` 共 173110543 字节，SHA-256 为 `2309301ED95B5E9E46353C60062EFFC1ACE1AA934617DB96112A6CE4FB8977E8`。解压后核对主入口、四个主进程文件及 Release Bridge。用 `node scripts/test-desktop-demo.mjs artifacts/t04-clean/verified/RA3-Agent` 实际启动解压版，菜单、加载、新鲜、过期、退局、不同 ID 的下一局均通过。该包是工作区测试构建，内置 revision 记录基线提交。
+- 后续检查修复提交的 Windows workflow，确认 ZIP、摘要、Demo 和 `ra3-agent-windows-x64` 上传均通过。不要将本地结果当作远端成功。
 
 ### 未完成任务交接模板
 

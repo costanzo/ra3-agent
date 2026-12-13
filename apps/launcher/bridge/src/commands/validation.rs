@@ -89,7 +89,10 @@ fn refinery_facing(template: u32, [x, y, _]: [f32; 3], nodes: &[OreNode]) -> Opt
     if matches.next().is_some() {
         return None;
     }
-    Some((node.y - y).atan2(node.x - x))
+    // Keep the dock parallel to the ore lane even when the site is slightly
+    // offset. Computing a bearing from the rounded center can skew that axis.
+    let angle = f64::from(node.angle);
+    Some((-angle.sin()).atan2(-angle.cos()) as f32)
 }
 
 #[cfg(test)]
@@ -98,6 +101,22 @@ mod refinery_tests {
     use std::f32::consts::FRAC_PI_4;
 
     const REFINERY: u32 = 0x8ECE261C;
+
+    #[test]
+    fn snapped_manual_refinery_keeps_the_map_axis_across_site_tolerance() {
+        // map_mp_4_feasel5, first placement from the manual replay.
+        let nodes = [OreNode {
+            x: 5811.0703,
+            y: 3671.2307,
+            angle: 3.0 * FRAC_PI_4,
+        }];
+        for x in [5683.791, 5693.791] {
+            assert_eq!(
+                refinery_facing(REFINERY, [x, 3798.5105, 280.], &nodes),
+                Some(-FRAC_PI_4)
+            );
+        }
+    }
 
     #[test]
     fn opposite_ore_sites_face_their_own_node() {

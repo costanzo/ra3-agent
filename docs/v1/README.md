@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-13。基于 `e58c26c` 实现 T04–T06，见 [Windows 验证、实机诊断和工作台记录](verification.md#p0-p1) |
-| 当前阶段 | **41/47 项**。第七阶段已通过演示验收。macOS 远端 CI 通过，离线回归与工作台已可用 |
-| 下一项 | **T04** 核对首次 Windows CI 和便携包。**S06** [完整对局](plan.md#squads) 仍为下一正式里程碑 |
-| 第一个操作 | 检查 [Windows 验证工作流](../../.github/workflows/windows.yml) 的构建、Demo 和 ZIP。随后在 Windows 上用同一次构建，从正常出生录制到自然结算并核对清理和下一局。按[交付清单](release.md)冻结 R01 |
-| 当前阻塞 | 上次实机窗口无响应，根因未知。Windows 游戏测试待进行，原生无通行网格、指定目标攻击和胜负信号 |
-| 验证 | 最新功能已在 macOS 验证构建、工作台、Demo 以及 Windows x64 目标类型检查。正式对局证据见 [S05](verification.md#s05) 与 [S06](verification.md#s06) |
+| 最近更新 | 2026-12-13。基于 `726890e` 修复连续同类建筑的队列判定、精炼厂对齐和 Windows 打包 |
+| 当前阶段 | **41/47 项**。第七阶段已通过演示验收。[双矿短测](verification.md#ore-check)通过，未计入完整对局 |
+| 下一项 | **S06** [完整对局](plan.md#squads) 联验 **T05** 原生诊断。**T04** 本地验包通过，修复提交后检查 [Windows CI](https://github.com/costanzo/ra3-agent/actions/workflows/windows.yml) 和上传产物 |
+| 第一个操作 | 按 [S06 恢复步骤](verification.md#s06)确认同版 Launcher、Bridge 和外部 allied-baseline。新局另行授权，从出生录制到自然结算，核对终局回调、诊断导出与下一局隔离。通过后按[交付清单](release.md)冻结 R01 |
+| 当前阻塞 | 首局卡死原因未知，第二局有战败画面但缺完整退局回调。修复后只验过短局双矿。原生无通行网格、指定目标攻击和胜负信号 |
+| 验证 | [Windows 本地构建、ZIP、Demo](verification.md#windows-package)与[两矿交货、录制回放](verification.md#ore-check)已通过。上次正式对局见 [S05](verification.md#s05) 和 [S06](verification.md#s06) |
 
 ## 无上下文时如何接手
 

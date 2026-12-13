@@ -9,13 +9,27 @@ $Archive = "$Stage.zip"
 if ((Test-Path $Stage) -or (Test-Path $Archive) -or (Test-Path "$Archive.sha256")) {
     throw 'The Windows package already exists. Move the previous artifact before building again.'
 }
+$Electron = Join-Path $Desktop 'node_modules/electron'
+# Electron 45 installs its runtime on first use. A clean CI build only bundles the app.
+node (Join-Path $Electron 'install.js')
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $Electron 'dist/electron.exe') -PathType Leaf)) {
+    throw 'Failed to install the Windows Electron runtime.'
+}
 New-Item -ItemType Directory -Path $Output -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $Desktop 'node_modules/electron/dist') -Destination $Stage -Recurse
+Copy-Item -LiteralPath (Join-Path $Electron 'dist') -Destination $Stage -Recurse
 Rename-Item -LiteralPath (Join-Path $Stage 'electron.exe') -NewName 'RA3-Agent.exe'
 $ResourceApp = Join-Path $Stage 'resources/app'
 $ResourceLauncher = Join-Path $Stage 'resources/launcher'
 New-Item -ItemType Directory -Path $ResourceApp, $ResourceLauncher | Out-Null
-Copy-Item -LiteralPath (Join-Path $Desktop 'dist') -Destination $ResourceApp -Recurse
+# Local dist can also contain test profiles, screenshots and recordings.
+$Dist = New-Item -ItemType Directory -Path (Join-Path $ResourceApp 'dist')
+foreach ($Entry in 'icon.png', 'preload.cjs', 'renderer', 'kit', 'benchmarks') {
+    Copy-Item -LiteralPath (Join-Path $Desktop "dist/$Entry") -Destination $Dist.FullName -Recurse
+}
+$Main = New-Item -ItemType Directory -Path (Join-Path $Dist.FullName 'main')
+foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'hello-bot.cjs', 'strategy-worker.cjs') {
+    Copy-Item -LiteralPath (Join-Path $Desktop "dist/main/$Entry") -Destination $Main.FullName
+}
 '{"name":"ra3-agent-desktop","productName":"RA3 Agent","main":"dist/main/index.cjs"}' |
     Set-Content -LiteralPath (Join-Path $ResourceApp 'package.json') -Encoding utf8
 Copy-Item -LiteralPath (Join-Path $Launcher 'ra3-agent-launcher.exe'), (Join-Path $Launcher 'ra3_agent_bridge.dll') -Destination $ResourceLauncher

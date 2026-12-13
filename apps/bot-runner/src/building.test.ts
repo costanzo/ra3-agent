@@ -131,6 +131,37 @@ test('placement checks full footprint, mine pairing, blocked tiles, reservations
     buildings: [...before.buildings, { ...before.buildings[0], position: { ...point, x: point.x + 100 } }] }), 'test'), undefined);
 });
 
+test('a lingering placement queue cannot become the second refinery order', () => {
+  const kind = 'refinery' as const;
+  const order = opening([{ id: 'ore', kind, count: 2 }]);
+  const pending = { ...yard, queue: [{ kind, ready: true }] };
+  const place = order.onStep({ ...base, sequence: 406, yards: [pending] });
+  assert.ok(place?.type === 'place');
+  order.onCommandResult({ id: 'first', action: place, status: 'confirmed' });
+  const placed = { ...base, structures: [{ kind, position: place.position }] };
+  for (const [index, isReady] of [false, true].entries()) {
+    const current = { ...yard, queue: [{ kind, ready: isReady }] };
+    assert.equal(order.onStep({ ...placed, sequence: 407 + index, yards: [current] }), undefined);
+    assert.equal(order.status.state, 'waiting_for_queue');
+    assert.equal(order.status.number, 2);
+  }
+  const build = order.onStep({ ...placed, sequence: 409 });
+  assert.ok(build?.type === 'build' && build.kind === kind);
+  assert.notDeepEqual(build.position, place.position);
+  assert.equal(order.onStep({ ...placed, sequence: 410, yards: [pending] })?.type, 'place');
+});
+
+test('placement queue ownership is limited to the original yard and match', () => {
+  const order = opening([{ ...power, count: 2 }]);
+  const first = order.onStep({ ...base, yards: [ready] });
+  assert.ok(first?.type === 'place');
+  const placed = { ...base, structures: [{ kind: power.kind, position: first.position }] };
+  assert.equal(order.onStep({ ...placed, sequence: 2, yards: [ready] }), undefined);
+  const second = order.onStep({ ...placed, sequence: 3, yards: [{ ...ready, id: 'other' }, ready] });
+  assert.ok(second?.type === 'place' && second.buildingId === 'other');
+  assert.equal(order.onStep({ ...placed, matchId: 'new', yards: [ready] })?.type, 'place');
+});
+
 test('two power plants require two distinct sites, complete new observations and independent placement confirmation', async () => {
   const order = opening([{ ...power, count: 2 }]);
   const one = { kind: power.kind, position: placementCandidates(base, origin, power.kind).find(c => !c.reason)!.position };

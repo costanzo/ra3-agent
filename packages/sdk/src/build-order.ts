@@ -45,6 +45,7 @@ export class BuildOrder implements Behavior {
   private readonly jobs: Job[] = [];
   private readonly cancelled = new Set<string>();
   private readonly matched = new Map<Job, Point>();
+  private readonly clearing = new Map<string, Structure>();
   private match?: string;
   private sequence = -1;
   private active?: Job;
@@ -113,6 +114,7 @@ export class BuildOrder implements Behavior {
       if (this.match !== undefined) {
         this.cancelled.clear();
         this.matched.clear();
+        this.clearing.clear();
         for (const job of this.jobs) Object.assign(job, { site: undefined, yard: undefined, rejected: [],
           pending: undefined, proposal: undefined, failure: undefined, queued: false });
       }
@@ -124,6 +126,10 @@ export class BuildOrder implements Behavior {
     this.sequence = input.sequence;
     this.sites = [];
     if (input.constructionComplete !== true) return this.set('waiting_for_snapshot');
+    for (const [id, kind] of this.clearing) {
+      const yard = input.yards.find(y => y.id === id);
+      if (yard && !yard.queue.some(item => item.kind === kind)) this.clearing.delete(id);
+    }
     // Keep confirmed completions across later losses. Never advance from a cleared queue alone.
     for (const job of this.jobs) {
       if (this.matched.has(job) || this.cancelled.has(job.step.id)) continue;
@@ -136,6 +142,11 @@ export class BuildOrder implements Behavior {
         && ![...this.matched.values()].some(p => sameSite(p, b.position)));
       if (existing) {
         this.matched.set(job, existing.position);
+        // Placement can appear before the yard clears, even with ready=false. Only
+        // retire a queue we observed for this job, never a new plan's existing order.
+        if (job.queued && job.yard && input.yards.find(y => y.id === job.yard)?.queue.some(q => q.kind === step.kind)) {
+          this.clearing.set(job.yard, step.kind);
+        }
         continue;
       }
       if (job.pending) return;
@@ -143,6 +154,7 @@ export class BuildOrder implements Behavior {
       const yardId = step.yardId ?? job.yard;
       const yard = input.yards.find(y => y.available && (!yardId || y.id === yardId) && y.costs[step.kind] !== undefined);
       if (!input.capabilities.canBuild || !yard) return this.set('waiting_for_yard');
+      if (this.clearing.has(yard.id)) return this.set('waiting_for_queue');
       const queued = yard.queue.find(item => item.kind === step.kind);
       if (queued) job.queued = true;
       if (!queued && job.queued) return this.set('waiting_for_queue', 'queue_disappeared');
