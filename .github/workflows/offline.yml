@@ -1,0 +1,77 @@
+name: Offline regression
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      soak:
+        description: Also run three 100000-frame games
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package-lock.json
+      - name: Install locked dependencies
+        run: |
+          npm ci
+          npm --prefix apps/desktop ci
+      - name: Check Rust workspace
+        run: |
+          rustup default stable
+          rustup component add rustfmt
+          cargo fmt --check --all --manifest-path apps/launcher/Cargo.toml
+          cargo check --locked --manifest-path apps/launcher/Cargo.toml --workspace
+          cargo test --locked --manifest-path apps/launcher/Cargo.toml --workspace
+      - name: Test SDK and Runner
+        run: npm test
+      - name: Build desktop and verify standalone packages
+        run: |
+          npm --prefix apps/desktop run build
+          npm --prefix apps/desktop run test:agent
+          npm --prefix apps/desktop run test:workbench
+      - name: Verify offline distribution in a clean directory
+        run: |
+          npm run pack:offline -- artifacts/allied-baseline.tar.gz
+          (cd artifacts && shasum -a 256 -c allied-baseline.tar.gz.sha256)
+          tar -xzf artifacts/allied-baseline.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/allied-baseline"
+          npm ci --offline --no-audit --no-fund
+          npm run build
+          npm start -- --benchmark benchmarks/smoke.json --report results
+      - name: Test recovery across 120 games
+        run: npm run bench -- --benchmark benchmarks/stress.json --report artifacts/stress
+      - name: Run extended games
+        if: inputs.soak == true
+        run: npm run bench -- --benchmark benchmarks/soak.json --report artifacts/soak
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-results
+          path: |
+            artifacts/stress
+            artifacts/soak
+            artifacts/allied-baseline.tar.gz*
+          if-no-files-found: warn
+          retention-days: 14

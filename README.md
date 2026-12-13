@@ -28,6 +28,18 @@ npm --prefix apps/desktop start
 
 只做离线模拟和回放时可跳过 Rust 构建及 Launcher 启动。按上面的 Electron 步骤启动桌面端，在「机器人管理 → 新建项目」选择 `allied-baseline`，指定一个新目录。安装依赖后进入「录制与回放 → 离线模拟两局」，保存新 JSONL 文件并逐帧检查结果。详见[工作台指南](apps/README.md#workbench)。
 
+### 批量测试
+
+在根目录完成构建后可直接运行外部示例。报告目录必须是新路径。
+
+```sh
+npm run bench -- --benchmark benchmarks/smoke.json --report artifacts/smoke
+npm run bench -- --benchmark benchmarks/stress.json --report artifacts/stress
+npm run pack:offline -- artifacts/allied-baseline.tar.gz
+```
+
+[离线回归指南](benchmarks/README.md)说明场景配置、长局内存采样、失败复现和两版 Bot 对比。[独立项目交付](docs/v1/release.md)说明压缩包的校验、安装、回退和实机验收范围。
+
 ## 编写第一个 Bot
 
 启动上面的演示服务。在仓库根目录执行以下 PowerShell 命令，创建一个独立项目。目标目录需要尚未存在。

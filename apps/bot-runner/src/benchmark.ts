@@ -1,0 +1,188 @@
+import { createHash } from 'node:crypto';
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { runMatch } from '../../../packages/runtime/src/bot/scenario';
+import { parseSuite, type ScenarioConfig } from '../../../packages/runtime/src/bot/scenario-config';
+
+const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
+const mib = (bytes: number) => (bytes / 1048576).toFixed(1);
+
+class Distribution {
+  private readonly counts = new Map<number, number>();
+  count = 0;
+
+  add(ms: number) {
+    this.count++;
+    this.counts.set(ms, (this.counts.get(ms) ?? 0) + 1);
+  }
+
+  summary() {
+    const sorted = [...this.counts].sort(([a], [b]) => a - b);
+    const percentile = (p: number) => {
+      let rank = Math.ceil(this.count * p);
+      for (const [ms, count] of sorted) {
+        rank -= count;
+        if (rank <= 0) return ms;
+      }
+      return null;
+    };
+    return { samples: this.count, p50: percentile(.5), p95: percentile(.95), p99: percentile(.99), max: percentile(1) };
+  }
+}
+
+type Role = 'candidate' | 'baseline';
+
+async function trial(entry: string, role: Role, config: ScenarioConfig, seed: number, matchId: string,
+  distribution: Distribution, recording?: string) {
+  const elapsed = new Distribution();
+  const digest = createHash('sha256');
+  const started = performance.now();
+  let selected = 0, blocked = 0, lastFrame = 0, workerPeak = 0, workerFirst = 0, workerLast = 0;
+  let hostPeak = process.memoryUsage.rss();
+  const samples: { sequence: number; worker: number; host: number }[] = [];
+  const output = recording ? openSync(recording, 'wx') : undefined;
+  let result: Awaited<ReturnType<typeof runMatch>> | undefined;
+  let error: string | undefined;
+  try {
+    result = await runMatch(entry, matchId, {
+      config, seed,
+      write: output === undefined ? undefined : row => writeFileSync(output, JSON.stringify(row) + '\n'),
+      sample(sequence, ms, candidates, rss) {
+        lastFrame = sequence;
+        elapsed.add(ms);
+        distribution.add(ms);
+        digest.update(JSON.stringify([sequence, candidates]) + '\n');
+        for (const candidate of candidates) {
+          if (candidate.selected) selected++;
+          if (candidate.blocked) blocked++;
+        }
+        if (rss !== undefined) {
+          workerFirst ||= rss;
+          workerLast = rss;
+          workerPeak = Math.max(workerPeak, rss);
+          const host = process.memoryUsage.rss();
+          hostPeak = Math.max(hostPeak, host);
+          if (sequence === 1 || sequence % 5000 === 0 || sequence === config.frames) {
+            samples.push({ sequence, worker: rss, host });
+          }
+        }
+      },
+    });
+  } catch (cause) {
+    error = String(cause).slice(0, 500);
+  } finally {
+    if (output !== undefined) closeSync(output);
+  }
+  return { role, name: config.name, matchId, seed, lastFrame, selected, blocked, error, result,
+    outcome: result?.outcome ?? 'error', recording: recording && basename(recording), decisionHash: digest.digest('hex'),
+    wallMs: Math.round(performance.now() - started), decisionMs: elapsed.summary(),
+    rssBytes: { workerFirst, workerPeak, workerLast, hostPeak, hostLast: process.memoryUsage.rss(), samples } };
+}
+
+type Row = Awaited<ReturnType<typeof trial>>;
+
+function totals(rows: Row[], times: Distribution) {
+  const passed = rows.filter(r => r.outcome === 'goal_met').length;
+  const events = rows.flatMap(r => r.result?.events ?? []);
+  return {
+    games: rows.length, passed, completion: passed / rows.length,
+    errors: rows.filter(r => r.error).length, missed: rows.filter(r => r.outcome === 'goal_missed').length,
+    events: events.length, recovered: events.filter(e => e.recoveredAt !== undefined).length,
+    workerPeakBytes: Math.max(...rows.map(r => r.rssBytes.workerPeak)),
+    decisionMs: times.summary(),
+  };
+}
+
+function summaryLine(label: string, summary: ReturnType<typeof totals>) {
+  const { games, passed, completion, errors, missed, recovered, events, workerPeakBytes, decisionMs: ms } = summary;
+  return `| ${label} | ${passed}/${games} (${(completion * 100).toFixed(1)}%) | ${missed} | ${errors} | ${recovered}/${events} | ${ms.samples} | ${ms.p50 ?? '—'} | ${ms.p95 ?? '—'} | ${ms.p99 ?? '—'} | ${ms.max ?? '—'} | ${mib(workerPeakBytes)} |`;
+}
+
+export async function benchmark(entry: string, suitePath: string, directory: string, compare?: string) {
+  const suite = parseSuite(JSON.parse(readFileSync(suitePath, 'utf8')));
+  const roles: Role[] = compare === undefined ? ['candidate'] : ['candidate', 'baseline'];
+  const files = { candidate: entry, baseline: compare! };
+  const bots = roles.map(role => ({ role, entry: resolve(files[role]), sha256: sha256(files[role]) }));
+  const metadata = { schema: 1, started: new Date().toISOString(), platform: process.platform, arch: process.arch,
+    node: process.version, runnerSha256: sha256(__filename), workerSha256: sha256(join(__dirname, 'bot-worker.cjs')), bots };
+  const started = performance.now();
+  const rssStart = process.memoryUsage.rss();
+  const times = { candidate: new Distribution(), baseline: new Distribution() };
+  const rows: Row[] = [];
+  const pairs = [];
+  const path = (name: string) => join(directory, name);
+  mkdirSync(resolve(directory, '..'), { recursive: true });
+  mkdirSync(directory);
+  writeFileSync(path('suite.json'), json(suite), { flag: 'wx' });
+  writeFileSync(path('environment.json'), json(metadata), { flag: 'wx' });
+  const log = openSync(path('games.jsonl'), 'wx');
+  try {
+    for (let i = 0; i < suite.repeat; i++) {
+      const seed = (suite.seed + i) >>> 0;
+      for (const config of suite.cases) {
+        const matchId = config.name + '-' + seed;
+        const pair = new Map<Role, Row>();
+        // Alternate ordering so neither build always runs first in a pair.
+        for (const role of i % 2 ? roles.toReversed() : roles) {
+          const recording = suite.recordFirst && i === 0 ? path(role + '-' + matchId + '.jsonl') : undefined;
+          const row = await trial(files[role], role, config, seed, matchId, times[role], recording);
+          writeFileSync(log, JSON.stringify(row) + '\n');
+          pair.set(role, row);
+          rows.push(row);
+        }
+        const a = pair.get('candidate')!, b = pair.get('baseline');
+        if (b) pairs.push({ matchId, sameDecisions: !a.error && !b.error && a.decisionHash === b.decisionHash,
+          candidate: a.outcome, baseline: b.outcome,
+          unitDelta: a.result && b.result ? a.result.units - b.result.units : null,
+          creditDelta: a.result && b.result ? a.result.credits - b.result.credits : null });
+      }
+    }
+  } finally { closeSync(log); }
+
+  const candidate = totals(rows.filter(r => r.role === 'candidate'), times.candidate);
+  const baseline = compare === undefined ? undefined : totals(rows.filter(r => r.role === 'baseline'), times.baseline);
+  const comparison = baseline && {
+    changed: pairs.filter(p => !p.sameDecisions).length,
+    regressions: pairs.filter(p => p.baseline === 'goal_met' && p.candidate !== 'goal_met').length,
+    improvements: pairs.filter(p => p.candidate === 'goal_met' && p.baseline !== 'goal_met').length,
+    pairs,
+  };
+  const rssEnd = process.memoryUsage.rss();
+  const host = { startBytes: rssStart, peakBytes: Math.max(rssStart, rssEnd,
+    ...rows.map(r => Math.max(r.rssBytes.hostPeak, r.rssBytes.hostLast))), endBytes: rssEnd };
+  const wallMs = Math.round(performance.now() - started);
+  const passed = candidate.passed === candidate.games && !baseline?.errors;
+  const report = { ...metadata, wallMs, passed, host, candidate, baseline, comparison };
+  writeFileSync(path('report.json'), json(report), { flag: 'wx' });
+  const lines = [
+    '# Bot 离线回归报告', '',
+    `${passed ? '通过' : '未通过'} · ${metadata.platform} ${metadata.arch} · Node ${metadata.node} · 用时 ${(wallMs / 1000).toFixed(1)} 秒`, '',
+    '每局要求至少两座精炼厂、五个单位，且所有计划事件实际触发并恢复。此结果仅用于离线运营验证。', '',
+    '| 版本 | 达标 | 未达标 | 异常 | 恢复事件 | 决策帧 | P50 ms | P95 ms | P99 ms | 最大 ms | 单个 Bot 峰值 MiB |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+    summaryLine('候选', candidate),
+  ];
+  if (baseline && comparison) {
+    lines.push(summaryLine('对照', baseline), '',
+      `配对 ${pairs.length} 局，决策不同或不可比较 ${comparison.changed} 局。达标转失败 ${comparison.regressions} 局，失败转达标 ${comparison.improvements} 局。`);
+  }
+  lines.push('', `Runner RSS 起始 / 采样峰值 / 结束为 ${mib(host.startBytes)} / ${mib(host.peakBytes)} / ${mib(host.endBytes)} MiB。决策耗时不含进程启动和 IPC。`, '',
+    '## 场景结果', '', '| 场景 | 地图 | 出生位 | 帧数上限 | 候选达标 | 对照达标 |', '|---|---|---:|---:|---:|---:|');
+  for (const item of suite.cases) {
+    const count = (role: Role) => rows.filter(r => r.role === role && r.name === item.name && r.outcome === 'goal_met').length;
+    lines.push(`| ${item.name} | ${item.map} | ${item.spawn} | ${item.frames} | ${count('candidate')}/${suite.repeat} | ${baseline ? count('baseline') + '/' + suite.repeat : '—'} |`);
+  }
+  const failed = rows.filter(r => r.outcome !== 'goal_met');
+  if (failed.length) {
+    lines.push('', '## 未通过的对局', '');
+    for (const row of failed) {
+      const missing = row.result?.events.filter(e => !e.recoveredAt).map(e => e.kind + '@' + e.at);
+      const reason = row.error?.replace(/[\r\n`<>]/g, ' ') ?? (missing?.length ? '未恢复 ' + missing.join(', ') : '运营目标未达成');
+      lines.push(`- ${row.role} · ${row.matchId} · 最后决策帧 ${row.lastFrame} · ${reason}`);
+    }
+  }
+  lines.push('', '[配置](suite.json) · [版本与环境](environment.json) · [逐局数据](games.jsonl) · [汇总与对比](report.json)', '');
+  writeFileSync(path('report.md'), lines.join('\n'), { flag: 'wx' });
+  return { passed, directory, candidate, baseline };
+}

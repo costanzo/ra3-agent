@@ -1,0 +1,13 @@
+{
+  "seed": 20261213,
+  "repeat": 1,
+  "recordFirst": true,
+  "cases": [
+    { "name": "opening", "map": "plain", "spawn": 1, "credits": 3500, "frames": 150 },
+    { "name": "economy", "map": "coast", "spawn": 2, "credits": 3300, "income": 75, "frames": 280,
+      "events": [{ "at": 120, "kind": "cash" }, { "at": 135, "kind": "refinery" }] },
+    { "name": "recovery", "map": "ridge", "spawn": 1, "credits": 10000, "frames": 210,
+      "events": [{ "at": 2, "kind": "timeout" }, { "at": 35, "kind": "gap" },
+        { "at": 90, "kind": "power" }, { "at": 135, "kind": "units" }] }
+  ]
+}

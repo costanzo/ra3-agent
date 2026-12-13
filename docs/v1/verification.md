@@ -292,6 +292,23 @@ npm --prefix apps/desktop run test:workbench
 - R03 当前自动化、演示、离线故障结果仅限上述源码与平台。尚缺候选版本多地图连续实机矩阵、性能和长期运行证据。
 - R04 已补充[教程与迁移](../../apps/README.md#workbench)、[SDK](../../packages/sdk/README.md#offline)和[架构](../../ARCHITECTURE.md#离线工作台)。冻结候选后再核对版本、包、锁文件、变更记录并重走 D06。R05 待所有前置条件齐全。
 
+<a id="offline-bench"></a>
+### 2026-12-13 · T01–T03 · macOS 离线回归和交付预检
+
+基线 `6297e23`，macOS arm64，Node v22.23.5，npm 10.9.9。下表使用同一次最终构建的外部 allied-baseline、Runner 和 worker。测试只覆盖模拟运营，均未取得 Windows 实机胜负。复查方法见[回归指南](../../benchmarks/README.md)与[交付清单](release.md)。
+
+| 预设 | 对局 | 决策帧 | 事件恢复 | 错误 | 决策 P95 / P99 / 最大 ms | Bot / Runner RSS 采样峰值 MiB |
+| --- | --- | --- | --- | --- | --- | --- |
+| [stress](../../benchmarks/stress.json) | 120/120 | 99620 | 440/440 | 0 | 0.1 / 0.4 / 2.4 | 93.0 / 75.5 |
+| [soak](../../benchmarks/soak.json) | 3/3 | 299991 | 24/24 | 0 | 0.1 / 0.1 / 1.9 | 101.3 / 90.7 |
+
+- **T01** 首次压力测试 117/120。山脊地图种子 20261216、20261223 的出生位 1 及种子 20261218 的出生位 2 各有一处矿位因坡度被拒，无法满足双矿目标。修正合成地形矿点生成范围，保留原有选址和目标校验。新增三图 × 两个出生位 × 100 个种子的矿位检查。原 20 组种子、相同事件重跑全部通过。首次失败数据在本机 `artifacts/bench-dev/stress-1/`。
+- **T02** [自动化](../../apps/bot-runner/src/benchmark.test.ts)覆盖场景参数、资源压力、重建、补损、观测断档、未知回执与迟到确认、建筑 ID 稳定性、逐帧回放、配对对照、拒绝覆盖、清理失败和下一局隔离。以旧提交 `e3b4087` 的独立示例及其 SDK 为对照，使用同一 Runner 和 smoke 场景。当前策略 3/3，对照 0/3。旧策略只在 native 分支建造，因此差异说明合成场景适配，不能推导真实对局水平。
+- **内存诊断** 最终长测每局 100000 帧，其中 3 帧观测缺失。三局用时 42.1 秒。另用开发中构建运行六局共 600000 个模拟时钟步，6/6 达标，实际耗时 85.5 秒，末段 Runner RSS 约 94 MiB。另一次三局诊断仅在主进程每两秒强制回收后采样，22 个 heapUsed 样本为 5.11–5.32 MiB。样本未显示持续堆积，不能排除更长运行或原生环境的泄漏。诊断数据在本机 `artifacts/bench-dev/heap.jsonl` 和 `after-gc.jsonl`，不并入上表。
+- **T03** 根目录测试 73/73、桌面 Agent 55/55、[工作台](../../apps/desktop/src/main/workbench.test.ts) 4/4。Rust fmt、locked check、build、测试 28/28 通过，macOS 存在未使用代码警告。额外从干净目录按两份 npm 锁文件安装，独立构建、测试和五个模板通过。旧式 onStep Bot 读取无 roster 和仲裁的录制，API 99 正确报错。离线项目包 SHA-256 为 `064f2d3c8d75392d731931c3f5dcf1809a423c36a34c9d6dca856bdd09ef6425`，解压后 npm ci --offline、构建、三局 smoke 和恢复局 207 帧一致性检查通过。包中 Runner 和 worker 的 SHA-256 与最终测试程序一致。
+- **桌面回归** 使用临时用户目录和项目、实际 Electron 窗口和 Rust --demo，文件选择框及写入测试注释由自动化代办。新建、安装、模拟、观察并录制、自动指挥、暂停、重载、停止、打开录制通过。地图 15 个己方、3 个队友、4 个可见敌方标记。过期清零，返回菜单和下一局通过。解压的独立 Runner 复核 37/37 帧一致。未操作真实游戏。
+- **交付与 CI** 本机 `artifacts/offline-20261213/` 下有压缩包、摘要和 stress、soak、comparison 三组报告。构建和报告均留在忽略目录。[GitHub Actions 配置](../../.github/workflows/offline.yml)通过 actionlint v1.7.9 和本地等效命令验证，未触发远端运行。S06 与正式 R01–R05 待 Windows 和版本冻结。
+
 ### 未完成任务交接模板
 
 ```text

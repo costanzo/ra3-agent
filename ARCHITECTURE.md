@@ -242,3 +242,9 @@ Electron 和演示 Bridge 已验证观察、移动与姿态反馈、手动接管
 [模板打包](scripts/pack-kit.mjs)从锁定依赖和构建产物生成离线包。[项目生成](scripts/bot-kit.mjs)供 CLI 与桌面主进程共用。桌面构建会调用根目录构建，先在两个目录运行 npm ci。安装、版本检测、升级与回退都在主进程执行，渲染层通过受限 IPC 传递模板名和项目 ID。文件选择由主进程完成。
 
 [离线场景](packages/runtime/src/bot/scenario.ts)只依赖 SDK 快照、独立 Bot 进程与调度器，不创建 Bridge 客户端。[回放](packages/runtime/src/bot/replay.ts)在 CLI 流式输出，在桌面按文件、帧数和结果大小限制内存。两者消费同一录制格式。实时图形和耗时由 worker 按帧采集，随调度记录传递，过期时由宿主失效处理和视图共同清空。工作台回归在桌面构建后执行 `npm --prefix apps/desktop run test:workbench`。
+
+### 批量离线测试
+
+[场景配置](packages/runtime/src/bot/scenario-config.ts)限制总帧数、事件顺序和地图参数。每个场景由 [runMatch](packages/runtime/src/bot/scenario.ts) 创建新的模拟状态、调度器和 Bot 进程。跳过观测时模拟时钟继续走，下一帧重置事件基线。正常结束须等待清理回执和进程退出，再写入结束记录并启动下一局。原先的双局模拟继续使用相同入口。
+
+[批量 Runner](apps/bot-runner/src/benchmark.ts)按场景和种子分别运行两份可选的策略，记录进程 RSS 和每帧决策耗时。默认只保存逐局汇总和决策摘要，配置 recordFirst 后另存首轮各场景的 JSONL。运行失败时保留已完成的逐局数据，失败局不计入达标数。参数和复现方法见[回归指南](benchmarks/README.md)。

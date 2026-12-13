@@ -10,6 +10,7 @@ await build({
 await build({
   ...common, entryPoints: {
     'bot-worker': 'packages/runtime/src/bot/worker.ts',
+    'benchmark.test': 'apps/bot-runner/src/benchmark.test.ts',
     'runner.test': 'apps/bot-runner/src/runner.test.ts',
     'world.test': 'apps/bot-runner/src/world.test.ts',
     'events.test': 'apps/bot-runner/src/events.test.ts',

@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-13。基于 `e3b4087` 完成 macOS 离线场景和 D01–D06，见[工作台验收](verification.md#desktop) |
-| 当前阶段 | **41/47 项**。第七阶段已通过演示验收。V0.4 已通过，V0.5 仍需完成一局 Windows 实机测试 |
+| 最近更新 | 2026-12-13。基于 `6297e23` 完成 T01–T03 [离线回归和交付预检](verification.md#offline-bench) |
+| 当前阶段 | **41/47 项**。第七阶段已通过演示验收。T01–T03 属于发布前子任务，未改变里程碑分母。V0.5 保留实机验收 |
 | 下一项 | **S06** [完整对局](plan.md#squads)。先读[首局异常与复测条件](verification.md#s06)、[外部示例](../../examples/allied-baseline/src/bot.ts)和[原生轮询](../../apps/launcher/bridge/src/native/runtime.rs) |
-| 第一个操作 | 在 Windows 上用同一份源码构建 Launcher、Bridge 和桌面端，按 S06 录制从出生到自然结算的对局，核对胜负来源、清理和下一局。通过后进入 [R01](plan.md#release)。macOS 可复跑[工作台流程](../../apps/README.md#workbench) |
+| 第一个操作 | Windows 上用同一次构建录制正常出生到自然结算，核对胜负来源、清理和下一局。通过后按[交付清单](release.md)冻结 R01。macOS 按[离线回归指南](../../benchmarks/README.md)复查，CI 首次远端执行待核对 |
 | 当前阻塞 | 对局 `12264758` 窗口无响应，根因未知。修复后第二局启动被自动审批拒绝，本次 macOS 未运行 Windows 游戏。原生无通行网格、指定目标攻击和胜负信号。仅在明确授权的盟军单机测试局发令 |
-| 验证 | macOS 框架 68、桌面 Agent 55、工作台 3、Rust 28 项通过。五个模板离线安装编译，离线模拟 200 帧一致，Electron Demo 录制经独立 Runner 复查 38 帧一致。Windows 上次实机证据见 [S05](verification.md#s05) |
+| 验证 | macOS 框架 73、桌面 Agent 55、工作台 4、Rust 28 项通过。压力 120/120，长局 3/3，Electron 演示录制 37 帧与解压版 Runner 一致。上次 Windows 实机证据见 [S05](verification.md#s05) |
 
 ## 无上下文时如何接手
 
@@ -46,7 +46,7 @@
 | [Runtime](../../packages/runtime/src/core/) · [内置 Manager](../../packages/runtime/src/core/managers/) | 已有观测、任务、开局、威胁、寻路、仲裁和确认。先复用或提取纯逻辑，宿主保留控制权和最终校验 |
 | [SDK](../../packages/sdk/README.md) · [外部 Bot 宿主](../../packages/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、地图与资源查询、自动建造和基础动作。保留旧脚本及录制兼容，新增能力通过公开入口提供。跨进程仅传可序列化数据 |
 | [内置策略](../../packages/runtime/src/strategies/allied-baseline/) · [外部示例](../../examples/allied-baseline/src/bot.ts) | 同名但入口不同。前者可访问内部管理器，后者在原生盟军开局后管理供电、扩张、持续生产及防守、侦察和固守。以外部示例为里程碑验收对象，禁止从内部路径导入 |
-| [Runner](../../apps/bot-runner/src/cli.ts) · [项目模板](../../scripts/create-bot.mjs) | 已有外部项目生成、录制、离线回放与[双局模拟](../../packages/sdk/README.md#offline)。回放重算决策，历史反馈不会随新动作改变 |
+| [Runner](../../apps/bot-runner/src/cli.ts) · [项目模板](../../scripts/create-bot.mjs) | 已有外部项目生成、录制、离线回放、[双局模拟](../../packages/sdk/README.md#offline)与[批量测试](../../benchmarks/README.md)。回放重算决策，历史反馈不会随新动作改变 |
 | [Electron](../../apps/desktop/src/renderer/components/bot-manager.tsx) · [运行说明](../../apps/README.md) | 已有图形化创建、导入、构建、版本管理、运行、决策及地图调试、录制与逐帧对比 |
 
 架构背景见 [ARCHITECTURE.md](../../ARCHITECTURE.md)。用户文档说明当前可用功能，路线图里的 API 名称均为拟议设计，交付后才写入 SDK 使用指南。

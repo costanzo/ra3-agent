@@ -9,6 +9,8 @@ export class BotProcess {
   private pending?: { resolve(value: Decision): void; reject(error: Error): void; timer: NodeJS.Timeout };
   private closed = false;
   private failure?: Error;
+  private exited?: Promise<void>;
+  private acknowledged = false;
 
   constructor(private readonly entry: string, private readonly timeoutMs = 1000, private readonly cwd?: string) {}
 
@@ -17,10 +19,16 @@ export class BotProcess {
       cwd: this.cwd, execArgv: [], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     });
+    this.exited = new Promise(resolve => child.once('close', () => resolve()));
     child.on('error', error => this.fail(error));
-    child.on('exit', code => this.fail(new Error('Bot 进程已退出，退出码 ' + code)));
+    child.on('exit', code => {
+      if (!this.acknowledged) this.fail(new Error('Bot 进程已退出，退出码 ' + code));
+    });
     child.on('message', (reply: Reply) => {
-      if (reply?.type === 'end' && this.closed) return child.kill();
+      if (reply?.type === 'end' && this.closed) {
+        this.acknowledged = true;
+        return child.kill();
+      }
       if (reply?.type === 'error') return this.fail(new Error(reply.message));
       if (!this.pending || reply?.type !== 'decision' || !Array.isArray(reply.actions) || reply.actions.length > 128
         || !Array.isArray(reply.logs) || !reply.logs.every(item => typeof item === 'string') || !Number.isFinite(reply.elapsedMs)) {
@@ -37,7 +45,7 @@ export class BotProcess {
     return child;
   }
 
-  step(input: Step): Promise<Decision> {
+  step(input: Step, sampleMemory = false): Promise<Decision> {
     return new Promise((resolve, reject) => {
       if (this.failure) return reject(this.failure);
       if (this.closed || this.pending) return reject(new Error('Bot 当前不可用'));
@@ -45,7 +53,7 @@ export class BotProcess {
       const child = this.child ?? this.start();
       const timer = setTimeout(() => this.fail(new Error('Bot 决策超时')), startup ? this.timeoutMs + 2000 : this.timeoutMs);
       this.pending = { resolve, reject, timer };
-      child.send({ type: 'step', step: input }, error => { if (error) this.fail(error); });
+      child.send({ type: 'step', step: input, sampleMemory }, error => { if (error) this.fail(error); });
     });
   }
 
@@ -56,16 +64,30 @@ export class BotProcess {
       this.pending.reject(error);
       this.pending = undefined;
     }
-    this.child?.kill();
+    this.child?.kill('SIGKILL');
+  }
+
+  // Batch runs must observe cleanup failures and retire the worker before the next game.
+  async waitForEnd() {
+    await this.exited;
+    if (this.failure) throw this.failure;
+    if (!this.acknowledged) throw new Error('Bot 未确认清理');
   }
 
   end(results: CommandResult[] = [], matchEnded = false, reason?: import('../../../sdk/src').GameEnd['reason']) {
     const child = this.child;
     if (this.closed) return;
     this.closed = true;
-    if (!child?.connected) return;
+    if (!child) return;
+    if (!child.connected) {
+      if (child.exitCode === null && !child.signalCode) this.fail(new Error('Bot 清理前已断开'));
+      return;
+    }
     child.send({ type: 'end', results, matchEnded, reason }, error => { if (error) this.fail(error); });
-    const timer = setTimeout(() => child.kill(), 500);
+    const timer = setTimeout(() => {
+      if (!this.acknowledged) this.fail(new Error('Bot 清理超时'));
+      if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL');
+    }, 500);
     timer.unref();
     child.once('exit', () => clearTimeout(timer));
   }

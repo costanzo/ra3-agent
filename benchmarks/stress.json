@@ -1,0 +1,21 @@
+{
+  "seed": 20261213,
+  "repeat": 20,
+  "cases": [
+    { "name": "opening", "map": "plain", "spawn": 1, "credits": 3500, "frames": 150 },
+    { "name": "economy", "map": "coast", "spawn": 2, "credits": 3300, "income": 75, "frames": 280,
+      "events": [{ "at": 120, "kind": "cash" }, { "at": 135, "kind": "refinery" }] },
+    { "name": "recovery", "map": "ridge", "spawn": 1, "credits": 10000, "frames": 210,
+      "events": [{ "at": 2, "kind": "timeout" }, { "at": 35, "kind": "gap" },
+        { "at": 90, "kind": "power" }, { "at": 135, "kind": "units" }] },
+    { "name": "low-income", "map": "plain", "spawn": 2, "credits": 3400, "income": 50, "frames": 400,
+      "events": [{ "at": 110, "kind": "cash" }, { "at": 260, "kind": "power" }, { "at": 295, "kind": "units" }] },
+    { "name": "coast-loss", "map": "coast", "spawn": 1, "credits": 5000, "frames": 350,
+      "events": [{ "at": 110, "kind": "refinery" }, { "at": 150, "kind": "power" },
+        { "at": 180, "kind": "gap" }, { "at": 210, "kind": "units" }, { "at": 230, "kind": "refinery" }] },
+    { "name": "endurance", "map": "ridge", "spawn": 2, "credits": 3500, "frames": 3600,
+      "events": [{ "at": 150, "kind": "power" }, { "at": 600, "kind": "gap" }, { "at": 905, "kind": "units" },
+        { "at": 1500, "kind": "cash" }, { "at": 1510, "kind": "refinery" }, { "at": 2210, "kind": "units" },
+        { "at": 2700, "kind": "power" }, { "at": 3410, "kind": "refinery" }] }
+  ]
+}

@@ -6,6 +6,9 @@
   "scripts": {
     "build": "openapi-typescript contracts/openapi.yaml -o contracts/generated/openapi.d.ts && tsc -p packages/sdk && tsc --noEmit && node scripts/build.mjs",
     "test": "npm run build && node --test apps/bot-runner/dist/*.test.cjs",
+    "bench": "node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs",
+    "prepack:offline": "npm run build",
+    "pack:offline": "node scripts/pack-offline.mjs",
     "precreate:bot": "npm run build",
     "create:bot": "node scripts/create-bot.mjs"
   },

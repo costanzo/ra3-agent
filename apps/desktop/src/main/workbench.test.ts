@@ -15,12 +15,12 @@ import { projectEntry, runNpm } from './bot-project';
 import { Recorder, review } from './bot-recording';
 
 const kit = resolve('dist/kit');
+process.env.npm_config_offline = 'true';
 const npm = (root: string, task: 'install' | 'build') => runNpm(root, task, console.log).result;
 
 test('five standalone templates, offline installation, migration, replay and recovery', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'ra3-workbench-'));
   t.after(() => rm(temp, { recursive: true }));
-  process.env.npm_config_offline = 'true';
   for (const template of templates) {
     const root = join(temp, '测试 ' + template);
     await createBot(kit, root, template);
@@ -87,6 +87,46 @@ test('five standalone templates, offline installation, migration, replay and rec
     assert.equal(recovered.frames.find(row => row.matchId === 'demo-2')?.sequence, 1);
     await assert.rejects(run(['--simulate', faults, '--control']), /离线决策/);
   }
+});
+
+test('standalone Runner handles legacy Bot and recording, API mismatch and offline suite without Electron', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-sdk-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const root = join(dir, '独立 Bot');
+  await createBot(kit, root, 'allied-baseline');
+  const legacy = join(root, 'src/legacy.ts');
+  await writeFile(legacy, `import { Bot, type Snapshot } from '@ra3-agent/sdk';
+    export default class Legacy extends Bot {
+      onStep(snapshot: Snapshot) {
+        const first = snapshot.units[0];
+        if (first) return { type: 'hold_ground' as const, unitId: first.id };
+      }
+    }`);
+  await npm(root, 'install');
+  await npm(root, 'build');
+  const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
+  const run = (...args: string[]) => promisify(execFile)(process.execPath, [runner, ...args], { cwd: root });
+  const recording = join(root, 'old.jsonl');
+  const counts = { peacekeeper: 0, javelin: 0 };
+  const snapshot: BotSnapshot = {
+    matchId: 'old', sequence: 1, capturedAt: 250, mode: 'observe',
+    capabilities: { canControl: true, canTrain: false, canBuild: false },
+    units: [{ id: 'first', kind: 'peacekeeper', position: { x: 1, y: 2 }, available: true }],
+    buildings: [], observedUnits: [], enemies: [], producers: [], yards: [], structures: [],
+    economy: { credits: null, remainingQueueCost: 0, complete: false, owned: counts, queued: counts },
+  };
+  await writeFile(recording, JSON.stringify({ snapshot, results: [] }));
+  const replayed = await run('dist/legacy.js', '--replay', recording);
+  assert.deepEqual(JSON.parse(replayed.stdout).actions, [{ type: 'hold_ground', unitId: 'first' }]);
+  await writeFile(join(root, 'incompatible.cjs'), 'module.exports = class { static apiVersion = 99; onStep() {} }');
+  await assert.rejects(run('incompatible.cjs', '--replay', recording), /SDK v1/);
+  const suite = join(root, 'smoke.json');
+  await writeFile(suite, await readFile(resolve('../../benchmarks/smoke.json')));
+  const result = await run('dist/bot.js', '--benchmark', suite, '--report', 'report');
+  assert.equal(JSON.parse(result.stdout).candidate.passed, 3);
+  const report = JSON.parse(await readFile(join(root, 'report/report.json'), 'utf8'));
+  assert.equal(report.candidate.recovered, 6);
+  assert.equal(report.candidate.errors, 0);
 });
 
 test('frame diagnostics copy points, cap output and discard invalid shapes', async () => {

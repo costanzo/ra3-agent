@@ -1,0 +1,11 @@
+{
+  "seed": 20261213,
+  "repeat": 3,
+  "cases": [
+    { "name": "extended", "map": "ridge", "spawn": 2, "credits": 3500, "frames": 100000,
+      "events": [{ "at": 150, "kind": "power" }, { "at": 5000, "kind": "gap" },
+        { "at": 25000, "kind": "refinery" }, { "at": 38000, "kind": "units" },
+        { "at": 50000, "kind": "power" }, { "at": 75000, "kind": "cash" },
+        { "at": 75010, "kind": "refinery" }, { "at": 99000, "kind": "units" }] }
+  ]
+}

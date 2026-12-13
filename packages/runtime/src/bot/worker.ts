@@ -98,6 +98,9 @@ process.on('message', (request: Request) => {
   queue = queue.then(async () => {
     try {
       const reply = await handle(request);
+      if (request.type === 'step' && request.sampleMemory && reply.type === 'decision') {
+        reply.rssBytes = process.memoryUsage.rss();
+      }
       process.send?.(reply);
     } catch (error) {
       await finish().catch(() => {});

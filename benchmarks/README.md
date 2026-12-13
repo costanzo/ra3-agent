@@ -1,0 +1,68 @@
+# Bot 离线回归
+
+使用 Node.js 22.12 或更高版本与 npm。测试在本地加速运行，无需 Electron、Launcher 或游戏。每局启动独立的 Bot 子进程，使用公开 SDK 的快照、行为和调度逻辑。只运行可信的 Bot，工作进程会执行本地代码。
+
+## 从独立项目开始
+
+解压后进入 `allied-baseline` 目录。项目随附 SDK、Runner、编译器和锁文件。先验证能在断网环境中完成一轮。
+
+```sh
+npm ci --offline --no-audit --no-fund
+npm run build
+npm start -- --benchmark benchmarks/smoke.json --report results
+npm start -- --replay results/candidate-recovery-20261213.jsonl
+```
+
+修改 `src/bot.ts` 后重新构建。报告目录必须是新路径。只需观察运行数据时使用 `--replay`，该选项按录制中的历史回执重新计算。做版本对比时，保留上一个项目及其依赖，指定已编译的入口。两份策略使用相同的场景和种子，各自的决策会改变各自的后续局面。
+
+```sh
+npm start -- --benchmark benchmarks/stress.json --report comparison --compare ../previous/dist/bot.js
+```
+
+## 从框架仓库开始
+
+在仓库根目录安装并构建一次，修改框架或示例后重新构建。`npm run bench` 默认运行外部示例 `examples/allied-baseline/dist/bot.cjs`。
+
+```sh
+npm ci
+npm run build
+npm run bench -- --benchmark benchmarks/smoke.json --report artifacts/smoke
+npm run bench -- --benchmark benchmarks/stress.json --report artifacts/stress
+npm run bench -- --benchmark benchmarks/soak.json --report artifacts/soak
+```
+
+| 文件 | 规模 | 用途 |
+| --- | --- | --- |
+| smoke.json | 3 局 | 快速检查开局、资金压力和故障恢复，保留三局完整录制 |
+| stress.json | 6 个场景各 20 局 | 三种合成地形、每图两个出生位、20 个种子，含连续损失和 3600 帧长局 |
+| soak.json | 3 局各 100000 帧 | 观察长局内存趋势和多次跨局清理。程序加速执行，每帧代表 250 毫秒模拟时间 |
+
+## 编写场景
+
+复制预设 JSON，设置无符号 32 位整数 `seed`、重复次数 `repeat`、布尔值 `recordFirst`（默认关闭）和非空 `cases`。首轮使用给定种子，随后每轮加 1，超出 32 位后回绕。种子控制矿点位置，不会接管 Bot 内部的随机数或时钟。每个 Bot 总计上限 1000 局、200 万帧。每个场景包含下列字段。
+
+| 字段 | 范围与含义 |
+| --- | --- |
+| name | 唯一名称，1–48 个字母、数字、下划线或连字符 |
+| map / spawn | 平地 plain、海岸 coast 或山脊 ridge。出生位 1 或 2 |
+| credits / income | 初始资金 0–100000000。每座精炼厂每帧收入 0–100000，默认 125。开局总成本 3300，资金不足以完成首矿时可能无法恢复 |
+| frames | 1–100000。运行到终帧才结算 |
+| events | 可省略，最多 128 项。每项为 `{"at": 120, "kind": "cash"}`，从第 2 帧起按时间递增，避开断档，预留恢复帧 |
+
+| kind | 触发与恢复条件 |
+| --- | --- |
+| cash | 清空现有资金，后续观测到正余额 |
+| power | 移除所有发电厂，重建到原数量 |
+| units | 移除最早加入的至多三个成员，补充至原数量 |
+| refinery | 移除一座精炼厂，重建到原数量 |
+| gap | 连续三帧没有观测，模拟时钟继续，下一帧重置事件基线和调度轮转 |
+| timeout | 从指定帧起首次选中的动作生效，先返回未知回执，三帧后或恢复观测时交付同 ID 的迟到确认 |
+
+## 判读结果
+
+- 最后一帧至少有两座精炼厂和五个单位，每个计划事件均实际触发并恢复，且子进程确认清理完成，才计入达标。缺少触发对象会记为未达标。该指标只衡量模拟运营。没有敌军交战或游戏胜负判定，地图与资金规则均为测试数据。
+- `report.md` 汇总达标率、异常、事件恢复和延迟。所有候选局均达标且对照无运行异常时退出码为 0。对照单纯未达标不阻止候选通过。出现运行异常会继续其余局，保留失败信息并最终返回非零。
+- `games.jsonl` 每局追加一行，含种子、恢复帧、最终资源、决策摘要、错误与 RSS 采样。失败复现时将 `suite.json` 中的 seed 改为该局种子，repeat 设为 1，只保留对应场景并开启 recordFirst。使用同一版本和新报告目录重跑。
+- `environment.json` 记录平台、Node、入口、Runner 和 worker 哈希。入口哈希不覆盖所有外部依赖，版本对比请保留锁文件。`report.json` 保存配对结果。候选和对照交替先后运行。相同输入下比较候选顺序、动作、评分和选择结果的 SHA-256 摘要，忽略耗时与绘图。
+- 决策耗时来自 worker，含事件、Manager 和行为，不含进程启动与 IPC。按实际决策帧统计，精度 0.1 ms。内存是首帧、每 25 帧和终帧的常驻集采样，保留峰值及每 5000 帧的趋势，单位为字节。采样可能错过瞬时峰值。连续增长需要结合堆分析复查。
+- 独立项目回退时使用上一个压缩包，在新目录校验 SHA-256 后解压、离线安装、构建，再迁移自己的源码和配置。不要覆盖现有项目。如果 npm 报离线缓存缺失，检查 vendor 是否完整、依赖是否被改为在线来源。

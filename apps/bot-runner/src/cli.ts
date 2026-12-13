@@ -7,6 +7,8 @@ import { readFrame, sendIntent } from '../../../packages/runtime/src/adapters/br
 import { CommandGate } from '../../../packages/runtime/src/core/command-executor';
 import { configureAgent } from '../../../packages/runtime/src';
 import { externalProfile } from '../../../packages/runtime/src/bot/manager';
+import { benchmark } from './benchmark';
+
 function live(entry: string, control: boolean, record?: string) {
   const output = record ? openSync(record, 'wx') : undefined;
   const profile = externalProfile(entry, output === undefined ? undefined : step => {
@@ -51,15 +53,26 @@ function live(entry: string, control: boolean, record?: string) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { simulate: { type: 'string' }, faults: { type: 'boolean' },
+    options: { benchmark: { type: 'string' }, compare: { type: 'string' }, report: { type: 'string' },
+      simulate: { type: 'string' }, faults: { type: 'boolean' },
       control: { type: 'boolean' }, record: { type: 'string' }, replay: { type: 'string' }, help: { type: 'boolean' } },
   });
   if (values.help || positionals.length !== 1) {
     console.log('ra3-bot <bot.js> [--control] [--record file.jsonl] | ra3-bot <bot.js> --replay file.jsonl | ra3-bot <bot.js> --simulate new.jsonl [--faults]');
+    console.log('ra3-bot <bot.js> --benchmark suite.json --report new-directory [--compare baseline.js]');
     if (!values.help) process.exitCode = 1;
     return;
   }
   if (!statSync(positionals[0]).isFile()) throw new Error('请指定编译后的 Bot 文件');
+  if (values.benchmark !== undefined) {
+    if (!values.report || values.control || values.faults || values.replay !== undefined
+      || values.record !== undefined || values.simulate !== undefined) throw new Error('批量测试需要 --report 新目录，且仅支持离线运行');
+    const report = await benchmark(positionals[0], values.benchmark, values.report, values.compare);
+    console.log(JSON.stringify(report));
+    if (!report.passed) process.exitCode = 1;
+    return;
+  }
+  if (values.compare !== undefined || values.report !== undefined) throw new Error('--compare 和 --report 仅用于 --benchmark');
   if (values.simulate !== undefined) {
     if (values.control || values.replay !== undefined || values.record !== undefined) throw new Error('模拟仅支持离线决策');
     const file = openSync(values.simulate, 'wx');
