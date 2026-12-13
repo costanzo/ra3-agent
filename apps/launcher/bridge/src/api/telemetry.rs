@@ -90,7 +90,7 @@ pub(crate) struct Terrain {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Landmarks {
     starts: Vec<StartPoint>,
-    ore_nodes: Vec<OreNode>,
+    pub(crate) ore_nodes: Vec<OreNode>,
 }
 
 #[derive(Clone, Serialize)]
@@ -101,10 +101,10 @@ struct StartPoint {
 }
 
 #[derive(Clone, Serialize)]
-struct OreNode {
-    x: f32,
-    y: f32,
-    angle: f32,
+pub(crate) struct OreNode {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) angle: f32,
 }
 
 #[cfg(windows)]

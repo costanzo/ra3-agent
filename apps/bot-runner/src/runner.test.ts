@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { autoReinforcement, compose, nextStep, opening, sentry } from '../../../packages/sdk/src';
 import { configureAgent } from '../../../packages/runtime/src';
+import { readFrame } from '../../../packages/runtime/src/adapters/bridge-adapter';
 import type { Intent, ReadyFrame, StrategyProfile } from '../../../packages/runtime/src/core/contracts';
-import { BotManager } from '../../../packages/runtime/src/bot/manager';
+import { BotManager, externalProfile } from '../../../packages/runtime/src/bot/manager';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
 import type { Decision, Step } from '../../../packages/runtime/src/bot/protocol';
 import type { Action } from '../../../packages/sdk/src';
@@ -235,6 +236,107 @@ test('only leaving or switching a match emits a recorded end, never disconnect o
       : ['a', 'arbitration']);
     await setImmediate();
     agent.close();
+  }
+});
+
+test('an unverified match loss clears the session without fabricating a game end', async () => {
+  for (const gamePhase of ['waiting_for_game', 'unknown', 'loading', 'in_match', 'menu'] as const) {
+    const calls: boolean[] = [];
+    const records: string[] = [];
+    const inputs: Step[] = [];
+    const profile: StrategyProfile = {
+      id: 'boundary', version: 1, create() {
+        const manager = new BotManager('boundary', {
+          async step(input) {
+            inputs.push(input);
+            return { type: 'decision', actions: [], logs: [], elapsedMs: 0 };
+          },
+          end(_results, ended) { calls.push(!!ended); },
+        }, row => {
+          if ('type' in row && (row.type === 'match_interrupted' || row.type === 'match_end')) {
+            records.push(row.type + '/' + row.reason);
+          }
+        });
+        return { managers: [manager], bot: manager.status };
+      },
+    };
+    const agent = configureAgent([profile], profile.id)(() => undefined, () => {});
+    agent.receive(frame(1));
+    await setImmediate();
+    agent.takeOver('a', 'one');
+    agent.receive({ world: null, matchId: 'a', reason: 'stale' });
+    assert.deepEqual(calls, []);
+    const lost = readFrame({ connection: 'connected', status: {
+      source: 'native', gameBuild: null, buildSupport: 'unknown', matchId: null, gamePhase, snapshotState: 'pending',
+    }, snapshot: null, snapshotReason: null, sound: null }, 1000, true);
+    agent.receive(lost);
+    agent.receive(lost);
+    assert.equal(agent.status.mode, 'paused');
+    assert.equal(agent.squadMembership, null);
+    const leftMatch = gamePhase === 'menu' || gamePhase === 'loading';
+    assert.deepEqual(calls, [leftMatch]);
+    assert.deepEqual(records, [leftMatch ? 'match_end/left_match'
+      : 'match_interrupted/' + (gamePhase === 'in_match' ? 'missing_match_id' : gamePhase)]);
+    agent.receive(frame(1, 'b'));
+    await setImmediate();
+    assert.equal(agent.status.mode, 'observe');
+    assert.equal(inputs[1].snapshot.units[0].available, true);
+    assert.equal(inputs[1].snapshot.manualUnits, undefined);
+    agent.close();
+  }
+});
+
+test('native post-match loading ends the worker once and the next match starts clean', async () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-post-match-'));
+  const entry = resolve(dir, 'bot.cjs'), trail = resolve(dir, 'hooks.txt');
+  writeFileSync(trail, '');
+  writeFileSync(entry, `
+    const log = line => require('node:fs').appendFileSync(${JSON.stringify(trail)}, line + '\\n')
+    module.exports = class {
+      static apiVersion = 1
+      n = 0
+      onStart({ matchId }) { this.id = matchId }
+      onStep(frame) { log([this.id, ++this.n, frame.units[0].available].join('/')) }
+      onGameEnd(e) { log([e.matchId, e.reason, e.result].join('/')) }
+      onEnd() { log(this.id + '/cleanup') }
+    }`);
+  const boundaries: string[] = [];
+  const profile = externalProfile(entry, row => {
+    if ('type' in row && row.type === 'match_end') boundaries.push(row.matchId);
+  });
+  let ready!: () => void;
+  const agent = configureAgent([profile], profile.id)(() => undefined, status => {
+    if (status.bot?.trace || status.bot?.error) ready();
+  });
+  const observe = async (id: string) => {
+    const accepted = new Promise<void>(resolve => { ready = resolve; });
+    agent.receive(frame(1, id));
+    await accepted;
+    assert.equal(agent.status.bot?.error, undefined);
+  };
+  try {
+    await observe('a');
+    agent.takeOver('a', 'one');
+    const loading = readFrame({ connection: 'connected', status: { source: 'native', gameBuild: null,
+      buildSupport: 'supported', matchId: null, gamePhase: 'loading', snapshotState: 'pending' },
+      snapshot: null, sound: null, snapshotReason: null }, 1000, true);
+    agent.receive(loading);
+    agent.receive(loading);
+    assert.equal(agent.squadMembership, null);
+    await observe('b');
+    assert.equal(agent.status.mode, 'observe');
+    agent.close();
+    assert.deepEqual(boundaries, ['a']);
+    const deadline = Date.now() + 2000;
+    while (readFileSync(trail, 'utf8').split('cleanup').length < 3 && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const lines = readFileSync(trail, 'utf8').trim().split('\n');
+    assert.deepEqual(lines.filter(line => line.startsWith('a/')), ['a/1/true', 'a/left_match/unknown', 'a/cleanup']);
+    assert.deepEqual(lines.filter(line => line.startsWith('b/')), ['b/1/true', 'b/cleanup']);
+  } finally {
+    agent.close();
+    rmSync(dir, { recursive: true });
   }
 });
 

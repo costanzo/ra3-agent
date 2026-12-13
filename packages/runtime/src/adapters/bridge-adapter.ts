@@ -123,7 +123,15 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
   if (feed.connection !== 'connected') return { matchId: null, world: null, reason: 'disconnected' };
   const { status, snapshot } = feed;
   const matchId = status.matchId;
-  if (status.gamePhase !== 'in_match' || !matchId) return { matchId: null, world: null, reason: 'not_in_match' };
+  // Native post-match results are reported as loading, often without a menu sample.
+  // This is a session boundary only. It says nothing about victory or defeat.
+  if (status.gamePhase === 'menu' || status.gamePhase === 'loading') {
+    return { matchId: null, world: null, reason: 'not_in_match' };
+  }
+  if (status.gamePhase !== 'in_match' || !matchId) {
+    return { matchId: null, world: null, reason: 'not_in_match',
+      interruption: status.gamePhase === 'in_match' ? 'missing_match_id' : status.gamePhase };
+  }
   if (!snapshot || snapshot.matchId !== matchId) return { matchId, world: null, reason: 'waiting_for_snapshot' };
   const capturedAt = Date.parse(snapshot.capturedAt);
   if (snapshot.freshness === 'stale' || !Number.isFinite(capturedAt) || now - capturedAt >= MAX_SAMPLE_AGE_MS) {

@@ -142,18 +142,22 @@ pub(super) fn encode(
                     [hash, producer_hash, u32::from(batch), 0, 0, 0],
                 ),
                 ProductionOrder::Queue { .. } => return Err(InputError::CommandRejected),
-                ProductionOrder::Place { position, .. }
-                    if option.structure
-                        && position
-                            .iter()
-                            .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0) =>
+                ProductionOrder::Place {
+                    position, facing, ..
+                } if option.structure
+                    && position
+                        .iter()
+                        .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0) =>
                 {
-                    let angle = word(thing, 0x44);
-                    if !f32::from_bits(angle).is_finite() {
+                    let angle = facing.unwrap_or_else(|| f32::from_bits(word(thing, 0x44)));
+                    if !angle.is_finite() {
                         return Err(InputError::TargetUnavailable);
                     }
                     let [x, y, z] = position.map(f32::to_bits);
-                    (PLACE_STRUCTURE, [hash, producer_hash, x, y, z, angle])
+                    (
+                        PLACE_STRUCTURE,
+                        [hash, producer_hash, x, y, z, angle.to_bits()],
+                    )
                 }
                 ProductionOrder::Place { .. } => return Err(InputError::TargetUnavailable),
                 _ => unreachable!("building maintenance has its own command path"),

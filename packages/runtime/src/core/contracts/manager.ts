@@ -1,7 +1,8 @@
 import type { CommandFailure, Intent } from './commands';
 import type { CommandUpdate } from '../../command-history';
 import type { AgentMode } from './status';
-import type { Frame, WorldView } from './world';
+import type { Frame, MatchInterruption, WorldView } from './world';
+import type { GameEnd } from '../../../../sdk/src';
 import type { AbilityManager } from '../managers/ability-manager';
 import type { BaseManager } from '../managers/base-manager';
 import type { BuildingManager } from '../managers/building-manager';
@@ -53,6 +54,10 @@ export interface MatchObservations {
   readonly placement: Pick<PlacementManager, 'inspect' | 'rank'>;
 }
 
+export type SessionBoundary =
+  | { type: 'match_end'; reason: NonNullable<GameEnd['reason']> }
+  | { type: 'match_interrupted'; reason: MatchInterruption };
+
 export interface AgentManager {
   readonly id: string;
   onStart?(matchId: string): void;
@@ -68,7 +73,7 @@ export interface AgentManager {
   onTakeOver?(unitId: string, world: WorldView | null): void;
   onBuildingTakeOver?(buildingId: string): void;
   onFailure?(intent: Intent, failure: CommandFailure): 'observe' | void;
-  onEnd?(matchEnded: boolean, reason?: import('../../../../sdk/src').GameEnd['reason']): void;
+  onEnd?(boundary?: SessionBoundary): void;
 }
 
 export type BuiltinTask = 'squad' | 'scout' | 'construction' | 'reinforcement';

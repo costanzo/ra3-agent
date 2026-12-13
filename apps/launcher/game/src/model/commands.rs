@@ -33,6 +33,8 @@ pub enum ProductionOrder {
     Place {
         template_hash: u32,
         position: [f32; 3],
+        /// World-space radians. None preserves the producer's orientation.
+        facing: Option<f32>,
     },
 }
 #[derive(Clone, Copy, Debug, PartialEq)]

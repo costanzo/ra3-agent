@@ -3,7 +3,7 @@ use crate::{
     api::{
         hud,
         production::{self, Action, QueueState},
-        telemetry::{ProtocolState, Snapshot, TargetUnitKind},
+        telemetry::{Landmarks, OreNode, ProtocolState, Snapshot, TargetUnitKind},
     },
     state::GameState,
 };
@@ -21,7 +21,7 @@ pub(crate) fn prepare_hud(
     action: hud::Action,
 ) -> Result<PreparedHud, Reason> {
     state
-        .with_fresh_snapshot(match_id, |sample| {
+        .with_fresh_snapshot(match_id, |sample, _| {
             let local = &sample.telemetry.local;
             match action {
                 hud::Action::ActivateProtocol {
@@ -69,14 +69,77 @@ pub(crate) fn prepare_production(
     action: production::Action,
 ) -> Result<(u32, ProductionOrder), Reason> {
     state
-        .with_fresh_snapshot(match_id, |sample| {
-            production_order(sample, building_id, action)
+        .with_fresh_snapshot(match_id, |sample, landmarks| {
+            production_order(sample, landmarks, building_id, action)
         })
         .map_err(Reason::from)?
 }
 
+// Match the SDK's predicted refinery center, not the ore node nearest the yard.
+// The node faces its unloading site. The refinery should face back toward the node.
+fn refinery_facing(template: u32, [x, y, _]: [f32; 3], nodes: &[OreNode]) -> Option<f32> {
+    if template != 0x8ECE261C {
+        return None;
+    }
+    let mut matches = nodes.iter().filter(|node| {
+        let (sin, cos) = node.angle.sin_cos();
+        (node.x + 180.0 * cos - x).hypot(node.y + 180.0 * sin - y) <= 25.0
+    });
+    let node = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some((node.y - y).atan2(node.x - x))
+}
+
+#[cfg(test)]
+mod refinery_tests {
+    use super::{OreNode, refinery_facing};
+    use std::f32::consts::FRAC_PI_4;
+
+    const REFINERY: u32 = 0x8ECE261C;
+
+    #[test]
+    fn opposite_ore_sites_face_their_own_node() {
+        // map_mp_2_rao1, match d134358c, the two ore sites near the same yard.
+        let nodes = [
+            OreNode {
+                x: 4156.369,
+                y: 1634.835,
+                angle: 3.0 * FRAC_PI_4,
+            },
+            OreNode {
+                x: 3413.9072,
+                y: 2419.7234,
+                angle: -FRAC_PI_4,
+            },
+        ];
+        let lower = refinery_facing(REFINERY, [4029.09, 1762.1143, 210.], &nodes).unwrap();
+        let upper = refinery_facing(REFINERY, [3541.1865, 2292.444, 210.], &nodes).unwrap();
+        assert!((lower + FRAC_PI_4).abs() < 0.001);
+        assert!((upper - 3.0 * FRAC_PI_4).abs() < 0.001);
+    }
+
+    #[test]
+    fn only_an_unambiguous_paired_refinery_overrides_the_default() {
+        let node = OreNode {
+            x: 100.,
+            y: 400.,
+            angle: 0.,
+        };
+        let site = [280., 400., 10.];
+        let nodes = [node.clone()];
+        assert!(refinery_facing(REFINERY, site, &[]).is_none());
+        assert!(refinery_facing(0x89B86E3D, site, &nodes).is_none());
+        assert!(refinery_facing(REFINERY, [306., 400., 10.], &nodes).is_none());
+        assert!(refinery_facing(REFINERY, [305., 400., 10.], &nodes).is_some());
+        assert!(refinery_facing(REFINERY, site, &[node.clone(), node]).is_none());
+    }
+}
+
 fn production_order(
     sample: &Snapshot,
+    landmarks: Option<&Landmarks>,
     building_id: &str,
     action: production::Action,
 ) -> Result<(u32, ProductionOrder), Reason> {
@@ -158,6 +221,8 @@ fn production_order(
         ProductionOrder::Place {
             template_hash,
             position,
+            facing: landmarks
+                .and_then(|map| refinery_facing(template_hash, position, &map.ore_nodes)),
         }
     } else {
         ProductionOrder::Queue {
@@ -175,7 +240,7 @@ pub(crate) fn validate_unit(
     order: &ra3_agent_game::UnitOrder,
 ) -> Result<(), Reason> {
     state
-        .with_fresh_snapshot(match_id, |sample| unit_order(sample, unit_id, order))
+        .with_fresh_snapshot(match_id, |sample, _| unit_order(sample, unit_id, order))
         .map_err(Reason::from)?
 }
 

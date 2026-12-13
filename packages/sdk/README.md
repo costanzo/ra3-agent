@@ -55,7 +55,7 @@ export default class MyBot extends Bot {
 | `onCommandResult(result)` | 下次决策前接收上一批状态变化，按 `id` 关联同一条指令 |
 | `onEvent(event, world)` | 按顺序接收本轮变化，可直接读当前 World。此时 Manager 尚未更新 |
 | `onStep(snapshot)` | Manager 更新后，返回一个动作、有优先顺序的动作数组或空值 `undefined` |
-| `onGameEnd({ matchId, result, reason })` | 退出对局为 `left_match`，直接切局为 `match_changed`。旧录制可能没有原因。当前 `result` 为 `unknown`，胜负另看游戏结算。断线、停止和重载不触发此事件 |
+| `onGameEnd({ matchId, result, reason })` | 离开对局进入加载或菜单为 `left_match`，对局 ID 直接改变为 `match_changed`。旧录制可能没有原因。当前 `result` 为 `unknown`，胜负另看游戏结算。断线、停止、重载和观测中断不触发此事件 |
 | `onEnd()` | 正常退局或关闭时调用，子进程有 500 毫秒清理时间 |
 
 观察模式下 `world.mode` 为 `observe`。框架只展示候选动作，切到 `control` 后重新决策。两种模式共用本局 Bot 实例。需要实际执行才推进的状态应依据确认结果或新观测更新。暂停期间停止决策，重启指挥后继续使用本局实例。子进程异常、超时或动作格式错误时，桌面端暂停并显示错误。修复入口后在桌面端选择「重新加载」，或重新启动命令行运行器。
@@ -383,7 +383,16 @@ npm.cmd start -- --record session.jsonl
 npm.cmd start -- --replay session.jsonl
 ```
 
-`--control` 会在每局具备操作能力时启用自动指挥。录制可与 `--control` 同用，文件路径需要尚未存在。每个决策行保存实际的 Bot 输入和之前收到的命令结果。可选 `resetEvents` 记录基线重置，退局时另写 `match_end` 行及剩余回执。回放仍支持旧录制，切局或显式退局行触发 `onGameEnd`，单纯读到文件尾只做清理。回放使用录制时的模式与结果，在本地重新计算候选动作，每次决策输出一行 JSON，整个过程可以离线运行。历史结果反映当时的对局，修改策略后产生的新动作不会改变录制数据。
+`--control` 会在每局具备操作能力时启用自动指挥。录制可与 `--control` 同用，文件路径需要尚未存在。每个决策行保存实际的 Bot 输入和之前收到的命令结果。可选 `resetEvents` 记录基线重置。回放使用录制时的模式与结果，在本地重新计算候选动作，每次决策输出一行 JSON，整个过程可以离线运行。历史结果反映当时的对局，修改策略后产生的新动作不会改变录制数据。
+
+录制中的对局边界按宿主实际观测区分，均不用于自动判定胜负。
+
+| 观测 | 录制与生命周期 |
+| --- | --- |
+| 返回加载或菜单，或直接读到其他对局 ID | 写入 `match_end`，交付剩余回执、`onGameEnd`、`onEnd`，再清理 Manager。实机结算和人工退局都可能进入加载状态 |
+| 游戏进程消失、状态未知或对局缺少 ID | 写入 `match_interrupted`，原因分别为 `waiting_for_game`、`unknown`、`missing_match_id`。交付剩余回执并执行清理，不触发 `onGameEnd` |
+| Launcher 暂时断线、同局快照过期或暂缺 | 暂停决策，不结束实例。下次有效输入重建事件基线 |
+| 文件结束 | 清理实例，不推断对局结果。旧录制中的显式 `match_end` 和相邻异局快照仍按原规则回放 |
 
 新录制在决策行后追加 `arbitration` 或 `discarded` 行。回放输出 `actions`、历史 `feedback` 和 `recordedCandidates`，用录制时的可用性检查结果重算调度及比对动作，`matchesRecording` 忽略计算耗时。失效帧给出 `discarded` 原因，旧录制及无仲裁结果的帧不输出相符标记。修改策略后可据此定位首次分歧，后续历史反馈仍来自原局。
 

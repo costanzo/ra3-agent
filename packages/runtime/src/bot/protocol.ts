@@ -1,4 +1,5 @@
 import type { Action, CommandResult, GameEnd, Snapshot } from '../../../sdk/src';
+import type { MatchInterruption } from '../core/contracts';
 
 export interface Step {
   snapshot: Snapshot;
@@ -9,6 +10,7 @@ export interface Step {
 }
 
 export type Recording = Step | { type: 'match_end'; matchId: string; results: CommandResult[]; reason?: GameEnd['reason'] }
+  | { type: 'match_interrupted'; matchId: string; results: CommandResult[]; reason: MatchInterruption }
   | { type: 'discarded'; matchId: string; sequence: number; reason: string }
   | { type: 'arbitration'; trace: import('./scheduler').Arbitration };
 export type Request = { type: 'step'; step: Step } | { type: 'end'; results: CommandResult[];

@@ -1,7 +1,7 @@
 import type { CommandExecutor } from './command-executor';
 import type { CommandUpdate } from '../command-history';
 import type { AgentManager, CommandFailure, FrameContext, Intent, IntentCandidates, MatchObservations, ReadyFrame,
-  SquadDecision, StrategyPolicies, WorldView } from './contracts';
+  SessionBoundary, SquadDecision, StrategyPolicies, WorldView } from './contracts';
 import { UnitRoleManager } from './managers/unit-role-manager';
 
 export class FramePipeline {
@@ -43,9 +43,9 @@ export class FramePipeline {
     for (const manager of this.managers.values()) manager.onResume?.();
   }
 
-  end(matchEnded = false, reason?: import('../../../sdk/src').GameEnd['reason']): void {
+  end(boundary?: SessionBoundary): void {
     this.invalidate();
-    for (const manager of this.managers.values()) manager.onEnd?.(matchEnded, reason);
+    for (const manager of this.managers.values()) manager.onEnd?.(boundary);
   }
 
   takeOver(unitId: string, world: WorldView | null): void {

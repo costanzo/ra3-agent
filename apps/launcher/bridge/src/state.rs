@@ -200,7 +200,7 @@ impl GameState {
     pub(crate) fn with_fresh_snapshot<T>(
         &self,
         match_id: Uuid,
-        read: impl FnOnce(&Snapshot) -> T,
+        read: impl FnOnce(&Snapshot, Option<&Landmarks>) -> T,
     ) -> Result<T, SnapshotError> {
         let state = self.0.read().expect("game state");
         let current = state
@@ -215,7 +215,13 @@ impl GameState {
         if matches!(freshness(sample, *accepted), SnapshotState::Stale) {
             return Err(SnapshotError::Unavailable);
         }
-        Ok(read(sample))
+        Ok(read(
+            sample,
+            current
+                .terrain
+                .as_ref()
+                .and_then(|map| map.landmarks.as_ref()),
+        ))
     }
 
     pub(crate) fn update_snapshot<E: From<SnapshotError>>(
@@ -448,7 +454,7 @@ mod tests {
         ));
         #[cfg(windows)]
         assert!(matches!(
-            state.with_fresh_snapshot(id, |_| ()),
+            state.with_fresh_snapshot(id, |_, _| ()),
             Err(SnapshotError::Unavailable)
         ));
         state.publish(1, sample());

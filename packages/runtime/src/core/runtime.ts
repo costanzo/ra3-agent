@@ -1,6 +1,6 @@
 import type { ScriptActivation, ScriptActivationResult, ScriptPreview, ScriptPreviewDecision } from '../strategy-script';
 import { CommandExecutor, type AgentCommandObserver } from './command-executor';
-import type { AgentMode, AgentStatus, Frame, OpeningPlan, StrategyProfile, SubmitIntent } from './contracts';
+import type { AgentMode, AgentStatus, Frame, OpeningPlan, SessionBoundary, StrategyProfile, SubmitIntent } from './contracts';
 import type { PreparedScript } from './managers/reinforcement-script-manager';
 import { StrategyManager } from './managers/strategy-manager';
 import { createMatch } from './match';
@@ -140,7 +140,10 @@ export class AgentRuntime {
     }
     if (this.session && frame.matchId !== this.session.matchId && (frame.world || frame.reason !== 'disconnected')) {
       this.mode = 'paused';
-      for (const session of this.sessions) session.pipeline.end(!closing, frame.matchId ? 'match_changed' : 'left_match');
+      const boundary: SessionBoundary | undefined = closing ? undefined
+        : !frame.world && frame.interruption ? { type: 'match_interrupted', reason: frame.interruption }
+        : { type: 'match_end', reason: frame.matchId ? 'match_changed' : 'left_match' };
+      for (const session of this.sessions) session.pipeline.end(boundary);
       this.defaultSession = this.assaultSession = undefined;
       this.usingAssault = false;
       this.commands.reset();

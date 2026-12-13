@@ -2,7 +2,7 @@ import { basename } from 'node:path';
 import { unitActionReason, type Action, type CommandResult, type Snapshot } from '../../../sdk/src';
 import type { CommandUpdate } from '../command-history';
 import { controllableUnit, type AgentManager, type BotStatus, type FrameContext, type Intent, type ReadyFrame,
-  type StrategyProfile } from '../core/contracts';
+  type SessionBoundary, type StrategyProfile } from '../core/contracts';
 import { describe, snapshotForBot, toIntent, validAction } from './actions';
 import { BotProcess } from './process';
 import { Scheduler, unitLaneBusy } from './scheduler';
@@ -75,12 +75,13 @@ export class BotManager implements AgentManager {
     this.status.skipped = [];
   }
 
-  onEnd(matchEnded: boolean, reason?: import('../../../sdk/src').GameEnd['reason']) {
+  onEnd(boundary?: SessionBoundary) {
     if (this.ended) return;
     this.ended = true;
     const results = this.results.splice(0);
-    this.process.end(results, matchEnded, reason);
-    if (matchEnded && this.recordedMatch) this.record?.({ type: 'match_end', matchId: this.recordedMatch, reason, results });
+    const end = boundary?.type === 'match_end' ? boundary : undefined;
+    this.process.end(results, !!end, end?.reason);
+    if (boundary && this.recordedMatch) this.record?.({ ...boundary, matchId: this.recordedMatch, results });
   }
   onBuildingTakeOver(id: string) {
     this.manual.add(id);

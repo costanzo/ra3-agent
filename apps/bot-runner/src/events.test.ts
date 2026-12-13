@@ -163,19 +163,21 @@ test('worker awaits feedback, events, updates and strategy, separates match end 
         onEnd() {mark('end')}
       }`);
     const receipt = { id: 'a', action: { type: 'hold_ground', unitId: 'x' }, status: 'confirmed' };
-    for (const ended of [true, false]) {
+    for (const boundary of ['match_end', 'match_interrupted', 'eof']) {
       writeFileSync(trail, '');
       const lines: unknown[] = [
         { snapshot: snapshot(1), results: [] },
         { snapshot: snapshot(2, { observedUnits: [enemy] }), results: [receipt] },
         { snapshot: snapshot(3), results: [], resetEvents: true },
       ];
-      if (ended) lines.push({ type: 'match_end', matchId: 'match', reason: 'left_match', results: [receipt] });
+      if (boundary !== 'eof') lines.push({ type: boundary, matchId: 'match',
+        reason: boundary === 'match_end' ? 'left_match' : 'waiting_for_game', results: [receipt] });
       writeFileSync(file, lines.map(row => JSON.stringify(row)).join('\n'));
       execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'), entry, '--replay', file]);
       assert.deepEqual(readFileSync(trail, 'utf8').trim().split('\n'), [
         'managerStart', 'start', 'baseline', 'step', 'confirmed', 'enemy_spotted', 'continuous', 'step',
-        'baseline', 'step', ...(ended ? ['confirmed', 'unknown', 'left_match'] : []), 'end', 'managerEnd',
+        'baseline', 'step', ...(boundary !== 'eof' ? ['confirmed'] : []),
+        ...(boundary === 'match_end' ? ['unknown', 'left_match'] : []), 'end', 'managerEnd',
       ]);
     }
   } finally { rmSync(dir, { recursive: true }); }

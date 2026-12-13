@@ -118,10 +118,14 @@ export interface ConstructionView {
   readonly owned: readonly { readonly kind: ConstructionKind; readonly position: WorldPoint }[];
 }
 
+export type MatchInterruption = 'waiting_for_game' | 'unknown' | 'missing_match_id';
+
 export type Frame =
   | { matchId: string; world: WorldView; canControl: boolean; canTrain: boolean; canBuild: boolean; directAttack?: boolean }
   | {
       matchId: string | null;
       world: null;
       reason: 'disconnected' | 'not_in_match' | 'waiting_for_snapshot' | 'stale';
+      /** The process or observation was lost without a normal game phase transition. */
+      interruption?: MatchInterruption;
     };

@@ -52,10 +52,12 @@ async function replay(entry: string, file: string) {
       }
       emit();
       if ('type' in step) {
-        if (step.type !== 'match_end' || !worker || match !== step.matchId || !Array.isArray(step.results)) {
+        if ((step.type !== 'match_end' && step.type !== 'match_interrupted')
+          || !worker || match !== step.matchId || !Array.isArray(step.results)) {
           throw new Error('无效的退局记录');
         }
-        worker.end(step.results, true, step.reason);
+        if (step.type === 'match_end') worker.end(step.results, true, step.reason);
+        else worker.end(step.results);
         worker = undefined;
         continue;
       }
