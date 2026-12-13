@@ -47,7 +47,7 @@ export interface World {
     readonly buildingCount?: number;
     readonly buildingsComplete?: boolean;
   };
-  readonly map: Pick<Snapshot, 'navigationGrid'>;
+  readonly map: Pick<Snapshot, 'navigationGrid' | 'terrain'>;
   player(id: number): Player | undefined;
 }
 
@@ -107,9 +107,19 @@ function makeGroup(ownership: 'ally' | 'enemy', roster: readonly PlayerInfo[] | 
   return Object.freeze({ units, buildings, players: Object.freeze(players), rosterKnown: roster != null });
 }
 
+// The worker freezes the full terrain once per match. Never share mutable caller-owned inputs.
+function staticTerrain(t: Snapshot['terrain']) {
+  if (!t || !Object.isFrozen(t) || !Object.isFrozen(t.elevations)) return false;
+  const data = t.landmarks;
+  return !data || Object.isFrozen(data) && [data.starts, data.oreNodes].every(rows =>
+    Object.isFrozen(rows) && rows.every(Object.isFrozen));
+}
+
 /** A read-only view built in the Bot process. No state survives across snapshots. */
 export function createWorld(input: Snapshot): World {
-  const snapshot = freeze(structuredClone(input));
+  const snapshot = staticTerrain(input.terrain)
+    ? freeze({ ...structuredClone({ ...input, terrain: undefined }), terrain: input.terrain })
+    : freeze(structuredClone(input));
   const { roster, matchId, sequence, capturedAt, mode, capabilities, navigationGrid,
     economy, producers, yards, structures } = snapshot;
   const units = new Collection(worldUnits(snapshot));
@@ -140,7 +150,7 @@ export function createWorld(input: Snapshot): World {
     self, allies, enemies,
     neutral: Object.freeze({ buildings: buildings.filter(item => item.ownership === 'neutral'),
       buildingCount: roster?.neutralBuildingCount, buildingsComplete: roster?.neutralBuildingsComplete }),
-    map: Object.freeze({ navigationGrid }),
+    map: Object.freeze({ navigationGrid, terrain: snapshot.terrain }),
     player: (id: number) => players.get(id),
   });
 }

@@ -3,6 +3,8 @@ import type { ActionManager } from './action-manager';
 import type { WorldChanges } from './events';
 import { nextStep, type PathLimit } from './navigation';
 import type { World } from './world';
+import { mapBounds, terrainAt } from './terrain';
+import { resourceView } from './resources';
 
 type HookResult = void | Promise<void>;
 
@@ -54,8 +56,22 @@ export class ProductionManager extends WorldQuery {
 
 export class MapManager extends WorldQuery {
   readonly id = 'map';
+  get terrain() { return this.world.map.terrain; }
+  get bounds() { return mapBounds(this.world.map); }
+  at(point: Point) { return terrainAt(this.world.map, point); }
   get navigationGrid() { return this.world.map.navigationGrid; }
   get neutralBuildings() { return this.world.neutral.buildings; }
+}
+
+export class ResourceManager extends WorldQuery {
+  readonly id = 'resource';
+  readonly requires = ['map', 'building'];
+  get resources() {
+    const { self, allies, enemies, neutral, map } = this.world;
+    return resourceView({ ...map, enemies: enemies.units.items,
+      buildings: [...self.buildings, ...allies.buildings, ...enemies.buildings, ...neutral.buildings] });
+  }
+  expansions(from: Point) { return this.resources.expansions(from); }
 }
 
 export class PathManager implements Manager {
@@ -81,6 +97,7 @@ export interface DefaultManagers {
   economy: EconomyManager;
   production: ProductionManager;
   map: MapManager;
+  resource: ResourceManager;
   path: PathManager;
   enemy: EnemyManager;
 }

@@ -35,6 +35,7 @@ export class BotManager implements AgentManager {
   private counter = 0;
   private resetEvents = false;
   private recordedMatch?: string;
+  private sentTerrain?: Snapshot['terrain'];
   private recording?: Snapshot;
   private ended = false;
 
@@ -91,6 +92,11 @@ export class BotManager implements AgentManager {
     if (!this.evaluation) {
       const snapshot = snapshotForBot(context, context.blockedTargets ?? new Set(), this.manual);
       const step: Step = { snapshot, results: this.results.splice(0), resetEvents: this.resetEvents || undefined };
+      if (snapshot.terrain && snapshot.terrain === this.sentTerrain) {
+        step.snapshot = { ...snapshot, terrain: undefined };
+        step.reuseTerrain = true;
+      }
+      this.sentTerrain = snapshot.terrain;
       this.resetEvents = false;
       const work = Promise.resolve().then(() => {
         if (this.ended) throw new Error('Bot 已结束');

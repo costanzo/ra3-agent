@@ -1,0 +1,177 @@
+import type { Action, Behavior, CommandResult, Location, Point, Snapshot, Structure } from './index';
+import { distance } from './resources';
+import { placementCandidates, type Plot, type SiteCandidate } from './placement';
+
+export interface BuildStep {
+  readonly id: string;
+  readonly kind: Structure;
+  readonly count?: number;
+  readonly requires?: readonly string[];
+  readonly position?: Location;
+  readonly near?: Point;
+  readonly yardId?: string;
+}
+
+export type BuildState = 'waiting_for_snapshot' | 'waiting_for_yard' | 'waiting_for_queue' | 'waiting_for_funds'
+  | 'waiting_for_tech' | 'waiting_for_prerequisite' | 'no_site' | 'building' | 'ready_to_build' | 'ready_to_place'
+  | 'submitted' | 'unknown' | 'rejected' | 'cancelled' | 'complete';
+
+export interface BuildProgress {
+  readonly state: BuildState;
+  readonly stepId?: string;
+  readonly number?: number;
+  readonly position?: Location;
+  readonly reason?: string;
+}
+
+type OrderAction = Extract<Action, { type: 'build' | 'place' }>;
+interface Job {
+  step: BuildStep;
+  number: number;
+  site?: Location;
+  yard?: string;
+  rejected: Location[];
+  proposal?: OrderAction;
+  pending?: string;
+  queued?: boolean;
+  failure?: string;
+}
+
+const sameSite = (a: Point, b: Point) => distance(a, b) <= 75;
+
+/** A per-match sequence. Each existing structure can satisfy at most one job. */
+export class BuildOrder implements Behavior {
+  private readonly jobs: Job[] = [];
+  private readonly cancelled = new Set<string>();
+  private readonly matched = new Map<Job, Point>();
+  private match?: string;
+  private sequence = -1;
+  private active?: Job;
+  private progress: BuildProgress = { state: 'waiting_for_snapshot' };
+  private sites: SiteCandidate[] = [];
+
+  constructor(steps: readonly BuildStep[], private readonly reserved: readonly Plot[] = []) {
+    const ids = new Set<string>();
+    for (const step of steps) {
+      const count = step.count ?? 1;
+      if (!step.id?.trim() || ids.has(step.id) || !Number.isSafeInteger(count) || count < 1 || count > 128
+        || step.requires?.some(id => !ids.has(id)) || step.position && count !== 1
+        || step.position && ![step.position.x, step.position.y, step.position.z].every(Number.isFinite)
+        || step.near && ![step.near.x, step.near.y].every(Number.isFinite)) throw new Error('无效的建造步骤 ' + step.id);
+      ids.add(step.id);
+      for (let number = 1; number <= count; number++) this.jobs.push({ step, number, rejected: [] });
+    }
+  }
+
+  get status() { return this.progress; }
+  get candidates(): readonly SiteCandidate[] { return this.sites; }
+
+  cancel(id: string) {
+    if (!this.jobs.some(j => j.step.id === id)) return false;
+    this.cancelled.add(id);
+    return true;
+  }
+
+  resume(id: string) {
+    if (!this.cancelled.delete(id)) return false;
+    for (const job of this.jobs) {
+      if (job.step.id === id && !job.pending) job.queued = false;
+    }
+    return true;
+  }
+
+  private set(state: BuildState, reason?: string) {
+    this.progress = { state, stepId: this.active?.step.id, number: this.active?.number, position: this.active?.site, reason };
+    return undefined;
+  }
+
+  onCommandResult({ action, id, status, reason, retryable }: CommandResult) {
+    if (action.type !== 'build' && action.type !== 'place') return;
+    const job = this.jobs.find(j => j.pending === id) ?? this.active;
+    const p = job?.proposal;
+    if (!job || !p || (job.pending && job.pending !== id) || p.kind !== action.kind || p.type !== action.type
+      || p.buildingId !== action.buildingId || distance(p.position, action.position) > 1) return;
+    if (status === 'submitted' || status === 'unknown') {
+      job.pending = id;
+      this.set(status, reason);
+      return;
+    }
+    job.pending = undefined;
+    job.proposal = undefined;
+    if (status === 'confirmed' && action.type === 'build') job.queued = true;
+    if (status === 'rejected') {
+      if (action.type === 'place' && action.autoSite && job.rejected.length < 2) {
+        job.rejected.push(action.position);
+        job.site = undefined;
+      } else job.failure = reason ?? status;
+    } else if (status === 'skipped' && retryable === false) job.failure = reason ?? status;
+  }
+
+  onStep(input: Snapshot): Action | undefined {
+    if (input.matchId !== this.match) {
+      if (this.match !== undefined) {
+        this.cancelled.clear();
+        this.matched.clear();
+        for (const job of this.jobs) Object.assign(job, { site: undefined, yard: undefined, rejected: [],
+          pending: undefined, proposal: undefined, failure: undefined, queued: false });
+      }
+      this.active = undefined;
+      this.match = input.matchId;
+      this.sequence = -1;
+    }
+    if (input.sequence <= this.sequence) return;
+    this.sequence = input.sequence;
+    this.sites = [];
+    if (input.constructionComplete !== true) return this.set('waiting_for_snapshot');
+    // Keep confirmed completions across later losses. Never advance from a cleared queue alone.
+    for (const job of this.jobs) {
+      if (this.matched.has(job) || this.cancelled.has(job.step.id)) continue;
+      this.active = job;
+      const { step } = job;
+      const missing = step.requires?.find(id => this.jobs.some(j => j.step.id === id && !this.matched.has(j)));
+      if (missing) return this.set('waiting_for_prerequisite', missing);
+      const target = job.site ?? step.position;
+      const existing = input.structures.find(b => b.kind === step.kind && (!target || sameSite(target, b.position))
+        && ![...this.matched.values()].some(p => sameSite(p, b.position)));
+      if (existing) {
+        this.matched.set(job, existing.position);
+        continue;
+      }
+      if (job.pending) return;
+      if (job.failure) return this.set('rejected', job.failure);
+      const yardId = step.yardId ?? job.yard;
+      const yard = input.yards.find(y => y.available && (!yardId || y.id === yardId) && y.costs[step.kind] !== undefined);
+      if (!input.capabilities.canBuild || !yard) return this.set('waiting_for_yard');
+      const queued = yard.queue.find(item => item.kind === step.kind);
+      if (queued) job.queued = true;
+      if (!queued && job.queued) return this.set('waiting_for_queue', 'queue_disappeared');
+      if (yard.queue.length && !queued) return this.set('waiting_for_queue');
+      if (queued && !queued.ready) return this.set('building');
+      if (!queued && yard.disabled?.includes(step.kind)) return this.set('waiting_for_tech');
+      if (!queued && (!input.economy.complete || input.economy.credits === null
+        || input.economy.credits - input.economy.remainingQueueCost < yard.costs[step.kind]!)) return this.set('waiting_for_funds');
+      if (step.position) job.site = step.position;
+      else {
+        if (!yard.position || !input.terrain) return this.set('no_site', 'unknown');
+        const reserved = [...this.reserved];
+        for (const other of this.jobs) {
+          if (other !== job && other.step.position && !this.cancelled.has(other.step.id) && !this.matched.has(other)) {
+            reserved.push({ position: other.step.position, kind: other.step.kind });
+          }
+        }
+        this.sites = placementCandidates(input, yard.position, step.kind, { near: step.near, reserved, rejected: job.rejected });
+        const chosen = this.sites.find(c => !c.reason && job.site && distance(c.position, job.site) < 1)
+          ?? this.sites.find(c => !c.reason);
+        if (!chosen) return this.set('no_site', this.sites[0]?.reason ?? 'no_ore');
+        job.site = chosen.position;
+      }
+      job.yard = yard.id;
+      this.set(queued ? 'ready_to_place' : 'ready_to_build');
+      job.proposal = { type: queued ? 'place' : 'build', buildingId: yard.id, kind: step.kind, position: job.site,
+        ...(!step.position && { autoSite: true }) };
+      return job.proposal;
+    }
+    this.active = undefined;
+    this.set(this.jobs.some(j => this.cancelled.has(j.step.id) && !this.matched.has(j)) ? 'cancelled' : 'complete');
+  }
+}

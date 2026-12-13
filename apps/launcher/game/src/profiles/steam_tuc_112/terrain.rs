@@ -1,4 +1,4 @@
-use crate::model::MapTerrain;
+use crate::model::{MapLandmarks, MapTerrain};
 use std::io;
 #[cfg(windows)]
 use std::{
@@ -262,6 +262,9 @@ fn parse_map(name: &str, bytes: &[u8]) -> io::Result<MapTerrain> {
     }
     let mut height_id = None;
     let mut water_id = None;
+    let mut objects_id = None;
+    let mut object_id = None;
+    let mut waypoint_id = None;
     for _ in 0..names {
         let length = chunks.string_length()?;
         let name = chunks.take(length)?;
@@ -269,12 +272,16 @@ fn parse_map(name: &str, bytes: &[u8]) -> io::Result<MapTerrain> {
         match name {
             b"HeightMapData" => height_id = Some(id),
             b"GlobalWaterSettings" => water_id = Some(id),
+            b"ObjectsList" => objects_id = Some(id),
+            b"Object" => object_id = Some(id),
+            b"waypointName" => waypoint_id = Some(id),
             _ => {}
         }
     }
 
     let mut height = None;
     let mut water = None;
+    let mut objects = None;
     while !chunks.0.is_empty() {
         let id = chunks.u32()?;
         let version = chunks.u16()?;
@@ -282,17 +289,100 @@ fn parse_map(name: &str, bytes: &[u8]) -> io::Result<MapTerrain> {
         let mut chunk = Reader(chunks.take(length)?);
         if Some(id) == height_id && version == 6 {
             height = Some(chunk);
+        } else if Some(id) == objects_id && version == 3 {
+            objects = Some(chunk);
         } else if Some(id) == water_id && version == 1 && chunk.0.len() >= 8 {
             let enabled = chunk.u32()?;
             let height = f32::from_bits(chunk.u32()?);
             water = (enabled == 1 && height.is_finite()).then_some(height);
         }
     }
-    read_heights(
+    let mut terrain = read_heights(
         name,
         height.ok_or_else(|| invalid("map has no supported height grid"))?,
         water,
-    )
+    )?;
+    // Optional map annotations must never prevent loading the height grid.
+    if let (Some(data), Some(id)) = (objects, object_id) {
+        terrain.landmarks =
+            read_landmarks(data, id, waypoint_id, terrain.width, terrain.height).ok();
+    }
+    Ok(terrain)
+}
+
+fn read_landmarks(
+    mut data: Reader<'_>,
+    object_id: u32,
+    waypoint_id: Option<u32>,
+    width: u32,
+    height: u32,
+) -> io::Result<MapLandmarks> {
+    let mut result = MapLandmarks::default();
+    while !data.0.is_empty() {
+        let id = data.u32()?;
+        let version = data.u16()?;
+        let length = data.u32()? as usize;
+        let mut object = Reader(data.take(length)?);
+        if id != object_id {
+            continue;
+        }
+        if version != 3 {
+            return Err(invalid("unsupported map object"));
+        }
+        let x = f32::from_bits(object.u32()?);
+        let y = f32::from_bits(object.u32()?);
+        object.take(4)?; // Relative Z, not a world elevation.
+        let angle = f32::from_bits(object.u32()?);
+        object.take(4)?;
+        let length = object.u16()? as usize;
+        if !(0.0..=width as f32).contains(&x) || !(0.0..=height as f32).contains(&y) {
+            continue;
+        }
+        match object.take(length)? {
+            b"OreNode" if angle.is_finite() => result.ore_nodes.push(([x, y], angle)),
+            b"*Waypoints/Waypoint" => {
+                if let Some(slot) = start_slot(object, waypoint_id)?
+                    && !result.starts.iter().any(|(n, _)| *n == slot)
+                {
+                    result.starts.push((slot, [x, y]));
+                }
+            }
+            _ => {}
+        }
+        if result.ore_nodes.len() > 512 {
+            return Err(invalid("too many ore nodes"));
+        }
+    }
+    result.starts.sort_by_key(|(slot, _)| *slot);
+    Ok(result)
+}
+
+fn start_slot(mut properties: Reader<'_>, waypoint_id: Option<u32>) -> io::Result<Option<u8>> {
+    for _ in 0..properties.u16()? {
+        let field = properties.u32()?;
+        match field & 255 {
+            0 => {
+                properties.take(1)?;
+            }
+            1 | 2 => {
+                properties.take(4)?;
+            }
+            3 => {
+                let len = properties.u16()? as usize;
+                let bytes = properties.take(len)?;
+                if Some(field >> 8) == waypoint_id {
+                    return Ok(std::str::from_utf8(bytes)
+                        .ok()
+                        .and_then(|s| s.strip_prefix("Player_"))
+                        .and_then(|s| s.strip_suffix("_Start"))
+                        .and_then(|s| s.parse::<u8>().ok())
+                        .filter(|slot| *slot > 0));
+                }
+            }
+            _ => return Ok(None),
+        }
+    }
+    Ok(None)
 }
 
 fn read_heights(
@@ -348,6 +438,7 @@ fn read_heights(
         rows,
         water_height,
         elevations,
+        landmarks: None,
         preview: None,
     })
 }
@@ -465,6 +556,38 @@ mod tests {
     }
 
     #[test]
+    fn reads_only_static_mines_and_named_player_starts() {
+        let mut bytes = Vec::new();
+        for (kind, slot) in [
+            ("OreNode", ""),
+            ("OilDerrick", ""),
+            ("*Waypoints/Waypoint", "Player_2_Start"),
+            ("*Waypoints/Waypoint", "Rally"),
+        ] {
+            let mut body = [25f32, 50., 0., -1.5, 0.]
+                .into_iter()
+                .flat_map(f32::to_le_bytes)
+                .collect::<Vec<_>>();
+            body.extend((kind.len() as u16).to_le_bytes());
+            body.extend(kind.as_bytes());
+            body.extend([1, 0, 3, 56, 0, 0]);
+            body.extend((slot.len() as u16).to_le_bytes());
+            body.extend(slot.as_bytes());
+            bytes.extend([41, 0, 0, 0, 3, 0]);
+            bytes.extend((body.len() as u32).to_le_bytes());
+            bytes.extend(body);
+        }
+        let read = |data: &[u8], width| read_landmarks(Reader(data), 41, Some(56), width, 100);
+        let data = read(&bytes, 100).unwrap();
+        assert_eq!(data.starts, vec![(2, [25., 50.])]);
+        assert_eq!(data.ore_nodes, vec![([25., 50.], -1.5)]);
+        assert!(read(&bytes, 10).unwrap().ore_nodes.is_empty());
+        assert!(read(&bytes[..bytes.len() - 1], 100).is_err());
+        bytes[4] = 5;
+        assert!(read(&bytes, 100).is_err());
+    }
+
+    #[test]
     fn reads_playable_height_grid_in_world_coordinates() {
         let raw = [6u32, 5, 1, 1, 0, 0, 4, 3, 30];
         let heights = (0..30u16).map(|value| value * 256);
@@ -480,6 +603,7 @@ mod tests {
         map.extend_from_slice(&150f32.to_le_bytes());
         let terrain = parse_map("sample", &map).unwrap();
         assert_eq!(terrain.name, "sample");
+        assert!(terrain.landmarks.is_none());
         assert_eq!((terrain.width, terrain.height, terrain.step), (40, 30, 10));
         assert_eq!((terrain.columns, terrain.rows), (5, 4));
         assert_eq!(terrain.water_height, Some(150.0));

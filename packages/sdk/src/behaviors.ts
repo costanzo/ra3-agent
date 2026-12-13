@@ -1,4 +1,5 @@
 import { nextStep } from './navigation';
+import { BuildOrder, type BuildStep } from './build-order';
 import { queryType } from './catalog';
 import type { Action, Behavior, CommandResult, Location, Point, Snapshot, Structure, Unit } from './index';
 
@@ -80,12 +81,19 @@ export function scout(route: readonly Point[], options: { trainIfMissing?: boole
   };
 }
 
-/** Place one of each listed structure at a map-specific location. */
-export function opening(steps: readonly { kind: Structure; position: Location }[]): Behavior {
+type FixedStep = { kind: Structure; position: Location };
+
+/** Steps with IDs opt into the stateful build order. Preserve legacy fixed-site semantics. */
+export function opening(steps: readonly BuildStep[]): BuildOrder;
+export function opening(steps: readonly FixedStep[]): Behavior;
+export function opening(steps: readonly (BuildStep | FixedStep)[]): Behavior {
+  if (steps.every((step): step is BuildStep => 'id' in step)) return new BuildOrder(steps);
+  if (steps.some(step => 'id' in step)) throw new Error('建造步骤必须全部提供 ID');
+  const fixed = steps as readonly FixedStep[];
   return {
     onStep(world: Snapshot) {
       if (!world.capabilities.canBuild) return;
-      const next = steps.find(step => !world.structures.some(item => item.kind === step.kind));
+      const next = fixed.find(step => !world.structures.some(item => item.kind === step.kind));
       if (!next) return;
       const yard = world.yards.find(item => item.available && item.costs[next.kind] !== undefined);
       if (!yard) return;

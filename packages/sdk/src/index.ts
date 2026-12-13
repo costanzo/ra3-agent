@@ -56,12 +56,15 @@ export interface Producer {
 
 export interface Yard {
   readonly id: string;
+  readonly position?: Location;
+  readonly disabled?: readonly Structure[];
   readonly available: boolean;
   readonly costs: Readonly<Partial<Record<Structure, number>>>;
   readonly queue: readonly { readonly kind: Structure | null; readonly ready: boolean }[];
 }
 
 export interface Snapshot {
+  readonly terrain?: import('./terrain').Terrain;
   readonly source?: 'demo' | 'native';
   readonly matchId: string;
   readonly sequence: number;
@@ -100,7 +103,7 @@ export type Action = { readonly task?: Task } & (
   | { type: 'move'; unitId: string; direction: Direction }
   | { type: 'hold_ground'; unitId: string }
   | { type: 'train'; buildingId: string; kind: UnitKind }
-  | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location });
+  | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean });
 
 export interface CommandResult {
   readonly id: string;
@@ -159,6 +162,10 @@ export function nearby<T extends { position: Point }>(items: readonly T[], cente
 
 export * from './behaviors';
 export * from './world';
+export * from './terrain';
+export { resourceView, refinerySite } from './resources';
+export * from './placement';
+export * from './build-order';
 export * from './events';
 export * from './managers';
 export * from './action-manager';

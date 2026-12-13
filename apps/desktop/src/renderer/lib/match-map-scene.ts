@@ -6,19 +6,12 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import type { MatchMap, Snapshot } from '../../feed';
+import { MOVE_STEP as gridCellSize } from '../../../../../packages/sdk/src/navigation';
+import { cellCenter, type MapBounds } from '../../../../../packages/sdk/src/terrain';
 
 type Terrain = MatchMap['terrain'];
 type Grid = NonNullable<Snapshot['navigationGrid']>;
 type Position = Snapshot['units'][number]['position'];
-
-export interface MapBounds {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export const gridCellSize = 100;
 
 export function decodeMapPreview(preview: ArrayBuffer | null | undefined): DataTexture | undefined {
   if (!preview) return;
@@ -97,7 +90,8 @@ function addSurface(scene: Scene, bounds: MapBounds, terrain?: Terrain, grid?: G
       for (let x = 0; x < row.length; x++) {
         if (row[x] !== '#') continue;
         const block = new Mesh(geometry, material);
-        block.position.set(grid.originX + (x + 0.5) * gridCellSize, 16, -grid.originY - (y + 0.5) * gridCellSize);
+        const center = cellCenter(grid, { x, y })!;
+        block.position.set(center.x, 16, -center.y);
         scene.add(block);
       }
     });

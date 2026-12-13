@@ -82,6 +82,29 @@ pub(crate) struct Terrain {
     pub rows: u32,
     pub water_height: Option<f32>,
     pub elevations: Vec<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landmarks: Option<Landmarks>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Landmarks {
+    starts: Vec<StartPoint>,
+    ore_nodes: Vec<OreNode>,
+}
+
+#[derive(Clone, Serialize)]
+struct StartPoint {
+    slot: u8,
+    x: f32,
+    y: f32,
+}
+
+#[derive(Clone, Serialize)]
+struct OreNode {
+    x: f32,
+    y: f32,
+    angle: f32,
 }
 
 #[cfg(windows)]
@@ -96,6 +119,18 @@ impl From<ra3_agent_game::MapTerrain> for Terrain {
             rows: terrain.rows,
             water_height: terrain.water_height,
             elevations: terrain.elevations,
+            landmarks: terrain.landmarks.map(|data| Landmarks {
+                starts: data
+                    .starts
+                    .into_iter()
+                    .map(|(slot, [x, y])| StartPoint { slot, x, y })
+                    .collect(),
+                ore_nodes: data
+                    .ore_nodes
+                    .into_iter()
+                    .map(|([x, y], angle)| OreNode { x, y, angle })
+                    .collect(),
+            }),
         }
     }
 }

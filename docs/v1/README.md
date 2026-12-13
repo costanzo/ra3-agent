@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-13。基于 `42c91e3` 完成 A01–A06，见[第三阶段验收记录](verification.md#a06) |
-| 当前阶段 | W01–W07、M01–M06、A01–A06 已完成，共 19/47 项。**V0.1 基础控制验收通过**。[任务与指令调度](../../packages/sdk/README.md#任务与指令调度)已接入 Runner 和 Electron |
-| 下一项 | **B01** [地图分析与自动建造](plan.md#building)。先查 [契约](../../contracts/openapi.yaml) 中的 `/v1/map`、[地图读取](../../packages/runtime/src/bridge-client.ts)、[SDK 导航](../../packages/sdk/src/navigation.ts)和[桌面地图](../../apps/desktop/src/renderer/components/match-map-panel.tsx) |
-| 第一个操作 | 对照地图边界、高度、水位和现有网格，选一份地图样本写世界坐标、格点与显示坐标的往返测试。覆盖边界、缺网格和换局，再提取两个宿主可共用的转换逻辑 |
-| 当前阻塞 | B01 可先离线推进。原生快照缺少导航网格，地图预览不能证明可通行或可建造。B06 需新的实机选址、入队和落地验证。A06 的三次实机授权已用完 |
-| 验证 | [A01–A06 记录](verification.md#a06)包含自动化、独立包、演示接管、Electron 观察、回放和实机三项操作。四任务组合仅在演示运行 |
+| 最近更新 | 2026-12-13。基于 `63681d5` 完成 B01–B06，见[第四阶段验收记录](verification.md#b06) |
+| 当前阶段 | 第一至第四阶段已完成，共 25/47 项。**V0.2 自动开局验收通过**。[地图与自动建造](../../packages/sdk/README.md#地图与自动建造)已接入外部 allied-baseline |
+| 下一项 | **P01** [经济、扩张与生产](plan.md#production)。先查 [余额与队列映射](../../packages/runtime/src/adapters/bridge-adapter.ts)、[生产规划](../../packages/runtime/src/core/production-planner.ts)、[通道保护](../../packages/runtime/src/core/command-executor.ts)、[预留](../../packages/sdk/src/action-manager.ts)和[开局计划](../../packages/sdk/src/build-order.ts) |
+| 第一个操作 | 先写同一笔支出从提交、入队、扣款到完成的测试。覆盖建造与训练争用资金、预算释放、队列残缺、余额未知、缺电和恢复，再统一 SDK 与宿主可用余额计算 |
+| 当前阻塞 | P01 可离线推进。原生无通行网格，自动选址为估算。旧 Bridge 不提供矿点，使用同次构建的新版 Launcher 和 Bridge。实机三座建筑的授权已用完，P05 需新的授权与验证 |
+| 验证 | [B01–B06 记录](verification.md#b06)包含两张地图核对、单局自动开局、回放、桌面与独立项目。普通演示无建造能力。实机使用旧服务与新解析器组合，未用新服务再次发令 |
 
 ## 无上下文时如何接手
 
@@ -44,8 +44,8 @@
 | --- | --- |
 | [Launcher](../../apps/launcher/) · [OpenAPI](../../contracts/openapi.yaml) | Rust 采集与本地 HTTP 服务。区分断开、未入局、等待快照、过期和切局。接口变更同步 Rust、契约、Runtime、Electron 和测试 |
 | [Runtime](../../packages/runtime/src/core/) · [内置 Manager](../../packages/runtime/src/core/managers/) | 已有观测、任务、开局、威胁、寻路、仲裁和确认。先复用或提取纯逻辑，宿主保留控制权和最终校验 |
-| [SDK](../../packages/sdk/README.md) · [外部 Bot 宿主](../../packages/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、固定开局和基础动作。保留旧脚本及录制兼容，新增能力通过公开入口提供。跨进程仅传可序列化数据 |
-| [内置策略](../../packages/runtime/src/strategies/allied-baseline/) · [外部示例](../../examples/allied-baseline/src/bot.ts) | 同名但入口不同。前者可访问内部管理器，后者目前组合防守、补员、侦察、固守。以外部示例为里程碑验收对象，禁止从内部路径导入 |
+| [SDK](../../packages/sdk/README.md) · [外部 Bot 宿主](../../packages/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、地图与资源查询、自动建造和基础动作。保留旧脚本及录制兼容，新增能力通过公开入口提供。跨进程仅传可序列化数据 |
+| [内置策略](../../packages/runtime/src/strategies/allied-baseline/) · [外部示例](../../examples/allied-baseline/src/bot.ts) | 同名但入口不同。前者可访问内部管理器，后者在原生盟军开局后组合防守、补员、侦察、固守。以外部示例为里程碑验收对象，禁止从内部路径导入 |
 | [Runner](../../apps/bot-runner/src/cli.ts) · [项目模板](../../scripts/create-bot.mjs) | 已有外部项目生成、录制和离线回放。回放重算决策，历史反馈不会随新动作改变 |
 | [Electron](../../apps/desktop/src/renderer/components/bot-manager.tsx) · [运行说明](../../apps/README.md) | 已可导入、装依赖、构建、观察、控制、暂停、停止、重载。还需图形化创建、版本管理、决策分析和地图调试 |
 

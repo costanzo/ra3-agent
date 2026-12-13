@@ -903,6 +903,34 @@ components:
         columns: { type: integer, minimum: 2, maximum: 193 }
         rows: { type: integer, minimum: 2, maximum: 193 }
         waterHeight: { type: [number, 'null'], description: Global water plane height when available. }
+        landmarks:
+          type: object
+          additionalProperties: false
+          description: Static map objects. Omitted for unsupported object lists. No player assignment or current occupancy is implied.
+          required: [starts, oreNodes]
+          properties:
+            starts:
+              type: array
+              maxItems: 255
+              items:
+                type: object
+                additionalProperties: false
+                required: [slot, x, y]
+                properties:
+                  slot: { type: integer, minimum: 1, maximum: 255, description: Map start slot (not a player ID). }
+                  x: { type: number }
+                  y: { type: number }
+            oreNodes:
+              type: array
+              maxItems: 512
+              items:
+                type: object
+                additionalProperties: false
+                required: [x, y, angle]
+                properties:
+                  x: { type: number }
+                  y: { type: number }
+                  angle: { type: number, description: Map object heading in radians from positive X. }
         elevations:
           type: array
           description: Terrain elevations in world units in row-major order. Columns increase along X and rows increase along Y.

@@ -1,4 +1,5 @@
 import type { DesktopMatchMap, MatchMap } from './feed';
+import { validTerrain } from '../../sdk/src/terrain';
 import type { Feed, HudOrder, HudOrderReason, HudOrderResult, NativeUnitFailure, NativeUnitRequest, NativeUnitResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from './feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
@@ -12,6 +13,7 @@ export class BridgeClient {
   private controller?: AbortController;
   private stopped = false;
   private soundRevision = 0;
+  private mapRequest?: { matchId: string; result: Promise<MatchMap | null>; map?: MatchMap; retryAt: number };
 
   constructor(private readonly onChange: (feed: Feed) => void) {}
 
@@ -25,23 +27,39 @@ export class BridgeClient {
 
   stop(): void {
     this.stopped = true;
+    this.mapRequest = undefined;
     clearTimeout(this.timer);
     this.controller?.abort();
   }
 
-  async getMatchMap(matchId: string): Promise<DesktopMatchMap | null> {
-    const active = () => this.current.connection === 'connected' && this.current.status.matchId === matchId;
-    if (!active()) return null;
-    try {
-      const response = await request('/v1/map', AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+  get matchMap() { return this.mapRequest?.map; }
+
+  private refreshMap(feed: Feed) {
+    const id = feed.connection === 'connected' && feed.status.source === 'native'
+      && feed.status.gamePhase === 'in_match' && feed.status.matchId;
+    if (!id) { this.mapRequest = undefined; return; }
+    const previous = this.mapRequest;
+    if (previous?.matchId === id && (previous.map || Date.now() < previous.retryAt)) return;
+    const result = request('/v1/map', AbortSignal.timeout(REQUEST_TIMEOUT_MS)).then(async response => {
       if (response.status !== 200) return null;
       const map = await response.json() as MatchMap;
-      if (!active() || map.matchId !== matchId) return null;
-      const preview = await readMapPreview(matchId);
-      return active() ? { ...map, preview } : null;
-    } catch {
-      return null;
-    }
+      return map.matchId === id && validTerrain(map.terrain) ? map : null;
+    }).catch(() => null);
+    this.mapRequest = { matchId: id, result, retryAt: Infinity };
+    void result.then(map => {
+      if (this.mapRequest?.result !== result) return;
+      if (map) this.mapRequest.map = map;
+      else this.mapRequest.retryAt = Date.now() + 3000;
+    });
+  }
+
+  async getMatchMap(matchId: string): Promise<DesktopMatchMap | null> {
+    const current = this.mapRequest;
+    if (current?.matchId !== matchId) return null;
+    const map = await current.result;
+    if (!map || current !== this.mapRequest) return null;
+    const preview = await readMapPreview(matchId);
+    return current === this.mapRequest ? { ...map, preview } : null;
   }
 
   async orderProduction(order: ProductionOrder): Promise<ProductionResult> {
@@ -152,6 +170,7 @@ export class BridgeClient {
           feed.sound = this.current.sound;
         }
         this.current = feed;
+        this.refreshMap(feed);
         this.onChange(feed);
       }
     } finally {

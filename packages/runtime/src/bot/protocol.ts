@@ -4,6 +4,8 @@ export interface Step {
   snapshot: Snapshot;
   results: CommandResult[];
   resetEvents?: boolean;
+  /** The same worker already received this match's static terrain. */
+  reuseTerrain?: boolean;
 }
 
 export type Recording = Step | { type: 'match_end'; matchId: string; results: CommandResult[] }

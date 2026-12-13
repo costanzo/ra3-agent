@@ -1,5 +1,6 @@
 import type { Action, Snapshot, Unit } from '../../../sdk/src';
 import { validTask } from '../../../sdk/src/action-manager';
+import { inspectSite } from '../../../sdk/src/placement';
 import { controllableUnit, type FrameContext, type Intent, type ReadyFrame } from '../core/contracts';
 import { productionInput } from '../core/production-planner';
 import { validWorldPoint } from '../core/placement';
@@ -18,6 +19,7 @@ export function snapshotForBot({ frame, mode, units }: Pick<FrameContext, 'frame
   }));
   const yards = [...world.construction?.yards.values() ?? []].map(yard => ({
     id: yard.id, queue: yard.queue, costs: Object.fromEntries(yard.costs),
+    position: yard.position, disabled: [...yard.disabled ?? []],
     available: canBuild && !manual.has(yard.id) && !blocked.has('production'),
   }));
   return {
@@ -26,6 +28,7 @@ export function snapshotForBot({ frame, mode, units }: Pick<FrameContext, 'frame
     enemies: world.visibleEnemies, buildings: world.buildings ?? [], producers, yards,
     structures: world.construction?.owned ?? [], constructionComplete: world.construction?.complete,
     navigationGrid: world.navigationGrid,
+    terrain: world.terrain,
     economy: { ...productionInput(world), power: world.power },
   };
 }
@@ -57,6 +60,7 @@ export function validAction(action: Action): boolean {
     case 'build':
     case 'place':
       return !('unitId' in action) && typeof action.buildingId === 'string' && ['power_plant', 'barracks', 'refinery'].includes(action.kind)
+        && (action.autoSite === undefined || typeof action.autoSite === 'boolean')
         && !!action.position && validWorldPoint(action.position);
     default: return false;
   }
@@ -95,15 +99,19 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
   const yard = world.construction?.yards.get(buildingId);
   const cost = yard?.costs.get(kind);
   const previous = source.yards.find(item => item.id === buildingId);
-  if (!world.construction?.complete || !previous?.available || previous.costs[kind] !== cost
-    || !yard || cost === undefined || world.construction.owned.some(item => item.kind === kind)
+  if (!world.construction?.complete || source.constructionComplete !== true || !previous?.available || previous.costs[kind] !== cost
+    || !yard || cost === undefined
+    || [...source.structures, ...world.construction.owned].some(item => Math.hypot(item.position.x - position.x, item.position.y - position.y) <= 75)
     || world.buildings?.some(item => Math.hypot(item.position.x - position.x, item.position.y - position.y) <= 1)) return;
+  if (action.autoSite && (!previous.position || inspectSite(source, previous.position, kind, position)
+    || inspectSite({ terrain: world.terrain, navigationGrid: world.navigationGrid, buildings: world.buildings ?? [],
+      structures: world.construction.owned, enemies: world.visibleEnemies }, yard.position, kind, position))) return;
   if (action.type === 'place') {
     if (!previous.queue.some(item => item.kind === kind && item.ready)
       || !yard.queue.some(item => item.kind === kind && item.ready)) return;
     return { matchId, sequence, buildingId, label, action: { type: 'place', kind, position } };
   }
-  if (previous.queue.length !== 0
+  if (previous.queue.length !== 0 || previous.disabled?.includes(kind)
     || yard.queue.length || yard.disabled?.has(kind) || !production?.complete || production.credits === null
     || !source.economy.complete || source.economy.credits === null
     || cost + reserve > production.credits - production.remainingQueueCost

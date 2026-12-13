@@ -36,7 +36,7 @@ const roster = new MatchRoster(view => {
 const unitLabel = (matchId: string, unitId: string) => roster.labelForUnit(matchId, unitId);
 const agentEntries = new WeakMap<Intent, number>();
 const client: BridgeClient = new BridgeClient((feed) => {
-  const frame = readFrame(feed, Date.now(), nativeAvailable);
+  const frame = readFrame(feed, Date.now(), nativeAvailable, client.matchMap);
   roster.receive(feed, frame.world !== null, nativeAvailable);
   if (feed.connection === 'connected') journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
   agent.receive(frame);
@@ -62,7 +62,7 @@ const agent = createAgent(
   () => scriptLibrary?.defaultScript() ?? null,
 );
 
-function activeFrame() { return readFrame(client.feed, Date.now(), nativeAvailable); }
+function activeFrame() { return readFrame(client.feed, Date.now(), nativeAvailable, client.matchMap); }
 
 const launcher = new BridgeLauncher(() => client.feed, app.getAppPath());
 let bots: LocalBotLibrary | undefined;
@@ -203,7 +203,7 @@ void app.whenReady().then(async () => {
   registerBotHandlers(bots, launcher, () => window);
   registerScriptHandlers(scriptLibrary, agent,
     event => event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame,
-    () => readFrame(client.feed, Date.now(), nativeAvailable));
+    activeFrame);
   ipcMain.handle(feedChannels.get, () => client.feed);
   ipcMain.handle(feedChannels.map, (event, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame || typeof matchId !== 'string') {
@@ -222,7 +222,7 @@ void app.whenReady().then(async () => {
       || typeof matchId !== 'string' || typeof name !== 'string' || !name.trim() || name.length > 80) {
       return { ok: false, reason: 'unknown_name' };
     }
-    const frame = readFrame(client.feed, Date.now(), nativeAvailable);
+    const frame = activeFrame();
     return roster.resolve(matchId, name, frame.matchId === matchId ? frame.world?.sequence : undefined);
   });
   ipcMain.handle(commandHistoryChannels.get, (event, query?: CommandHistoryQuery) => {
@@ -243,32 +243,32 @@ void app.whenReady().then(async () => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || (mode !== 'paused' && mode !== 'observe' && mode !== 'control')
       || (matchId !== null && typeof matchId !== 'string')) return agent.status;
-    if (mode !== 'paused') agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    if (mode !== 'paused') agent.receive(activeFrame());
     return agent.setMode(mode, matchId);
   });
   ipcMain.handle(agentChannels.reinforcement, (event, enabled: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
-    if (enabled) agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    if (enabled) agent.receive(activeFrame());
     return agent.setReinforcements(enabled, matchId);
   });
   ipcMain.handle(agentChannels.assault, (event, enabled: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
-    if (enabled) agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    if (enabled) agent.receive(activeFrame());
     return agent.setAssault(enabled, matchId);
   });
   ipcMain.handle(agentChannels.scouting, (event, enabled: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
-    if (enabled) agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    if (enabled) agent.receive(activeFrame());
     return agent.setScouting(enabled, matchId);
   });
   ipcMain.handle(agentChannels.opening, (event, value: unknown, matchId: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
       || (matchId !== null && typeof matchId !== 'string')) return agent.status;
     if (value === null) return agent.setOpening(null, matchId);
-    agent.receive(readFrame(client.feed, Date.now(), nativeAvailable));
+    agent.receive(activeFrame());
     const plan = parseOpeningPlan(value, agent.status.opening.steps);
     if (!plan) return agent.status;
     return agent.setOpening(plan, matchId);

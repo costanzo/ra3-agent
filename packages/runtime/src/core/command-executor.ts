@@ -32,7 +32,8 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
       };
     }
     if (!yard.queue.some(item => item.kind === action.kind && item.ready)) return;
-    const placed = (snapshot: WorldView) => buildingPlaced(snapshot, action.kind, action.position);
+    const placed = (snapshot: WorldView) => snapshot.construction?.complete === true
+      && buildingPlaced(snapshot, action.kind, action.position);
     if (placed(world)) return;
     return { intent, confirms: placed };
   }

@@ -22,7 +22,7 @@ npm run dev
 | `sentry-bot` | 组合基地防守与步兵警戒，按顺序选择动作 |
 | `production-bot` | 统计已有和在训步兵，预留 500 资金 |
 | `custom-manager` | 替换 EnemyManager，查询附近仍存活或生命值未知的可见单位 |
-| `allied-baseline` | 用 ActionManager 调度基地防守、补员、警犬侦察和固守，演示优先级与资金预留 |
+| `allied-baseline` | 在原生盟军对局从已展开的建造场自动选址开局，随后调度防守、补员、侦察和固守。演示直接运行四项行为 |
 
 也可在仓库根目录执行 `npm run build` 后直接运行示例，例如 `node apps/bot-runner/dist/cli.cjs examples/sentry-bot/dist/bot.cjs`。
 
@@ -183,7 +183,8 @@ export default class MonitorBot extends Bot {
 | `building` | BuildingManager | `buildings`、`mainBase` |
 | `economy` | EconomyManager | `economy`、`powerMargin` |
 | `production` | ProductionManager | `production`、`idleProducers` |
-| `map` | MapManager | `navigationGrid`、`neutralBuildings` |
+| `map` | MapManager | `bounds`、`terrain`、`at(point)`、`navigationGrid`、`neutralBuildings` |
+| `resource` | ResourceManager | `resources` 和 `expansions(from)`，依赖 `map`、`building` |
 | `path` | PathManager | `nextStep(from, target, limit?)`，依赖 `map` |
 | `enemy` | EnemyManager | `units`、`buildings`、`nearby(point, radius)` |
 
@@ -213,7 +214,39 @@ export default class MonitorBot extends Bot {
 
 可用 `compose(...behaviors)` 组合行为，前面的行为有较高优先级。内置行为包括 `sentry()`、`rally(point)`、`scout(route)`、`baseDefense(radius)`、`autoReinforcement(targets, reserve)` 和 `opening(steps)`。用 `nearby(items, center, radius)` 查询附近对象，用 `nextStep(from, target, world.navigationGrid)` 查询下一步。返回的状态为 `move`、`arrived` 或 `unreachable`。
 
-固定开局仅在具备建造能力的盟军原生对局提供。每个步骤包含 `kind` 和地图对应的世界坐标 `position: { x, y, z }`。可选 `power_plant`、`barracks`、`refinery`，每种最多补一座。框架根据建造场队列依次提出 `build` 和 `place`，选址最终由游戏验证。
+## 地图与自动建造
+
+在 Windows Steam TUC 1.12 盟军单机遭遇战中，用新版 Launcher 与 Bridge，展开建造场并保持队列空闲。在 Electron「机器人管理」用「选择脚本」打开已编译的 `examples/allied-baseline/dist/bot.cjs`，或导入用 [allied-baseline](../../examples/allied-baseline/src/bot.ts) 模板创建的独立项目并构建，核对开局候选后再启用自动指挥。官方示例开局后会继续运行四项行为。若只想建三座建筑，可用以下独立 Bot。每次回执交给同一个建造计划，按当前对局的价格扣费。
+
+```ts
+import { Bot, opening, type CommandResult, type Snapshot } from '@ra3-agent/sdk';
+
+export default class OpeningBot extends Bot {
+  private readonly order = opening([
+    { id: 'power', kind: 'power_plant' },
+    { id: 'infantry', kind: 'barracks', requires: ['power'] },
+    { id: 'ore', kind: 'refinery', requires: ['infantry'] },
+  ]);
+
+  onStep(snapshot: Snapshot) { return this.order.onStep(snapshot); }
+  onCommandResult(result: CommandResult) { this.order.onCommandResult(result); }
+}
+```
+
+### 查询地形和资源
+
+- `snapshot.terrain` 与 `world.map.terrain` 包含地图名、宽高、采样步长、行列数、高度与水位。地图按局异步加载，首帧、旧录制和不支持的地图可能没有地形。高度为双线性插值，最后一行和一列对齐地图边缘。录制仅在首次取得或重新载入时写完整地形，后续 `reuseTerrain` 依赖同局前文。
+- 用 `mapBounds(snapshot)` 取范围，`worldToMap(bounds, point)` 与 `mapToWorld` 在世界坐标与左上角为原点的 0–1 平面坐标之间转换。`worldToCell(grid, point)` 与 `cellCenter` 使用边长 100 的导航格。超出格网返回 undefined。
+- `terrainAt(snapshot, point)` 分别返回高度 `z`、地表 `surface` 和通行性 `passability`。缺水位或高度时地表未知。原生暂缺导航网格，陆地的通行性仍为 unknown。演示网格能识别阻塞格，但没有原生建造能力。
+- `managers.get('resource').resources` 或 `resourceView(snapshot)` 提供 `self/allies/visibleEnemies` 建造场、`starts` 出生位、`enemyStarts` 候选位置和 `oreNodes`。出生槽号不代表玩家 ID。只在附近明确看到敌方基地时标为 visible_base，其他候选为 possible。缺少标注时相关字段为 undefined。
+- `expansions(from)` 给出矿点、预计精炼厂中心、占用对象、通行性、500 单位内已知威胁数和距离，优先未观测到占用、可达、威胁少且近的地点。未知占用和不可见敌人不能据此排除。
+
+### 配置和恢复计划
+
+- 步骤按数组顺序执行，`id` 唯一，`requires` 只引用前面的步骤。可指定 `yardId`、偏好位置 `near`、数量 `count`（1–128）或精确位置 `position: { x, y, z }`。精确位置每步一座。已有建筑只能匹配一次，同类多座可用 `count: 2` 或分成两个步骤。无 ID 的旧 `opening([{ kind, position }])` 仍按种类补齐一座。
+- `new BuildOrder(steps, reservedPlots)` 可传入预留地块 `{ kind, position }`。自动选址也会避让后续明确指定的位置。用 `order.candidates` 或 `placementCandidates(snapshot, yard.position, kind)` 检查各候选与淘汰原因。自动选择使用 450 世界单位范围、估计占地、坡度、水面、导航障碍及已知建筑。按矿点朝向偏移 180 估计配对中心。参数仅供盟军开局筛选，最终由游戏验证。手填坐标沿用旧入口，需自行确认地形与矿点。
+- `order.status` 提供步骤、序号、目标、状态和原因。预算或科技不足、建造场失联、接管、无合适位置时等待，条件恢复后重新评估。明确拒绝自动放置最多换点两次，未知结果不自动重发。确认入队后等待可放置状态，只有完整新快照在目标附近 75 单位内看到相应建筑才完成该次放置。
+- `cancel(id)` 跳过该步骤，依赖它的步骤等待。`resume(id)` 恢复计划。它们不撤销已发到游戏的订单。若已观测到队列后项目消失且建筑未落地，状态为 `waiting_for_queue`，原因为 `queue_disappeared`。核实已人工取消后，可先 cancel 再 resume 允许重新排队。
 
 ## 任务与指令调度
 

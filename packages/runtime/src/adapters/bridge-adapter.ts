@@ -1,4 +1,4 @@
-import type { Feed, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../feed';
+import type { Feed, MatchMap, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../feed';
 import type { BridgeClient } from '../bridge-client';
 import { isConstructionYard, openingKind, readConstruction } from './construction-adapter';
 import { controllableUnit, type Frame, type TrainableUnitKind, type Intent, type ObservedBuilding, type ObservedUnit,
@@ -114,7 +114,7 @@ function readProduction(snapshot: Snapshot): ProductionView {
   };
 }
 
-export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Frame {
+export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map?: MatchMap): Frame {
   if (feed.connection !== 'connected') return { matchId: null, world: null, reason: 'disconnected' };
   const { status, snapshot } = feed;
   const matchId = status.matchId;
@@ -155,6 +155,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean): Fr
     matchId,
     world: { matchId, sequence: snapshot.sequence, capturedAt, source: status.source, roster: readRoster(snapshot),
       soldiers, dedicatedScouts, infantryRoster,
+      terrain: map?.matchId === matchId ? map.terrain : undefined,
       observedUnits, visibleEnemies, buildings: observeBuildings(snapshot), navigationGrid: readNavigationGrid(snapshot.navigationGrid),
       power: snapshot.player.power ?? undefined,
       protocols: snapshot.player.protocols, protocolPoints: snapshot.player.protocolPoints ?? undefined, production, construction },

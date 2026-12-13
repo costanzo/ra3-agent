@@ -3,7 +3,7 @@ import { ActionManager } from './action-manager';
 import type { WorldChanges } from './events';
 import type { World } from './world';
 import { BuildingManager, EconomyManager, EnemyManager, MapManager, PathManager, ProductionManager, UnitManager,
-  type DefaultManagers, type Manager, type ManagerRegistry } from './managers';
+  ResourceManager, type DefaultManagers, type Manager, type ManagerRegistry } from './managers';
 
 /** One isolated graph per worker. No access to the host's command executor. */
 export class ManagerPipeline implements ManagerRegistry {
@@ -15,7 +15,7 @@ export class ManagerPipeline implements ManagerRegistry {
 
   constructor() {
     for (const entry of [new ActionManager(), new UnitManager(), new BuildingManager(), new EconomyManager(), new ProductionManager(),
-      new MapManager(), new PathManager(() => this.get('map')), new EnemyManager()]) this.register(entry);
+      new MapManager(), new ResourceManager(), new PathManager(() => this.get('map')), new EnemyManager()]) this.register(entry);
   }
 
   register(manager: Manager) {

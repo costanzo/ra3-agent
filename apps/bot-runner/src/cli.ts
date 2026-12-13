@@ -98,7 +98,7 @@ function live(entry: string, control: boolean, record?: string) {
   );
   let enabled: string | undefined;
   const client: BridgeClient = new BridgeClient(feed => {
-    const frame = readFrame(feed, Date.now(), native);
+    const frame = readFrame(feed, Date.now(), native, client.matchMap);
     agent.receive(frame);
     if (control && frame.world && frame.matchId !== enabled && agent.status.canControl) {
       enabled = frame.matchId;

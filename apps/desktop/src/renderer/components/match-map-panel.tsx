@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Card } from '@/components/ui/card';
-import { createMapScene, decodeMapPreview, gridCellSize, type MapBounds } from '@/lib/match-map-scene';
+import { createMapScene, decodeMapPreview } from '@/lib/match-map-scene';
+import { mapBounds, validTerrain, worldToMap, type MapBounds } from '../../../../../packages/sdk/src/terrain';
 import type { DesktopMatchMap, MatchMap, Snapshot } from '../../feed';
 
 const sides = { self: '己方', ally: '队友', enemy: '可见敌方' } as const;
@@ -49,12 +50,9 @@ function mapObjects(snapshot: Snapshot) {
   return { markers, units, buildings, omitted };
 }
 
-function mapBounds(terrain: MatchMap['terrain'] | undefined, snapshot: Snapshot, markers: Marker[]): MapBounds {
-  if (terrain) return { x: 0, y: 0, width: terrain.width, height: terrain.height };
-  const grid = snapshot.navigationGrid;
-  if (grid?.rows[0]?.length) {
-    return { x: grid.originX, y: grid.originY, width: grid.rows[0].length * gridCellSize, height: grid.rows.length * gridCellSize };
-  }
+function displayBounds(terrain: MatchMap['terrain'] | undefined, snapshot: Snapshot, markers: Marker[]): MapBounds {
+  const known = mapBounds({ terrain, navigationGrid: snapshot.navigationGrid });
+  if (known) return known;
   let left = 0;
   let bottom = 0;
   let right = 1000;
@@ -72,16 +70,6 @@ function describe({ side, owner, position: { x, y, z } }: Marker): string {
   const position = [x, y, z].map(value => coordinates.format(value)).join(' / ');
   const affiliation = side === 'ally' ? `队友（玩家 ${owner}）` : sides[side];
   return affiliation + ' · ' + position;
-}
-
-function validTerrain(terrain: MatchMap['terrain'] | undefined): terrain is MatchMap['terrain'] {
-  return !!terrain && Number.isFinite(terrain.width) && terrain.width > 0 && Number.isFinite(terrain.height) && terrain.height > 0
-    && Number.isInteger(terrain.step) && terrain.step > 0
-    && terrain.rows === Math.ceil(terrain.height / terrain.step) + 1
-    && terrain.columns === Math.ceil(terrain.width / terrain.step) + 1
-    && terrain.rows <= 193 && terrain.columns <= 193
-    && Array.isArray(terrain.elevations) && terrain.elevations.length === terrain.rows * terrain.columns
-    && terrain.elevations.every(Number.isFinite);
 }
 
 export function MatchMapPanel({ snapshot, source, waiting }: {
@@ -117,7 +105,7 @@ function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatch
   const stale = snapshot.freshness === 'stale';
   const markers = stale ? noMarkers : data.markers;
   const [grid] = useState(snapshot.navigationGrid);
-  const [bounds] = useState(() => mapBounds(terrain, snapshot, data.markers));
+  const [bounds] = useState(() => displayBounds(terrain, snapshot, data.markers));
   const [tilted, setTilted] = useState(false);
   const [flat, setFlat] = useState(false);
   const [selected, setSelected] = useState<string>();
@@ -147,8 +135,9 @@ function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatch
         const button = markerElements.current.get(id);
         if (!button) continue;
         const point = scene.current?.project(position);
-        const x = point ? point.x * width : width / 2 + (position.x - bounds.x - bounds.width / 2) * scale;
-        const y = point ? point.y * height : height / 2 - (position.y - bounds.y - bounds.height / 2) * scale;
+        const flat = point ?? worldToMap(bounds, position);
+        const x = point ? point.x * width : width / 2 + (flat.x - 0.5) * bounds.width * scale;
+        const y = point ? point.y * height : height / 2 + (flat.y - 0.5) * bounds.height * scale;
         button.hidden = x < 0 || x > width || y < 0 || y > height;
         button.style.left = x + 'px';
         button.style.top = y + 'px';

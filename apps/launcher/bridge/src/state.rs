@@ -345,6 +345,40 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn map_json_exposes_static_landmarks_only_for_the_active_match() {
+        use axum::{Json, body::to_bytes, response::IntoResponse};
+        use ra3_agent_game::{MapLandmarks, MapTerrain};
+
+        let state = GameState::new(Source::Native);
+        state.begin_match(1, 2, None);
+        let terrain = || MapTerrain {
+            name: "sample".into(),
+            width: 100,
+            height: 100,
+            step: 100,
+            columns: 2,
+            rows: 2,
+            water_height: None,
+            elevations: vec![10.; 4],
+            preview: None,
+            landmarks: Some(MapLandmarks {
+                starts: vec![(1, [30., 40.])],
+                ore_nodes: vec![([55., 60.], -0.5)],
+            }),
+        };
+        state.set_match_terrain(1, terrain());
+        let body = Json(state.match_map().unwrap()).into_response().into_body();
+        let bytes = to_bytes(body, 4096).await.unwrap();
+        let json = std::str::from_utf8(&bytes).unwrap();
+        assert!(json.contains(r#""starts":[{"slot":1,"x":30.0,"y":40.0}]"#));
+        assert!(json.contains(r#""oreNodes":[{"x":55.0,"y":60.0,"angle":-0.5}]"#));
+        state.begin_match(2, 2, None);
+        state.set_match_terrain(1, terrain());
+        assert!(state.match_map().is_none());
+    }
+
     #[test]
     fn native_match_detection_does_not_make_a_snapshot_available() {
         let state = GameState::new(Source::Native);

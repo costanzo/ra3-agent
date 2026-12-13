@@ -1,0 +1,228 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import { cellCenter, createWorld, elevationAt, inspectSite, mapBounds, mapToWorld, opening, placementCandidates,
+  refinerySite, ResourceManager, terrainAt, validTerrain, worldToCell, worldToMap,
+  type Action, type Location, type Snapshot, type Structure, type Terrain } from '@ra3-agent/sdk';
+import { BridgeClient } from '../../../packages/runtime/src/bridge-client';
+import { BotProcess } from '../../../packages/runtime/src/bot/process';
+import { toIntent } from '../../../packages/runtime/src/bot/actions';
+import { CommandExecutor } from '../../../packages/runtime/src/core/command-executor';
+import type { ReadyFrame } from '../../../packages/runtime/src/core/contracts';
+
+// Reproduce the observed opening on map_mp_2_rao1 using only a synthetic flat patch and two nearby mines.
+const origin = { x: 1388.04675, y: 1581.80176, z: 210 };
+const mine = { x: 1886.5569, y: 1359.0632, angle: 2.3561945 };
+const other = { x: 1101.6685, y: 2101.5254, angle: -0.7853982 };
+const terrain: Terrain = { name: 'fixture', step: 40, width: 2400, height: 2400, columns: 61, rows: 61, waterHeight: 200,
+  elevations: Array(61 * 61).fill(210), landmarks: { starts: [{ x: 1390, y: 1588, slot: 1 }, { x: 300, y: 300, slot: 2 }],
+    oreNodes: [mine, other] } };
+const yard = { id: '237', available: true, position: origin, costs: { power_plant: 800, barracks: 500, refinery: 2000 }, queue: [] };
+const base: Snapshot = {
+  source: 'native', matchId: 'test', sequence: 1, capturedAt: 100, mode: 'control', terrain,
+  capabilities: { canBuild: true, canTrain: false, canControl: false }, units: [], observedUnits: [], enemies: [],
+  buildings: [{ ownership: 'local', constructionYard: true, typeId: '0x61A093F6', position: origin, id: '237' }],
+  structures: [], constructionComplete: true, producers: [], yards: [yard],
+  economy: { credits: 10000, complete: true, remainingQueueCost: 0,
+    owned: { peacekeeper: 0, javelin: 0 }, queued: { peacekeeper: 0, javelin: 0 } },
+};
+const power = { id: 'power', kind: 'power_plant' } as const;
+const ready = { ...yard, queue: [{ kind: power.kind, ready: true }] };
+
+function frame(s: Snapshot): ReadyFrame {
+  return { matchId: s.matchId, canBuild: true, canTrain: false, canControl: false, world: {
+    matchId: s.matchId, sequence: s.sequence, capturedAt: s.capturedAt, soldiers: new Map(), visibleEnemies: [],
+    buildings: s.buildings.map(b => ({ ...b, typeId: b.typeId! })), terrain: s.terrain,
+    production: { complete: true, producers: new Map(), credits: s.economy.credits, remainingQueueCost: 0, infantry: s.economy.owned },
+    construction: { complete: s.constructionComplete!, owned: s.structures,
+      yards: new Map(s.yards.map(y => [y.id, { id: y.id, queue: y.queue, position: origin, costs: new Map([[power.kind, 800]]) }])) },
+  } };
+}
+
+test('map conversions round-trip with a clamped edge and offset grid, no inferred passability', () => {
+  const t = { ...terrain, width: 50, height: 40, columns: 3, rows: 2, elevations: [0,40,50,40,80,90], waterHeight: 30, landmarks: undefined };
+  assert.ok(validTerrain(t));
+  assert.ok(!validTerrain({ ...t, step: 0 }));
+  assert.equal(elevationAt(t, { x: 45, y: 20 }), 65);
+  assert.equal(elevationAt(t, { x: 50, y: 40 }), 90);
+  assert.equal(elevationAt(t, { x: 51, y: 0 }), undefined);
+  assert.deepEqual(terrainAt({ terrain: t }, { x: 0, y: 0 }), { z: 0, surface: 'water', passability: 'unknown' });
+  const bounds = mapBounds({ terrain: t })!;
+  assert.deepEqual(worldToMap(bounds, { x: 50, y: 40 }), { x: 1, y: 0 });
+  const grid = { originX: -100, originY: 50, rows: ['.#', '..'] };
+  const p = cellCenter(grid, { x: 1, y: 0 })!;
+  assert.deepEqual(worldToCell(grid, p), { x: 1, y: 0 });
+  assert.equal(worldToCell(grid, { x: 100, y: 100 }), undefined);
+  assert.equal(terrainAt({ navigationGrid: grid }, p).passability, 'blocked');
+  const g = mapBounds({ navigationGrid: grid })!;
+  assert.deepEqual(mapToWorld(g, worldToMap(g, p)), p);
+  assert.equal(mapBounds({}), undefined);
+});
+
+test('Bridge shares a single terrain request, ignores late previous matches and clears on exit', async t => {
+  let current: string | null = 'one';
+  let release!: () => void;
+  let requests = 0;
+  const old = new Promise<void>(resolve => { release = resolve; });
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('/status')) return Response.json({ source: 'native', matchId: current, gamePhase: current ? 'in_match' : 'menu' });
+    if (url.endsWith('/map')) {
+      const matchId = current;
+      requests++;
+      if (matchId === 'one') await old;
+      return Response.json({ matchId, terrain });
+    }
+    return Response.json({});
+  });
+  let next!: () => void;
+  const poll = () => new Promise<void>(resolve => { next = resolve; });
+  const client = new BridgeClient(() => next());
+  try {
+    const first = poll();
+    client.start();
+    await first;
+    const stale = client.getMatchMap('one');
+    current = 'two';
+    await poll();
+    release();
+    assert.equal(await stale, null);
+    assert.equal((await client.getMatchMap('two'))?.matchId, 'two');
+    await poll();
+    assert.equal(client.matchMap?.matchId, 'two');
+    assert.equal(requests, 2);
+    current = null;
+    await poll();
+    assert.equal(client.matchMap, undefined);
+  } finally { release(); client.stop(); }
+});
+
+test('resource queries separate possible spawns, allies, known threats and ore from neutral tech', () => {
+  const manager = new ResourceManager();
+  manager.onFrame(createWorld(base));
+  assert.equal(manager.resources.enemyStarts?.[0].evidence, 'possible');
+  assert.equal(manager.expansions(origin)?.[0].reachability, 'unknown');
+  assert.equal(manager.expansions(origin)?.[0].node.x, mine.x);
+  manager.onFrame(createWorld({ ...base, enemies: [{ position: refinerySite(mine) }],
+    buildings: [...base.buildings, { ...base.buildings[0], position: { x: 300, y: 300 }, ownership: 'ally' }] }));
+  assert.equal(manager.resources.enemyStarts?.length, 0);
+  assert.equal(manager.resources.allies.length, 1);
+  assert.equal(manager.expansions(origin)?.[0].node.x, other.x);
+  manager.onFrame(createWorld({ ...base, terrain: undefined }));
+  assert.equal(manager.resources.oreNodes, undefined);
+  assert.equal(manager.expansions(origin), undefined);
+});
+
+test('placement checks full footprint, mine pairing, blocked tiles, reservations and latest occupancy', () => {
+  const sites = placementCandidates(base, origin, power.kind);
+  const point = sites.find(p => !p.reason)!.position;
+  assert.equal(sites[0].reason, 'ore_conflict');
+  assert.equal(inspectSite(base, origin, 'refinery', point), 'no_ore');
+  assert.equal(inspectSite(base, origin, power.kind, point, { reserved: [{ position: point, kind: 'barracks' }] }), 'reserved');
+  assert.equal(inspectSite({ ...base, terrain: undefined }, origin, power.kind, point), 'unknown');
+  assert.equal(inspectSite({ ...base, terrain: { ...terrain, waterHeight: 220 } }, origin, power.kind, point), 'water');
+  assert.equal(inspectSite({ ...base, navigationGrid: { originX: point.x + 40, originY: point.y, rows: ['#'] } },
+    origin, power.kind, point), 'blocked');
+  assert.equal(inspectSite(base, origin, power.kind, { ...point, x: 2300 }), 'range');
+  const request: Action = { type: 'place', kind: power.kind, position: point, buildingId: yard.id, autoSite: true };
+  const before = { ...base, yards: [ready] };
+  assert.ok(toIntent(request, before, frame(before), 'test'));
+  assert.equal(toIntent(request, before, frame({ ...before, sequence: 2,
+    buildings: [...before.buildings, { ...before.buildings[0], position: { ...point, x: point.x + 100 } }] }), 'test'), undefined);
+});
+
+test('two power plants require two distinct sites, complete new observations and independent placement confirmation', async () => {
+  const order = opening([{ ...power, count: 2 }]);
+  const one = { kind: power.kind, position: placementCandidates(base, origin, power.kind).find(c => !c.reason)!.position };
+  const s = { ...base, structures: [one], yards: [ready] };
+  const action = order.onStep(s)!;
+  assert.ok(action.type === 'place');
+  assert.equal(order.status.number, 2);
+  assert.notDeepEqual(action.position, one.position);
+  let f = frame(s);
+  const intent = toIntent(action, s, f, 'test')!;
+  const updates: string[] = [];
+  const commands = new CommandExecutor(async () => ({ kind: 'submitted' }), () => f.world, () => {}, () => {},
+    () => 100, (_,u) => updates.push(u.state));
+  assert.ok(commands.dispatch('external-bot', intent, f));
+  await setImmediate();
+  f = frame({ ...s, sequence: 2, yards: [yard] });
+  commands.reconcile();
+  assert.equal(order.onStep({ ...s, sequence: 2, yards: [yard] }), undefined);
+  assert.equal(order.status.reason, 'queue_disappeared');
+  const both = { ...s, sequence: 3, structures: [one, { kind: power.kind, position: action.position }] };
+  f = frame({ ...both, constructionComplete: false });
+  commands.reconcile();
+  assert.deepEqual(updates, ['sending', 'submitted']);
+  assert.equal(order.onStep({ ...both, constructionComplete: false }), undefined);
+  assert.equal(order.status.state, 'waiting_for_snapshot');
+  f = frame({ ...both, sequence: 4 });
+  commands.reconcile();
+  assert.equal(updates.at(-1), 'confirmed');
+  order.onStep({ ...both, sequence: 4 });
+  assert.equal(order.status.state, 'complete');
+});
+
+test('build order handles prerequisites, interruption, cancellation, manual control and missing yard', () => {
+  const order = opening([power, { id: 'ore', kind: 'refinery', requires: ['power'] }]);
+  assert.throws(() => opening([power, power]));
+  assert.throws(() => opening([{ ...power, requires: ['missing'] }]));
+  order.cancel('power');
+  assert.equal(order.onStep(base), undefined);
+  assert.equal(order.status.state, 'waiting_for_prerequisite');
+  order.resume('power');
+  for (const [i,yards] of [[], [{ ...yard, available: false }]].entries()) {
+    assert.equal(order.onStep({ ...base, sequence: i + 2, yards }), undefined);
+    assert.equal(order.status.state, 'waiting_for_yard');
+  }
+  assert.equal(order.onStep({ ...base, sequence: 4, economy: { ...base.economy, credits: 800, remainingQueueCost: 1 } }), undefined);
+  assert.equal(order.status.state, 'waiting_for_funds');
+  const action = order.onStep({ ...base, sequence: 5 })!;
+  assert.equal(action.type, 'build');
+  order.onCommandResult({ id: 'a', status: 'unknown', action });
+  assert.equal(order.onStep({ ...base, sequence: 6 }), undefined);
+  assert.equal(order.status.state, 'unknown');
+  order.onCommandResult({ id: 'a', status: 'confirmed', action });
+  assert.equal(order.onStep({ ...base, sequence: 7, yards: [ready] })?.type, 'place');
+  assert.equal(order.onStep({ ...base, matchId: 'new', terrain: undefined }), undefined);
+  assert.equal(order.status.state, 'no_site');
+});
+
+test('explicit rejection permits at most two alternate sites and never repeats the same point', () => {
+  const order = opening([power]);
+  const seen = new Set<string>();
+  for (let sequence = 1; sequence <= 3; sequence++) {
+    const action = order.onStep({ ...base, sequence, yards: [ready] });
+    assert.ok(action?.type === 'place');
+    seen.add(JSON.stringify(action.position));
+    order.onCommandResult({ id: String(sequence), status: 'rejected', action });
+  }
+  assert.equal(seen.size, 3);
+  assert.equal(order.onStep({ ...base, sequence: 4, yards: [ready] }), undefined);
+  assert.equal(order.status.state, 'rejected');
+});
+
+test('external allied-baseline completes the six opening actions from one static terrain record', async () => {
+  const bot = new BotProcess(resolve('examples/allied-baseline/dist/bot.cjs'));
+  let sequence = 0;
+  const structures: { kind: Structure; position: Location }[] = [];
+  const step = async (queue: Snapshot['yards'][number]['queue']) => {
+    sequence++;
+    const result = await bot.step({ snapshot: { ...base, sequence, capturedAt: 100 * sequence, structures,
+      terrain: sequence === 1 ? terrain : undefined, yards: [{ ...yard, queue }] }, reuseTerrain: sequence > 1, results: [] });
+    return result.actions[0];
+  };
+  try {
+    for (const kind of ['power_plant','barracks','refinery'] as const) {
+      const build = await step([]);
+      assert.ok(build.type === 'build' && build.kind === kind);
+      assert.equal(await step([{ kind, ready: false }]), undefined);
+      const place = await step([{ kind, ready: true }]);
+      assert.ok(place.type === 'place' && place.kind === kind);
+      assert.deepEqual(place.position, build.position);
+      structures.push({ kind, position: place.position });
+    }
+    assert.ok(Math.hypot(structures[2].position.x - 1759.278, structures[2].position.y - 1486.342) < 0.01);
+    assert.equal(await step([]), undefined);
+  } finally { bot.end(); }
+});

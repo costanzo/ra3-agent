@@ -42,6 +42,8 @@ npm --prefix ../my-ra3-bot run dev
 
 在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](packages/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。通过 [ActionManager](packages/sdk/README.md#任务与指令调度) 可组合行为、设置优先级和预留资金，并查看候选获选或跳过的原因。更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](packages/sdk/README.md)。
 
+[地图与自动建造](packages/sdk/README.md#地图与自动建造)介绍了如何在 Electron 运行外部 `allied-baseline`，让盟军 Bot 从已展开的建造场自动选址，依次建造发电厂、训练营和精炼厂。
+
 ## 项目目录
 
 | 目录 | 内容 |

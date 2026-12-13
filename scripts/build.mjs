@@ -14,6 +14,7 @@ await build({
     'world.test': 'apps/bot-runner/src/world.test.ts',
     'events.test': 'apps/bot-runner/src/events.test.ts',
     'scheduler.test': 'apps/bot-runner/src/scheduler.test.ts',
+    'building.test': 'apps/bot-runner/src/building.test.ts',
   },
   entryNames: '[name]', outdir: output, outExtension: { '.js': '.cjs' },
 });

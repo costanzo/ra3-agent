@@ -1,11 +1,12 @@
 import { pathToFileURL } from 'node:url';
-import { apiVersion, createWorld, WorldDiffer, type Bot, type CommandResult } from '../../../sdk/src';
+import { apiVersion, createWorld, WorldDiffer, type Bot, type CommandResult, type Terrain } from '../../../sdk/src';
 import { ManagerPipeline } from '../../../sdk/src/manager-pipeline';
 import type { Reply, Request } from './protocol';
 
 const logs: string[] = [];
 let bot: Bot | undefined;
 let matchId: string | undefined;
+let terrain: Terrain | undefined;
 let managers: ManagerPipeline | undefined;
 const differ = new WorldDiffer();
 
@@ -51,9 +52,27 @@ async function handle(request: Request): Promise<Reply> {
     await finish();
     return { type: 'end' };
   }
-  const { snapshot, results } = request.step;
+  const { results } = request.step;
+  let { snapshot } = request.step;
   if (!bot) await load(snapshot.matchId);
   if (!bot || snapshot.matchId !== matchId) throw new Error('Bot 对局不匹配');
+  if (request.step.reuseTerrain) {
+    if (!terrain) throw new Error('录制缺少本局初始地形');
+    snapshot = { ...snapshot, terrain };
+  } else {
+    terrain = snapshot.terrain;
+    if (terrain) {
+      Object.freeze(terrain.elevations);
+      if (terrain.landmarks) {
+        for (const items of [terrain.landmarks.starts, terrain.landmarks.oreNodes]) {
+          items.forEach(Object.freeze);
+          Object.freeze(items);
+        }
+        Object.freeze(terrain.landmarks);
+      }
+      Object.freeze(terrain);
+    }
+  }
   const start = performance.now();
   await deliver(results);
   if (bot.onEvent || managers) {

@@ -1,15 +1,35 @@
-import { Bot, autoReinforcement, baseDefense, scout, sentry,
-  type Snapshot, type CommandResult, type ManagerRegistry, type ActionManager } from '@ra3-agent/sdk';
+import { Bot, autoReinforcement, baseDefense, opening, propose, scout, sentry,
+  type BotContext, type Snapshot, type CommandResult, type ManagerRegistry, type ActionManager } from '@ra3-agent/sdk';
 
 export default class AlliedBot extends Bot {
   private managers!: ManagerRegistry;
   private tasks?: ActionManager;
+  private context?: BotContext;
+  private lastProgress?: string;
+  private readonly order = opening([
+    { id: 'power', kind: 'power_plant' },
+    { id: 'infantry', kind: 'barracks', requires: ['power'] },
+    { id: 'ore', kind: 'refinery', requires: ['infantry'] },
+  ]);
+
+  onStart(context: BotContext) { this.context = context; }
 
   configureManagers(managers: ManagerRegistry) {
     this.managers = managers;
   }
 
   onStep(snapshot: Snapshot) {
+    if (snapshot.source === 'native' && (snapshot.yards.length || this.lastProgress)) {
+      const action = this.order.onStep(snapshot);
+      const { stepId, state, reason } = this.order.status;
+      const progress = [stepId, state, reason].filter(Boolean).join(' · ');
+      if (progress !== this.lastProgress) {
+        this.context?.log(progress);
+        this.lastProgress = progress;
+      }
+      if (action) return propose(snapshot, 'opening', action, { source: this.order.status.stepId, priority: 90 });
+      if (this.order.status.state !== 'complete') return;
+    }
     if (!this.tasks) {
       const buildings = this.managers.get('building');
       const base = buildings.mainBase ?? buildings.buildings.filter(item => item.constructionYard).first;
@@ -26,6 +46,7 @@ export default class AlliedBot extends Bot {
   }
 
   onCommandResult(result: CommandResult) {
+    if (result.action.task?.id === 'opening') return this.order.onCommandResult(result);
     return this.tasks?.onCommandResult(result);
   }
 }

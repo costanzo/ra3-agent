@@ -65,6 +65,7 @@ export interface Soldier {
 }
 
 export interface WorldView {
+  readonly terrain?: import('../../../../sdk/src').Terrain;
   readonly source?: 'demo' | 'native';
   readonly roster?: Roster;
   readonly matchId: string;

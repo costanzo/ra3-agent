@@ -9,6 +9,12 @@
 - W03 为本地观测提供显式 `controlId`。旧录制缺名单时才尝试用相同 ID 和已知类型关联。用 `unit.control.id` 提交候选。无可靠空闲信号，未提供 idle 查询。
 - W05、W06 提供[集合与空间查询](../../packages/sdk/src/collection.ts)，支持 SDK、演示、原生已识别模板[别名](../../packages/sdk/src/catalog.ts)。W07 用例见 [world.test.ts](../../apps/bot-runner/src/world.test.ts)。
 
+## B01–B05 实现差异
+
+- [地图解析](../../apps/launcher/game/src/profiles/steam_tuc_112/terrain.rs)读取地图静态对象。新版 `/v1/map` 在 `terrain.landmarks` 提供 `starts` 和 `oreNodes`。它们表示地图文件中标注的位置，不包含玩家归属、矿量或当前占用。缺失时不能用中立建筑补齐。
+- [BridgeClient](../../packages/runtime/src/bridge-client.ts) 按局异步获取地图，两个宿主把对应地形送入 Bot。缺地形与缺导航网格分别处理，见[地图与自动建造](../../packages/sdk/README.md#地图与自动建造)。
+- `yards` 增加位置与禁用种类。外部带 ID 的建造步骤按数量和目标位置分别确认。内置策略与旧式无 ID 步骤保留原来按种类补齐的规则。
+
 ## 先区分三种模型
 
 1. [Bridge 响应](../../apps/launcher/bridge/src/api/telemetry.rs) 由[原生映射](../../apps/launcher/bridge/src/native/mapping.rs)或[演示采集](../../apps/launcher/bridge/src/demo/capture.rs)生成。HTTP `/v1/snapshot` 对应 [OpenAPI Snapshot](../../contracts/openapi.yaml) 和 [feed.ts](../../packages/runtime/src/feed.ts)。
