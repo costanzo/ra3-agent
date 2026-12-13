@@ -1,3 +1,4 @@
+import { canAfford } from '../../../../sdk/src/economy';
 import type { CommandUpdate } from '../../command-history';
 import type { AgentManager, ConstructionIntent, ConstructionKind, ConstructionYard, Intent, OpeningDecision,
   ReadyFrame, WorldPoint, WorldView } from '../contracts';
@@ -37,7 +38,7 @@ export class BuildingManager implements AgentManager {
     }
     if (yard.queue.some(item => item.kind === kind)) return { state: 'building', kind };
     if (yard.queue.length) return { state: 'waiting_for_queue', kind };
-    if (!production || production.credits === null || production.credits - production.remainingQueueCost < cost) {
+    if (!production || !canAfford(production, cost)) {
       return { state: 'waiting_for_funds', kind };
     }
     return { state: 'ready_to_build', kind, intent: { matchId, sequence, buildingId, action: { type: 'build', kind } } };

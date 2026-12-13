@@ -1,4 +1,5 @@
 import type { CommandUpdate } from '../../command-history';
+import { budget } from '../../../../sdk/src/economy';
 import { controllableUnit, type AgentManager, type CommandFailure, type FrameContext, type Intent, type Position,
   type ReadyFrame, type Soldier, type TaskUnitIntent, type TaskUnits, type TrainableUnitKind, type WorldView } from '../../core/contracts';
 import { planUnitTraining } from '../../core/production-planner';
@@ -110,14 +111,16 @@ export class AssaultManager implements AgentManager {
   private training(frame: ReadyFrame, counts: Record<TrainableUnitKind, number>): Intent | undefined {
     const { world } = frame;
     const production = world.production;
-    if (!frame.canTrain || this.trainingSuspended || !production?.complete || production.credits === null) return;
+    if (!frame.canTrain || this.trainingSuspended || !production) return;
+    const { available } = budget(production);
+    if (available === null) return;
     for (const producer of production.producers.values()) {
       if (producer.queue === null) return;
-      for (const kind of producer.queue) if (kind) counts[kind]++;
+      for (const kind of producer.queue) if (kind === 'peacekeeper' || kind === 'javelin' || kind === 'attack_dog') counts[kind]++;
     }
     const missing = roles.filter(kind => counts[kind] < formation[kind]);
     const plan = planUnitTraining(world, new Set([...this.excludedYards, ...this.rejectedYards]),
-      missing, production.credits - production.remainingQueueCost);
+      missing, available);
     if (plan.state === 'ready') return { ...plan.intent, label: '进攻小队补员' };
   }
 

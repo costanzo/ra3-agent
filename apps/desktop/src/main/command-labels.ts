@@ -12,6 +12,7 @@ const directions: Record<NativeMoveRequest['unitMove']['direction'], string> = {
 const stances = { aggressive: '侵略', guard: '警戒', hold_ground: '固守', hold_fire: '停火' };
 const products = {
   peacekeeper: '维和步兵', javelin: '标枪导弹兵', attack_dog: '警犬',
+  engineer: '盟军工程师', riptide: '激流 ACV', war_factory: '装甲工厂',
   power_plant: '盟军发电厂', barracks: '新兵训练营', refinery: '盟军矿石精炼厂',
 };
 const reasons = { rally: '小队集结', holding: '小队固守', retreat: '小队撤退', scout_patrol: '近程侦察', scout_return: '侦察返程' };

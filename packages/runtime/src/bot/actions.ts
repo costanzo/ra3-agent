@@ -1,11 +1,12 @@
 import type { Action, Snapshot, Unit } from '../../../sdk/src';
 import { validTask } from '../../../sdk/src/action-manager';
 import { inspectSite } from '../../../sdk/src/placement';
+import { canAfford } from '../../../sdk/src/economy';
 import { controllableUnit, type FrameContext, type Intent, type ReadyFrame } from '../core/contracts';
 import { productionInput } from '../core/production-planner';
 import { validWorldPoint } from '../core/placement';
 
-export function snapshotForBot({ frame, mode, units }: Pick<FrameContext, 'frame' | 'mode' | 'units'>,
+export function snapshotForBot({ frame, mode, units, inFlight }: Pick<FrameContext, 'frame' | 'mode' | 'units' | 'inFlight'>,
   blocked: ReadonlySet<string>, manual: ReadonlySet<string>): Snapshot {
   const { world, canControl, canTrain, canBuild } = frame;
   const reserved = units.reserved();
@@ -29,12 +30,12 @@ export function snapshotForBot({ frame, mode, units }: Pick<FrameContext, 'frame
     structures: world.construction?.owned ?? [], constructionComplete: world.construction?.complete,
     navigationGrid: world.navigationGrid,
     terrain: world.terrain,
-    economy: { ...productionInput(world), power: world.power },
+    economy: { ...productionInput(world), power: world.power, inFlight },
   };
 }
 
 const names = { peacekeeper: '维和步兵', javelin: '标枪导弹兵', attack_dog: '警犬',
-  power_plant: '发电厂', barracks: '训练营', refinery: '精炼厂' };
+  engineer: '工程师', riptide: '激流 ACV', power_plant: '发电厂', barracks: '训练营', refinery: '精炼厂', war_factory: '装甲工厂' };
 const directions = { up: '上', down: '下', left: '左', right: '右' };
 
 export function describe(action: Action): string {
@@ -56,10 +57,11 @@ export function validAction(action: Action): boolean {
       return !('buildingId' in action) && typeof action.unitId === 'string' && (action.type === 'hold_ground'
         || typeof action.direction === 'string' && Object.hasOwn(directions, action.direction));
     case 'train':
-      return !('unitId' in action) && typeof action.buildingId === 'string' && ['peacekeeper', 'javelin', 'attack_dog'].includes(action.kind);
+      return !('unitId' in action) && typeof action.buildingId === 'string'
+        && ['peacekeeper', 'javelin', 'attack_dog', 'engineer', 'riptide'].includes(action.kind);
     case 'build':
     case 'place':
-      return !('unitId' in action) && typeof action.buildingId === 'string' && ['power_plant', 'barracks', 'refinery'].includes(action.kind)
+      return !('unitId' in action) && typeof action.buildingId === 'string' && ['power_plant', 'barracks', 'refinery', 'war_factory'].includes(action.kind)
         && (action.autoSite === undefined || typeof action.autoSite === 'boolean')
         && !!action.position && validWorldPoint(action.position);
     default: return false;
@@ -89,10 +91,8 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     const producer = production?.producers.get(buildingId);
     const cost = producer?.options.get(action.kind);
     if (!before?.available || before.queue?.length !== 0 || before.costs[action.kind] !== cost
-      || !source.economy.complete || source.economy.credits === null
-      || !production?.complete || production.credits === null || cost === undefined || producer?.queue?.length !== 0
-      || cost + reserve > production.credits - production.remainingQueueCost
-      || cost + reserve > source.economy.credits - source.economy.remainingQueueCost) return;
+      || !production || cost === undefined || producer?.queue?.length !== 0
+      || !canAfford(production, cost, reserve) || !canAfford(source.economy, cost, reserve)) return;
     return { matchId, sequence, buildingId, label, action: { type: 'train', kind: action.kind } };
   }
   const { kind, position } = action;
@@ -112,9 +112,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     return { matchId, sequence, buildingId, label, action: { type: 'place', kind, position } };
   }
   if (previous.queue.length !== 0 || previous.disabled?.includes(kind)
-    || yard.queue.length || yard.disabled?.has(kind) || !production?.complete || production.credits === null
-    || !source.economy.complete || source.economy.credits === null
-    || cost + reserve > production.credits - production.remainingQueueCost
-    || cost + reserve > source.economy.credits - source.economy.remainingQueueCost) return;
+    || yard.queue.length || yard.disabled?.has(kind) || !production
+    || !canAfford(production, cost, reserve) || !canAfford(source.economy, cost, reserve)) return;
   return { matchId, sequence, buildingId, label, action: { type: 'build', kind } };
 }

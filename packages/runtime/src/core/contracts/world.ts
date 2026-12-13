@@ -1,5 +1,5 @@
 import type { ConstructionKind, WorldPoint } from './construction';
-import type { Roster } from '../../../../sdk/src';
+import type { Roster, TrainableKind } from '../../../../sdk/src';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Position = Readonly<{ x: number; y: number }>;
@@ -91,8 +91,8 @@ export function controllableUnit(world: WorldView, id: string): Soldier | undefi
 
 export interface Producer {
   readonly id: string;
-  readonly options: ReadonlyMap<TrainableUnitKind, number>;
-  readonly queue: readonly (TrainableUnitKind | null)[] | null;
+  readonly options: ReadonlyMap<TrainableKind, number>;
+  readonly queue: readonly (TrainableKind | null)[] | null;
 }
 
 export interface ProductionView {

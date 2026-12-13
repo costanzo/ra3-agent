@@ -1,5 +1,6 @@
 import type { Action, Behavior, CommandResult, Location, Point, Snapshot, Structure } from './index';
 import { distance } from './resources';
+import { canAfford } from './economy';
 import { placementCandidates, type Plot, type SiteCandidate } from './placement';
 
 export interface BuildStep {
@@ -148,8 +149,7 @@ export class BuildOrder implements Behavior {
       if (yard.queue.length && !queued) return this.set('waiting_for_queue');
       if (queued && !queued.ready) return this.set('building');
       if (!queued && yard.disabled?.includes(step.kind)) return this.set('waiting_for_tech');
-      if (!queued && (!input.economy.complete || input.economy.credits === null
-        || input.economy.credits - input.economy.remainingQueueCost < yard.costs[step.kind]!)) return this.set('waiting_for_funds');
+      if (!queued && !canAfford(input.economy, yard.costs[step.kind]!)) return this.set('waiting_for_funds');
       if (step.position) job.site = step.position;
       else {
         if (!yard.position || !input.terrain) return this.set('no_site', 'unknown');

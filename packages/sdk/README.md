@@ -22,7 +22,7 @@ npm run dev
 | `sentry-bot` | 组合基地防守与步兵警戒，按顺序选择动作 |
 | `production-bot` | 统计已有和在训步兵，预留 500 资金 |
 | `custom-manager` | 替换 EnemyManager，查询附近仍存活或生命值未知的可见单位 |
-| `allied-baseline` | 在原生盟军对局从已展开的建造场自动选址开局，随后调度防守、补员、侦察和固守。演示直接运行四项行为 |
+| `allied-baseline` | 在原生盟军对局从已展开的建造场自动选址开局，随后管理预算、供电、扩张、补员和防守，使用警犬侦察。演示直接运行四项行为 |
 
 也可在仓库根目录执行 `npm run build` 后直接运行示例，例如 `node apps/bot-runner/dist/cli.cjs examples/sentry-bot/dist/bot.cjs`。
 
@@ -103,7 +103,7 @@ export default class WatchBot extends Bot {
 
 ### 单位和建筑集合
 
-- 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。已识别的三类步兵和三类开局建筑统一接受 SDK 种类、演示名称和已知模板 ID。使用 `construction_yard` 查询各阵营建造场，其他类型按原始 ID 匹配。
+- 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。已识别的三类步兵和三类开局建筑统一接受 SDK 种类、演示名称和已知模板 ID。工程师、激流 ACV 和装甲工厂可用 SDK 种类或已知模板 ID 查询。使用 `construction_yard` 查询各阵营建造场，其他类型按原始 ID 匹配。
 - 用 `count`、`exists`、`first`、`items`、`map(fn)` 或 `for...of` 读取结果。`damaged` 只包含已知受损对象，`healthPercentage` 范围 0 到 1，未知为 `undefined`。
 - `closestTo(target)`、`furthestFrom(target)`、`withinDistance(target, radius)` 和 `sortedByDistance(target)` 接受 XY 点或有 `position` 的对象。按世界坐标平面距离计算，半径含边界，同距保持输入顺序。无效坐标不参加空间计算，负数或非有限半径返回空集合。空集合的极值、`first` 和 `center` 返回 `undefined`。
 - `world.self.units` 包含只能观测的对象。`available` 筛选可提交候选的对象，不表示空闲。用筛选后单位的 **`control.id`** 发令，`id` 是可能缺失的观测标识。建筑的 `available` 表示关联了当前可用的本地生产者或建造场，仍需检查队列、成本和余额。
@@ -163,7 +163,7 @@ export default class MonitorBot extends Bot {
 | `unit_created`、`production_completed` | 演示模式在完整的本地名册里新增有训练完成标记的单位。先通知出现，再通知创建和生产完成。取消或清空队列不会单独触发 |
 | `unit_destroyed` | 仅演示模式下同一可见敌军生命值由正值降至零 |
 | `building_started` | 完整建造数据中，同一建造场的队列从空变为已识别的建筑任务 |
-| `building_completed` | 上次已就绪的建筑离开待放置队列，且新位置出现对应类型的己方建筑。只覆盖已识别的开局建筑 |
+| `building_completed` | 上次已就绪的建筑离开待放置队列，且新位置出现对应类型的己方建筑。只覆盖已识别的盟军建筑 |
 | `power_shortage`、`power_restored` | 两次有效电力观测间跨过供需平衡点。持续缺电不重复通知，缺失读数不视为零 |
 
 用 `eventSupport(world)` 查看当前来源能提供哪些确认信号。原生模式缺少可靠的单位创建、销毁、生产完成和胜负信号。无 ID 的对象仅用于帧内查询。回调收到的 `unit.id` 仅用于识别，发令前重新查询本帧的 `available` 与 `control.id`。
@@ -198,7 +198,7 @@ export default class MonitorBot extends Bot {
 | `units` | 已识别且具有控制句柄的盟军维和步兵、标枪导弹兵与警犬。检查 `available` 后提出动作 |
 | `observedUnits`、`enemies`、`buildings` | 观测对象、可见敌军和建筑。敌方对象经过本地可见性过滤 |
 | `economy` | 资金、电力、现存与在训步兵、排队费用。资金未知为 `null`，生产决策应检查 `complete` |
-| `producers`、`yards`、`structures` | 生产者、建造场和已识别的开局建筑。生产队列为 `null` 表示未知 |
+| `producers`、`yards`、`structures` | 生产者、建造场和已识别的盟军建筑。生产队列为 `null` 表示未知 |
 | `capabilities` | `canControl`、`canTrain` 和 `canBuild` 表示本快照可用的操作类别 |
 | `navigationGrid` | 可选的地面通行网格。缺失时路径查询使用直接方向 |
 
@@ -210,13 +210,13 @@ export default class MonitorBot extends Bot {
 { type: 'train', buildingId: producer.id, kind: 'peacekeeper' }
 ```
 
-方向可选 `up`、`down`、`left`、`right`，每步目标相距 100 个世界单位。训练种类可选 `peacekeeper`、`javelin`、`attack_dog`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已观测到效果 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。移动确认表示沿指定方向至少前进了 40 个世界单位，训练确认表示对应项目已入队。结果未知时宿主会阻止该单位或生产通道重复发令，等待可能到达的确认。确认窗口到期后，该通道在本局保持停用。
+方向可选 `up`、`down`、`left`、`right`，每步目标相距 100 个世界单位。训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已观测到效果 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。移动确认表示沿指定方向至少前进了 40 个世界单位，训练确认表示对应项目已入队。结果未知时宿主会阻止该单位或生产通道重复发令，等待可能到达的确认。确认窗口到期后，该通道在本局保持停用。
 
 可用 `compose(...behaviors)` 组合行为，前面的行为有较高优先级。内置行为包括 `sentry()`、`rally(point)`、`scout(route)`、`baseDefense(radius)`、`autoReinforcement(targets, reserve)` 和 `opening(steps)`。用 `nearby(items, center, radius)` 查询附近对象，用 `nextStep(from, target, world.navigationGrid)` 查询下一步。返回的状态为 `move`、`arrived` 或 `unreachable`。
 
 ## 地图与自动建造
 
-在 Windows Steam TUC 1.12 盟军单机遭遇战中，用新版 Launcher 与 Bridge，展开建造场并保持队列空闲。在 Electron「机器人管理」用「选择脚本」打开已编译的 `examples/allied-baseline/dist/bot.cjs`，或导入用 [allied-baseline](../../examples/allied-baseline/src/bot.ts) 模板创建的独立项目并构建，核对开局候选后再启用自动指挥。官方示例开局后会继续运行四项行为。若只想建三座建筑，可用以下独立 Bot。每次回执交给同一个建造计划，按当前对局的价格扣费。
+在 Windows Steam TUC 1.12 盟军单机遭遇战中，用新版 Launcher 与 Bridge，展开建造场并保持队列空闲。在 Electron「机器人管理」用「选择脚本」打开已编译的 `examples/allied-baseline/dist/bot.cjs`，或导入用 [allied-baseline](../../examples/allied-baseline/src/bot.ts) 模板创建的独立项目并构建，核对开局候选后再启用自动指挥。官方示例开局后会继续扩张和训练。若只想建三座建筑，可用以下独立 Bot。每次回执交给同一个建造计划，按当前对局的价格扣费。
 
 ```ts
 import { Bot, opening, type CommandResult, type Snapshot } from '@ra3-agent/sdk';
@@ -244,9 +244,38 @@ export default class OpeningBot extends Bot {
 ### 配置和恢复计划
 
 - 步骤按数组顺序执行，`id` 唯一，`requires` 只引用前面的步骤。可指定 `yardId`、偏好位置 `near`、数量 `count`（1–128）或精确位置 `position: { x, y, z }`。精确位置每步一座。已有建筑只能匹配一次，同类多座可用 `count: 2` 或分成两个步骤。无 ID 的旧 `opening([{ kind, position }])` 仍按种类补齐一座。
-- `new BuildOrder(steps, reservedPlots)` 可传入预留地块 `{ kind, position }`。自动选址也会避让后续明确指定的位置。用 `order.candidates` 或 `placementCandidates(snapshot, yard.position, kind)` 检查各候选与淘汰原因。自动选择使用 450 世界单位范围、估计占地、坡度、水面、导航障碍及已知建筑。按矿点朝向偏移 180 估计配对中心。参数仅供盟军开局筛选，最终由游戏验证。手填坐标沿用旧入口，需自行确认地形与矿点。
+- `new BuildOrder(steps, reservedPlots)` 可传入预留地块 `{ kind, position }`。自动选址也会避让后续明确指定的位置。用 `order.candidates` 或 `placementCandidates(snapshot, yard.position, kind)` 检查各候选与淘汰原因。自动选择使用 450 世界单位范围（精炼厂放宽到 465）、估计占地、坡度、水面、导航障碍及已知建筑。按矿点朝向偏移 180 估计配对中心。参数仅供盟军开局筛选，最终由游戏验证。手填坐标沿用旧入口，需自行确认地形与矿点。
 - `order.status` 提供步骤、序号、目标、状态和原因。预算或科技不足、建造场失联、接管、无合适位置时等待，条件恢复后重新评估。明确拒绝自动放置最多换点两次，未知结果不自动重发。确认入队后等待可放置状态，只有完整新快照在目标附近 75 单位内看到相应建筑才完成该次放置。
 - `cancel(id)` 跳过该步骤，依赖它的步骤等待。`resume(id)` 恢复计划。它们不撤销已发到游戏的订单。若已观测到队列后项目消失且建筑未落地，状态为 `waiting_for_queue`，原因为 `queue_disappeared`。核实已人工取消后，可先 cancel 再 resume 允许重新排队。
+
+## 经济与持续生产
+
+在盟军三座开局建筑完成后，可以把后续决策交给 `AlliedEconomy`。下例可独立接管已开局的基地。要从空建造场起步，参考[外部示例](../../examples/allied-baseline/src/bot.ts)，先推进 `opening`，再交给运营计划。
+
+```ts
+import { AlliedEconomy, Bot, type Snapshot, type CommandResult } from '@ra3-agent/sdk';
+
+export default class EconomyBot extends Bot {
+  private readonly plan = new AlliedEconomy({
+    minimumPower: 85, maxPowerPlants: 2, refineries: 2, warFactory: true,
+    reserveCredits: 3000,
+    units: [
+      { kind: 'peacekeeper', count: 6, priority: 65 },
+      { kind: 'javelin', count: 4, priority: 60 },
+    ],
+  });
+
+  onStep(frame: Snapshot) { return this.plan.onStep(frame); }
+  onCommandResult(result: CommandResult) { this.plan.onCommandResult(result); }
+}
+```
+
+- `budget(frame.economy, reserve)` 和 `managers.get('economy').budget(reserve)` 返回余额、队列剩余费用、已提交未入队费用、预留、可用余额和电力余量。可用余额最低为 0，资金或费用不明时为 `null`。电力缺失时 `powerMargin` 为 `undefined`。用 `canAfford(frame.economy, cost, reserve)` 检查支出。
+- 在途订单只计一次。宿主观察到入队后移除 `inFlight`，按目录价格和剩余进度向上取整估算队列费用，待放置建筑不再扣费。缺进度按全额预留。对局修正或采样误差可能使估值与实际扣款有差异。
+- `new ProductionPlan(goals, reserveCredits)` 可单独使用。每种产品一个目标，按优先级从高到低选择可用空队列，同种产品优先价格低的生产者。每帧最多一个候选。调用 `pause()` 暂停新订单，`resume()` 恢复，已入队任务继续。组合计划用 `plan.production.pause()` 只暂停训练。
+- `productionCount(frame, kind)` 或 `managers.get('production').count(kind)` 返回 `owned`、`queued`、`submitted`、`total` 和 `complete`。队列未知时停止排产。队列消失而单位尚未出现时再等一个完整样本，取消或损失造成的缺口会重新计入目标。
+- 可用电力低于 `minimumPower` 时优先补电，最多保有 `maxPowerPlants` 座。补电允许使用预留，已在建项目先完成放置。负电力时暂停新扩张和训练。精炼厂数为目标总数，受矿位和建造范围限制。装甲工厂需要精炼厂。以示例参数为例，工厂价格 2000，队列为空时余额需达到 5000。查看 `plan.status` 可区分 `waiting_for_funds`、`waiting_for_reserve` 和 `waiting_for_tech`。
+- 在 Steam TUC 1.12，通过 `war_factory` 建造装甲工厂。训练营的 `engineer` 和工厂的 `riptide` 仅在实际生产列表开放时参与训练规划。两种新增产品均可查询，未加入可移动步兵集合，也未实机下单测试。普通演示只能使用演示生产者提供的项目。
 
 ## 任务与指令调度
 
@@ -275,7 +304,7 @@ export default class PatrolBot extends Bot {
 ```
 
 - 每局使用稳定、唯一的任务 ID。单个动作也可用 `propose(snapshot, id, action, options)` 添加元数据。`source` 默认取 ID，`priority` 为 0–100 的整数，默认 50。`ttlMs` 为 1–1000 的整数，默认 1000。期限依据快照采样时间，在最新帧达到 `expiresAt` 时失效。
-- `reserve(id, credits)` 为本管理器的任务划出预算，传 0 释放。其他任务的预留合计加上当前任务的 `reserveCredits` 构成最低余额。训练和建造均按原帧与最新帧核对余额、剩余队列成本和新订单价格。预留不影响人工操作或管理器以外的独立候选。
+- `reserve(id, credits)` 为本管理器的任务划出预算，传 0 释放。其他任务的预留合计加上任务和行为两者中较高的 `reserveCredits` 构成最低余额。用 `actions.budget(snapshot, id)` 查看该任务自身配置与其他任务预留后的预算。训练和建造均按原帧与最新帧核对余额、剩余队列成本和新订单价格。预留不影响人工操作或管理器以外的独立候选。
 - `cancel(id)` 停止生成该任务的候选并释放预留，未返回的异步计算结果也会被丢弃。已经交给宿主的请求仍由宿主确认。每帧重新计算候选，失效或被跳过的动作不会排队自动发送。
 - 相同对象和动作参数只保留本轮排序最前的可用候选。普通数组固定按原顺序。带任务的候选按任务 ID 和对象轮转，每次连续可执行但未获选时加 10 分，上限 100。同分先看等待轮数，再按原顺序。获选、缺席、不可用、暂停、切换模式和过期都会重置对应等待值。
 - 对固定的 N 个持续可用、互不重复的任务与对象组合，每组合每轮一个动作，最迟在 10 + N 个有效决策轮内获选。这个界限不包含未决回执、手动接管、连续失效、缺钱或队列占用的轮次。优先级 100 的任务也参与轮转。
@@ -296,7 +325,7 @@ export default class PatrolBot extends Bot {
 
 Electron 的 Agent 状态和 CLI 实时输出提供 `bot.trace`。其中 `sequence` 是决策输入帧，`validatedSequence` 是最终校验帧，`elapsedMs` 是 Bot 计算耗时。`candidates` 按原顺序列出动作、任务信息、基础优先级、等待轮数、得分、重试次数、是否获选及原因。可用候选 ID 关联 `bot.feedback` 中最近 32 条执行反馈和 `onCommandResult`。仅观察时获选代表预览，宿主不会发送或模拟执行回执。
 
-外部 [allied-baseline](../../examples/allied-baseline/src/bot.ts) 设定 700 世界单位的防守半径，维持 6 名维和步兵和 4 名标枪兵。侦察使用 `scout(route, { trainIfMissing: true })`，只有己方明细和队列可信且没有现存或在训警犬时才申请训练。默认 `scout(route)` 保留仅使用现有警犬的行为。
+外部 [allied-baseline](../../examples/allied-baseline/src/bot.ts) 设定 700 世界单位的防守半径，维持 6 名维和步兵和 4 名标枪兵。原生在扩张、步兵目标已满足且能保留 3000 资金时才会为侦察追加训练。侦察使用 `scout(route, { trainIfMissing: true })`，只有己方明细和队列可信且没有现存或在训警犬时才申请训练。默认 `scout(route)` 保留仅使用现有警犬的行为。
 
 ## 运行和回放
 

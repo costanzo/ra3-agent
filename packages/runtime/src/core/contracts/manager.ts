@@ -25,6 +25,7 @@ export interface TaskUnits {
 }
 
 export interface FrameContext {
+  readonly inFlight?: import('../../../../sdk/src').Commitment;
   readonly blockedTargets?: ReadonlySet<string>;
   readonly frame: ReadyFrame;
   readonly mode: Exclude<AgentMode, 'paused'>;

@@ -1,4 +1,5 @@
 import type { CommandUpdate } from '../command-history';
+import type { Commitment } from '../../../sdk/src';
 import { buildingPlaced } from './managers/building-manager';
 import { controllableUnit, type Action, type AgentStatus, type CommandFailure, type CommandState, type Frame, type Intent,
   type OpeningStatus, type ReinforcementStatus, type Soldier, type Submission, type SubmitIntent, type TaskUnitIntent, type WorldView } from './contracts';
@@ -9,6 +10,7 @@ const MINIMUM_PROGRESS = 40;
 const OBSERVATION_TIMEOUT_MS = 3500;
 
 interface PendingCommand {
+  commitment?: Commitment;
   intent: Intent;
   confirms: (world: WorldView) => boolean;
   receipt?: { result: Submission; receivedAt: number };
@@ -20,14 +22,15 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
     if (action.type === 'train') {
       const producer = world.production?.producers.get(buildingId);
       if (producer?.queue?.length !== 0 || !producer.options.has(action.kind)) return;
-      return { intent, confirms: next => next.production?.producers.get(buildingId)?.queue?.includes(action.kind) === true };
+      return { intent, commitment: { ...action, buildingId, cost: producer.options.get(action.kind)! },
+        confirms: next => next.production?.producers.get(buildingId)?.queue?.includes(action.kind) === true };
     }
     const yard = world.construction?.yards.get(buildingId);
     if (!yard?.costs.has(action.kind)) return;
     if (action.type === 'build') {
       if (yard.queue.length !== 0) return;
       return {
-        intent,
+        intent, commitment: { ...action, buildingId, cost: yard.costs.get(action.kind)! },
         confirms: next => next.construction?.yards.get(buildingId)?.queue.some(item => item.kind === action.kind) === true,
       };
     }
@@ -103,6 +106,11 @@ export class CommandExecutor {
 
   get productionBusy(): boolean {
     return this.pending.has('production');
+  }
+
+  pendingProduction(world: WorldView): Commitment | undefined {
+    const order = this.pending.get('production');
+    if (order?.intent.matchId === world.matchId && !order.confirms(world)) return order.commitment;
   }
 
   /** Survives worker replacement. Only reset() releases an unresolved timeout. */
@@ -220,7 +228,7 @@ export class CommandExecutor {
   private setCommand(owner: string, intent: Intent, state: CommandState | null): void {
     if ('buildingId' in intent) {
       if (intent.action.type === 'train') {
-        if (owner === 'reinforcement' && intent.action.kind !== 'attack_dog') {
+        if (owner === 'reinforcement' && (intent.action.kind === 'peacekeeper' || intent.action.kind === 'javelin')) {
           this.reinforcementCommand = state ? { unit: intent.action.kind, state } : null;
         }
       } else if (owner === 'construction') this.openingCommand = state ? { action: intent.action.type, state } : null;

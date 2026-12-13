@@ -1,10 +1,12 @@
-import type { BotContext, Point } from './index';
+import type { BotContext, Point, TrainableKind } from './index';
 import type { ActionManager } from './action-manager';
 import type { WorldChanges } from './events';
 import { nextStep, type PathLimit } from './navigation';
 import type { World } from './world';
 import { mapBounds, terrainAt } from './terrain';
 import { resourceView } from './resources';
+import { budget } from './economy';
+import { productionCount } from './production';
 
 type HookResult = void | Promise<void>;
 
@@ -42,6 +44,7 @@ export class BuildingManager extends WorldQuery {
 export class EconomyManager extends WorldQuery {
   readonly id = 'economy';
   get economy() { return this.world.self.economy; }
+  budget(reserved = 0) { return budget(this.economy, reserved); }
   get powerMargin() {
     const power = this.economy.power;
     return power ? power.generated - power.consumed : undefined;
@@ -51,6 +54,10 @@ export class EconomyManager extends WorldQuery {
 export class ProductionManager extends WorldQuery {
   readonly id = 'production';
   get production() { return this.world.self.production; }
+  count(kind: TrainableKind) {
+    const { economy, units, production } = this.world.self;
+    return productionCount({ economy, producers: production.producers, observedUnits: units.items, units: [] }, kind);
+  }
   get idleProducers() { return this.production.producers.filter(p => p.available && p.queue?.length === 0); }
 }
 

@@ -119,6 +119,7 @@ export class FramePipeline {
         && (!('buildingId' in intent) || !this.manualBuildings.has(intent.buildingId)
           || this.manualBuildings.get(intent.buildingId) === id);
       manager.onFrame?.({ frame, mode, units: this.units.forTask(id, frame.world), observations: this.observations, canSubmit, defer,
+        inFlight: this.commands.pendingProduction(frame.world),
         blockedTargets: id === 'external-bot' ? this.commands.externalReservations() : undefined });
     }
     dispatch();

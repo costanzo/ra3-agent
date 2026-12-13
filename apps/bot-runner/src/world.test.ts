@@ -41,6 +41,39 @@ function capture(overrides: Partial<BridgeSnapshot> = {}, native = false, reserv
   } }, new Set(), new Set());
 }
 
+test('the native roster can briefly retain a dead unit after a loss', () => {
+  const snapshot = capture({ units: [unit, { ...unit, health: { current: 0, max: 80 } }] }, true);
+  assert.equal(snapshot.economy.owned.peacekeeper, 1);
+  assert.equal(snapshot.roster?.self.unitCount, 2);
+});
+
+test('native production reads factory unlocks, unfinished costs and non-controllable products', () => {
+  const factory = { ...yard, typeId: '0x8209C058', instanceId: 'factory', production: [],
+    trainable: [{ typeId: '0x4068B3D7', name: 'ACV', cost: 750 }] };
+  const locked = { ...yard, typeId: '0x61A093F6', production: [
+    { typeId: '0x8ECE261C', state: 'producing' as const, name: 'ore', progress: 30 },
+  ], trainable: [
+    { typeId: '0x8209C058', name: 'factory', cost: 2000, structure: true, disabledReason: 'needs refinery' },
+    { typeId: '0x8ECE261C', name: 'ore', cost: 2000, structure: true },
+  ] };
+  const s = capture({ buildings: [locked, factory], buildingCount: 2, units: [
+    { ...unit, typeId: '0x4068B3D7', nativeId: 8 }, { ...unit, typeId: '0xE1E9179B', nativeId: 9 },
+  ] }, true);
+  assert.equal(s.economy.complete, true);
+  assert.equal(s.economy.remainingQueueCost, 1400);
+  assert.deepEqual(s.yards[0].disabled, ['war_factory']);
+  assert.equal(s.yards[0].costs.war_factory, 2000);
+  assert.equal(s.structures[0].kind, 'war_factory');
+  assert.equal(s.producers[0].costs.riptide, 750);
+  assert.equal(s.units.length, 0);
+  assert.equal(s.observedUnits.filter(u => u.ownership === 'local').length, 2);
+  assert.equal(capture({ buildings: [{ ...factory, production: null }] }, true).economy.complete, false);
+  assert.equal(capture({ buildings: [{ ...locked, trainable: [] }] }, true).economy.complete, false);
+  assert.equal(capture({ buildings: [{ ...locked, production: [
+    { ...locked.production[0], state: 'ready_to_place', progress: null },
+  ] }] }, true).economy.remainingQueueCost, 0);
+});
+
 test('World keeps zero-unit players, separates visibility from ownership and never reveals enemy totals', () => {
   const snapshot = capture();
   const world: World = createWorld(snapshot);

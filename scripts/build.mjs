@@ -15,6 +15,7 @@ await build({
     'events.test': 'apps/bot-runner/src/events.test.ts',
     'scheduler.test': 'apps/bot-runner/src/scheduler.test.ts',
     'building.test': 'apps/bot-runner/src/building.test.ts',
+    'economy.test': 'apps/bot-runner/src/economy.test.ts',
   },
   entryNames: '[name]', outdir: output, outExtension: { '.js': '.cjs' },
 });

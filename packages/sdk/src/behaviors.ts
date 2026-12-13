@@ -1,16 +1,18 @@
 import { nextStep } from './navigation';
 import { BuildOrder, type BuildStep } from './build-order';
+import { budget } from './economy';
 import { queryType } from './catalog';
 import type { Action, Behavior, CommandResult, Location, Point, Snapshot, Structure, Unit } from './index';
 
 export function autoReinforcement(targets: { peacekeeper: number; javelin: number }, reserve = 500): Behavior {
   return {
     onStep({ economy, producers, capabilities }) {
-      if (!capabilities.canTrain || !economy.complete || economy.credits === null) return;
-      const budget = economy.credits - economy.remainingQueueCost - reserve;
+      if (!capabilities.canTrain || economy.inFlight || producers.some(p => p.queue === null)) return;
+      const available = budget(economy, reserve).available;
+      if (available === null) return;
       for (const kind of ['peacekeeper', 'javelin'] as const) {
         if (economy.owned[kind] + economy.queued[kind] >= targets[kind]) continue;
-        const producer = producers.find(p => p.available && p.queue?.length === 0 && (p.costs[kind] ?? Infinity) <= budget);
+        const producer = producers.find(p => p.available && p.queue?.length === 0 && (p.costs[kind] ?? Infinity) <= available);
         if (producer) return { type: 'train', kind, buildingId: producer.id };
       }
     },
@@ -61,11 +63,12 @@ export function scout(route: readonly Point[], options: { trainIfMissing?: boole
         && !dogs.some(dog => dog.id === scoutId) && !observed.some(dog => (dog.controlId ?? dog.id) === scoutId)) {
         scoutId = undefined;
       }
-      if (options.trainIfMissing && !dogs.length && !observed.length && world.capabilities.canTrain
+      if (options.trainIfMissing && !dogs.length && !observed.length && world.capabilities.canTrain && !world.economy.inFlight
         && world.roster?.self.unitsComplete && world.economy.complete && world.economy.credits !== null
         && world.producers.every(p => p.queue && !p.queue.includes('attack_dog') && !p.queue.includes(null))) {
-        const budget = world.economy.credits - world.economy.remainingQueueCost;
-        const producer = world.producers.find(p => p.available && !p.queue?.length && (p.costs.attack_dog ?? Infinity) <= budget);
+        const available = budget(world.economy).available;
+        if (available === null) return;
+        const producer = world.producers.find(p => p.available && !p.queue?.length && (p.costs.attack_dog ?? Infinity) <= available);
         if (producer) return { type: 'train', buildingId: producer.id, kind: 'attack_dog' };
       }
       const unit = dogs.find(item => item.available && (!scoutId || item.id === scoutId));

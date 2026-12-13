@@ -1,9 +1,10 @@
 import type { Feed, MatchMap, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../feed';
 import type { BridgeClient } from '../bridge-client';
 import { isConstructionYard, openingKind, readConstruction } from './construction-adapter';
-import { controllableUnit, type Frame, type TrainableUnitKind, type Intent, type ObservedBuilding, type ObservedUnit,
+import { controllableUnit, type Frame, type Intent, type ObservedBuilding, type ObservedUnit,
   type Producer, type ProductionView, type Soldier, type Submission, type VisibleEnemy } from '../core/contracts';
-import { UNIT_KINDS } from '../../../sdk/src/catalog';
+import { PRODUCTS, UNIT_KINDS } from '../../../sdk/src/catalog';
+import type { TrainableKind } from '../../../sdk/src';
 
 const MAX_SAMPLE_AGE_MS = 2500;
 
@@ -78,7 +79,7 @@ function readProduction(snapshot: Snapshot): ProductionView {
   const infantry = { peacekeeper: 0, javelin: 0 };
   for (const unit of snapshot.units) {
     const kind = UNIT_KINDS.get(unit.typeId);
-    if (kind && kind !== 'attack_dog') ++infantry[kind];
+    if (kind && kind !== 'attack_dog' && (unit.health?.current ?? 1) > 0) ++infantry[kind];
   }
 
   const producers = new Map<string, Producer>();
@@ -89,16 +90,19 @@ function readProduction(snapshot: Snapshot): ProductionView {
     const types = new Map((building.trainable ?? []).map(option => [option.typeId, option]));
     for (const item of building.production ?? []) {
       const cost = types.get(item.typeId)?.cost;
-      if (cost !== undefined) remainingQueueCost += Math.ceil(cost * (1 - (item.progress ?? 0) / 100));
+      if (item.state === 'ready_to_place') continue;
+      if (cost === undefined || !Number.isSafeInteger(cost) || cost < 0) complete = false;
+      else remainingQueueCost += Math.ceil(cost * (100 - Math.min(100, Math.max(0, item.progress ?? 0))) / 100);
     }
-    const queue = building.production?.map(item => UNIT_KINDS.get(item.typeId) ?? null) ?? null;
+    const queue = building.production?.map(item => PRODUCTS.get(item.typeId) ?? null) ?? null;
+    if (types.size && queue === null) complete = false;
     if (!building.instanceId) {
       if (queue?.some(kind => kind !== null)) complete = false;
       continue;
     }
-    const options = new Map<TrainableUnitKind, number>();
+    const options = new Map<TrainableKind, number>();
     for (const option of types.values()) {
-      const kind = UNIT_KINDS.get(option.typeId);
+      const kind = PRODUCTS.get(option.typeId);
       if (kind && !option.structure && !option.disabledReason) options.set(kind, option.cost);
     }
     if (options.size || queue?.some(kind => kind !== null)) {
@@ -181,7 +185,7 @@ export async function sendIntent(
     const { action, buildingId, matchId } = intent;
     const building = feed.snapshot?.buildings?.find(building => building.instanceId === buildingId);
     const type = building?.trainable?.find(option => action.type === 'train'
-      ? !option.structure && UNIT_KINDS.get(option.typeId) === action.kind
+      ? !option.structure && PRODUCTS.get(option.typeId) === action.kind
       : option.structure && openingKind(option.typeId) === action.kind);
     if (!type || (action.type !== 'place' && type.disabledReason)) {
       return { kind: 'rejected', reason: 'production_unavailable', notSent: true };

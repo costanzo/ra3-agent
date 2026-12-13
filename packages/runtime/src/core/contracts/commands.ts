@@ -1,6 +1,7 @@
 import type { ScriptRef } from '../../strategy-script';
 import type { ConstructionKind, WorldPoint } from './construction';
-import type { Direction, Soldier, TrainableUnitKind } from './world';
+import type { Direction, Soldier } from './world';
+import type { TrainableKind } from '../../../../sdk/src';
 
 type MoveAction = { type: 'move'; direction: Direction };
 export type Action = MoveAction | { type: 'hold_ground' };
@@ -13,7 +14,7 @@ export interface SquadIntent {
   reason: 'rally' | 'holding' | 'retreat';
 }
 
-export interface TrainIntent<Kind extends TrainableUnitKind = TrainableUnitKind> {
+export interface TrainIntent<Kind extends TrainableKind = TrainableKind> {
   matchId: string;
   sequence: number;
   buildingId: string;

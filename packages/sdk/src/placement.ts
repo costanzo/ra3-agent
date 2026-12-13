@@ -4,7 +4,7 @@ import { distance, refinerySite, resourceView, type ResourceInput } from './reso
 import { terrainAt } from './terrain';
 
 // Conservative planning margins for the Allied opening, not engine collision shapes.
-const radii: Record<Structure, number> = { power_plant: 70, barracks: 75, refinery: 85 };
+const radii: Record<Structure, number> = { power_plant: 70, barracks: 75, refinery: 85, war_factory: 110 };
 const range = 450;
 export type Plot = { readonly kind: Structure; readonly position: Point };
 export type SiteFailure = 'invalid' | 'range' | 'occupied' | 'reserved' | 'ore_conflict' | 'no_ore'
@@ -31,7 +31,8 @@ export function inspectSite(input: SiteInput, yard: Point, kind: Structure, posi
   options: SiteOptions = {}): SiteFailure | undefined {
   const radius = radii[kind];
   if (![position.x, position.y, position.z, yard.x, yard.y].every(Number.isFinite)) return 'invalid';
-  if (distance(yard, position) > range) return 'range';
+  // A deployed yard can sit a fraction of a cell away from the map start.
+  if (distance(yard, position) > range + (kind === 'refinery' ? 15 : 0)) return 'range';
   if (options.rejected?.some(p => distance(p, position) < 60)) return 'rejected';
   if (distance(yard, position) < radius + 90 ||
     input.buildings.some(b => distance(b.position, position) < radius + footprint(b.typeId)) ||

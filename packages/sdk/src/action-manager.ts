@@ -1,4 +1,5 @@
 import type { Action, Behavior, CommandResult, Snapshot } from './index';
+import { budget } from './economy';
 
 export interface Task {
   readonly id: string;
@@ -55,6 +56,14 @@ export class ActionManager implements Behavior {
     return this;
   }
 
+  budget(snapshot: Snapshot, id: string) {
+    const entry = this.entries.get(id);
+    if (!entry) throw new Error('未注册的任务 ' + id);
+    let reserved = entry.options.reserveCredits ?? 0;
+    for (const [owner, amount] of this.reservations) if (owner !== id) reserved += amount;
+    return budget(snapshot.economy, reserved);
+  }
+
   cancel(id: string) {
     this.reservations.delete(id);
     return this.entries.delete(id);
@@ -70,7 +79,8 @@ export class ActionManager implements Behavior {
     const total = [...this.reservations.values()].reduce((sum, cost) => sum + cost, 0);
     return proposals.filter(({ id, entry }) => this.entries.get(id) === entry).map(({ id, entry, action }) =>
       propose(snapshot, id, action, { ...entry.options,
-        reserveCredits: total - (this.reservations.get(id) ?? 0) + (entry.options.reserveCredits ?? 0) }));
+        reserveCredits: total - (this.reservations.get(id) ?? 0)
+          + Math.max(entry.options.reserveCredits ?? 0, action.task?.reserveCredits ?? 0) }));
   }
 
   async onCommandResult(result: CommandResult) {

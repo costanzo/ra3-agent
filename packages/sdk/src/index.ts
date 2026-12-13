@@ -6,7 +6,8 @@ import type { World } from './world';
 export const apiVersion = 1;
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type UnitKind = 'peacekeeper' | 'javelin' | 'attack_dog';
-export type Structure = 'power_plant' | 'barracks' | 'refinery';
+export type TrainableKind = UnitKind | 'engineer' | 'riptide';
+export type Structure = 'power_plant' | 'barracks' | 'refinery' | 'war_factory';
 export type Point = Readonly<{ x: number; y: number }>;
 export type Location = Point & { readonly z: number };
 export type Health = Readonly<{ current: number; max: number }>;
@@ -50,8 +51,8 @@ export interface Roster {
 export interface Producer {
   readonly id: string;
   readonly available: boolean;
-  readonly costs: Readonly<Partial<Record<UnitKind, number>>>;
-  readonly queue: readonly (UnitKind | null)[] | null;
+  readonly costs: Readonly<Partial<Record<TrainableKind, number>>>;
+  readonly queue: readonly (TrainableKind | null)[] | null;
 }
 
 export interface Yard {
@@ -88,13 +89,9 @@ export interface Snapshot {
   readonly yards: readonly Yard[];
   readonly constructionComplete?: boolean;
   readonly structures: readonly { readonly kind: Structure; readonly position: Location }[];
-  readonly economy: {
-    readonly credits: number | null;
-    readonly complete: boolean;
-    readonly remainingQueueCost: number;
+  readonly economy: import('./economy').Funds & {
     readonly owned: Readonly<Record<'peacekeeper' | 'javelin', number>>;
     readonly queued: Readonly<Record<'peacekeeper' | 'javelin', number>>;
-    readonly power?: Readonly<{ generated: number; consumed: number }>;
   };
   readonly navigationGrid?: { readonly originX: number; readonly originY: number; readonly rows: readonly string[] };
 }
@@ -102,7 +99,7 @@ export interface Snapshot {
 export type Action = { readonly task?: Task } & (
   | { type: 'move'; unitId: string; direction: Direction }
   | { type: 'hold_ground'; unitId: string }
-  | { type: 'train'; buildingId: string; kind: UnitKind }
+  | { type: 'train'; buildingId: string; kind: TrainableKind }
   | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean });
 
 export interface CommandResult {
@@ -166,6 +163,8 @@ export * from './terrain';
 export { resourceView, refinerySite } from './resources';
 export * from './placement';
 export * from './build-order';
+export * from './economy';
+export * from './production';
 export * from './events';
 export * from './managers';
 export * from './action-manager';

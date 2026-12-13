@@ -1,4 +1,4 @@
-export type ConstructionKind = 'power_plant' | 'barracks' | 'refinery';
+export type ConstructionKind = import('../../../../sdk/src').Structure;
 export type WorldPoint = Readonly<{ x: number; y: number; z: number }>;
 
 export interface OpeningStep {
