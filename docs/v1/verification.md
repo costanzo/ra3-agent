@@ -388,6 +388,28 @@ npm --prefix apps/desktop run test:workbench
 - 新寻路让突击队转向坡脚，实机记录到第 3023 帧高程约 215.55。交战中的单位未越过坡顶。两侧出生位的离线地形推演已通过，实际越坡仍待复验。
 - S06 的单图自然结束与隔离条件已满足，V1.0 正式候选版本和多图连续验收留在 R01–R05。
 
+<a id="r01-candidate"></a>
+### 2026-12-13 · R01 候选版本和验收矩阵已冻结
+
+从提交 `16a24320a61f486d7bd85aa3250055614e8544f7` 的 Git 归档在独立目录重新安装两套锁定依赖并编译。环境为 Windows x64，Node 22.13.0，npm 10.9.2，Rust 1.97.1，Electron 45.5.0。Steam TUC 1.12 本机游戏构建指纹为 `014c-50185c01-00950000-000d3ccd`，`RA3_1.12.game` 的 SHA-256 为 `dc54c54aa40d48bf2605cd5616f01e19fb1b3859b9dbe03dfa6dc28e6921e4b0`。
+
+| 文件 | 本地候选 SHA-256 |
+| --- | --- |
+| 根目录 `package-lock.json` | `1369291f84fc7c153a06caf45ada911f51779247ede3b1ba4b7de3adbfb14da7` |
+| `apps/desktop/package-lock.json` | `4f0937a3d9ef50279cd30a20134e8968682e4e8b0d4a28e5fa294b2f7db10219` |
+| `apps/launcher/Cargo.lock` | `0308f2c2283136c71383735bc6748393464772e87430e740f3c23b376ecf5c9f` |
+| `ra3-agent-launcher.exe` | `41b92cc431cb242858b59d109270f8b23e82ae940483c3b35902536aeaa86cbb` |
+| `ra3_agent_bridge.dll` | `3cf4c6bd7e5c51eff5978be1071de0930d9b28e5840d1a7317ac6a55e0d92cd0` |
+| 外部示例 `src/bot.ts` | `8bed964bb96a7f83c939d4bf0c27fc86a759836f4128b4c48adf618c5d67ace7` |
+| 外部示例 `dist/bot.cjs` | `7fc9ee815283f7fd6a0106f41ac64f176836160f2c23f3092397da4bb0b58890` |
+| Windows `RA3-Agent.zip` | `aa1c150eeaf0434caa14c76fc595bf53b5038cc7630e108591a5af4105ee8da0` |
+| 独立项目 `allied-baseline.tar.gz` | `832737ff5c10d088806c01fe076cbb766d6f94c3164681bbc93683c756e7cf59` |
+
+- 本机候选目录为 `artifacts/r01-16a2432/`，便携 ZIP 在目录下的 `source/artifacts/windows/`，离线包、`SHA256SUMS` 和核验日志位于候选目录根层。锁文件摘要按 Git 归档的实际换行格式计算，归一化换行后与提交对象一致。核对了 ZIP 中的 Launcher 和 Bridge 与本次编译输出逐字节相同，独立项目内的示例源码与候选提交一致。
+- 本地完成 Rust 格式检查、锁定检查、37/37 项 Rust 测试、77/77 项框架测试、Electron 构建和解压后的 Demo。Demo 覆盖菜单、加载、快照过期、退局和新对局。远端 [离线 CI](https://github.com/costanzo/ra3-agent/actions/runs/49115367049) 与 [Windows CI](https://github.com/costanzo/ra3-agent/actions/runs/49115367142) 均成功。Windows 包通过工作流内的 ZIP 校验与 Demo，上传产物名为 `ra3-agent-windows-x64`，编号为 `16676922051`。远端构建独立留档，正式实机矩阵使用上表的本地候选字节。
+- 只读预检从本机官方地图档案解析标注与地形，从游戏字符串表核对名称和难度。Infinity Isle、Pool Party 和 Canals of Carnage 共八个出生位方向均找到六座开局建筑的候选位置，包含双矿。SDK 高程路线从计划出生位到对手出生位分别需要 46、61–62、75 个估算步长。结果保存在本机 `map-preflight.json`，属于静态预检。正式顺序、出生位和通过标准见 [九局矩阵](release.md#九局矩阵)。
+- 本轮没有增加实机对局样本。独立项目的冷启动验收进入 R02，多地图、矿车返厂和实际越坡进入 R03。
+
 ### 未完成任务交接模板
 
 ```text
