@@ -3,7 +3,8 @@ import type { ActionManager } from './action-manager';
 import type { WorldChanges } from './events';
 import { nextStep, type PathLimit } from './navigation';
 import type { World } from './world';
-import { mapBounds, terrainAt } from './terrain';
+import { mapBounds, terrainAt, type Terrain } from './terrain';
+import { TerrainPathfinder } from './terrain-pathfinder';
 import { resourceView } from './resources';
 import { budget } from './economy';
 import { productionCount } from './production';
@@ -85,9 +86,21 @@ export class ResourceManager extends WorldQuery {
 export class PathManager implements Manager {
   readonly id = 'path';
   readonly requires = ['map'];
+  private terrainPath?: { terrain: Terrain; finder: TerrainPathfinder };
+
   constructor(private readonly map: () => MapManager) {}
   nextStep(from: Point, target: Point, limit?: PathLimit) {
     return nextStep(from, target, this.map().navigationGrid, limit);
+  }
+
+  /** Ground movement using the navigation grid, or a route estimated from static terrain. */
+  nextGroundStep(from: Point, target: Point, limit?: PathLimit) {
+    const { navigationGrid, terrain } = this.map();
+    if (navigationGrid || !terrain) return nextStep(from, target, navigationGrid, limit);
+    if (terrain !== this.terrainPath?.terrain) {
+      this.terrainPath = { terrain, finder: new TerrainPathfinder(terrain) };
+    }
+    return this.terrainPath.finder.nextStep(from, target, limit);
   }
 }
 

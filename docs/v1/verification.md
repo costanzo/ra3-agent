@@ -256,7 +256,7 @@ node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs --replay
 
 **恢复步骤**
 
-- 先核对[双矿短测](#ore-check)和 [Windows 打包](#windows-package)，使用同次构建的 Launcher 和 Bridge。确认版本、空闲菜单、唯一宿主和本局授权。优先使用正式宿主，将退局的 `loading` 帧交给 Runtime 后再关闭。同步核验 T05 诊断报告。
+- 先核对[双矿短测](#ore-check)、[地形寻路及卡死记录](#s06-route)和 [Windows 打包](#windows-package)。使用同次构建的 Launcher、Bridge 和桌面端。若刚遇到窗口无响应，从新启动的游戏进程开始。确认唯一宿主和本局授权，将退局的 `loading` 帧交给 Runtime 后再关闭。
 - 正常出生，记录地图、出生位、对手难度和初始资金。外部示例自动开局、扩张、训练、调度，不额外接管。出现异常立即停止并分开记录。保留真正的游戏结算及胜负来源，退出后检查 `match_end`、`onGameEnd`、`onEnd` 和名册清理。Bridge 无原生胜负信号，`result` 固定为 `unknown`，不得从断线、退局、资金或单位数量推断胜负。
 - 用演示或合成下一局核对新实例、无遗留接管和队员。记录复测版本、回执、异常、耗时与内存。通过后勾选 S06，进度改为 42/47，交接到 [R01](plan.md#release)。
 
@@ -352,6 +352,20 @@ npm --prefix apps/desktop run test:workbench
 - Windows x64，Node 22.13.0。Rust fmt、locked check、Debug/Release 构建及测试 37/37 通过。框架 76/76，Electron 构建、Agent 55/55、工作台 6/6 通过。
 - 干净安装验证使用本机已有的 Electron 镜像缓存，安装包 SHA-256 与依赖自带清单一致。最终 `artifacts/windows/RA3-Agent.zip` 共 173110543 字节，SHA-256 为 `2309301ED95B5E9E46353C60062EFFC1ACE1AA934617DB96112A6CE4FB8977E8`。解压后核对主入口、四个主进程文件及 Release Bridge。用 `node scripts/test-desktop-demo.mjs artifacts/t04-clean/verified/RA3-Agent` 实际启动解压版，菜单、加载、新鲜、过期、退局、不同 ID 的下一局均通过。该包是工作区测试构建，内置 revision 记录基线提交。
 - 后续检查修复提交的 Windows workflow，确认 ZIP、摘要、Demo 和 `ra3-agent-windows-x64` 上传均通过。不要将本地结果当作远端成功。
+
+<a id="t05-native"></a>
+### 2026-12-13 · T05 Windows 原生诊断通过
+
+基于 `2ed6254`，Windows x64、Steam TUC 1.12，正式 Electron 宿主使用同版 Release Launcher 和 Bridge，接入 `545164b8` 的盟军单机对局。测试脚本为文件选择器指定验收文件名，由应用原有 IPC、记录器及诊断器实际保存。`artifacts/s06-live/diagnostics-1.json` 含 120 条采集信息、60 条指令状态和 24 条资源采样。核对同一对局 ID、序号、响应状态、快照时效、指令提交和确认，以及桌面端和游戏进程的 CPU 与内存。原生采集短暂失败时窗口仍有响应，后续快照继续更新。`auto-read_failed.json` 和 `auto-command_timeout.json` 分别验证真实采集失败和移动确认超时自动留档。寻路版复测又验证了窗口无响应自动留档、停止发令与保留最后快照。
+
+<a id="s06-route"></a>
+### 2026-12-13 · S06 实机退局通过，寻路修复待过坡复验
+
+- **旧策略运行**。20:34:24–20:50:12，`545164b8`，`map_mp_2_rao1` 左侧 (1388,1582)，盟军对简单电脑。第 1 帧建造场已展开，资金 10000。确认 6 座建筑落地（2 座发电厂、训练营、2 座精炼厂、装甲工厂）、61 次训练和 1085 次小队动作。三队调度、伤亡和补员均有证据，期末资金 25800。9280 帧决策 P50/P95/P99/最大值 0.3/0.4/0.5/2.0 ms。用户指出中间山崖阻断直行，需从上侧坡道绕入。实机突击队未发现敌方建筑，与敌方出生点的最近距离约 1741。用户退局，未取得自然结算。
+- **退局与下一局**。`loading` 进入暂停，宿主写入 `match_end/left_match`，实际 worker 依次调用 `onGameEnd(result=unknown)`、`onEnd` 各一次，名册清空。下一局 `43ea062a` 用不同进程启动，观察模式下资金保持 10000，无遗留接管、队员或已发送指令。使用原版 Bot 离线回放 9552 帧决策全部一致。录制、回调和报告在本机 `artifacts/s06-live/`。
+- **放置与卸货**。两座精炼厂落点与提交坐标误差均低于 0.00006 世界单位。两辆矿车都曾在入账时与各自精炼厂的中心坐标重合。用户观察到卸货时车身偏靠平台边缘，双矿仍有收入。SDK 使用世界坐标选址，地形采样用于合法性筛查。矿车停靠由游戏处理。需要同矿位、同朝向手动放置的对照才能判断视觉差异。
+- **寻路修复**。[SDK 地形寻路](../../packages/sdk/src/terrain-pathfinder.ts)沿实际移动步长检查水面及相邻采样坡度。盟军示例优先使用已有导航网格，无网格时根据高程寻找陆路。这是地形估算，未包含动态阻挡。用原生录制的高程和三个受阻点重算，39–40 步均到达对面出生点附近并途中升至约 280 高程。右侧出生的反向路线也通过三处起点推演。合成测试覆盖坡道绕行、水面、已有网格及地图缺失。框架 77/77、桌面 Agent 55/55 和工作台 6/6 通过。
+- **修复版卡死**。20:55:36–20:56:51，`c3d5ff74` 同图右侧出生，窗口在第 750 帧失去响应。双矿落地、采矿已入账，17 个动作已确认，最后是第 638 帧的固守。其后约 11 秒无新指令，尚未执行移动。Bridge 停止发令、缓存标为过期，宿主暂停，Electron 和 Launcher 仍有响应。发现后诊断记录中新增指令为 0。`artifacts/s06-route/diagnostics-2.json` 及该目录下 `profile/diagnostics/` 留存故障。21:01:02 关闭测试宿主，Bot 调用 `onEnd`。游戏仍无响应，卡死原因未知，实际过坡与自然结算待复验。
 
 ### 未完成任务交接模板
 

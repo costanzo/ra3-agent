@@ -29,9 +29,10 @@ export default class AlliedBot extends Bot {
   onStart(context: BotContext) { this.context = context; }
 
   configureManagers(managers: ManagerRegistry) {
+    const path = managers.get('path');
     this.squads = new AlliedSquads(managers.get('squad'), {
       defenseRadius: 700, launchSize: 4, retreatSize: 1, rallyRadius: 350,
-      route: (unit, target) => managers.get('path').nextStep(unit.position, target),
+      route: (unit, target) => path.nextGroundStep?.(unit.position, target) ?? path.nextStep(unit.position, target),
     }, line => this.context?.log(line));
   }
 

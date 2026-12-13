@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-13。基于 `726890e` 修复连续同类建筑的队列判定、精炼厂对齐和 Windows 打包 |
-| 当前阶段 | **41/47 项**。第七阶段已通过演示验收。[双矿短测](verification.md#ore-check)通过，未计入完整对局 |
-| 下一项 | **S06** [完整对局](plan.md#squads) 联验 **T05** 原生诊断。**T04** 本地验包通过，修复提交后检查 [Windows CI](https://github.com/costanzo/ra3-agent/actions/workflows/windows.yml) 和上传产物 |
-| 第一个操作 | 按 [S06 恢复步骤](verification.md#s06)确认同版 Launcher、Bridge 和外部 allied-baseline。新局另行授权，从出生录制到自然结算，核对终局回调、诊断导出与下一局隔离。通过后按[交付清单](release.md)冻结 R01 |
-| 当前阻塞 | 首局卡死原因未知，第二局有战败画面但缺完整退局回调。修复后只验过短局双矿。原生无通行网格、指定目标攻击和胜负信号 |
-| 验证 | [Windows 本地构建、ZIP、Demo](verification.md#windows-package)与[两矿交货、录制回放](verification.md#ore-check)已通过。上次正式对局见 [S05](verification.md#s05) 和 [S06](verification.md#s06) |
+| 最近更新 | 2026-12-13。基于 `2ed6254` 联验 S06 和 T05，外部 allied-baseline 增加地形绕崖 |
+| 当前阶段 | **41/47 项**。[T05 Windows 实机诊断](verification.md#t05-native)及人工退局回调、下一局隔离已通过。S06 待修复版本的自然结算 |
+| 下一项 | **S06** [完整对局](plan.md#squads)。**T04** 本地验包通过，检查 [Windows CI](https://github.com/costanzo/ra3-agent/actions/workflows/windows.yml) 和上传产物 |
+| 第一个操作 | 按 [S06 恢复步骤](verification.md#s06)使用同版 Launcher、Bridge、桌面宿主和外部 Bot，新进程新局验证实际越过坡道并推进到自然结算。通过后按[交付清单](release.md)冻结 R01 |
+| 当前阻塞 | 旧寻路版在山崖附近反复调度。新版在离线地形上能绕崖，实机在开始移动前发生游戏窗口无响应，根因未知。原生无权威通行网格、指定目标攻击和胜负信号 |
+| 验证 | [两矿交货](verification.md#ore-check)、[实机寻路复测与诊断](verification.md#s06-route)、[Windows 本地 ZIP 和 Demo](verification.md#windows-package) |
 
 ## 无上下文时如何接手
 

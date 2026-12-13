@@ -185,7 +185,7 @@ export default class MonitorBot extends Bot {
 | `production` | ProductionManager | `production`、`idleProducers` |
 | `map` | MapManager | `bounds`、`terrain`、`at(point)`、`navigationGrid`、`neutralBuildings` |
 | `resource` | ResourceManager | `resources` 和 `expansions(from)`，依赖 `map`、`building` |
-| `path` | PathManager | `nextStep(from, target, limit?)`，依赖 `map` |
+| `path` | PathManager | `nextStep(from, target, limit?)`、`nextGroundStep(from, target, limit?)`，依赖 `map` |
 | `enemy` | EnemyManager | `units`、`buildings`、`nearby(point, radius)` |
 | `squad` | SquadManager | `members(id)`、`owner(unitId)`、`memberships`，按控制 ID 管理本局小队 |
 
@@ -202,7 +202,7 @@ export default class MonitorBot extends Bot {
 | `producers`、`yards`、`structures` | 生产者、建造场和已识别的盟军建筑。生产队列为 `null` 表示未知 |
 | `capabilities` | `canControl`、`canTrain`、`canBuild` 和可选 `directAttack` 表示本帧能力。展开另查 `deployment` |
 | `deployment`、`manualUnits` | 可选的盟军基地车及其位置、可用性，以及宿主已接管的单位 ID。基地车与普通步兵控制集合分开 |
-| `navigationGrid` | 可选的地面通行网格。缺失时路径查询使用直接方向 |
+| `navigationGrid` | 可选的地面通行网格。缺失时 `nextStep` 使用直接方向。地面单位可用 `nextGroundStep` 根据地形估算路线 |
 
 按优先级从高到低返回最多 128 个候选。每份快照最多提交一条自动命令，其余动作在下次决策重新评估。宿主会核对单位归属、手动接管、当前队列、余额、在途命令和快照有效性。动作示例如下。
 
@@ -283,6 +283,7 @@ export default class OpeningBot extends Bot {
 - `snapshot.terrain` 与 `world.map.terrain` 包含地图名、宽高、采样步长、行列数、高度与水位。地图按局异步加载，首帧、旧录制和不支持的地图可能没有地形。高度为双线性插值，最后一行和一列对齐地图边缘。录制仅在首次取得或重新载入时写完整地形，后续 `reuseTerrain` 依赖同局前文。
 - 用 `mapBounds(snapshot)` 取范围，`worldToMap(bounds, point)` 与 `mapToWorld` 在世界坐标与左上角为原点的 0–1 平面坐标之间转换。`worldToCell(grid, point)` 与 `cellCenter` 使用边长 100 的导航格。超出格网返回 undefined。
 - `terrainAt(snapshot, point)` 分别返回高度 `z`、地表 `surface` 和通行性 `passability`。缺水位或高度时地表未知。原生暂缺导航网格，陆地的通行性仍为 unknown。演示网格能识别阻塞格，但没有原生建造能力。
+- `nextGroundStep` 优先使用导航网格。只提供高程时，按每次移动的步长估算可走的陆路，避开水面和陡坡，尽量寻找坡道。建筑、单位和其他动态阻挡可能让估算路线失效。它不会将高程推断结果写入通行网格。地图数据缺失时沿用直接方向。
 - `managers.get('resource').resources` 或 `resourceView(snapshot)` 提供 `self/allies/visibleEnemies` 建造场、`starts` 出生位、`enemyStarts` 候选位置和 `oreNodes`。出生槽号不代表玩家 ID。只在附近明确看到敌方基地时标为 visible_base，其他候选为 possible。缺少标注时相关字段为 undefined。
 - `expansions(from)` 给出矿点、预计精炼厂中心、占用对象、通行性、500 单位内已知威胁数和距离，优先未观测到占用、可达、威胁少且近的地点。未知占用和不可见敌人不能据此排除。
 
@@ -291,6 +292,7 @@ export default class OpeningBot extends Bot {
 - 步骤按数组顺序执行，`id` 唯一，`requires` 只引用前面的步骤。可指定 `yardId`、偏好位置 `near`、数量 `count`（1–128）或精确位置 `position: { x, y, z }`。精确位置每步一座。已有建筑只能匹配一次，同类多座可用 `count: 2` 或分成两个步骤。无 ID 的旧 `opening([{ kind, position }])` 仍按种类补齐一座。
 - `new BuildOrder(steps, reservedPlots)` 可传入预留地块 `{ kind, position }`。自动选址也会避让后续明确指定的位置。用 `order.candidates` 或 `placementCandidates(snapshot, yard.position, kind)` 检查各候选与淘汰原因。自动选择使用 450 世界单位范围（精炼厂放宽到 465）、估计占地、坡度、水面、导航障碍及已知建筑。按矿点朝向偏移 180 估计配对中心。参数仅供盟军开局筛选，最终由游戏验证。手填坐标沿用旧入口，需自行确认地形与矿点。
 - `order.status` 提供步骤、序号、目标、状态和原因。预算或科技不足、建造场失联、接管、无合适位置时等待，条件恢复后重新评估。明确拒绝自动放置最多换点两次，未知结果不自动重发。确认入队后等待可放置状态，只有完整新快照在目标附近 75 单位内看到相应建筑才完成该次放置。
+- `placementCandidates` 返回世界坐标。地形采样网格用于计算高度并检查坡度和水面。SDK 暂无原生建造网格吸附，游戏仍校验放置是否合法。精炼厂落地后，矿车的停靠和卸货由游戏处理。
 - 连续建造同类建筑时，上一座落地后，原建造场的旧记录可能多留几帧。此时计划显示 `waiting_for_queue`，旧记录消失后才继续。新计划仍可接管已有队列。原生盟军精炼厂在配对中心 25 单位内唯一匹配矿点时，Bridge 按矿点轴线朝向矿点放置。建筑确认只表示已落地，采矿还需核对矿车往返和实际收入。
 - `cancel(id)` 跳过该步骤，依赖它的步骤等待。`resume(id)` 恢复计划。它们不撤销已发到游戏的订单。若已观测到队列后项目消失且建筑未落地，状态为 `waiting_for_queue`，原因为 `queue_disappeared`。核实已人工取消后，可先 cancel 再 resume 允许重新排队。
 

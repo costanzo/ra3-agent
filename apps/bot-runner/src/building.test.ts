@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
-import { cellCenter, createWorld, elevationAt, inspectSite, mapBounds, mapToWorld, opening, placementCandidates,
+import { cellCenter, createWorld, elevationAt, inspectSite, mapBounds, MapManager, mapToWorld, opening, PathManager, placementCandidates,
   refinerySite, ResourceManager, terrainAt, validTerrain, worldToCell, worldToMap,
   type Action, type Location, type Snapshot, type Structure, type Terrain } from '@ra3-agent/sdk';
 import { BridgeClient } from '../../../packages/runtime/src/bridge-client';
@@ -58,6 +58,35 @@ test('map conversions round-trip with a clamped edge and offset grid, no inferre
   const g = mapBounds({ navigationGrid: grid })!;
   assert.deepEqual(mapToWorld(g, worldToMap(g, p)), p);
   assert.equal(mapBounds({}), undefined);
+});
+
+test('ground movement takes the ramp when the direct route crosses a cliff', () => {
+  const cliff: Terrain = {
+    name: 'cliff', width: 600, height: 400, step: 20, columns: 31, rows: 21, waterHeight: 200,
+    elevations: Array.from({ length: 31 * 21 }, (_, i) => {
+      const x = (i % 31) * 20;
+      const y = Math.floor(i / 31) * 20;
+      if (y < 280) return x >= 240 && x <= 360 ? 280 : 210;
+      return 210 + Math.max(0, 70 - Math.abs(300 - x) * 0.5);
+    }),
+  };
+  const map = new MapManager();
+  const path = new PathManager(() => map);
+  map.onFrame(createWorld({ ...base, terrain: cliff }));
+  const from = { x: 160, y: 160 };
+  const goal = { x: 460, y: 160 };
+  assert.deepEqual(path.nextStep(from, goal), { state: 'move', direction: 'right' });
+  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', direction: 'up' });
+  assert.deepEqual(path.nextGroundStep(from, goal, { origin: from, radius: 120 }), { state: 'unreachable' });
+  assert.equal(map.at(from).passability, 'unknown');
+
+  map.onFrame(createWorld({ ...base, terrain: { ...cliff, waterHeight: 290 } }));
+  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'unreachable' });
+  map.onFrame(createWorld({ ...base, terrain: cliff,
+    navigationGrid: { originX: 110, originY: 110, rows: ['....'] } }));
+  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', direction: 'right' });
+  map.onFrame(createWorld({ ...base, terrain: undefined }));
+  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', direction: 'right' });
 });
 
 test('Bridge shares a single terrain request, ignores late previous matches and clears on exit', async t => {
