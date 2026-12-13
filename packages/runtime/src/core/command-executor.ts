@@ -104,6 +104,13 @@ export class CommandExecutor {
     return this.pending.has('production');
   }
 
+  /** Survives worker replacement. Only reset() releases an unresolved timeout. */
+  externalReservations(): ReadonlySet<string> {
+    const targets = new Set(this.uncertainExternalTargets);
+    for (const command of this.pending.values()) targets.add(this.target(command.intent));
+    return targets;
+  }
+
   unitBusy(owner: string): boolean {
     return this.pending.has('unit:' + owner);
   }
@@ -170,10 +177,13 @@ export class CommandExecutor {
 
   private receiveResult(lane: string, pending: PendingCommand & { owner: string }, outcome: Submission): void {
     if (this.pending.get(lane) !== pending) return;
+    if (pending.owner === 'external-bot' && outcome.kind !== 'submitted' && outcome.clicksSent) {
+      // An input may already have reached the game. Keep the confirmation window open.
+      outcome = { kind: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent };
+    }
     pending.receipt = { result: outcome, receivedAt: this.now() };
     if (outcome.kind === 'busy') {
       this.pending.delete(lane);
-      if (pending.owner === 'external-bot' && outcome.clicksSent) this.uncertainExternalTargets.add(this.target(pending.intent));
       this.onCommand?.(pending.intent, {
         state: outcome.clicksSent ? 'unknown' : 'not_sent', reason: outcome.reason, clicksSent: outcome.clicksSent,
       }, pending.owner);
@@ -198,7 +208,8 @@ export class CommandExecutor {
     }
     this.onCommand?.(pending.intent, outcome === 'observed' ? { state: 'confirmed' } : {
       state: detail?.clicksSent ? 'unknown' : outcome === 'unavailable' || detail?.notSent ? 'not_sent' : outcome,
-      reason: detail?.reason ?? (outcome === 'unknown' ? 'observation_timeout' : undefined),
+      reason: outcome === 'unknown' && (pending.owner === 'external-bot' || !detail?.reason)
+        ? 'observation_timeout' : detail?.reason,
       clicksSent: detail?.clicksSent,
     }, pending.owner);
     this.setCommand(pending.owner, pending.intent, outcome === 'unavailable' ? 'rejected' : outcome);

@@ -26,7 +26,7 @@ npm.cmd --prefix apps/desktop run build
 git diff --check
 ```
 
-根目录 `npm test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../scripts/build.mjs) 显式打包 [runner.test.ts](../../apps/bot-runner/src/runner.test.ts)、[world.test.ts](../../apps/bot-runner/src/world.test.ts) 和 [events.test.ts](../../apps/bot-runner/src/events.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
+根目录 `npm test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../scripts/build.mjs) 显式打包 [runner.test.ts](../../apps/bot-runner/src/runner.test.ts)、[world.test.ts](../../apps/bot-runner/src/world.test.ts)、[events.test.ts](../../apps/bot-runner/src/events.test.ts) 和 [scheduler.test.ts](../../apps/bot-runner/src/scheduler.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
 
 ## 演示与离线回放
 
@@ -103,6 +103,41 @@ node apps/bot-runner/dist/cli.cjs $bot --replay $file
 1. 用演示 Bridge 和独立的 Electron 用户目录，在外部 allied-baseline 上临时扩展 `onStep`。每次记录 `snapshot`、`results`、`createWorld` 返回的上述分组统计及父类返回的候选动作。仅观察时回执为空数组。用 `context.log` 同时输出分组供界面核对。
 2. 从「机器人管理」加载编译后的入口，确认观察模式有日志和候选。等待一次过期及下局首帧，按 JSONL 每帧保存一行。回放时关闭记录写入，避免覆盖输入。
 3. 用同一入口执行 `--replay`，按输入顺序对比分组及候选动作，排除耗时。自动化最小复现为 [world.test.ts](../../apps/bot-runner/src/world.test.ts) 中的外部 worker 及 CLI 新旧录制测试。
+
+<a id="a06"></a>
+### 2026-12-12 · A01–A06 · V0.1 基础控制通过
+
+基于 `42c91e3`，Windows。按上方命令通过 Rust 格式、检查、30 项测试、框架 39 项测试、桌面 Agent 55 项测试及 Electron 构建。五个外部示例构建通过。未改 Rust、HTTP 契约或桌面界面。下述结果来自公开 SDK 的外部 Bot，不计入同名内置策略的验证。
+
+| 任务 | 证据与复查方法 |
+| --- | --- |
+| A01–A02 | [调度测试](../../apps/bot-runner/src/scheduler.test.ts) 覆盖旧数组和 compose 顺序、同一指令择优、到期边界、异步取消、预留排除自身、余额临界值与在途保护。每轮最多 128 个候选，每份快照最多一条自动指令 |
+| A03 | 三个同级任务按注册顺序轮转。防守、侦察、补员优先级设为 100、70、0，连续竞争 100 轮，首轮防守获选，任意连续 13 轮都选到三者。固定 N 个互不重复且持续合格的任务与对象组合，每组合每轮一项，等待上界和例外见[调度指南](../../packages/sdk/README.md#任务与指令调度) |
+| A04 | 测试临时未发送最多两次重试、拒绝、部分发送、迟到确认、重复回执与 3500 毫秒观测超时。未确认的单位和共享生产通道跨重载受保护，换局清空。观察模式零发令 |
+| A05 | 自动化覆盖改变耗时仍一致、修改策略能发现差异、决策失效不发令、旧录制兼容。仓库外用 `npm.cmd run create:bot -- <新目录> allied-baseline` 创建项目，离线安装打包的 SDK 与 Runner，模板和指南中的 PatrolBot 分别通过独立 tsc 检查。打包 Runner 回放结果见下文 |
+
+#### 外部 allied-baseline 演示与回放
+
+1. 本机 38133 为原生服务，临时演示构建只改监听端口至 39133。用共用 Runtime 加载[编译后的外部示例](../../examples/allied-baseline/src/bot.ts)，仅连接演示服务。初测未触发防守与补员，改为示例专用的防守半径 700、目标 6 名维和步兵和 4 名标枪兵，训练后保留 500 资金。新增警犬按需训练，测试核对名单不完整、已有及在训时不重复申请。
+2. 先观察再控制，首次侦察移动确认后接管 `starting-9`。四种任务均曾获选，33 次提交全部确认，提交帧无重复，接管后未再向该单位发令。复查可在演示环境用 `externalProfile` 记录 JSONL，在确认回调后调用 `agent.takeOver`，按 `sequence`、任务 ID 和对象 ID 核对。
+3. 初测发现模式切换和接管时有两个输入没有调度结果。加入 `discarded` 行后复测 110 个输入，108 个有效帧的 `matchesRecording` 全为 true，序号 2 和 17 分别在切换模式和接管时失效。用同一入口执行上文的 `--replay`，只比较候选和按历史可用性重算的调度，排除耗时和失效帧。
+4. Electron 使用独立用户目录，测试入口只允许 GET 并指向演示端口。通过 `window.ra3.getAgentStatus()` 核对观察模式下第 2 帧的 `bot.trace`，四种任务均出现且仅 defense 获选。经历菜单、加载、新鲜快照、过期、退局、再入局，新局第 3 帧记录与新对局 ID 一致。图形化逐帧分析留给 D03。
+
+#### Windows 实机验收
+
+Steam TUC 1.12 盟军单机遭遇战，对局 `1351b1f6-c915-48c5-a021-aae84a38f365`，本地玩家 2。按本局授权用受限外部 Bot 调用 `propose`，经 Runtime、CommandExecutor 和 Bridge 按顺序各执行一次。没有在实机运行四任务自动指挥。下表耗时均从提交起算，提交回执与观测确认分开统计。
+
+| 操作 | 提交帧 | 提交回执 | 确认帧 / 耗时 | 观测结果 |
+| --- | --- | --- | --- | --- |
+| 维和步兵 1330 向右移动 100 世界单位 | 6762 | 49 ms | 6772 / 941 ms | 达到移动确认阈值。后续 X 从 2770.44 变为 2870 |
+| 同一单位固守 | 6772 | 27 ms | 6773 / 103 ms | 姿态变为 `hold_ground` |
+| 空闲训练营 1313 训练一名维和步兵 | 6773 | 60 ms | 6774 / 104 ms | 成本 200，确认仅表示入队。后续只读快照另见新增维和步兵 1736 |
+
+帧 6761–6776 共 15 个采样，14 个间隔的中位数为 100.5 ms，范围 93–199 ms，期间跳过序号 6765。本局三项授权已用完，后续实机发令需另行确认对局与范围。下一项为 [B01](plan.md#building)。
+
+#### 2026-12-13 · A05 失效原因复测
+
+若在 worker 开始计算前切换模式或接管单位，首版录制只写「决策已失效」。现保留首次失效的原因，自动化覆盖暂停及立即接管。重新运行上述隔离演示，仍为 33 次提交全部确认。110 个输入中，独立 Runner 回放 108 帧一致，其余两帧明确记录为序号 2「运行模式已切换」和序号 18「单位已接管」。Rust 30 项、框架 39 项、桌面 Agent 55 项及各项构建复测通过。未追加实机操作。
 
 ### 未完成任务交接模板
 

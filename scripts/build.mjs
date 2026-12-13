@@ -13,6 +13,7 @@ await build({
     'runner.test': 'apps/bot-runner/src/runner.test.ts',
     'world.test': 'apps/bot-runner/src/world.test.ts',
     'events.test': 'apps/bot-runner/src/events.test.ts',
+    'scheduler.test': 'apps/bot-runner/src/scheduler.test.ts',
   },
   entryNames: '[name]', outdir: output, outExtension: { '.js': '.cjs' },
 });

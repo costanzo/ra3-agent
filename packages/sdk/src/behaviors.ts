@@ -1,4 +1,5 @@
 import { nextStep } from './navigation';
+import { queryType } from './catalog';
 import type { Action, Behavior, CommandResult, Location, Point, Snapshot, Structure, Unit } from './index';
 
 export function autoReinforcement(targets: { peacekeeper: number; javelin: number }, reserve = 500): Behavior {
@@ -47,13 +48,26 @@ export function baseDefense(radius = 350): Behavior {
   };
 }
 
-export function scout(route: readonly Point[]): Behavior {
+export function scout(route: readonly Point[], options: { trainIfMissing?: boolean } = {}): Behavior {
   let index = 0;
   let scoutId: string | undefined;
   return {
     onStep(world) {
       if (index >= route.length) return;
-      const unit = world.units.find(item => item.available && (scoutId ? item.id === scoutId : item.kind === 'attack_dog'));
+      const dogs = world.units.filter(item => item.kind === 'attack_dog');
+      const observed = world.observedUnits.filter(item => item.ownership === 'local' && queryType(item.typeId) === 'attack_dog');
+      if (scoutId && options.trainIfMissing && world.roster?.self.unitsComplete && world.mode === 'control'
+        && !dogs.some(dog => dog.id === scoutId) && !observed.some(dog => (dog.controlId ?? dog.id) === scoutId)) {
+        scoutId = undefined;
+      }
+      if (options.trainIfMissing && !dogs.length && !observed.length && world.capabilities.canTrain
+        && world.roster?.self.unitsComplete && world.economy.complete && world.economy.credits !== null
+        && world.producers.every(p => p.queue && !p.queue.includes('attack_dog') && !p.queue.includes(null))) {
+        const budget = world.economy.credits - world.economy.remainingQueueCost;
+        const producer = world.producers.find(p => p.available && !p.queue?.length && (p.costs.attack_dog ?? Infinity) <= budget);
+        if (producer) return { type: 'train', buildingId: producer.id, kind: 'attack_dog' };
+      }
+      const unit = dogs.find(item => item.available && (!scoutId || item.id === scoutId));
       if (!unit) return;
       if (world.mode === 'control') scoutId = unit.id;
       const step = nextStep(unit.position, route[index], world.navigationGrid);

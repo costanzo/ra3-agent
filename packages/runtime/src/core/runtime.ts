@@ -202,7 +202,7 @@ export class AgentRuntime {
 
   setMode(mode: AgentMode, matchId: string | null): AgentStatus {
     if (mode === 'paused') {
-      if (this.session && this.mode !== mode) this.session.pipeline.invalidate();
+      if (this.session && this.mode !== mode) this.session.pipeline.invalidate('已暂停');
       this.mode = mode;
       this.publish();
       return this.status;
@@ -210,7 +210,7 @@ export class AgentRuntime {
     const { frame, session } = this;
     if (!session || session.policies.bot?.error || !frame.world || frame.matchId !== matchId || (mode === 'control' && !this.canControl)) return this.status;
     if (this.mode !== mode) {
-      session.pipeline.invalidate();
+      session.pipeline.invalidate('运行模式已切换');
       if (this.mode === 'paused') {
         session.pipeline.resume(!!session.policies.bot);
         if (!this.commands.unitBusy('squad')) this.commands.squadCommand = null;

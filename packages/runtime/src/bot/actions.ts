@@ -1,4 +1,5 @@
 import type { Action, Snapshot, Unit } from '../../../sdk/src';
+import { validTask } from '../../../sdk/src/action-manager';
 import { controllableUnit, type FrameContext, type Intent, type ReadyFrame } from '../core/contracts';
 import { productionInput } from '../core/production-planner';
 import { validWorldPoint } from '../core/placement';
@@ -9,7 +10,7 @@ export function snapshotForBot({ frame, mode, units }: Pick<FrameContext, 'frame
   const reserved = units.reserved();
   const local: Unit[] = [];
   for (const unit of [...world.soldiers.values(), ...world.dedicatedScouts?.values() ?? []]) {
-    if (unit.kind) local.push({ ...unit, kind: unit.kind, available: canControl && !reserved.has(unit.id) && !blocked.has(unit.id) });
+    if (unit.kind) local.push({ ...unit, kind: unit.kind, available: canControl && !reserved.has(unit.id) && !blocked.has('unit:' + unit.id) });
   }
   const producers = [...world.production?.producers.values() ?? []].map(producer => ({
     id: producer.id, queue: producer.queue, costs: Object.fromEntries(producer.options),
@@ -45,6 +46,7 @@ export function describe(action: Action): string {
 
 export function validAction(action: Action): boolean {
   if (!action || typeof action !== 'object') return false;
+  if (action.task !== undefined && !validTask(action.task)) return false;
   switch (action.type) {
     case 'move':
     case 'hold_ground':
@@ -77,6 +79,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
   }
   const { buildingId } = action;
   const production = world.production;
+  const reserve = action.task?.reserveCredits ?? 0;
   if (action.type === 'train') {
     const before = source.producers.find(item => item.id === buildingId);
     const producer = production?.producers.get(buildingId);
@@ -84,7 +87,8 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     if (!before?.available || before.queue?.length !== 0 || before.costs[action.kind] !== cost
       || !source.economy.complete || source.economy.credits === null
       || !production?.complete || production.credits === null || cost === undefined || producer?.queue?.length !== 0
-      || cost > production.credits - production.remainingQueueCost) return;
+      || cost + reserve > production.credits - production.remainingQueueCost
+      || cost + reserve > source.economy.credits - source.economy.remainingQueueCost) return;
     return { matchId, sequence, buildingId, label, action: { type: 'train', kind: action.kind } };
   }
   const { kind, position } = action;
@@ -101,6 +105,8 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
   }
   if (previous.queue.length !== 0
     || yard.queue.length || yard.disabled?.has(kind) || !production?.complete || production.credits === null
-    || cost > production.credits - production.remainingQueueCost) return;
+    || !source.economy.complete || source.economy.credits === null
+    || cost + reserve > production.credits - production.remainingQueueCost
+    || cost + reserve > source.economy.credits - source.economy.remainingQueueCost) return;
   return { matchId, sequence, buildingId, label, action: { type: 'build', kind } };
 }

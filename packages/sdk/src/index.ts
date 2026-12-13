@@ -1,4 +1,5 @@
 import type { WorldEvent, GameEnd } from './events';
+import type { Task } from './action-manager';
 import type { ManagerRegistry } from './managers';
 import type { World } from './world';
 
@@ -95,14 +96,16 @@ export interface Snapshot {
   readonly navigationGrid?: { readonly originX: number; readonly originY: number; readonly rows: readonly string[] };
 }
 
-export type Action =
+export type Action = { readonly task?: Task } & (
   | { type: 'move'; unitId: string; direction: Direction }
   | { type: 'hold_ground'; unitId: string }
   | { type: 'train'; buildingId: string; kind: UnitKind }
-  | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location };
+  | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location });
 
 export interface CommandResult {
   readonly id: string;
+  readonly sequence?: number;
+  readonly retryable?: boolean;
   readonly action: Action;
   readonly status: 'skipped' | 'submitted' | 'confirmed' | 'rejected' | 'unknown';
   readonly reason?: string;
@@ -158,5 +161,6 @@ export * from './behaviors';
 export * from './world';
 export * from './events';
 export * from './managers';
+export * from './action-manager';
 export { Collection } from './collection';
 export { nextStep, type PathStep, type PathLimit } from './navigation';

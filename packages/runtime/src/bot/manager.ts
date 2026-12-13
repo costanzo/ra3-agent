@@ -4,18 +4,23 @@ import type { CommandUpdate } from '../command-history';
 import type { AgentManager, BotStatus, FrameContext, Intent, ReadyFrame, StrategyProfile } from '../core/contracts';
 import { describe, snapshotForBot, toIntent, validAction } from './actions';
 import { BotProcess } from './process';
+import { Scheduler } from './scheduler';
 import type { Decision, Recording, Step } from './protocol';
 
 interface Evaluation {
   source: Snapshot;
   work: Promise<Decision>;
-  invalid: boolean;
+  invalidReason?: string;
 }
 
 interface Proposal {
   action: Action;
   id: string;
+  sequence: number;
+  last?: CommandResult['status'];
 }
+
+const transient = new Set(['input_busy', 'queue_changed', 'queue_full', 'snapshot_changed', 'snapshot_unavailable']);
 
 export class BotManager implements AgentManager {
   readonly id = 'external-bot';
@@ -24,12 +29,13 @@ export class BotManager implements AgentManager {
   private next?: Intent;
   private claimed?: string;
   private readonly proposals = new WeakMap<Intent, Proposal>();
-  private readonly blocked = new Set<string>();
+  private readonly scheduler = new Scheduler();
   private readonly manual = new Set<string>();
   private readonly results: CommandResult[] = [];
   private counter = 0;
   private resetEvents = false;
   private recordedMatch?: string;
+  private recording?: Snapshot;
   private ended = false;
 
   constructor(name: string, private readonly process: Pick<BotProcess, 'step' | 'end'>,
@@ -41,13 +47,23 @@ export class BotManager implements AgentManager {
     return !this.status.error && (frame.canControl || frame.canTrain || frame.canBuild);
   }
 
-  onInvalidate() {
+  onInvalidate(reason = '对局或快照失效') {
     this.resetEvents = true;
-    this.invalidateDecision();
+    this.scheduler.resetTurns();
+    this.invalidateDecision(reason);
   }
 
-  private invalidateDecision() {
-    if (this.evaluation) this.evaluation.invalid = true;
+  private discard(reason: string) {
+    if (!this.recording) return;
+    const { matchId, sequence } = this.recording;
+    this.recording = undefined;
+    this.record?.({ type: 'discarded', matchId, sequence, reason });
+  }
+
+  private invalidateDecision(reason: string) {
+    this.status.trace = undefined;
+    this.discard(reason);
+    if (this.evaluation) this.evaluation.invalidReason ??= reason;
     this.next = undefined;
     this.status.actions = [];
     this.status.skipped = [];
@@ -62,9 +78,9 @@ export class BotManager implements AgentManager {
   }
   onBuildingTakeOver(id: string) {
     this.manual.add(id);
-    this.invalidateDecision();
+    this.invalidateDecision('建筑已接管');
   }
-  onTakeOver() { this.invalidateDecision(); }
+  onTakeOver() { this.invalidateDecision('单位已接管'); }
   candidate() { return this.next; }
 
   onFrame(context: FrameContext) {
@@ -73,16 +89,20 @@ export class BotManager implements AgentManager {
     this.next = undefined;
     if (this.status.error) return;
     if (!this.evaluation) {
-      const snapshot = snapshotForBot(context, this.blocked, this.manual);
+      const snapshot = snapshotForBot(context, context.blockedTargets ?? new Set(), this.manual);
       const step: Step = { snapshot, results: this.results.splice(0), resetEvents: this.resetEvents || undefined };
       this.resetEvents = false;
       const work = Promise.resolve().then(() => {
         if (this.ended) throw new Error('Bot 已结束');
         this.record?.(step);
         this.recordedMatch = snapshot.matchId;
+        if (this.record) {
+          this.recording = snapshot;
+          if (evaluation.invalidReason) this.discard(evaluation.invalidReason);
+        }
         return this.process.step(step);
       });
-      const evaluation = { source: snapshot, work, invalid: false };
+      const evaluation: Evaluation = { source: snapshot, work };
       this.evaluation = evaluation;
       const clear = () => { if (this.evaluation === evaluation) this.evaluation = undefined; };
       void work.then(clear, clear);
@@ -91,33 +111,50 @@ export class BotManager implements AgentManager {
     // Every new snapshot supersedes the previous subscriber. Only one worker call runs.
     const evaluation = this.evaluation;
     context.defer(evaluation.work, decision => {
-      if (!evaluation.invalid) this.accept(decision, evaluation.source, context);
+      if (!evaluation.invalidReason) this.accept(decision, evaluation.source, context);
     }, error => this.fault(String(error)));
   }
 
   private fault(message: string) {
+    this.discard(message);
     this.status.error = message;
     this.status.actions = [];
     this.process.end();
   }
 
   private accept(decision: Decision, source: Snapshot, context: FrameContext) {
-    if (!decision.actions.every(validAction)) return this.fault('Bot 返回了无效的动作');
+    if (decision.actions.length > 128 || !decision.actions.every(validAction)) return this.fault('Bot 返回了无效的动作');
     this.status.elapsedMs = decision.elapsedMs;
     this.status.sequence = source.sequence;
     this.status.actions = [];
     this.status.skipped = [];
     if (decision.logs.length) this.status.logs = [...this.status.logs, ...decision.logs].slice(-8);
-    for (const action of decision.actions) {
-      const proposal = { id: source.matchId + '/' + ++this.counter, action };
-      const intent = toIntent(action, source, context.frame, this.status.name);
-      const target = 'unitId' in action ? action.unitId : 'production';
-      if (!intent || this.blocked.has(target) || !context.canSubmit(intent)
-        || ('unitId' in action && context.units.reserved().has(action.unitId))) {
-        this.skip(proposal, '当前不可用', context.mode);
-      } else if (this.next) {
-        this.skip(proposal, '优先级较低', context.mode);
-      } else if (context.mode === 'control' && 'unitId' in action && !context.units.claim(action.unitId)) {
+    const { world } = context.frame;
+    const reserved = context.units.reserved();
+    const ids = decision.actions.map(() => source.matchId + '/' + ++this.counter);
+    const intents = decision.actions.map(action => toIntent(action, source, context.frame, action.task?.source ?? this.status.name));
+    const blocked = decision.actions.map((action, i) => {
+      const intent = intents[i];
+      if (world.capturedAt - source.capturedAt > 1000) return '决策已过期';
+      if ('unitId' in action ? reserved.has(action.unitId) : this.manual.has(action.buildingId)) return '已被接管';
+      const target = 'unitId' in action ? 'unit:' + action.unitId : 'production';
+      if (context.blockedTargets?.has(target)) return '通道待确认或已停用';
+      if (!intent) return '快照、对象或预算不满足条件';
+      if (!context.canSubmit(intent)) return '通道不可用';
+    });
+    const candidates = this.scheduler.choose(decision.actions, ids, blocked, world.capturedAt);
+    const trace = { matchId: source.matchId, sequence: source.sequence, mode: context.mode,
+      validatedSequence: world.sequence, validatedAt: world.capturedAt, elapsedMs: decision.elapsedMs, candidates };
+    this.status.trace = trace;
+    this.recording = undefined;
+    this.record?.({ type: 'arbitration', trace });
+    for (const [i, row] of candidates.entries()) {
+      const { id, action } = row;
+      const proposal: Proposal = { id, action, sequence: source.sequence };
+      const intent = intents[i];
+      if (!row.selected || !intent) {
+        this.skip(proposal, row.reason, context.mode);
+      } else if (context.mode === 'control' && 'unitId' in intent && !context.units.claim(intent.unitId)) {
         this.skip(proposal, '单位已被接管', context.mode);
       } else {
         if (context.mode === 'control' && 'unitId' in intent) this.claimed = intent.unitId;
@@ -128,29 +165,41 @@ export class BotManager implements AgentManager {
     }
   }
 
+  private report(proposal: Proposal, status: CommandResult['status'], reason?: string, retryable?: boolean) {
+    const { id, action, sequence } = proposal;
+    const result = { id, action, sequence, status, reason, retryable };
+    this.results.push(result);
+    if (status !== 'skipped' || retryable !== undefined) {
+      this.status.feedback = [...(this.status.feedback ?? []), result].slice(-32);
+    }
+    this.scheduler.feedback(result);
+  }
+
   private skip(proposal: Proposal, reason: string, mode: Snapshot['mode']) {
     this.status.skipped.push(describe(proposal.action) + ' · ' + reason);
-    if (mode === 'control') this.results.push({ ...proposal, status: 'skipped', reason });
+    if (mode === 'control') this.report(proposal, 'skipped', reason);
   }
 
   onSkipped(intent: Intent) {
-    this.status.actions = [];
     const proposal = this.proposals.get(intent);
-    if (proposal) this.skip(proposal, '发送通道忙', 'control');
+    if (!proposal) return;
+    this.next = undefined;
+    this.proposals.delete(intent);
+    this.status.actions = [];
+    this.status.skipped.push(describe(proposal.action) + ' · 发送通道忙');
+    this.report(proposal, 'skipped', 'input_busy', true);
   }
 
   onCommand(intent: Intent, update: CommandUpdate) {
     const proposal = this.proposals.get(intent);
-    if (!proposal) return;
-    const target = 'unitId' in intent ? intent.unitId : 'production';
-    if (update.state === 'sending') {
-      this.blocked.add(target);
-      return;
-    }
-    if (update.state === 'queued') return;
+    if (!proposal || update.state === 'queued' || update.state === 'sending') return;
     const status = update.state === 'not_sent' ? 'skipped' : update.state;
-    if (status !== 'submitted' && status !== 'unknown') this.blocked.delete(target);
-    this.results.push({ ...proposal, status, reason: update.reason });
+    const timedOut = status === 'unknown' && update.reason === 'observation_timeout';
+    if (!timedOut && (proposal.last === status || (proposal.last === 'unknown' && status !== 'confirmed'))) return;
+    proposal.last = status;
+    if (timedOut || (status !== 'submitted' && status !== 'unknown')) this.proposals.delete(intent);
+    const retryable = update.state === 'not_sent' ? !update.clicksSent && transient.has(update.reason ?? '') : undefined;
+    this.report(proposal, status, update.reason, retryable);
   }
 }
 

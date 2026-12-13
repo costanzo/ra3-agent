@@ -26,9 +26,9 @@ export class FramePipeline {
     for (const manager of managers) manager.onStart?.(matchId);
   }
 
-  invalidate(): void {
+  invalidate(reason?: string): void {
     this.generation++;
-    for (const manager of this.managers.values()) manager.onInvalidate?.();
+    for (const manager of this.managers.values()) manager.onInvalidate?.(reason);
   }
 
   observe(frame: ReadyFrame): void {
@@ -118,7 +118,8 @@ export class FramePipeline {
       const canSubmit = (intent: Intent) => this.commands.available(id, intent, frame)
         && (!('buildingId' in intent) || !this.manualBuildings.has(intent.buildingId)
           || this.manualBuildings.get(intent.buildingId) === id);
-      manager.onFrame?.({ frame, mode, units: this.units.forTask(id, frame.world), observations: this.observations, canSubmit, defer });
+      manager.onFrame?.({ frame, mode, units: this.units.forTask(id, frame.world), observations: this.observations, canSubmit, defer,
+        blockedTargets: id === 'external-bot' ? this.commands.externalReservations() : undefined });
     }
     dispatch();
   }

@@ -1,0 +1,102 @@
+import type { Action, CommandResult, Snapshot } from '../../../sdk/src';
+
+export interface Candidate {
+  id: string;
+  action: Action;
+  priority: number;
+  waited: number;
+  score: number;
+  retries: number;
+  blocked?: string;
+  selected: boolean;
+  reason: string;
+}
+
+export interface Arbitration {
+  matchId: string;
+  sequence: number;
+  validatedSequence: number;
+  validatedAt: number;
+  mode: Snapshot['mode'];
+  elapsedMs: number;
+  candidates: Candidate[];
+}
+
+/** Metadata never changes the actual command fingerprint. */
+function commandKey(action: Action) {
+  switch (action.type) {
+    case 'move': return JSON.stringify([action.type, action.unitId, action.direction]);
+    case 'hold_ground': return JSON.stringify([action.type, action.unitId]);
+    case 'train': return JSON.stringify([action.type, action.buildingId, action.kind]);
+    case 'build':
+    case 'place': {
+      const { x, y, z } = action.position;
+      return JSON.stringify([action.type, action.buildingId, action.kind, x, y, z]);
+    }
+  }
+}
+
+function retryKey(action: Action) {
+  return JSON.stringify([action.task?.id, commandKey(action)]);
+}
+
+function turnKey(action: Action) {
+  return JSON.stringify([action.task?.id, 'unitId' in action ? 'unit' : 'building',
+    'unitId' in action ? action.unitId : action.buildingId]);
+}
+
+const MAX_RETRIES = 2;
+
+/** No command is queued across frames. Only freshly proposed, eligible tasks earn scheduling credit. */
+export class Scheduler {
+  private waits = new Map<string, number>();
+  private readonly failures = new Map<string, { retries: number; stopped: boolean }>();
+
+  resetTurns() { this.waits.clear(); }
+
+  feedback(result: CommandResult) {
+    if (result.status === 'skipped' && result.retryable === undefined) return;
+    const key = retryKey(result.action);
+    const retries = this.failures.get(key)?.retries ?? 0;
+    if (result.status === 'confirmed') this.failures.delete(key);
+    else if (result.status === 'rejected' || result.retryable === false) this.failures.set(key, { retries, stopped: true });
+    else if (result.retryable) this.failures.set(key,
+      { retries: Math.min(retries + 1, MAX_RETRIES), stopped: retries >= MAX_RETRIES });
+  }
+
+  choose(actions: readonly Action[], ids: readonly string[], blocked: readonly (string | undefined)[], now: number) {
+    const candidates: Candidate[] = actions.map((action, index) => {
+      const priority = action.task?.priority ?? 50;
+      const waited = action.task ? this.waits.get(turnKey(action)) ?? 0 : 0;
+      const failure = this.failures.get(retryKey(action));
+      const reason = action.task && action.task.expiresAt <= now ? '候选已过期'
+        : failure?.stopped ? '已拒绝或重试次数用尽' : blocked[index];
+      return { id: ids[index], action, priority, waited, retries: failure?.retries ?? 0,
+        ...(blocked[index] ? { blocked: blocked[index] } : {}),
+        score: Math.min(100, priority + 10 * waited), selected: false, reason: reason ?? '' };
+    });
+    // Stable sort preserves the old compose() order on ties, including plain arrays.
+    const eligible = candidates.filter(row => !row.reason).sort((a, b) => b.score - a.score || b.waited - a.waited);
+    const commands = new Set<string>();
+    const waiting = new Map<string, number>();
+    const winner = eligible[0];
+    for (const row of eligible) {
+      const key = commandKey(row.action);
+      if (commands.has(key)) {
+        row.reason = '重复指令';
+        continue;
+      }
+      commands.add(key);
+      const turn = turnKey(row.action);
+      if (winner === row) {
+        row.selected = true;
+        row.reason = row.waited ? '等待补偿' : row.action.task ? '任务优先级' : '候选顺序';
+      } else {
+        row.reason = row.score === winner.score ? '同级轮转或顺序靠后' : '优先级较低';
+        if (row.action.task && turn !== turnKey(winner.action)) waiting.set(turn, row.waited + 1);
+      }
+    }
+    this.waits = waiting;
+    return candidates;
+  }
+}

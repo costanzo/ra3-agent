@@ -25,6 +25,7 @@ export interface TaskUnits {
 }
 
 export interface FrameContext {
+  readonly blockedTargets?: ReadonlySet<string>;
   readonly frame: ReadyFrame;
   readonly mode: Exclude<AgentMode, 'paused'>;
   readonly units: TaskUnits;
@@ -55,7 +56,7 @@ export interface AgentManager {
   onStart?(matchId: string): void;
   onSnapshot?(frame: ReadyFrame): void;
   onResume?(): void;
-  onInvalidate?(): void;
+  onInvalidate?(reason?: string): void;
   onSkipped?(intent: Intent): void;
   canControl?(frame: ReadyFrame): boolean;
   onFrame?(context: FrameContext): void;

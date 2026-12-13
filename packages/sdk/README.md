@@ -22,7 +22,7 @@ npm run dev
 | `sentry-bot` | 组合基地防守与步兵警戒，按顺序选择动作 |
 | `production-bot` | 统计已有和在训步兵，预留 500 资金 |
 | `custom-manager` | 替换 EnemyManager，查询附近仍存活或生命值未知的可见单位 |
-| `allied-baseline` | 按基地位置生成侦察路线，组合防守、补员、侦察和固守 |
+| `allied-baseline` | 用 ActionManager 调度基地防守、补员、警犬侦察和固守，演示优先级与资金预留 |
 
 也可在仓库根目录执行 `npm run build` 后直接运行示例，例如 `node apps/bot-runner/dist/cli.cjs examples/sentry-bot/dist/bot.cjs`。
 
@@ -178,6 +178,7 @@ export default class MonitorBot extends Bot {
 
 | 注册名 | 默认实现 | 查询 |
 | --- | --- | --- |
+| `action` | ActionManager | 注册行为、取消任务、预留资金并生成当轮候选 |
 | `unit` | UnitManager | `units`、`available` |
 | `building` | BuildingManager | `buildings`、`mainBase` |
 | `economy` | EconomyManager | `economy`、`powerMargin` |
@@ -214,6 +215,56 @@ export default class MonitorBot extends Bot {
 
 固定开局仅在具备建造能力的盟军原生对局提供。每个步骤包含 `kind` 和地图对应的世界坐标 `position: { x, y, z }`。可选 `power_plant`、`barracks`、`refinery`，每种最多补一座。框架根据建造场队列依次提出 `build` 和 `place`，选址最终由游戏验证。
 
+## 任务与指令调度
+
+旧脚本可继续返回普通 Action 或数组，原有 `compose()` 顺序不变。需要多任务竞争时用 `ActionManager` 收集候选。下面的示例给补员任务预留 200 资金，并要求训练后至少余下 500。也可以把示例中的 `new ActionManager()` 换成 `configureManagers` 中的 `managers.get('action')`。
+
+```ts
+import { ActionManager, Bot, autoReinforcement, baseDefense, sentry,
+  type Snapshot, type CommandResult } from '@ra3-agent/sdk';
+
+export default class PatrolBot extends Bot {
+  private tasks = new ActionManager()
+    .add('defense', baseDefense(700), { priority: 100, ttlMs: 400 })
+    .add('training', autoReinforcement({ peacekeeper: 6, javelin: 4 }, 0),
+      { source: '补员', priority: 60, reserveCredits: 500 })
+    .add('watch', sentry(), { priority: 30 })
+    .reserve('training', 200);
+
+  onStep(snapshot: Snapshot) {
+    return this.tasks.onStep(snapshot);
+  }
+
+  onCommandResult(result: CommandResult) {
+    return this.tasks.onCommandResult(result);
+  }
+}
+```
+
+- 每局使用稳定、唯一的任务 ID。单个动作也可用 `propose(snapshot, id, action, options)` 添加元数据。`source` 默认取 ID，`priority` 为 0–100 的整数，默认 50。`ttlMs` 为 1–1000 的整数，默认 1000。期限依据快照采样时间，在最新帧达到 `expiresAt` 时失效。
+- `reserve(id, credits)` 为本管理器的任务划出预算，传 0 释放。其他任务的预留合计加上当前任务的 `reserveCredits` 构成最低余额。训练和建造均按原帧与最新帧核对余额、剩余队列成本和新订单价格。预留不影响人工操作或管理器以外的独立候选。
+- `cancel(id)` 停止生成该任务的候选并释放预留，未返回的异步计算结果也会被丢弃。已经交给宿主的请求仍由宿主确认。每帧重新计算候选，失效或被跳过的动作不会排队自动发送。
+- 相同对象和动作参数只保留本轮排序最前的可用候选。普通数组固定按原顺序。带任务的候选按任务 ID 和对象轮转，每次连续可执行但未获选时加 10 分，上限 100。同分先看等待轮数，再按原顺序。获选、缺席、不可用、暂停、切换模式和过期都会重置对应等待值。
+- 对固定的 N 个持续可用、互不重复的任务与对象组合，每组合每轮一个动作，最迟在 10 + N 个有效决策轮内获选。这个界限不包含未决回执、手动接管、连续失效、缺钱或队列占用的轮次。优先级 100 的任务也参与轮转。
+
+### 确认与重试
+
+| 回执 | 处理 |
+| --- | --- |
+| `skipped` | 通过 `reason` 区分未获选、重复、过期、不可用和发送失败。明确未发送且原因暂时可恢复时，`retryable` 为 true |
+| `submitted` | 等待后续观测确认，不为同一通道重复提交 |
+| `confirmed` | 确认效果，解除占用并清除该动作的失败计数 |
+| `rejected` | 停止该任务相同参数的重试，策略应重新判断目标或条件 |
+| `unknown` | 可能已经执行，等待迟到确认。确认窗口为 3500 毫秒，到期时以 `observation_timeout` 结束等待并保护该单位或共享生产通道直到切局 |
+
+仅通道忙、队列变化或已满、快照变化或暂不可用等可确认未发送的临时失败允许最多两次重试。每次都必须由 Bot 重新提出并通过最新帧校验。同一任务相同动作参数共用次数。宿主只允许每份快照提交一条自动命令，待确认请求和结果未知的保护跨 Bot 重载保留。
+
+### 查看调度记录
+
+Electron 的 Agent 状态和 CLI 实时输出提供 `bot.trace`。其中 `sequence` 是决策输入帧，`validatedSequence` 是最终校验帧，`elapsedMs` 是 Bot 计算耗时。`candidates` 按原顺序列出动作、任务信息、基础优先级、等待轮数、得分、重试次数、是否获选及原因。可用候选 ID 关联 `bot.feedback` 中最近 32 条执行反馈和 `onCommandResult`。仅观察时获选代表预览，宿主不会发送或模拟执行回执。
+
+外部 [allied-baseline](../../examples/allied-baseline/src/bot.ts) 设定 700 世界单位的防守半径，维持 6 名维和步兵和 4 名标枪兵。侦察使用 `scout(route, { trainIfMissing: true })`，只有己方明细和队列可信且没有现存或在训警犬时才申请训练。默认 `scout(route)` 保留仅使用现有警犬的行为。
+
 ## 运行和回放
 
 在生成的项目目录中，先用 `npm run build` 编译。以下 PowerShell 命令分别用于预览、自动指挥、录制和离线回放，每次选择一条。
@@ -226,6 +277,8 @@ npm.cmd start -- --replay session.jsonl
 ```
 
 `--control` 会在每局具备操作能力时启用自动指挥。录制可与 `--control` 同用，文件路径需要尚未存在。每个决策行保存实际的 Bot 输入和之前收到的命令结果。可选 `resetEvents` 记录基线重置，退局时另写 `match_end` 行及剩余回执。回放仍支持旧录制，切局或显式退局行触发 `onGameEnd`，单纯读到文件尾只做清理。回放使用录制时的模式与结果，在本地重新计算候选动作，每次决策输出一行 JSON，整个过程可以离线运行。历史结果反映当时的对局，修改策略后产生的新动作不会改变录制数据。
+
+新录制在决策行后追加 `arbitration` 或 `discarded` 行。回放输出 `actions`、历史 `feedback` 和 `recordedCandidates`，用录制时的可用性检查结果重算调度及比对动作，`matchesRecording` 忽略计算耗时。失效帧给出 `discarded` 原因，旧录制及无仲裁结果的帧不输出相符标记。修改策略后可据此定位首次分歧，后续历史反馈仍来自原局。
 
 宿主只允许一个决策在运行。计算期间新快照合并到最新一份，超过一秒采样时间差的候选失效。首轮加载和决策合计限时三秒，后续每次限时一秒。暂停、切换模式、手动接管、观测过期或切局均使旧决策失效。
 

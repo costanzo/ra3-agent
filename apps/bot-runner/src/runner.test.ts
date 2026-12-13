@@ -188,7 +188,7 @@ test('only leaving or switching a match emits a recorded end, never disconnect o
     else agent.close();
     const ended = reason === 'leave' || reason === 'switch';
     assert.deepEqual(calls, [ended]);
-    assert.deepEqual(records, ended ? ['a', 'match_end'] : ['a']);
+    assert.deepEqual(records, ended ? ['a', 'arbitration', 'match_end'] : ['a', 'arbitration']);
     await setImmediate();
     agent.close();
   }

@@ -1,4 +1,5 @@
 import type { BotContext } from './index';
+import { ActionManager } from './action-manager';
 import type { WorldChanges } from './events';
 import type { World } from './world';
 import { BuildingManager, EconomyManager, EnemyManager, MapManager, PathManager, ProductionManager, UnitManager,
@@ -13,7 +14,7 @@ export class ManagerPipeline implements ManagerRegistry {
   private ended = false;
 
   constructor() {
-    for (const entry of [new UnitManager(), new BuildingManager(), new EconomyManager(), new ProductionManager(),
+    for (const entry of [new ActionManager(), new UnitManager(), new BuildingManager(), new EconomyManager(), new ProductionManager(),
       new MapManager(), new PathManager(() => this.get('map')), new EnemyManager()]) this.register(entry);
   }
 

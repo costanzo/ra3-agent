@@ -35,6 +35,8 @@ export interface OpeningStatus {
 }
 
 export interface BotStatus {
+  trace?: import('../../bot/scheduler').Arbitration;
+  feedback?: readonly import('../../../../sdk/src').CommandResult[];
   name: string;
   elapsedMs?: number;
   sequence?: number;

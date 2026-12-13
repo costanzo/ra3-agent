@@ -1,4 +1,5 @@
 import type { BotContext, Point } from './index';
+import type { ActionManager } from './action-manager';
 import type { WorldChanges } from './events';
 import { nextStep, type PathLimit } from './navigation';
 import type { World } from './world';
@@ -74,6 +75,7 @@ export class EnemyManager extends WorldQuery {
 }
 
 export interface DefaultManagers {
+  action: ActionManager;
   unit: UnitManager;
   building: BuildingManager;
   economy: EconomyManager;
