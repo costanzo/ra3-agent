@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-13。R01 已冻结首个候选 `16a2432` 和三图九局矩阵 |
-| 当前阶段 | **43/47 项**。[V0.5 完整对局](verification.md#s06-complete)已通过，V1.0 正式实机矩阵尚未开始 |
-| 下一项 | **R02** 从仓库外的新目录验收独立项目、五个模板与版本兼容性 |
-| 第一个操作 | 按 [R02 独立项目](release.md#r02-独立项目和兼容性)核对候选独立项目包和 SHA-256，解压到新目录后从包内依赖安装、构建、运行和回放 |
+| 最近更新 | 2026-12-14。冻结候选 `16a2432` 的 [R02 独立项目与兼容性](verification.md#r02-candidate)已验收 |
+| 当前阶段 | **44/47 项**。五个模板、独立离线运行、旧录制和版本拒绝已通过，V1.0 正式实机矩阵尚未开始 |
+| 下一项 | **R03** 在同一候选版本上完成自动化、长局、故障和三图九局实机验收 |
+| 第一个操作 | 核对 [R01 构建与摘要](verification.md#r01-candidate)，按 [R03 验收要求](release.md#r03-自动化)运行候选自动化和长局，实机按[九局矩阵](release.md#九局矩阵)录制 |
 | 发布前待复验 | [S06 实机回归](verification.md#s06-complete)留下第二辆矿车偏航和小队实际越坡两项。已写入 [R03 矩阵](release.md#九局矩阵) |
-| 验证 | [R01 构建与摘要](verification.md#r01-candidate)及 [Windows CI](https://github.com/costanzo/ra3-agent/actions/runs/49115367142)通过，已核对 ZIP、解压 Demo 和上传产物 |
+| 验证 | [R02 候选交付包验收](verification.md#r02-candidate)、[R01 构建与摘要](verification.md#r01-candidate)和 [Windows CI](https://github.com/costanzo/ra3-agent/actions/runs/49115367142) |
 
 ## 无上下文时如何接手
 

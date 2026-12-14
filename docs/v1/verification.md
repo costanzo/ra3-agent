@@ -410,6 +410,24 @@ npm --prefix apps/desktop run test:workbench
 - 只读预检从本机官方地图档案解析标注与地形，从游戏字符串表核对名称和难度。Infinity Isle、Pool Party 和 Canals of Carnage 共八个出生位方向均找到六座开局建筑的候选位置，包含双矿。SDK 高程路线从计划出生位到对手出生位分别需要 46、61–62、75 个估算步长。结果保存在本机 `map-preflight.json`，属于静态预检。正式顺序、出生位和通过标准见 [九局矩阵](release.md#九局矩阵)。
 - 本轮没有增加实机对局样本。独立项目的冷启动验收进入 R02，多地图、矿车返厂和实际越坡进入 R03。
 
+<a id="r02-candidate"></a>
+### 2026-12-14 · R02 冻结候选独立项目及兼容性通过
+
+使用 [R01](#r01-candidate) 的 `16a2432` Windows ZIP 和独立项目压缩包，复核两份 SHA-256 后解压到仓库外的临时目录。Windows x64，Node.js 22.24.0，npm 10.9.9。桌面工作台从 ZIP 里的主进程、preload 和模板资源运行，测试脚本只为保存对话框填充目的路径。独立 Runner 使用系统 Node，启动时无需 Electron、Bridge 或游戏。
+
+| 验收项 | 结果 |
+| --- | --- |
+| 五个桌面模板 | `hello-bot`、`sentry-bot`、`production-bot`、`custom-manager` 和 `allied-baseline` 均在含中文与空格的路径创建，从各自的空 npm 缓存离线安装和构建。重复创建全部被拒绝，原始文件保持一致。每个模板 200 帧离线回放一致 |
+| 模板行为和导入 | 前四个模板分别复验移动后固守、防守固守、预算内补员和替换 Manager 后排除阵亡目标。盟军示例两局模拟均达标。用 TypeScript 解析五个模板的导入，仅发现 `@ra3-agent/sdk` 公共入口。项目依赖均为随附的本地包，全部解析到项目自身的 `node_modules` |
+| 独立项目 | `npm ci --offline` 空缓存安装、构建和正常模拟通过。故障模拟首局中断、次局从第 1 帧恢复。快速基准 3/3 局达标，6 次计划故障恢复。普通模拟回放 200 帧、故障模拟 198 帧、S06 实机 4166 帧全部一致 |
+| 旧版程序与旧格式 | 只实现 `onStep` 的 v1 Bot 正确读取缺少 `roster` 和仲裁行的记录，返回固守动作，输出省略 `matchesRecording`。以候选 SDK 和 Runner 加载 `2ed6254` 编译版 allied-baseline，历史实机录制 9552 帧全部一致 |
+| 新 API | 独立新脚本通过公开 SDK 配置 Manager，对陡坡场景调用 `nextGroundStep`，输出绕行方向。同时核对调试线和耗时标记 |
+| 版本与控制边界 | 桌面工作台识别项目 API 99 并拒绝启动。独立 Runner 的 worker 对脚本 API 99 返回 SDK v1 诊断。向离线模拟传入 `--control` 被拒绝，未创建录制 |
+
+Node.js 22.13.0 在本机一个含中文与空格的路径中加载最小本地模块和 TypeScript 时以 `0xC0000005` 退出。用同一交付包在带空格的英文路径验证 22.13.0 的构建、两局正常模拟及 200 帧回放，均通过。22.24.0 在原中文路径成功加载相同模块并完成上表。22.24.0 安装包经 Node.js 官方 SHA-256 清单校验，只在临时测试目录调用。已把处理方法写入[桌面使用说明](../../apps/README.md#workbench)。
+
+本机证据在 `artifacts/r02-16a2432/`。模板创建与拒绝记录为 `desktop-template-results.jsonl`，独立项目摘要为 `runner-results.json`，旧编译版回放为 `archived-bot-replay.json`，模板动作核对为 `template-behaviors.json`。R02 未重新构建或替换候选包。多地图和两个原生回归项进入 R03。
+
 ### 未完成任务交接模板
 
 ```text

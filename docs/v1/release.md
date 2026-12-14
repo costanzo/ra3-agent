@@ -34,10 +34,12 @@ R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿�
 
 | 检查项 | 验证方式 |
 | --- | --- |
-| 五个模板 | 运行工作台测试，在仓库外新目录使用交付包安装和编译，检查 SDK 公共导入，无 Runtime 私有导入 |
-| 旧版 Bot 与录制 | 只实现 onStep 的 v1 Bot 读取不含 roster 和 arbitration 的录制。无调度数据时不生成一致性结论 |
-| 版本不符 | 加载 apiVersion 99 时由 worker 报错。迁移时重建模板、迁移自己的源码，并在观察模式验证 |
-| 独立运行 | 解压项目后按[离线指南](../../benchmarks/README.md)运行 npm ci、构建、批量测试和回放。无需 Electron 或 Bridge |
+| 五个模板 | 从候选 Windows ZIP 的工作台创建，在仓库外的新目录使用随附包离线安装、编译和回放。校验入口仅导入 SDK 公共包 |
+| 旧版 Bot 与录制 | 只实现 `onStep` 的 v1 Bot 读取缺少 `roster` 和仲裁行的旧格式。旧版已编译的 allied-baseline 另用历史实机录制验证 |
+| 版本不符 | 将项目声明改成 `apiVersion: 99`，检查桌面提示。让独立 Runner 加载同样声明 API 99 的 Bot，检查 worker 提示 |
+| 独立运行与新 API | 解压候选包后按[离线指南](../../benchmarks/README.md)从空缓存执行 `npm ci --offline`、构建、模拟、批量测试和回放。验证默认 Manager、地形寻路、调试绘图和耗时标注 |
+
+冻结候选已在仓库外完成以上验收。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。[R02 验证记录](verification.md#r02-candidate)
 
 ## R03 自动化
 
