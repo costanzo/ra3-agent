@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-14。[MOVE06 实机通过](verification.md#move06)。在 `1a8ff85` 上三名维和步兵各用一条绝对坐标移动指令，从无限岛右侧经高地到达左侧目标范围。未重发 |
-| 当前阶段 | **44/47 项**。MOVE01–07 为 R03 子项。旧候选 `16a2432` 在 Infinity Isle 三局自然结算，两局达标，连续三局未通过 |
-| 下一项 | **MOVE07** 重新冻结候选，见[清单](plan.md#move)和[版本边界](release.md#r01-验收口径)。单局短测已停机，本次发令许可已用完 |
-| 第一个操作 | 复核 Git 状态和 `1a8ff85` 至当前版本的差异，按 [R01 构建记录](verification.md#r01-candidate)另建输出目录，固定新候选提交、独立项目包、Windows 包及 SHA-256，重跑受影响的 R02 与 R03 回归 |
-| R03 恢复位置 | MOVE07 重新冻结后排查[右侧双矿零收入](verification.md#右侧双矿零收入)，查看 `artifacts/r03-16a2432/infinity-left-03/docks.json`。核对同图 2 号位双矿到矿、返厂、离厂及实际入账。复验对侧下坡，按新候选重跑[九局矩阵](release.md#九局矩阵) |
-| 验证 | [R03 自动化](verification.md#r03-candidate)、[R02 候选交付包验收](verification.md#r02-candidate)和 [Windows CI](https://github.com/costanzo/ra3-agent/actions/runs/49115367142) |
+| 最近更新 | 2026-12-14。[MOVE07 完成](verification.md#move07)。候选 `5ef4b67` 的两份本地包已冻结，R01、R02、R03 离线回归通过 |
+| 当前阶段 | **44/47 项**。MOVE01–07 均为 R03 子项。新候选实机 **0/9**。旧候选 `16a2432` 的两局达标和 [MOVE06 短测](verification.md#move06)单独留档 |
+| 下一项 | **R03**，先复验[无限岛右侧双矿零收入](verification.md#右侧双矿零收入)。盟军 2 号位，对手为 1 号位中等升阳，初始资金 10000。按[九局矩阵](release.md#九局矩阵)验证完整策略 |
+| 第一个操作 | 核对 `artifacts/r01-5ef4b67/SHA256SUMS`，用对应 Windows ZIP 和外部示例。另建 `artifacts/r03-5ef4b67/` 下的录制目录。旧测试脚本绑定旧包和出生位，不可直接复用。上次授权已用完，确认新局范围、宿主就绪后再通知玩家开局 |
+| 观察重点 | 对照 `artifacts/r03-16a2432/infinity-left-03/docks.json`，逐车核对到矿、返厂、离厂、再次到矿及同期资金。记录小队跨坡和对侧下坡、自然结算、清理及下一局隔离。手动对照与短测不计入九局 |
+| 验证 | [当前候选摘要与复测](verification.md#move07) · [版本边界](release.md#r01-验收口径) · [历史实机](verification.md#实机矩阵) |
 
 ## 无上下文时如何接手
 

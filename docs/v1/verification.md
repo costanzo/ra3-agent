@@ -69,7 +69,7 @@ node apps/bot-runner/dist/cli.cjs $bot --replay $file
 
 | 日期 / 任务 / 候选版本 | 地图 / 出生位 / 对手 / 难度 | Bot 入口与配置 | 关键帧或证据路径 | 结果 / 耗时 / 干预 | 缺陷与复测 |
 | --- | --- | --- | --- | --- | --- |
-| 待 R01 确定矩阵 | — | — | — | 未验证 | — |
+| 日期、R03、[冻结提交](#move07) | [矩阵行和局次](release.md#九局矩阵) | 入口、摘要、控制模式 | 对局 ID、录制、结算、诊断 | 达标情况、性能、人工操作 | 遗留问题及下一次验证条件 |
 
 <a id="evidence"></a>
 ## 验证记录
@@ -522,7 +522,55 @@ Node.js 22.13.0 在本机一个含中文与空格的路径中加载最小本地�
 
 本机 `artifacts/move06-01/` 留有 `probe.cjs`、`desktop.cjs`、`native.jsonl`、`events.jsonl`、`diagnostics.json`、`summary.json` 和三份逐帧轨迹。录制 SHA-256 为 `1f881096fc8d090a211cb54ef46f9f0a3ad88e6a81dbc14fa833699bba2904cc`。根目录运行 `node apps/bot-runner/dist/cli.cjs artifacts/move06-01/probe.cjs --replay artifacts/move06-01/native.jsonl`，1082/1082 帧仲裁一致，0 失效。已确认 `PAUSED`、`STOPPED`，本次 Electron 和 Launcher 退出，游戏留给玩家。
 
-本次验证专项移动，没有运行完整策略或等待自然结算，不计入 R03。后续按 [MOVE07](plan.md#move) 重新冻结候选，恢复[右侧双矿零收入](#右侧双矿零收入)对照和[九局矩阵](release.md#九局矩阵)。跨坡已确认，仍须在完整对局观察作战、撤退和补员。新局发令需另行确认范围。
+本次验证专项移动，没有运行完整策略或等待自然结算，不计入 R03。跨坡已确认，仍须在完整对局观察作战、撤退和补员。
+
+<a id="move07"></a>
+### 2026-12-14 · MOVE07 重新冻结候选及离线复验通过
+
+从 Git 提交 `5ef4b67c229f0a15b2d2cdade9253734cf52d55a` 导出独立归档。对比 MOVE06 的 `1a8ff85`，仅文档与轨迹图有变化。构建环境为 Windows x64、Rust 1.97.1、Node.js 22.13.0、npm 10.9.2、Electron 45.5.0。Steam TUC 1.12 的 `RA3_1.12.game` SHA-256 与[首个 R01](#r01-candidate)相同，值为 `dc54c54aa40d48bf2605cd5616f01e19fb1b3859b9dbe03dfa6dc28e6921e4b0`。本次为本地验证，未核验新候选的远端 CI。
+
+#### R01 构建与地图预检
+
+下表相对本机 `artifacts/r01-5ef4b67/`。完整 16 项见 `SHA256SUMS`，包含源归档、锁文件、SDK、Runner 和桌面主进程产物。解压后核对 Windows 包版本、Launcher、Bridge 及四个桌面入口文件，独立包示例源码与候选一致。后续实机取用这些产物，保留旧目录。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `source/artifacts/windows/RA3-Agent.zip` | `ea8b5ba9b78b9a59af1b86968c46001e30735885b280a3c64258507eeadcd6c7` |
+| `allied-baseline.tar.gz` | `4b74cf2ab3327eddec212f27baaed8daec7e78395c1786b0c4fbec709072597d` |
+| `source/apps/launcher/target/release/ra3-agent-launcher.exe` | `3609b20933b8e4303921e0e9732a747baa1efef088dc15bf7a8808ad1e7d5ccb` |
+| `source/apps/launcher/target/release/ra3_agent_bridge.dll` | `d482c7692565ee7ae07b2a9073bd9a1dc249d1c1a6cf25311a3d653e95c7ed3c` |
+| `source/examples/allied-baseline/src/bot.ts` | `0bb037c55ec2703812d014fae7bfc9f67bcc75bcce8cf6219ab4b59ba1b01a05` |
+| `source/examples/allied-baseline/dist/bot.cjs` | `a3394345b5214b7443e6a609ab74d577db1b6037ab6f487ed70ac219da1eb66d` |
+
+- 在归档目录和 `apps/desktop` 分别按锁文件离线安装。Rust 格式、锁定检查、Release 构建、Electron 构建通过。Rust 40/40、框架 84/84、桌面 Agent 56/56、工作台 6/6。框架首轮访问临时路径遇到 `EPERM`，在同一归档复测通过，见 `framework-retest.log`，原日志保留。
+- 将 `check-candidate-maps.cjs` 复制至已安装的独立项目根目录，传入 `artifacts/r01-map-probe/terrain.jsonl` 和 `four-player.jsonl` 的绝对路径。`map-preflight.json` 记录三图 8 个出生位、每处两种六建筑顺序，均找到双矿和有效对侧目标。`order` 为 SDK 坐标指令，`moves` 为兼容旧步进的估算次数。静态预检无法确认实机采矿、放置和实际通行。
+
+#### R02 交付包与移动兼容性
+
+仓库外含中文和空格的目录使用 Node.js 22.24.0、npm 10.9.9。证据在 `artifacts/r02-5ef4b67/` 下的 `desktop-template-results.jsonl`、`runner-results.json` 和 `extra.json`。
+
+| 检查 | 结果 |
+| --- | --- |
+| 工作台五个模板 | 从解压版生成，各自空缓存离线安装、编译、仅导入公共 SDK，各 200 帧回放一致。前四个教学模板按历史输入复核移动与固守、防守、训练、自定义 Manager，均符合预期。仅完整示例按运营目标验收，两局达标 |
+| 独立包 | `npm ci --offline`、构建、正常模拟和故障恢复通过。正常、故障、旧 S06 录制分别 200、198、4166 帧一致。正常模拟选中 16 次移动，全部使用 `target`，无 `direction` |
+| 兼容与保护 | 旧 v1 无仲裁记录仍可读取，旧编译版回放 9552/9552 一致。地形步进、调试线和耗时标记通过。工作台拒绝重复创建，工作台及 Runner 都拒绝 API 99，模拟拒绝 `--control` |
+| 新旧移动回放 | 以独立项目 Runner 执行 `<入口> --replay <录制>`。用 MOVE06 的 `probe.cjs` 回放 `native.jsonl`，1082/1082 一致，三条坐标指令分别对应三个单位，末帧均为 `arrived` 且距目标 ≤30。用新 `dist/bot.js` 回放旧 R03 的 `left.jsonl` 和 `right.jsonl`，4882/4882、3271/3271 一致，右侧另有原始模式切换丢弃帧 1 条 |
+
+独立包 `SDK.md` 的“无限岛跨坡短测”仍指向包外的 `../../docs/v1/verification.md#move06`。可查阅本页 [MOVE06](#move06)。已列入 R04，冻结包保持原样。
+
+#### R03 自动化与恢复位置
+
+解压的 Windows 包在实际 Electron 中通过 Demo 菜单、加载、新鲜快照、过期、退局和新局检查，见 `artifacts/r03-5ef4b67/packaged-demo.log`。在另一份独立项目上运行 `npm start -- --benchmark benchmarks/<场景>.json --report <新目录>`，实际 `dist/bot.js` 的 SHA-256 为 `a84c8a6c6e26291ac5bf0831159fcbbaec80f2da6fc4a3e72d1bd7452fc8f64f`。各场景的 `report.json` 和逐局记录在 `artifacts/r03-5ef4b67/` 对应子目录。
+
+| 场景 | 达标 | 故障恢复 | 有效决策帧 | 决策 P95 / P99 | 单 worker 峰值 RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| smoke | 3/3 | 6/6 | 637 | 0.4 / 1.0 ms | 42.6 MiB |
+| stress | 120/120 | 440/440 | 99620 | 0.3 / 0.5 ms | 49.5 MiB |
+| soak | 3/3 | 24/24 | 299991 | 0.2 / 0.5 ms | 68.6 MiB |
+
+三场长局各 100000 个模拟时钟步，合计耗时 86.4 秒，Runner RSS 起始、峰值和结束分别为 30.7、78.0、74.5 MiB。全部场景运行错误为零。
+
+**新候选实机 0/9**。本轮未发令。[旧候选三局](#实机矩阵)与 MOVE06 不计入[九局矩阵](release.md#九局矩阵)。先在无限岛 2 → 1 对照[双矿零收入](#右侧双矿零收入)，观察两车各自的首次到矿、返厂、离厂、第二次到矿和资金变化。仅有返厂坐标不足以认定交货。若使用完整策略，另录小队越坡、终局与清理。新局需确认授权范围，使用新目录并核对包路径、出生位和录制状态后通知玩家。
 
 ### 未完成任务交接模板
 
