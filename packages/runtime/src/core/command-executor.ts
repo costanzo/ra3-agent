@@ -1,5 +1,7 @@
 import type { CommandUpdate } from '../command-history';
 import type { Commitment } from '../../../sdk/src';
+import { arrivalRadius, validDestination } from '../../../sdk/src/unit-actions';
+import { MoveTracker, stallMs, startDistance } from './move-tracker';
 import { buildingPlaced } from './managers/building-manager';
 import { controllableUnit, type Action, type AgentStatus, type CommandFailure, type CommandState, type Frame, type Intent,
   type OpeningStatus, type ReinforcementStatus, type Soldier, type Submission, type SubmitIntent, type TaskUnitIntent, type WorldView } from './contracts';
@@ -77,7 +79,8 @@ function observedEffect(command: PendingCommand, world: WorldView | null, now: n
   const minSequence = result.kind === 'submitted' ? result.sequence ?? 0 : 0;
   if (world && world.matchId === intent.matchId && world.sequence > intent.sequence && world.sequence >= minSequence
     && command.confirms(world)) return 'observed';
-  const timeout = intent.action.type === 'deploy' ? 12000 : OBSERVATION_TIMEOUT_MS;
+  const timeout = intent.action.type === 'deploy' ? 12000 : intent.action.type === 'move' && intent.action.target
+    ? stallMs : OBSERVATION_TIMEOUT_MS;
   if (now - receipt.receivedAt >= timeout) return 'unknown';
 }
 
@@ -86,6 +89,9 @@ function tookEffect(action: Action | Extract<TaskUnitIntent['action'], { type: '
   if (action.type === 'set_stance') return unit.stance === action.stance;
   const dx = unit.position.x - before.position.x;
   const dy = unit.position.y - before.position.y;
+  if (action.target) {
+    return Math.hypot(dx, dy) >= startDistance || Math.hypot(unit.position.x - action.target.x, unit.position.y - action.target.y) <= arrivalRadius;
+  }
   switch (action.direction) {
     case 'up': return dy >= MINIMUM_PROGRESS;
     case 'down': return -dy >= MINIMUM_PROGRESS;
@@ -95,6 +101,7 @@ function tookEffect(action: Action | Extract<TaskUnitIntent['action'], { type: '
 }
 
 export class CommandExecutor {
+  readonly moves = new MoveTracker();
   private readonly pending = new Map<string, PendingCommand & { owner: string }>();
   private submittedSequence?: number;
   private readonly uncertainExternalTargets = new Set<string>();
@@ -148,6 +155,10 @@ export class CommandExecutor {
     if (owner === 'external-bot' && this.uncertainExternalTargets.has(this.target(intent))) return false;
     if ('buildingId' in intent) return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
     if (this.unitBusy(owner)) return false;
+    if (intent.action.type === 'move' && intent.action.target) {
+      return frame.canControl && validDestination(frame.world, intent.action.target)
+        && this.moves.canStart(intent.unitId, intent.action.target, frame.world);
+    }
     if (intent.action.type === 'deploy') return frame.world.deployment?.has(intent.unitId) === true;
     return frame.canControl && (intent.action.type !== 'attack' || frame.directAttack === true);
   }
@@ -166,6 +177,7 @@ export class CommandExecutor {
     if (!result) return false;
 
     const command = { ...pending, owner };
+    this.moves.start(intent, world);
     this.submittedSequence = intent.sequence;
     this.pending.set(lane, command);
     this.onCommand?.(intent, { state: 'sending' }, owner);
@@ -180,6 +192,7 @@ export class CommandExecutor {
   reconcile(): void {
     const now = this.now();
     const world = this.currentWorld();
+    if (world) this.moves.observe(world);
     for (const [lane, pending] of this.pending) {
       const outcome = observedEffect(pending, world, now);
       if (outcome) this.finish(lane, pending, outcome);
@@ -187,6 +200,7 @@ export class CommandExecutor {
   }
 
   reset(): void {
+    this.moves.clear();
     this.pending.clear();
     this.uncertainExternalTargets.clear();
     this.submittedSequence = undefined;
@@ -201,6 +215,7 @@ export class CommandExecutor {
     }
     pending.receipt = { result: outcome, receivedAt: this.now() };
     if (outcome.kind === 'busy') {
+      this.moves.finish(pending.intent, 'not_sent');
       this.pending.delete(lane);
       this.onCommand?.(pending.intent, {
         state: outcome.clicksSent ? 'unknown' : 'not_sent', reason: outcome.reason, clicksSent: outcome.clicksSent,
@@ -221,7 +236,10 @@ export class CommandExecutor {
     this.pending.delete(lane);
     const receipt = pending.receipt?.result;
     const detail = receipt?.kind !== 'submitted' ? receipt : undefined;
-    if (pending.owner === 'external-bot' && outcome !== 'observed' && (outcome === 'unknown' || detail?.clicksSent)) {
+    const stalledMove = pending.intent.action.type === 'move' && pending.intent.action.target
+      && receipt?.kind === 'submitted' && outcome === 'unknown';
+    const movement = this.moves.finish(pending.intent, outcome === 'observed' ? 'confirmed' : stalledMove ? 'stuck' : 'failed');
+    if (pending.owner === 'external-bot' && !stalledMove && outcome !== 'observed' && (outcome === 'unknown' || detail?.clicksSent)) {
       this.uncertainExternalTargets.add(this.target(pending.intent));
     }
     this.onCommand?.(pending.intent, outcome === 'observed' ? { state: 'confirmed' } : {
@@ -231,7 +249,7 @@ export class CommandExecutor {
       clicksSent: detail?.clicksSent,
     }, pending.owner);
     this.setCommand(pending.owner, pending.intent, outcome === 'unavailable' ? 'rejected' : outcome);
-    if (outcome !== 'observed') this.onFailure(pending.owner, pending.intent, outcome);
+    if (outcome !== 'observed' && movement !== 'stuck') this.onFailure(pending.owner, pending.intent, outcome);
   }
 
   private setCommand(owner: string, intent: Intent, state: CommandState | null): void {

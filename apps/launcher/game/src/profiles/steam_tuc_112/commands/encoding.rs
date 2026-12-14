@@ -28,7 +28,7 @@ pub(super) fn encode(
     order: Order,
 ) -> Result<(u32, [u32; 6]), InputError> {
     Ok(match order {
-        Order::Unit(UnitOrder::Move(step)) => {
+        Order::Unit(movement @ (UnitOrder::Move(_) | UnitOrder::MoveTo(_))) => {
             let ai = word(thing, AI) as usize;
             let vtable = read_value(read, ai, 0).map_err(|_| InputError::CommandRejected)?;
             if read_value(read, vtable as usize, MOVE_SLOT).ok() != Some(profile.move_function) {
@@ -36,8 +36,16 @@ pub(super) fn encode(
             }
             let origin = units::position(thing);
             let [x, y, z] = origin;
-            let target = [x + step[0] as f32, y + step[1] as f32, z];
-            if !target.into_iter().all(f32::is_finite) || origin == target {
+            let target = match movement {
+                UnitOrder::Move([dx, dy]) => [x + dx as f32, y + dy as f32, z],
+                UnitOrder::MoveTo(point) => point,
+                _ => unreachable!(),
+            };
+            if !target
+                .into_iter()
+                .all(|v| v.is_finite() && v.abs() <= 65_536.0)
+                || origin[..2] == target[..2]
+            {
                 return Err(InputError::TargetUnavailable);
             }
             let [x, y, z] = target.map(f32::to_bits);

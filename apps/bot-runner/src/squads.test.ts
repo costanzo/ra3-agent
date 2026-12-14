@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { AlliedSquads, ContactMemory, createWorld, SquadManager, unitActionReason,
+import { AlliedSquads, ContactMemory, createWorld, moveTo, scout, SquadManager, unitActionReason,
   type Action, type Snapshot } from '@ra3-agent/sdk';
 import { readFrame, sendIntent } from '../../../packages/runtime/src/adapters/bridge-adapter';
 import { snapshotForBot, toIntent, validAction } from '../../../packages/runtime/src/bot/actions';
@@ -23,6 +23,8 @@ const attack = { type: 'attack', unitId: 'one', playerId: 2, targetId: 'seen' } 
 const opponents = (units: NonNullable<BridgeSnapshot['enemies']>[number]['units']) =>
   [{ playerId: 2, units, unitCount: units.length, buildings: [], buildingCount: 0 }];
 const yard = { name: 'Base', typeId: 'AlliedConstructionYard', position, health, production: null };
+const navigationGrid = { originX: 0, originY: 0, rows: ['.#....', '......', '......'] };
+const goal = { x: 475.5, y: 195 };
 function capture(overrides: Partial<BridgeSnapshot> = {}, native = false) {
   const input: BridgeSnapshot = {
     capturedAt: new Date(1000).toISOString(), matchId: 'first', sequence: 1, freshness: 'fresh',
@@ -39,6 +41,127 @@ function capture(overrides: Partial<BridgeSnapshot> = {}, native = false) {
   } }, new Set(), new Set());
   return { frame, snapshot, feed };
 }
+
+test('world unit and squad orders use real destinations, discard Z and reject illegal input', async () => {
+  const { snapshot, frame } = capture({ navigationGrid });
+  const world = createWorld(snapshot);
+  const available = world.self.units.available.first!;
+  const target = { ...goal, z: 80, slot: 2 };
+  const order = available.moveTo(target);
+  assert.deepEqual(order, { type: 'move', unitId: 'one', target: goal });
+  assert.deepEqual(structuredClone(available).position, available.position);
+  assert.equal(validAction(order), true);
+  assert.equal(validAction({ ...order, direction: 'left' } as unknown as Action), false);
+  assert.equal(validAction(moveTo(available.control, { x: Infinity, y: 0 })), false);
+  assert.equal(unitActionReason(capture().snapshot, order), 'move_to_unsupported');
+  for (const x of [-1, 600, 150]) {
+    assert.equal(toIntent(moveTo('one', { x, y: 10 }), snapshot, frame, 'invalid'), undefined);
+  }
+  assert.equal(toIntent(order, snapshot, capture({ navigationGrid: { ...navigationGrid, rows: ['.'] } }).frame, 'changed'), undefined);
+  const manager = new SquadManager().create('team', [{ id: 'lead', kind: 'peacekeeper', count: 1 }]);
+  manager.onFrame(world);
+  manager.reinforce('team');
+  const [{ task, ...member }] = manager.moveTo('team', target, snapshot);
+  assert.equal(task?.priority, 52);
+  assert.deepEqual(member, order);
+  assert.deepEqual(manager.movement('team', snapshot, () => ({ state: 'unreachable' })), []);
+  const native = capture({ units: [{ ...actor, nativeControl: { stance: 'guard' }, nativeId: 42 }] }, true);
+  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
+  const intent = toIntent(order, snapshot, frame, 'test')!;
+  assert.ok('unitId' in intent);
+  const result = await sendIntent({ feed: native.feed, orderUnit: reject, orderProduction: reject,
+    async orderNativeUnit(request) {
+      assert.deepEqual(request, { matchId: 'first', unitMove: { unitId: 42, target: goal } });
+      return { ok: true } as const;
+    } }, { ...intent, unitId: '42' }, 1000, true);
+  assert.equal(result.kind, 'submitted');
+});
+
+test('a moving scout keeps its waypoint until arrival and skips a failed destination', () => {
+  const { snapshot } = capture({ navigationGrid });
+  const dog = { ...snapshot.units[0], kind: 'attack_dog' as const };
+  const next = { x: 300, y: 230 };
+  for (const state of ['arrived', 'failed'] as const) {
+    const patrol = scout([goal, next]);
+    const step = (unit: typeof dog) => patrol.onStep({ ...snapshot, units: [unit] });
+    assert.deepEqual(step(dog), moveTo(dog, goal));
+    assert.equal(step({ ...dog, movement: { target: goal, state: 'moving' } }), undefined);
+    assert.deepEqual(step({ ...dog, movement: { target: goal, state: 'stuck' } }), moveTo(dog, goal));
+    assert.equal(step({ ...dog, position: state === 'arrived' ? goal : position, movement: { target: goal, state } }), undefined);
+    assert.deepEqual(step(dog), moveTo(dog, next));
+  }
+});
+
+function journey(outcome: 'submitted' | 'unknown' = 'submitted') {
+  const { frame } = capture({ navigationGrid });
+  let world = frame.world;
+  const states: string[] = [];
+  const host = new CommandExecutor(async () => ({ kind: outcome }), () => world, () => {}, () => {},
+    () => world.capturedAt, (_, update) => states.push(update.state));
+  const advance = (ms: number, x = 10, y = 10) => {
+    const soldier = world.soldiers.get('one')!;
+    world = { ...world, sequence: world.sequence + 1, capturedAt: world.capturedAt + ms,
+      soldiers: new Map([['one', { ...soldier, position: { x, y } }], ['two', { ...soldier, id: 'two', position }]]) };
+    host.reconcile();
+  };
+  const send = async (unitId = 'one', target = goal) => {
+    const sent = host.dispatch('external-bot', { matchId: world.matchId, sequence: world.sequence, reason: 'rally',
+      unitId, action: { type: 'move', target } }, { ...frame, world });
+    await Promise.resolve();
+    return sent;
+  };
+  return { host, advance, send, states, state: () => host.moves.snapshot().get('one')?.state };
+}
+
+test('detours confirm motion, release the lane, deduplicate and track arrival independently', async () => {
+  const { host, advance, send, states, state } = journey();
+  assert.ok(await send());
+  assert.equal(state(), 'submitted');
+  advance(100, 1);
+  assert.equal(state(), 'moving');
+  assert.equal(states.at(-1), 'confirmed');
+  assert.equal(await send('one', { ...goal, x: goal.x + 5 }), false);
+  assert.ok(await send('two'));
+  advance(1200, goal.x - 16, goal.y);
+  assert.equal(state(), 'arrived');
+  assert.equal(host.moves.snapshot().get('two')?.state, 'submitted');
+  host.reset();
+  assert.equal(host.moves.snapshot().size, 0);
+});
+
+test('stalled movement permits one fresh retry, a different destination or takeover', async () => {
+  const { host, advance, send, state } = journey();
+  assert.ok(await send());
+  advance(100, 40);
+  advance(4900, 48);
+  assert.equal(state(), 'moving');
+  advance(100, 40);
+  assert.equal(state(), 'stuck');
+  assert.ok(await send());
+  advance(5000, 40);
+  assert.equal(state(), 'failed');
+  assert.equal(await send(), false);
+  assert.ok(await send('one', { x: 250, y: 50 }));
+  host.moves.interrupt('one');
+  advance(100, 50);
+  assert.equal(state(), 'interrupted');
+  assert.ok(await send());
+  host.moves.observe(capture({ navigationGrid, matchId: 'next' }).frame.world);
+  assert.equal(state(), undefined);
+});
+
+test('only acknowledged destinations can retry after an initial timeout', async () => {
+  for (const outcome of ['submitted', 'unknown'] as const) {
+    const { host, advance, send, state } = journey(outcome);
+    assert.ok(await send());
+    advance(5000);
+    assert.equal(state(), outcome === 'submitted' ? 'stuck' : 'failed');
+    assert.equal(host.externalReservations().has('unit:one'), outcome === 'unknown');
+    assert.equal(await send(), outcome === 'submitted');
+    advance(5000);
+    assert.equal(await send(), false);
+  }
+});
 
 test('target visibility, life, owner and range are checked on both frames and again at dispatch', async () => {
   const { frame, snapshot } = capture();

@@ -6,7 +6,7 @@ type Unit = Snapshot['units'][number];
 type UnitAction = UnitOrder['action'] | NativeUnitOrder['action'];
 type LabelForUnit = (matchId: string, unitId: string) => string | undefined;
 
-const directions: Record<NativeMoveRequest['unitMove']['direction'], string> = {
+const directions = {
   up: '上', down: '下', left: '左', right: '右',
 };
 const stances = { aggressive: '侵略', guard: '警戒', hold_ground: '固守', hold_fire: '停火' };
@@ -26,13 +26,14 @@ function findUnit(snapshot: Snapshot | null, id: string) {
   return snapshot?.units.find(unit => unit.control?.instanceId === id || unit.nativeId?.toString() === id);
 }
 
-function move(direction: NativeMoveRequest['unitMove']['direction']) {
-  return directions[direction] ? `向${directions[direction]}移动` : '移动';
+function move(order: NativeMoveRequest['unitMove'] | Extract<UnitAction, { type: 'move' }>) {
+  if ('target' in order) return { action: '移动', details: [`目标坐标 ${point(order.target)}`] };
+  return { action: directions[order.direction] ? `向${directions[order.direction]}移动` : '移动' };
 }
 
 function unitAction(action: UnitAction, unit?: Unit): Pick<CommandDraft, 'action' | 'details'> {
   switch (action?.type) {
-    case 'move': return { action: move(action.direction) };
+    case 'move': return move(action);
     case 'attack': return { action: '攻击', details: [`目标编号 ${action.targetId}`] };
     case 'set_stance': return { action: stances[action.stance] ?? '设置姿态' };
     case 'switch_mode':
@@ -91,7 +92,7 @@ export function describeManual(
   if ('unitMove' in order) {
     const targetId = String(order.unitMove.unitId);
     const unit = findUnit(snapshot, targetId);
-    return { ...base, target: labelForUnit?.(matchId, targetId) ?? unit?.name ?? '单位', targetId, action: move(order.unitMove.direction) };
+    return { ...base, target: labelForUnit?.(matchId, targetId) ?? unit?.name ?? '单位', targetId, ...move(order.unitMove) };
   }
   if ('unitId' in order) {
     const targetId = String(order.unitId);

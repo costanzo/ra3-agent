@@ -27,6 +27,7 @@ export class FramePipeline {
   }
 
   invalidate(reason?: string): void {
+    this.commands.moves.clear();
     this.generation++;
     for (const manager of this.managers.values()) manager.onInvalidate?.(reason);
   }
@@ -49,6 +50,7 @@ export class FramePipeline {
   }
 
   takeOver(unitId: string, world: WorldView | null): void {
+    this.commands.moves.interrupt(unitId);
     this.units.takeOver(unitId);
     for (const manager of this.managers.values()) manager.onTakeOver?.(unitId, world);
   }
@@ -89,6 +91,7 @@ export class FramePipeline {
     const { sequence } = frame.world;
     if (sequence === this.processed) return;
     this.processed = sequence;
+    frame = { ...frame, world: { ...frame.world, movements: this.commands.moves.snapshot() } };
     const generation = ++this.generation;
     const waiting = new Set<string>();
     const failed = new Set<string>();

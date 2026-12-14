@@ -1,9 +1,9 @@
 import type { Action, Behavior, Point, Snapshot, Unit } from './index';
 import { propose } from './action-manager';
-import { nextStep } from './navigation';
+import type { PathStep } from './navigation';
 import { resourceView, distance } from './resources';
-import { attackReason, demoRange } from './unit-actions';
-import type { SquadManager, SquadRoute } from './squads';
+import { attackReason, demoRange, movementFor } from './unit-actions';
+import type { SquadManager } from './squads';
 
 type Enemy = Snapshot['enemies'][number];
 type Mission = 'defend' | 'rally' | 'attack' | 'retreat' | 'scout' | 'hold';
@@ -53,7 +53,8 @@ export interface SquadPolicy {
   readonly rallyRadius?: number;
   readonly sortieMs?: number;
   readonly memoryMs?: number;
-  readonly route?: SquadRoute;
+  /** Return undefined to use the host's default destination movement. */
+  readonly route?: (unit: Unit, target: Point, frame: Snapshot) => PathStep | undefined;
   readonly selectTarget?: (unit: Unit, visible: readonly Enemy[]) => Enemy | undefined;
   readonly objective?: (frame: Snapshot, home: Point, history: readonly Sighting[]) => Point | undefined;
   readonly stopWhen?: (frame: Snapshot) => boolean;
@@ -93,7 +94,7 @@ export class AlliedSquads implements Behavior {
     private readonly log?: (line: string) => void) {
     this.rules = {
       defenseRadius: 700, launchSize: 4, retreatSize: 1, rallyRadius: 240, sortieMs: 90000, memoryMs: 15000,
-      route: (unit, point, frame) => nextStep(unit.position, point, frame.navigationGrid),
+      route: () => undefined,
       selectTarget: nearest, objective, stopWhen: () => false, ...policy,
     };
     const { defenseRadius, launchSize, retreatSize, rallyRadius, sortieMs, memoryMs } = this.rules;
@@ -199,7 +200,6 @@ export class AlliedSquads implements Behavior {
       if (unit.kind !== 'attack_dog' && unit.stance && unit.stance !== 'hold_ground') return { type: 'hold_ground', unitId };
       return;
     }
-    const step = this.rules.route(unit, destination, frame);
-    if (step.state === 'move') return { type: 'move', direction: step.direction, unitId };
+    return movementFor(frame, unit, destination, this.rules.route);
   }
 }

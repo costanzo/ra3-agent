@@ -1,5 +1,5 @@
 import type { ConstructionKind, WorldPoint } from './construction';
-import type { Roster, TrainableKind } from '../../../../sdk/src';
+import type { Movement, Roster, Terrain, TrainableKind } from '../../../../sdk/src';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Position = Readonly<{ x: number; y: number }>;
@@ -65,7 +65,8 @@ export interface Soldier {
 }
 
 export interface WorldView {
-  readonly terrain?: import('../../../../sdk/src').Terrain;
+  readonly movements?: ReadonlyMap<string, Movement>;
+  readonly terrain?: Terrain;
   readonly source?: 'demo' | 'native';
   readonly roster?: Roster;
   readonly matchId: string;

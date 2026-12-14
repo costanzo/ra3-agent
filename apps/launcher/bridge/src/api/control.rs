@@ -1,4 +1,4 @@
-use super::unit_command::Direction;
+use super::unit_command::{Direction, MoveTarget};
 use crate::commands::Input;
 use ra3_agent_game::{Click, UnitOrder};
 use serde::Deserialize;
@@ -46,21 +46,24 @@ pub struct MoveUnitCommand {
 
 impl MoveUnitCommand {
     pub fn input(self) -> (Uuid, Input) {
-        (
-            self.match_id,
-            Input::Unit {
-                unit_id: self.unit_move.unit_id,
-                order: UnitOrder::Move(self.unit_move.direction.world_step()),
-            },
-        )
+        let (unit_id, order) = match self.unit_move {
+            MoveUnit::Step { unit_id, direction } => {
+                (unit_id, UnitOrder::Move(direction.world_step()))
+            }
+            // The command validator fills in the elevation from the active match.
+            MoveUnit::Destination { unit_id, target } => {
+                (unit_id, UnitOrder::MoveTo([target.x, target.y, 0.0]))
+            }
+        };
+        (self.match_id, Input::Unit { unit_id, order })
     }
 }
 
 #[derive(Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MoveUnit {
-    pub unit_id: u32,
-    pub direction: Direction,
+#[serde(untagged, rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum MoveUnit {
+    Step { unit_id: u32, direction: Direction },
+    Destination { unit_id: u32, target: MoveTarget },
 }
 
 #[derive(Deserialize)]
@@ -158,6 +161,27 @@ mod tests {
                 },
             )
         );
+    }
+
+    #[test]
+    fn accepts_only_one_movement_shape() {
+        let parse = |fields: &str| {
+            let json = format!(
+                r#"{{"matchId":"00000000-0000-0000-0000-000000000000","unitMove":{{"unitId":42,{fields}}}}}"#
+            );
+            axum::Json::<Command>::from_bytes(json.as_bytes())
+        };
+        let command = parse(r#""target":{"x":1200.5,"y":200}"#).unwrap().0;
+        assert_eq!(
+            command.input().1,
+            Input::Unit {
+                unit_id: 42,
+                order: UnitOrder::MoveTo([1200.5, 200., 0.])
+            }
+        );
+        assert!(parse(r#""direction":"up","target":{"x":1,"y":2}"#).is_err());
+        assert!(parse(r#""target":{"x":1,"y":2,"z":3}"#).is_err());
+        assert!(parse(r#""target":{"x":1}"#).is_err());
     }
 
     #[test]

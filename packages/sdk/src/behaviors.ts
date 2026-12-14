@@ -1,4 +1,4 @@
-import { nextStep } from './navigation';
+import { destinationReason, movementFor, validDestination } from './unit-actions';
 import { BuildOrder, type BuildStep } from './build-order';
 import { budget } from './economy';
 import { queryType } from './catalog';
@@ -33,8 +33,8 @@ export function rally(point: Point, select: (unit: Unit) => boolean = () => true
       const actions: Action[] = [];
       for (const unit of world.units) {
         if (!unit.available || !select(unit)) continue;
-        const step = nextStep(unit.position, point, world.navigationGrid);
-        if (step.state === 'move') actions.push({ type: 'move', unitId: unit.id, direction: step.direction });
+        const action = movementFor(world, unit, point);
+        if (action) actions.push(action);
       }
       return actions;
     },
@@ -74,12 +74,16 @@ export function scout(route: readonly Point[], options: { trainIfMissing?: boole
       const unit = dogs.find(item => item.available && (!scoutId || item.id === scoutId));
       if (!unit) return;
       if (world.mode === 'control') scoutId = unit.id;
-      const step = nextStep(unit.position, route[index], world.navigationGrid);
-      if (step.state === 'move') return { type: 'move', unitId: unit.id, direction: step.direction };
-      if (world.mode === 'control') index++;
+      const target = route[index];
+      const action = movementFor(world, unit, target);
+      if (action) return action;
+      if (world.mode !== 'control') return;
+      if (world.capabilities.moveTo && validDestination(world, target)
+        && destinationReason(unit.position, target, unit.movement) === 'already_moving') return;
+      index++;
     },
     onCommandResult({ action, status }: CommandResult) {
-      if (action.type === 'move' && action.unitId === scoutId && (status === 'rejected' || status === 'unknown')) index = route.length;
+      if (action.type === 'move' && action.unitId === scoutId && (status === 'rejected' || (status === 'unknown' && !action.target))) index = route.length;
     },
   };
 }

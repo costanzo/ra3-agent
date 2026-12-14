@@ -27,7 +27,9 @@ export interface Arbitration {
 /** Metadata never changes the actual command fingerprint. */
 function commandKey(action: Action) {
   switch (action.type) {
-    case 'move': return JSON.stringify([action.type, action.unitId, action.direction]);
+    case 'move': return action.target
+      ? JSON.stringify([action.type, action.unitId, action.target.x, action.target.y])
+      : JSON.stringify([action.type, action.unitId, action.direction]);
     case 'hold_ground': return JSON.stringify(['stance', action.unitId, 'hold_ground']);
     case 'set_stance': return JSON.stringify(['stance', action.unitId, action.stance]);
     case 'attack': return JSON.stringify([action.type, action.unitId, action.playerId, action.targetId]);

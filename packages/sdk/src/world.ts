@@ -1,6 +1,7 @@
 import type { Contact, Health, PlayerInfo, Point, Snapshot, Unit } from './index';
 import { Collection } from './collection';
 import { queryType } from './catalog';
+import { moveTo } from './unit-actions';
 
 export type Position = Point;
 type Observation = Readonly<Snapshot['observedUnits'][number]>;
@@ -9,7 +10,7 @@ type Ownership = Observation['ownership'];
 export type WorldUnit = Observation & {
   readonly healthPercentage?: number;
 } & (
-  | { readonly available: true; readonly control: Unit }
+  | { readonly available: true; readonly control: Unit; moveTo(target: Point): ReturnType<typeof moveTo> }
   | { readonly available: false; readonly control?: Unit }
 );
 
@@ -83,9 +84,12 @@ function worldUnits(snapshot: Snapshot): WorldUnit[] {
     const candidate = row.ownership === 'local' && !row.contained && id ? handles.get(id) : undefined;
     const control = candidate && (row.controlId || queryType(row.typeId) === candidate.kind) ? candidate : undefined;
     const unit = { ...row, controlId: control?.id, healthPercentage: healthPercentage(row.health) };
-    return Object.freeze(control?.available && snapshot.capabilities.canControl
-      ? { ...unit, available: true as const, control }
-      : { ...unit, available: false as const, control });
+    if (!control?.available || !snapshot.capabilities.canControl) {
+      return Object.freeze({ ...unit, available: false as const, control });
+    }
+    const available = { ...unit, available: true as const, control, moveTo: (target: Point) => moveTo(control, target) };
+    Object.defineProperty(available, 'moveTo', { enumerable: false });
+    return Object.freeze(available);
   });
 }
 

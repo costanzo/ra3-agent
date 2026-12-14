@@ -155,6 +155,45 @@ test('slow bot uses one worker call, revalidates on the latest frame and receive
   agent.close();
 });
 
+test('the Bot receives destination progress and manual interruption, and stale frames clear it', async () => {
+  const { agent, finish, steps, sent } = setup();
+  const target = { x: 350, y: 90 };
+  const action: Action = { type: 'move', unitId: 'one', target };
+  const sample = async (sequence: number, x: number) => {
+    const current = frame(sequence);
+    current.world = { ...current.world, source: 'demo', navigationGrid: { originX: 0, originY: 0, rows: ['....'] },
+      soldiers: new Map([['one', { ...current.world.soldiers.get('one')!, position: { x, y: 0 } }]]) };
+    agent.receive(current);
+    await setImmediate();
+    return steps.at(-1)!.snapshot.units[0];
+  };
+  const decide = async (actions: Action[]) => { finish.at(-1)!(actions); await setImmediate(); };
+  await setImmediate();
+  await decide([]);
+  agent.setMode('control', 'a');
+  await sample(2, 20);
+  await decide([action]);
+  assert.equal(sent.length, 1);
+  assert.equal((await sample(3, 5)).movement?.state, 'moving');
+  await decide([action]);
+  assert.equal(sent.length, 1);
+  agent.takeOver('a', 'one');
+  const manual = await sample(4, 50);
+  assert.equal(manual.available, false);
+  assert.equal(manual.movement?.state, 'interrupted');
+  await decide([action]);
+  assert.equal(sent.length, 1);
+  agent.returnControl('a', 'one');
+  await sample(5, 50);
+  await decide([action]);
+  assert.equal(sent.length, 2);
+  assert.equal((await sample(6, 80)).movement?.state, 'moving');
+  await decide([]);
+  agent.receive({ world: null, matchId: 'a', reason: 'stale' });
+  assert.equal((await sample(7, 100)).movement, undefined);
+  agent.close();
+});
+
 test('manual takeover, stale snapshot, pause and match switch discard delayed commands', async () => {
   for (const event of ['manual', 'building', 'pause', 'stale', 'match', 'changed']) {
     const { agent, finish, sent } = setup();
@@ -174,6 +213,30 @@ test('manual takeover, stale snapshot, pause and match switch discard delayed co
     await setImmediate();
     assert.equal(sent.length, 0, event);
     agent.close();
+  }
+});
+
+test('the hello template keeps the original destination and holds only after arrival', async () => {
+  const { agent, steps } = setup();
+  await setImmediate();
+  agent.close();
+  const worker = new BotProcess(resolve('examples/hello-bot/dist/bot.cjs'));
+  const original = steps[0].snapshot;
+  const target = { x: 100, y: 50 };
+  const action: Action = { type: 'move', unitId: 'one', target };
+  const tick = (sequence: number, x: number, y: number) => worker.step({
+    snapshot: { ...original, mode: 'control', sequence, capturedAt: sequence * 100,
+      capabilities: { ...original.capabilities, moveTo: true },
+      navigationGrid: { originX: 0, originY: 0, rows: ['...'] },
+      units: [{ ...original.units[0], position: { x, y }, movement: sequence > 1 ? { state: 'moving', target } : undefined }] },
+    results: sequence === 2 ? [{ id: 'move', status: 'confirmed', action }] : [],
+  });
+  try {
+    assert.deepEqual((await tick(1, 0, 0)).actions, [action]);
+    assert.deepEqual((await tick(2, 45, 0)).actions, []);
+    assert.deepEqual((await tick(3, 95, 50)).actions, [{ type: 'hold_ground', unitId: 'one' }]);
+  } finally {
+    worker.end();
   }
 });
 

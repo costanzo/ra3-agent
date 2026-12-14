@@ -10,6 +10,7 @@ pub enum Stance {
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnitOrder {
     Move([i32; 2]),
+    MoveTo([f32; 3]),
     SetStance(Stance),
     SetMode {
         alternate: bool,

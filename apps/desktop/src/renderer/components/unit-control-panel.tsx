@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { NativeMoveRequest, NativeUnitFailure, NativeUnitOrder, Snapshot, UnitOrder, UnitOrderReason } from '../../feed';
+import type { NativeUnitFailure, NativeUnitOrder, Snapshot, UnitOrder, UnitOrderReason } from '../../feed';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
 import { UnitAbilityControls } from './unit-ability-controls';
 import { HudActionControl } from './hud-action-control';
 
 type Action = UnitOrder['action'];
-type Direction = NativeMoveRequest['unitMove']['direction'];
+type Move = Extract<Action, { type: 'move' }>;
 
 const directions = [
   { direction: 'up', label: '上', description: 'Y + 100' },
@@ -66,6 +66,10 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
   const nativePending = useRef(false);
   const [sending, setSending] = useState(false);
   const [nativeFeedback, setNativeFeedback] = useState('');
+  const [destination, setDestination] = useState({ x: '', y: '' });
+  const target = { x: Number(destination.x), y: Number(destination.y) };
+  const validTarget = destination.x !== '' && destination.y !== ''
+    && [target.x, target.y].every(value => Number.isFinite(value) && value >= 0 && value <= 65536);
   const stale = snapshot.freshness === 'stale';
   const control = native ? undefined : unit.control;
   const nativeControl = native ? unit.nativeControl : undefined;
@@ -85,7 +89,7 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
     void submit(() => window.ra3.orderUnit({ matchId: snapshot.matchId, unitId: control.instanceId, action }));
   }
 
-  async function orderNative(action: NativeUnitOrder['action'] | { type: 'move'; direction: Direction }): Promise<void> {
+  async function orderNative(action: NativeUnitOrder['action'] | Move): Promise<void> {
     const unitId = unit.nativeId;
     if (nativePending.current || stale || contained || unitId === undefined) return;
     nativePending.current = true;
@@ -94,7 +98,7 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
     try {
       const matchId = snapshot.matchId;
       const result = await window.ra3.orderNativeUnit(action.type === 'move'
-        ? { matchId, unitMove: { unitId, direction: action.direction } }
+        ? { matchId, unitMove: 'target' in action ? { unitId, target: action.target } : { unitId, direction: action.direction } }
         : { matchId, unitId, action });
       setNativeFeedback(result.ok ? '游戏已收到指令。' : nativeErrors[result.reason] ?? nativeErrors.request_failed);
     } catch {
@@ -105,8 +109,7 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
     }
   }
 
-  function move(direction: Direction): void {
-    const action = { type: 'move', direction } as const;
+  function move(action: Move): void {
     if (native) void orderNative(action);
     else order(action);
   }
@@ -146,12 +149,30 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
           points={native && unit.unloadContainerId === undefined ? 'selection_and_button' : undefined} />
       ) : <div className="unit-control-groups">
         <fieldset disabled={disabled}>
-          <legend>{native ? '按地图坐标移动' : '移动'}</legend>
+          <legend>目标坐标</legend>
+          <form className="unit-destination" onSubmit={event => {
+            event.preventDefault();
+            if (!disabled && validTarget) move({ type: 'move', target });
+          }}>
+            {(['x', 'y'] as const).map(axis => (
+              <label key={axis}>{axis.toUpperCase()}
+                <input type="number" step="any" min="0" max="65536" required
+                  value={destination[axis]} onChange={event => {
+                    const value = event.currentTarget.value;
+                    setDestination(current => ({ ...current, [axis]: value }));
+                  }} />
+              </label>
+            ))}
+            <button className="unit-action-button" type="submit" disabled={!validTarget}>移动到</button>
+          </form>
+        </fieldset>
+        <fieldset disabled={disabled}>
+          <legend>微调 100</legend>
           <div className="unit-control-buttons">
             {directions.map(({ direction, label, description }) => (
               <button key={direction} className="unit-action-button" type="button"
                 aria-label={`向${label}移动 100`} title={description}
-                onClick={() => move(direction)}>{label}</button>
+                onClick={() => move({ type: 'move', direction })}>{label}</button>
             ))}
           </div>
         </fieldset>

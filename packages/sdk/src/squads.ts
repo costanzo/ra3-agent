@@ -2,7 +2,8 @@ import type { Action, Point, Snapshot, Unit, UnitKind } from './index';
 import type { Manager } from './managers';
 import type { World } from './world';
 import { propose } from './action-manager';
-import { nextStep, type PathStep } from './navigation';
+import type { PathStep } from './navigation';
+import { movementFor } from './unit-actions';
 
 export interface SquadRole {
   readonly id: string;
@@ -126,16 +127,19 @@ export class SquadManager implements Manager {
     this.world = undefined;
   }
 
-  movement(id: string, frame: Snapshot, route: SquadRoute = (unit, target, snapshot) =>
-    nextStep(unit.position, target, snapshot.navigationGrid)): Action[] {
+  moveTo(id: string, target: Point, frame: Snapshot): Action[] {
+    this.rally(id, target);
+    return this.movement(id, frame);
+  }
+
+  movement(id: string, frame: Snapshot, route?: SquadRoute): Action[] {
     const squad = this.require(id);
     if (!squad.destination || this.world?.game.matchId !== frame.matchId || this.world.game.sequence !== frame.sequence) return [];
     const result: Action[] = [];
     for (const unit of frame.units) {
       if (!squad.members.has(unit.id) || !unit.available || (unit.health?.current ?? 1) <= 0) continue;
-      const step = route(unit, squad.destination, frame);
-      if (step.state === 'move') result.push(propose(frame, id, { type: 'move', unitId: unit.id, direction: step.direction },
-        { priority: squad.retreating ? 90 : 52 }));
+      const action = movementFor(frame, unit, squad.destination, route);
+      if (action) result.push(propose(frame, id, action, { priority: squad.retreating ? 90 : 52 }));
     }
     return result;
   }

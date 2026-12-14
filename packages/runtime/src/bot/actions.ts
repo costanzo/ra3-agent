@@ -1,11 +1,12 @@
 import type { Action, Snapshot, Unit } from '../../../sdk/src';
 import { validTask } from '../../../sdk/src/action-manager';
-import { attackReason, observedTarget, stances, unitActionReason } from '../../../sdk/src/unit-actions';
+import { attackReason, observedTarget, stances, unitActionReason, validDestination } from '../../../sdk/src/unit-actions';
 import { inspectSite } from '../../../sdk/src/placement';
 import { canAfford } from '../../../sdk/src/economy';
 import { controllableUnit, type FrameContext, type Intent, type ReadyFrame } from '../core/contracts';
 import { productionInput } from '../core/production-planner';
 import { validWorldPoint } from '../core/placement';
+import { supportsDestination } from '../core/movement';
 
 export function snapshotForBot({ frame, mode, units, inFlight, manualUnits }: Pick<FrameContext, 'frame' | 'mode' | 'units' | 'inFlight' | 'manualUnits'>,
   blocked: ReadonlySet<string>, manual: ReadonlySet<string>): Snapshot {
@@ -14,7 +15,8 @@ export function snapshotForBot({ frame, mode, units, inFlight, manualUnits }: Pi
   const available = (id: string) => !reserved.has(id) && !blocked.has('unit:' + id);
   const local: Unit[] = [];
   for (const unit of [...world.soldiers.values(), ...world.dedicatedScouts?.values() ?? []]) {
-    if (unit.kind) local.push({ ...unit, kind: unit.kind, available: canControl && available(unit.id) });
+    if (unit.kind) local.push({ ...unit, kind: unit.kind, movement: world.movements?.get(unit.id),
+      available: canControl && available(unit.id) });
   }
   const producers = [...world.production?.producers.values() ?? []].map(producer => ({
     id: producer.id, queue: producer.queue, costs: Object.fromEntries(producer.options),
@@ -27,7 +29,8 @@ export function snapshotForBot({ frame, mode, units, inFlight, manualUnits }: Pi
   }));
   return {
     matchId: world.matchId, sequence: world.sequence, capturedAt: world.capturedAt, mode, roster: world.roster, source: world.source,
-    capabilities: { canControl, canTrain, canBuild, directAttack },
+    capabilities: { canControl, canTrain, canBuild, directAttack,
+      moveTo: supportsDestination(world) },
     deployment: world.deployment && [...world.deployment].map(([id, position]) => ({ id, position, available: available(id) })),
     manualUnits: manualUnits?.size ? [...manualUnits] : undefined,
     units: local, observedUnits: world.observedUnits ?? [],
@@ -45,7 +48,9 @@ const directions = { up: '上', down: '下', left: '左', right: '右' };
 
 export function describe(action: Action): string {
   switch (action.type) {
-    case 'move': return action.unitId + ' 向' + directions[action.direction] + '移动';
+    case 'move': return action.target
+      ? action.unitId + ' 移动至 (' + action.target.x + ', ' + action.target.y + ')'
+      : action.unitId + ' 向' + directions[action.direction] + '移动';
     case 'hold_ground': return action.unitId + ' 固守';
     case 'set_stance': return action.unitId + ' 切换姿态 ' + action.stance;
     case 'attack': return action.unitId + ' 攻击 ' + action.targetId;
@@ -65,6 +70,10 @@ export function validAction(action: Action): boolean {
     case 'deploy':
       return 'unitId' in action;
     case 'move':
+      if ('target' in action) {
+        return 'unitId' in action && !('direction' in action) && !!action.target
+          && Number.isFinite(action.target.x) && Number.isFinite(action.target.y);
+      }
       return 'unitId' in action && typeof action.direction === 'string' && Object.hasOwn(directions, action.direction);
     case 'set_stance':
       return 'unitId' in action && stances.includes(action.stance);
@@ -110,9 +119,16 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       return { matchId, sequence, unitId, reason: 'task', label,
         action: { type: 'attack', targetId: action.targetId, playerId: action.playerId } };
     }
-    if (action.type === 'move' && Math.hypot(before.position.x - unit.position.x, before.position.y - unit.position.y) > 10) return;
     const base = { matchId, sequence, unitId, reason: 'task' as const, label };
-    if (action.type === 'move') return { ...base, action: { type: 'move', direction: action.direction } };
+    if (action.type === 'move') {
+      if (action.target) {
+        if (!validDestination(world, action.target)) return;
+        const { x, y } = action.target;
+        return { ...base, action: { type: 'move', target: { x, y } } };
+      }
+      if (Math.hypot(before.position.x - unit.position.x, before.position.y - unit.position.y) > 10) return;
+      return { ...base, action: { type: 'move', direction: action.direction } };
+    }
     if (action.type === 'set_stance') return { ...base, action: { type: 'set_stance', stance: action.stance } };
     return { ...base, action: { type: 'hold_ground' } };
   }

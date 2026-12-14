@@ -4,7 +4,7 @@ use super::capture::demo_navigation_grid;
 use crate::{
     api::orders::Error,
     api::telemetry::{Position, Unit},
-    api::unit_command::{Action, Capabilities, Stance},
+    api::unit_command::{Action, Capabilities, Movement, Stance},
 };
 
 #[derive(Default)]
@@ -53,11 +53,22 @@ impl DemoUnits {
         }
         let state = self.0.entry(id).or_default();
         match action {
-            Action::Move { direction } => {
+            Action::Move(movement) => {
                 let mut position = unit.object.position.clone();
-                let [dx, dy] = direction.world_step().map(f64::from);
-                position.x += dx;
-                position.y += dy;
+                match movement {
+                    Movement::Step { direction } => {
+                        let [dx, dy] = direction.world_step().map(f64::from);
+                        position.x += dx;
+                        position.y += dy;
+                    }
+                    Movement::Destination { target } => {
+                        position.x = target.x.into();
+                        position.y = target.y.into();
+                        if !in_bounds(&position) {
+                            return Err(Error::InvalidPoint);
+                        }
+                    }
+                }
                 if unit.object.type_id != "ApolloFighter" && !passable(&position) {
                     return Err(Error::InvalidPoint);
                 }
@@ -76,6 +87,12 @@ impl DemoUnits {
         }
         Ok(())
     }
+}
+
+fn in_bounds(position: &Position) -> bool {
+    let grid = demo_navigation_grid();
+    (grid.origin_x..grid.origin_x + grid.rows[0].len() as f64 * 100.0).contains(&position.x)
+        && (grid.origin_y..grid.origin_y + grid.rows.len() as f64 * 100.0).contains(&position.y)
 }
 
 fn passable(position: &Position) -> bool {

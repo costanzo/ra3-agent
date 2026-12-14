@@ -133,8 +133,10 @@ impl NativeRuntime {
             Input::Clicks(clicks) => {
                 let _ = reply.send(game.send_clicks(current, &clicks).map_err(Failure::from));
             }
-            Input::Unit { unit_id, order } => {
-                if let Err(reason) = validation::validate_unit(&state, match_id, unit_id, &order) {
+            Input::Unit { unit_id, mut order } => {
+                if let Err(reason) =
+                    validation::validate_unit(&state, match_id, unit_id, &mut order)
+                {
                     let _ = reply.send(Err(Failure::new(reason)));
                     return;
                 }

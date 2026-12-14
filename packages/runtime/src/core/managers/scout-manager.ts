@@ -1,6 +1,6 @@
 import { controllableUnit, type AgentManager, type FrameContext, type Intent, type MatchObservations, type TaskUnits, type Position, type ScoutIntent, type ScoutPolicy, type ScoutProgress,
   type ScoutReturnReason, type ScoutState, type Soldier, type WorldView } from '../contracts';
-import { directPathStep } from '../movement';
+import { directPathStep, movementStep } from '../movement';
 
 const UNIT_OBSERVATION_TIMEOUT_MS = 4000;
 
@@ -100,7 +100,8 @@ export class ScoutManager implements AgentManager {
 
     route.returnReason ??= this.policy.withdraw(unit, world, intel);
     const limit = { origin: route.unit.position, radius: this.policy.maxDistanceFromStart };
-    const nextStep = (target: Position) => path?.nextStep(unit.position, target, limit) ?? directPathStep(unit.position, target);
+    const nextStep = (target: Position) => movementStep(world, unit, target,
+      () => path?.nextStep(unit.position, target, limit) ?? directPathStep(unit.position, target));
 
     while (!route.returnReason && route.visited < route.points.length) {
       const step = nextStep(route.points[route.visited]);
@@ -108,10 +109,14 @@ export class ScoutManager implements AgentManager {
         this.stop('blocked');
         return;
       }
+      if (step.state === 'moving') {
+        this.state = 'patrolling';
+        return;
+      }
       if (step.state === 'move') {
         this.state = 'patrolling';
         return { matchId: world.matchId, sequence: world.sequence, unitId: unit.id,
-          action: { type: 'move', direction: step.direction }, reason: 'scout_patrol' };
+          action: step.action, reason: 'scout_patrol' };
       }
       ++route.visited;
     }
@@ -122,10 +127,10 @@ export class ScoutManager implements AgentManager {
       this.stop('blocked');
       return;
     }
-    this.state = step.state === 'move' ? 'returning' : 'completed';
+    this.state = step.state === 'arrived' ? 'completed' : 'returning';
     if (step.state === 'move') {
       return { matchId: world.matchId, sequence: world.sequence, unitId: unit.id,
-        action: { type: 'move', direction: step.direction }, reason: 'scout_return' };
+        action: step.action, reason: 'scout_return' };
     }
   }
 }

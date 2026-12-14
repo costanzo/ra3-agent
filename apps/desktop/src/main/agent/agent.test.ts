@@ -457,6 +457,22 @@ test('reserves fill confirmed vacancies without replacing contained or manually 
   assert.deepEqual(replaced[1], { id: 'reserve', home: { x: 155, y: 0 }, rally: members[1].rally });
 });
 
+test('destination orders skip moving members and keep a patrol waypoint until arrival', () => {
+  const target = { x: 100, y: 0 };
+  const sample: WorldView = { ...world(1), source: 'demo', navigationGrid: { originX: 0, originY: 0, rows: ['....', '....'] } };
+  const moving: WorldView = { ...sample, sequence: 2, movements: new Map([['lead', { state: 'moving', target }]]) };
+  const members = selectSquad(sample).map((member, index) => ({ ...member, rally: { x: 100 + index * 100, y: 0 } }));
+  const decision = decideSquad(moving, members, 0, new Set(), assessCombat);
+  assert.equal(decision.next?.unitId, 'second');
+  assert.deepEqual(decision.next?.action, { type: 'move', target: { x: 200, y: 0 } });
+  const patrol = new ScoutManager(scoutPolicy);
+  patrol.start();
+  assert.deepEqual(patrol.step(sample, new Set())?.action, { type: 'move', target });
+  assert.equal(patrol.step(moving, new Set()), undefined);
+  assert.equal(patrol.progress.visited, 0);
+  assert.equal(patrol.progress.state, 'patrolling');
+});
+
 test('a scout prefers the dog and completes one circuit back to its starting position', () => {
   const patrol = new ScoutManager(scoutPolicy);
   const reserved = new Set(['lead', 'second']);
@@ -1029,6 +1045,7 @@ test('scouting detours around blocked tiles and returns on the same navigation g
   const moves: string[] = [];
   const agent = configureAgent([profile], profile.id)(async intent => {
     assert.equal(intent.action.type, 'move');
+    assert.ok(intent.action.direction);
     moves.push(intent.action.direction);
     return { kind: 'submitted' };
   }, () => {});

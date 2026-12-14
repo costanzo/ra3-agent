@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-14。冻结候选 `16a2432` 的 [R02 独立项目与兼容性](verification.md#r02-candidate)已验收 |
-| 当前阶段 | **44/47 项**。五个模板、独立离线运行、旧录制和版本拒绝已通过，V1.0 正式实机矩阵尚未开始 |
-| 下一项 | **R03** 在同一候选版本上完成自动化、长局、故障和三图九局实机验收 |
-| 第一个操作 | 核对 [R01 构建与摘要](verification.md#r01-candidate)，按 [R03 验收要求](release.md#r03-自动化)运行候选自动化和长局，实机按[九局矩阵](release.md#九局矩阵)录制 |
-| 发布前待复验 | [S06 实机回归](verification.md#s06-complete)留下第二辆矿车偏航和小队实际越坡两项。已写入 [R03 矩阵](release.md#九局矩阵) |
-| 验证 | [R02 候选交付包验收](verification.md#r02-candidate)、[R01 构建与摘要](verification.md#r01-candidate)和 [Windows CI](https://github.com/costanzo/ra3-agent/actions/runs/49115367142) |
+| 最近更新 | 2026-12-14。按用户要求，R03 暂停实机验收，先实现[坐标移动](../../packages/sdk/README.md#坐标移动)。MOVE01–05 离线完成，工作区尚未冻结 |
+| 当前阶段 | **44/47 项**。MOVE01–07 为 R03 子项。旧候选 `16a2432` 在 Infinity Isle 三局自然结算，两局达标，连续三局未通过 |
+| 下一项 | **MOVE06 待实机**。用户选择本轮仅离线开发，后续确认短测范围再启动实机。见[清单](plan.md#move)和[离线证据与短测步骤](verification.md#move) |
+| 第一个操作 | 复核工作区和 `packages/runtime/src/core/move-tracker.ts`，用相同源码构建 Launcher、Bridge、Electron 和示例。记录单兵远点、跨坡和多单位实测，检查起步、实际轨迹、终点距离和重发次数 |
+| R03 恢复位置 | MOVE07 重新冻结后排查[右侧双矿零收入](verification.md#右侧双矿零收入)，查看 `artifacts/r03-16a2432/infinity-left-03/docks.json`。核对同图 2 号位双矿到矿、返厂、离厂及实际入账。复验对侧下坡，按新候选重跑[九局矩阵](release.md#九局矩阵) |
+| 验证 | [R03 自动化](verification.md#r03-candidate)、[R02 候选交付包验收](verification.md#r02-candidate)和 [Windows CI](https://github.com/costanzo/ra3-agent/actions/runs/49115367142) |
 
 ## 无上下文时如何接手
 

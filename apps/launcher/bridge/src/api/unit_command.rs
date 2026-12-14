@@ -87,10 +87,24 @@ pub struct Order {
     deny_unknown_fields
 )]
 pub enum Action {
-    Move { direction: Direction },
+    Move(Movement),
     Attack { player_id: u32, target_id: String },
     SetStance { stance: Stance },
     SwitchMode,
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Movement {
+    Step { direction: Direction },
+    Destination { target: MoveTarget },
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MoveTarget {
+    pub x: f32,
+    pub y: f32,
 }
 
 #[derive(Debug, Deserialize, PartialEq)]

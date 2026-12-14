@@ -5,6 +5,7 @@ import { controllableUnit, type AgentManager, type CommandFailure, type FrameCon
   type ReadyFrame, type Soldier, type TaskUnitIntent, type TaskUnits, type TrainableUnitKind, type WorldView } from '../../core/contracts';
 import { planUnitTraining } from '../../core/production-planner';
 import { withinRadius } from '../../core/spatial';
+import { movementStep } from '../../core/movement';
 
 const formation = { peacekeeper: 3, javelin: 2, attack_dog: 2 } as const;
 const roles = ['peacekeeper', 'javelin', 'attack_dog'] as const;
@@ -134,8 +135,8 @@ export class AssaultManager implements AgentManager {
       const separated = members.filter(unit => !withinRadius(unit.position, rally, RALLY_RADIUS));
       for (const unit of separated) {
         if (this.blocked.has(unit.id)) continue;
-        const step = observations.path.nextStep(unit.position, rally);
-        if (step.state === 'move') return order(unit, { type: 'move', direction: step.direction }, '进攻小队集结');
+        const step = movementStep(world, unit, rally, () => observations.path.nextStep(unit.position, rally));
+        if (step.state === 'move') return order(unit, step.action, '进攻小队集结');
       }
       if (separated.length) return;
       this.deployed = true;
@@ -161,9 +162,9 @@ export class AssaultManager implements AgentManager {
         }, '进攻小队交战'));
         continue;
       }
-      const step = observations.path.nextStep(unit.position, destination);
+      const step = movementStep(world, unit, destination, () => observations.path.nextStep(unit.position, destination));
       if (step.state === 'move') advances.push({
-        intent: order(unit, { type: 'move', direction: step.direction }, target ? '进攻小队推进' : '警犬跟随步兵'),
+        intent: order(unit, step.action, target ? '进攻小队推进' : '警犬跟随步兵'),
         distance: Math.hypot(unit.position.x - destination.x, unit.position.y - destination.y),
       });
     }

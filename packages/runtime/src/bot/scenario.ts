@@ -1,5 +1,5 @@
 import type { Action, CommandResult, Snapshot, Structure, Unit, UnitKind } from '../../../sdk/src';
-import { inspectSite } from '../../../sdk/src';
+import { inspectSite, unitActionReason } from '../../../sdk/src';
 import { validAction } from './actions';
 import { BotProcess } from './process';
 import type { Recording } from './protocol';
@@ -102,7 +102,7 @@ class Scenario {
     const barracks = this.structures.find(b => b.kind === 'barracks');
     return {
       source: 'demo', matchId, sequence, capturedAt: sequence * 250, mode: 'control', terrain,
-      capabilities: { canBuild: true, canTrain: !!barracks, canControl: true },
+      capabilities: { canBuild: true, canTrain: !!barracks, canControl: true, moveTo: true },
       units: [...this.units], structures: [...this.structures], constructionComplete: true,
       roster: { self: { id: 1, unitsComplete: true, buildingsComplete: true }, allies: [], enemies: [{ id: 2 }] },
       observedUnits: this.units.map(u => ({ id: u.id, controlId: u.id, ownership: 'local', contained: false,
@@ -138,6 +138,7 @@ class Scenario {
     }
     if (!('unitId' in action) || !this.units.some(u => u.id === action.unitId)
       || action.type === 'attack' || action.type === 'deploy') return 'unsupported';
+    if (action.type === 'move' && action.target) return unitActionReason(snapshot, action);
   }
 
   apply(action: Action, sequence: number) {
@@ -164,10 +165,11 @@ class Scenario {
       case 'set_stance':
         this.units = this.units.map(unit => {
           if (unit.id !== action.unitId) return unit;
-          if (action.type !== 'move') return { ...unit, stance: action.type === 'hold_ground' ? 'hold_ground' : action.stance };
+          if (action.type !== 'move') return { ...unit, movement: undefined, stance: action.type === 'hold_ground' ? 'hold_ground' : action.stance };
+          if (action.target) return { ...unit, position: action.target, movement: { state: 'arrived', target: action.target } };
           const d = action.direction;
           const clamp = (n: number) => Math.max(0, Math.min(2400, n));
-          return { ...unit, position: { x: clamp(unit.position.x + (d === 'left' ? -100 : d === 'right' ? 100 : 0)),
+          return { ...unit, movement: undefined, position: { x: clamp(unit.position.x + (d === 'left' ? -100 : d === 'right' ? 100 : 0)),
             y: clamp(unit.position.y + (d === 'down' ? -100 : d === 'up' ? 100 : 0)) } };
         });
     }

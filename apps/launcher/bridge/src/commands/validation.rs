@@ -3,7 +3,7 @@ use crate::{
     api::{
         hud,
         production::{self, Action, QueueState},
-        telemetry::{Landmarks, OreNode, ProtocolState, Snapshot, TargetUnitKind},
+        telemetry::{Landmarks, OreNode, ProtocolState, Snapshot, TargetUnitKind, Terrain},
     },
     state::GameState,
 };
@@ -69,8 +69,13 @@ pub(crate) fn prepare_production(
     action: production::Action,
 ) -> Result<(u32, ProductionOrder), Reason> {
     state
-        .with_fresh_snapshot(match_id, |sample, landmarks| {
-            production_order(sample, landmarks, building_id, action)
+        .with_fresh_snapshot(match_id, |sample, terrain| {
+            production_order(
+                sample,
+                terrain.and_then(|t| t.landmarks.as_ref()),
+                building_id,
+                action,
+            )
         })
         .map_err(Reason::from)?
 }
@@ -154,6 +159,26 @@ mod refinery_tests {
         assert!(refinery_facing(REFINERY, [305., 400., 10.], &nodes).is_some());
         assert!(refinery_facing(REFINERY, site, &[node.clone(), node]).is_none());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn movement_elevation_respects_partial_cells_and_edges() {
+    let map = Terrain {
+        name: "slope".into(),
+        width: 150,
+        height: 100,
+        step: 100,
+        columns: 3,
+        rows: 2,
+        water_height: None,
+        landmarks: None,
+        elevations: vec![100., 150., 200., 200., 250., 300.],
+    };
+    assert_eq!(elevation_at(&map, 125., 50.), Some(225.));
+    assert_eq!(elevation_at(&map, 150., 100.), Some(300.));
+    assert_eq!(elevation_at(&map, 151., 100.), None);
+    assert_eq!(elevation_at(&map, f32::NAN, 0.), None);
 }
 
 fn production_order(
@@ -252,14 +277,47 @@ fn production_order(
     Ok((id, order))
 }
 
+fn elevation_at(map: &Terrain, x: f32, y: f32) -> Option<f32> {
+    let step = map.step as f32;
+    let (width, height) = (map.width as f32, map.height as f32);
+    if !(0.0..=width).contains(&x)
+        || !(0.0..=height).contains(&y)
+        || step == 0.0
+        || map.columns < 2
+        || map.rows < 2
+    {
+        return None;
+    }
+    // The last row and column can be closer than one full sample step.
+    let i = ((x / step).floor() as u32).min(map.columns - 2);
+    let j = ((y / step).floor() as u32).min(map.rows - 2);
+    let left = i as f32 * step;
+    let bottom = j as f32 * step;
+    let dx = (x - left) / step.min(width - left);
+    let dy = (y - bottom) / step.min(height - bottom);
+    let row = |index: u32| -> Option<f32> {
+        let start = index as usize * map.columns as usize + i as usize;
+        Some(map.elevations.get(start)? * (1.0 - dx) + map.elevations.get(start + 1)? * dx)
+    };
+    let height = row(j)? * (1.0 - dy) + row(j + 1)? * dy;
+    height.is_finite().then_some(height)
+}
+
 pub(crate) fn validate_unit(
     state: &GameState,
     match_id: Uuid,
     unit_id: u32,
-    order: &ra3_agent_game::UnitOrder,
+    order: &mut ra3_agent_game::UnitOrder,
 ) -> Result<(), Reason> {
     state
-        .with_fresh_snapshot(match_id, |sample, _| unit_order(sample, unit_id, order))
+        .with_fresh_snapshot(match_id, |sample, terrain| {
+            unit_order(sample, unit_id, order)?;
+            if let ra3_agent_game::UnitOrder::MoveTo([x, y, z]) = order {
+                let map = terrain.ok_or(Reason::TargetUnavailable)?;
+                *z = elevation_at(map, *x, *y).ok_or(Reason::InvalidPoint)?;
+            }
+            Ok(())
+        })
         .map_err(Reason::from)?
 }
 

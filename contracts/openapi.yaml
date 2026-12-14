@@ -331,7 +331,7 @@ paths:
     post:
       operationId: orderUnit
       summary: Move a local unit, set its stance, or switch its mode by instance ID.
-      description: Currently available in demo mode. A move offsets the unit's latest world position by 100 on one axis.
+      description: Demo mode accepts a world destination or a legacy 100-unit step.
       requestBody:
         required: true
         content:
@@ -440,6 +440,12 @@ components:
               properties:
                 type: { type: string, const: move }
                 direction: { type: string, enum: [up, down, left, right] }
+            - type: object
+              additionalProperties: false
+              required: [type, target]
+              properties:
+                type: { type: string, const: move }
+                target: { $ref: '#/components/schemas/MoveTarget' }
             - type: object
               additionalProperties: false
               required: [type, playerId, targetId]
@@ -698,6 +704,14 @@ components:
       oneOf:
         - $ref: '#/components/schemas/ClientCommandRequest'
         - $ref: '#/components/schemas/NativeUnitMoveRequest'
+    MoveTarget:
+      type: object
+      additionalProperties: false
+      required: [x, y]
+      description: Absolute world coordinates within the current map. Native moves use the destination's sampled terrain height.
+      properties:
+        x: { type: number, minimum: 0, maximum: 65536 }
+        y: { type: number, minimum: 0, maximum: 65536 }
     NativeUnitMoveRequest:
       type: object
       additionalProperties: false
@@ -705,19 +719,22 @@ components:
       properties:
         matchId: { type: string, format: uuid }
         unitMove:
-          type: object
-          additionalProperties: false
-          required: [unitId, direction]
-          properties:
-            unitId:
-              type: integer
-              minimum: 1
-              maximum: 4294967294
-              description: The local unit's nativeId from the current fresh snapshot.
-            direction:
-              type: string
-              enum: [up, down, left, right]
-              description: World-coordinate step of 100. Up increases Y, down decreases Y, left decreases X, and right increases X.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [unitId, target]
+              properties:
+                unitId: { type: integer, minimum: 1, maximum: 4294967294 }
+                target: { $ref: '#/components/schemas/MoveTarget' }
+            - type: object
+              additionalProperties: false
+              required: [unitId, direction]
+              properties:
+                unitId: { type: integer, minimum: 1, maximum: 4294967294 }
+                direction:
+                  type: string
+                  enum: [up, down, left, right]
+                  description: World-coordinate step of 100. Up increases Y, down decreases Y, left decreases X, and right increases X.
     ClientCommandRequest:
       type: object
       additionalProperties: false

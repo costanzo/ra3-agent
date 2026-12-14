@@ -1,6 +1,6 @@
 import type { CombatEvaluator } from './combat-evaluator';
 import type { MatchObservations, ObservedBuilding, Soldier, SquadDecision, SquadIntent, SquadMember, WorldView } from '../../core/contracts';
-import { directPathStep } from '../../core/movement';
+import { directPathStep, movementStep } from '../../core/movement';
 import { withinRadius } from '../../core/spatial';
 
 const SLOT_OFFSETS = [0, 100, -100];
@@ -68,18 +68,20 @@ export function decideSquad(
   const retreating = world.capturedAt < retreatUntil;
   const eligible = present.filter(({ member }) => !blocked.has(member.id));
   const moves: SquadIntent[] = [];
+  let moving = false;
   const holds: SquadIntent[] = [];
   const intent = (unit: Soldier, reason: SquadIntent['reason'], action: SquadIntent['action']): SquadIntent => ({
     matchId: world.matchId, sequence: world.sequence, unitId: unit.id, reason, action,
   });
   for (const { member, unit } of eligible) {
     const target = retreating ? member.home : member.rally;
-    const step = path?.nextStep(unit.position, target) ?? directPathStep(unit.position, target);
-    if (step.state === 'move') moves.push(intent(unit, retreating ? 'retreat' : 'rally', { type: 'move', direction: step.direction }));
+    const step = movementStep(world, unit, target, () => path?.nextStep(unit.position, target) ?? directPathStep(unit.position, target));
+    if (step.state === 'move') moves.push(intent(unit, retreating ? 'retreat' : 'rally', step.action));
+    else if (step.state === 'moving') moving = true;
     else if (unit.stance && unit.stance !== 'hold_ground') {
       holds.push(intent(unit, retreating ? 'retreat' : 'holding', { type: 'hold_ground' }));
     }
   }
-  const phase = retreating ? 'retreat' : moves.length ? 'rally' : 'hold';
+  const phase = retreating ? 'retreat' : moves.length || moving ? 'rally' : 'hold';
   return { phase, size: present.length, retreatUntil, next: moves[0] ?? holds[0] ?? null } as const;
 }

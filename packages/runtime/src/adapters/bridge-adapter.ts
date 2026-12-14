@@ -251,7 +251,7 @@ export async function sendIntent(
   }
   const id = Number(unitId);
   const request = action.type === 'move'
-    ? { matchId, unitMove: { unitId: id, direction: action.direction } }
+    ? { matchId, unitMove: action.target ? { unitId: id, target: action.target } : { unitId: id, direction: action.direction } }
     : { matchId, unitId: id, action: stance };
   const result = await client.orderNativeUnit(request, new AbortController().signal);
   return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);

@@ -121,7 +121,14 @@ function parseNativeOrder(order?: NativeUnitRequest): NativeUnitRequest | undefi
   const { matchId } = order;
   if ('unitMove' in order) {
     const move = order.unitMove;
-    if (move && Number.isInteger(move.unitId) && ['up', 'down', 'left', 'right'].includes(move.direction)) {
+    if (!move || typeof move !== 'object' || !Number.isInteger(move.unitId) || move.unitId <= 0 || move.unitId >= 0xffffffff) return;
+    if ('target' in move) {
+      if ('direction' in move || !move.target) return;
+      const { x, y } = move.target;
+      if (![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 65536)) return;
+      return { matchId, unitMove: { unitId: move.unitId, target: { x, y } } };
+    }
+    if (['up', 'down', 'left', 'right'].includes(move.direction)) {
       return { matchId, unitMove: { unitId: move.unitId, direction: move.direction } };
     }
     return;

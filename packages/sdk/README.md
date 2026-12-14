@@ -18,7 +18,7 @@ npm run dev
 
 | 模板名 | 可以学到什么 |
 | --- | --- |
-| `hello-bot`（默认） | 收到移动确认后再固守 |
+| `hello-bot`（默认） | 前往固定目标，进入目标范围后固守。兼容旧版向右步进 |
 | `sentry-bot` | 组合基地防守与步兵警戒，按顺序选择动作 |
 | `production-bot` | 统计已有和在训步兵，预留 500 资金 |
 | `custom-manager` | 替换 EnemyManager，查询附近仍存活或生命值未知的可见单位 |
@@ -200,19 +200,43 @@ export default class MonitorBot extends Bot {
 | `observedUnits`、`enemies`、`buildings` | 观测对象、可见敌军和建筑。敌方对象经过本地可见性过滤 |
 | `economy` | 资金、电力、现存与在训步兵、排队费用。资金未知为 `null`，生产决策应检查 `complete` |
 | `producers`、`yards`、`structures` | 生产者、建造场和已识别的盟军建筑。生产队列为 `null` 表示未知 |
-| `capabilities` | `canControl`、`canTrain`、`canBuild` 和可选 `directAttack` 表示本帧能力。展开另查 `deployment` |
+| `capabilities` | `canControl`、`canTrain`、`canBuild` 和可选 `moveTo`、`directAttack` 表示本帧能力。展开另查 `deployment` |
 | `deployment`、`manualUnits` | 可选的盟军基地车及其位置、可用性，以及宿主已接管的单位 ID。基地车与普通步兵控制集合分开 |
 | `navigationGrid` | 可选的地面通行网格。缺失时 `nextStep` 使用直接方向。地面单位可用 `nextGroundStep` 根据地形估算路线 |
 
 按优先级从高到低返回最多 128 个候选。每份快照最多提交一条自动命令，其余动作在下次决策重新评估。宿主会核对单位归属、手动接管、当前队列、余额、在途命令和快照有效性。动作示例如下。
 
 ```ts
-{ type: 'move', unitId: unit.id, direction: 'right' }
+{ type: 'move', unitId: unit.id, target: { x: 1800, y: 2100 } }
 { type: 'hold_ground', unitId: unit.id }
 { type: 'train', buildingId: producer.id, kind: 'peacekeeper' }
 ```
 
-方向可选 `up`、`down`、`left`、`right`，每步目标相距 100 个世界单位。训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已观测到效果 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。移动确认表示沿指定方向至少前进了 40 个世界单位，训练确认表示对应项目已入队。结果未知时宿主会阻止该单位或生产通道重复发令，等待可能到达的确认。确认窗口到期后，该通道在本局保持停用。
+训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已观测到效果 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。训练确认表示对应项目已入队。
+
+### 坐标移动
+
+使用同一次构建的 Launcher、Bridge 和宿主。原生对局加载地图后可指定绝对世界坐标。Bridge 用本局地形插值计算目标高度，向游戏提交一个移动终点，由游戏选择实际路线。无需对齐建筑网格。原生缺少权威通行网格，地图范围内的点仍可能不可达，跨坡效果待实机验证。Demo 校验终点格，离线模拟校验地图范围，两者直接更新位置。
+
+```ts
+import { Bot, createWorld, unitActionReason, type Snapshot } from '@ra3-agent/sdk';
+
+export default class RallyBot extends Bot {
+  onStep(frame: Snapshot) {
+    if (!frame.capabilities.moveTo) return;
+    const unit = createWorld(frame).self.units.ofType('peacekeeper').available.first;
+    if (!unit) return;
+    const action = unit.moveTo({ x: 1800, y: 2100 });
+    if (!unitActionReason(frame, action)) return action;
+  }
+}
+```
+
+- `moveTo(unit, point)` 接受 `frame.units` 中的单位或控制 ID，等价于 `moveTo(unit.id, point)`。World 视图用 `unit.moveTo(point)`，内部取 `control.id`。这些方法只构造候选，需从 `onStep` 返回。目标只取有限的 X、Y。保持绝对终点固定，避免每帧按新位置重新加偏移。
+- `squads.moveTo(id, point, frame)` 为已编组小队设置集结点，返回各可用队员的本帧候选。也可先 `retreat(id, point)` 再 `movement(id, frame)`。每帧最多发一条自动指令，先出发的队员确认起步后，其他成员就能陆续出发。
+- `frame.units[i].movement` 或 World 单位的 `control.movement` 提供 `target` 和 `state`。`submitted` 等待起步，后续快照任意方向位移至少 5 个世界单位记作 `moving`，距目标不超过 30 记作 `arrived`。移动回执 `confirmed` 可以只表示起步，绕坡时允许先远离目标。需要到达后才执行的动作请检查目标和实际距离。
+- 目标相差不超过 30 视作同一目标。行进中抑制重复请求。已提交后 5 秒未起步，或起步后 5 秒仍未离开上一个进度点的 30 单位范围，记作 `stuck`。策略可再次提出同目标一次，重试仍受阻记作 `failed`。更换目标可重新规划。实际发送结果未知仍受通道保护。接管标记 `interrupted`，快照失效、暂停、切局或单位消失时清除跟踪。清理跟踪不会给游戏发停止指令。
+- `movementFor(frame, unit, point)` 自动选择坐标移动，旧录制或缺地图能力时回退步进。`AlliedSquads` 自定义 `route` 返回明确步骤优先，返回 `undefined` 使用默认移动。旧动作 `{ type: 'move', unitId, direction: 'right' }` 保留四方向微调，每次 100 单位。`direction` 和 `target` 只能选一个。
 
 可用 `compose(...behaviors)` 组合行为，前面的行为有较高优先级。内置行为包括 `sentry()`、`rally(point)`、`scout(route)`、`baseDefense(radius)`、`autoReinforcement(targets, reserve)` 和 `opening(steps)`。用 `nearby(items, center, radius)` 查询附近对象，用 `nextStep(from, target, world.navigationGrid)` 查询下一步。返回的状态为 `move`、`arrived` 或 `unreachable`。
 
@@ -220,7 +244,8 @@ export default class MonitorBot extends Bot {
 
 | SDK 动作 | 演示 | Windows 原生盟军 | 确认证据 |
 | --- | --- | --- | --- |
-| `move` | 支持 | 支持 | 沿指定方向前进至少 40 |
+| `move` + `target` | 校验终点 | 新版有地形时可提交，待实机验证 | 观测到起步或已在目标范围 |
+| `move` + `direction` | 支持 | 支持 | 沿指定方向前进至少 40 |
 | `hold_ground`、`set_stance` | 支持 | 有姿态读数时支持 | 后续快照姿态与请求一致 |
 | `attack` | 仅可见、存活、在范围内的单位 | 不支持指定目标，示例使用侵略姿态和移动 | 同玩家同 ID 的可见目标生命降低，无法归因最后一击 |
 | `deploy` | 不支持 | 仅有 `deploy/position` 能力的盟军陆地基地车，己方建筑明细完整且没有建造场 | 完整快照中，原位置 100 范围内出现建造场 |
@@ -255,7 +280,7 @@ export default class TeamsBot extends Bot {
 }
 ```
 
-- 自定义编组时，在 `configureManagers` 取出 `squad`，调用 `create('rescue', [{ id: 'lead', kind: 'peacekeeper', count: 2 }])`。从首帧开始调用 `assign('rescue', 'lead', unitId)` 或 `reinforce('rescue')`。一个控制 ID 同时只属于一队。用 `rally(id, point)` 或 `retreat(id, point)` 设目的地，返回 `movement(id, frame)` 生成本帧的移动候选。无路时不发移动。
+- 自定义编组时，在 `configureManagers` 取出 `squad`，调用 `create('rescue', [{ id: 'lead', kind: 'peacekeeper', count: 2 }])`。从首帧开始调用 `assign('rescue', 'lead', unitId)` 或 `reinforce('rescue')`。一个控制 ID 同时只属于一队。用 `rally(id, point)` 或 `retreat(id, point)` 设目的地，返回 `movement(id, frame)` 生成本帧的移动候选。自定义路线返回 `unreachable` 时不发移动。原生坐标模式通过后续位置判断进展。
 - `release(id, unitId)` 主动排除队员，`allowRecruitment(unitId)` 允许重新招募，`disband(id)` 解散整队。阵亡或完整名册确认缺席会空出位置，名册不完整或等待回执时保留成员。手动接管由宿主控制，`AgentRuntime.takeOver(matchId, unitId)` 后不再调度该单位，`returnControl(matchId, unitId)` 交还后下轮可重新招募。单独交还目前只有宿主 API，Bot 无法自行取消接管。
 - `AlliedSquads` 按顺序补齐防守队（2 维和、2 标枪）、突击队（4 维和、2 标枪）、侦察队（1 警犬）。示例在 700 范围受威胁时协防，警犬回撤。突击队集结且至少 4 人时可出发，减至 1 人、超时或失去目标与目的地时回撤。可替换 `selectTarget`、`objective` 和 `route`。前者只能选本帧给出的目标。`ContactMemory.sightings` 提供带 `lastSeenAt` 的位置记录，超时或观测间隔达到 2500 毫秒时清理。停止条件成立时清空队伍和记录，解除后可重建。
 
@@ -365,9 +390,9 @@ export default class PatrolBot extends Bot {
 | `submitted` | 等待后续观测确认，不为同一通道重复提交 |
 | `confirmed` | 确认效果，解除占用并清除该动作的失败计数 |
 | `rejected` | 停止该任务相同参数的重试，策略应重新判断目标或条件 |
-| `unknown` | 可能已经执行，等待迟到确认。展开的确认窗口为 12000 毫秒，其余为 3500 毫秒，到期后以 `observation_timeout` 结束等待并保护该单位或共享生产通道直到切局 |
+| `unknown` | 等待迟到确认。展开窗口为 12000 毫秒，坐标移动为 5000 毫秒，其余为 3500 毫秒。超时原因是 `observation_timeout`。发送结果不明时保护该单位或共享生产通道直到切局。已收到提交回执的坐标移动按上文受阻规则处理 |
 
-仅通道忙、队列变化或已满、快照变化或暂不可用等可确认未发送的临时失败允许最多两次重试。每次都必须由 Bot 重新提出并通过最新帧校验。同一任务相同动作参数共用次数。宿主只允许每份快照提交一条自动命令，待确认请求和结果未知的保护跨 Bot 重载保留。
+通道忙、队列变化或已满、快照变化或暂不可用等可确认未发送的临时失败允许最多两次重试。这与已提交移动的受阻重试分开计数。每次都必须由 Bot 重新提出并通过最新帧校验。同一任务相同动作参数共用次数。宿主只允许每份快照提交一条自动命令，待确认请求和结果未知的保护跨 Bot 重载保留。
 
 ### 查看调度记录
 

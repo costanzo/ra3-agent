@@ -258,9 +258,32 @@ mod tests {
     use super::*;
     use crate::api::{
         telemetry::{GamePhase, Source},
-        unit_command::{Action, Direction},
+        unit_command::{Action, Direction, Movement},
     };
     use std::{sync::Barrier, thread};
+
+    #[test]
+    fn destination_move_checks_the_demo_map() {
+        let mut sample = capture::demo_sample(5000);
+        let units = &mut sample.local.units;
+        let mut control = super::units::DemoUnits::default();
+        let order = |x| {
+            let json = format!(r#"{{"type":"move","target":{{"x":{x},"y":2850}}}}"#);
+            axum::Json::<Action>::from_bytes(json.as_bytes()).unwrap().0
+        };
+        let id = units[0].control.as_ref().unwrap().instance_id.clone();
+        control.order(units, id.clone(), order(3350)).unwrap();
+        assert_eq!(units[0].object.position.x, 3350.);
+        assert!(control.order(units, id.clone(), order(2850)).is_err());
+        assert!(
+            axum::Json::<Action>::from_bytes(
+                br#"{"type":"move","target":{"x":3350,"y":2850},"direction":"up"}"#,
+            )
+            .is_err()
+        );
+        assert!(control.order(units, id, order(9000)).is_err());
+        assert_eq!(units[0].object.position.x, 3350.);
+    }
 
     #[test]
     fn demo_attack_confirms_infantry_damage_and_keeps_it_after_sampling() {
@@ -337,9 +360,9 @@ mod tests {
                     demo.order_unit(unit_command::Order {
                         match_id,
                         unit_id: "starting-0".into(),
-                        action: Action::Move {
+                        action: Action::Move(Movement::Step {
                             direction: Direction::Right,
-                        },
+                        }),
                     })
                     .unwrap();
                 }
@@ -375,9 +398,9 @@ mod tests {
             demo.order_unit(unit_command::Order {
                 match_id,
                 unit_id: "starting-0".into(),
-                action: Action::Move {
+                action: Action::Move(Movement::Step {
                     direction: Direction::Right
-                },
+                }),
             }),
             Err(Error::MatchChanged)
         ));

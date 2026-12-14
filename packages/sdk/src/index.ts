@@ -11,6 +11,13 @@ export type UnitKind = 'peacekeeper' | 'javelin' | 'attack_dog';
 export type TrainableKind = UnitKind | 'engineer' | 'riptide';
 export type Structure = 'power_plant' | 'barracks' | 'refinery' | 'war_factory';
 export type Point = Readonly<{ x: number; y: number }>;
+export type MoveOrder =
+  | { type: 'move'; target: Point; direction?: never }
+  | { type: 'move'; direction: Direction; target?: never };
+export interface Movement {
+  readonly target: Point;
+  readonly state: 'submitted' | 'moving' | 'arrived' | 'stuck' | 'interrupted' | 'failed';
+}
 export type Location = Point & { readonly z: number };
 export type Health = Readonly<{ current: number; max: number }>;
 export type Stance = 'guard' | 'aggressive' | 'hold_ground' | 'hold_fire';
@@ -19,6 +26,7 @@ export interface Unit {
   readonly id: string;
   readonly kind: UnitKind;
   readonly position: Point;
+  readonly movement?: Movement;
   readonly health?: Health;
   readonly stance?: Stance;
   /** False while manually controlled or waiting for command confirmation. */
@@ -75,7 +83,7 @@ export interface Snapshot {
   readonly capturedAt: number;
   readonly mode: 'observe' | 'control';
   readonly roster?: Roster;
-  readonly capabilities: Readonly<{ canControl: boolean; canTrain: boolean; canBuild: boolean; directAttack?: boolean }>;
+  readonly capabilities: Readonly<{ canControl: boolean; canTrain: boolean; canBuild: boolean; directAttack?: boolean; moveTo?: boolean }>;
   /** Local Allied MCVs advertising the deploy ability in this snapshot. */
   readonly deployment?: readonly { readonly id: string; readonly position: Location; readonly available: boolean }[];
   /** Explicit manual takeovers, separate from temporarily unavailable units. */
@@ -104,7 +112,7 @@ export interface Snapshot {
 }
 
 export type Action = { readonly task?: Task } & (
-  | { type: 'move'; unitId: string; direction: Direction }
+  | (MoveOrder & { unitId: string })
   | { type: 'hold_ground'; unitId: string }
   | { type: 'set_stance'; unitId: string; stance: Stance }
   | { type: 'attack'; unitId: string; playerId: number; targetId: string }

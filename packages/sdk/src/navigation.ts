@@ -1,6 +1,6 @@
 import type { Direction, Point as Position, Snapshot } from './index';
 
-// The Bridge moves 100 units at a time. Accept positions within half a step plus a margin.
+// Legacy direction orders move 100 units. Accept half a step plus a margin.
 export const MOVE_STEP = 100;
 export const ARRIVAL_TOLERANCE = 60;
 export type PathStep =

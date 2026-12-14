@@ -2,9 +2,11 @@
 
 [当前交接](README.md) · [执行清单](plan.md#release) · [验证记录](verification.md#offline-bench)
 
-2026-12-13。已完成 [V0.5 完整对局](verification.md#s06-complete)，并冻结 V1.0 的首个验收候选。SDK 与 Runner 包版本为 0.1.0，Bot API 为 v1。正式实机矩阵尚未开始。
+2026-12-14。已完成 [V0.5 完整对局](verification.md#s06-complete)，并冻结 V1.0 的首个验收候选。SDK 与 Runner 包版本为 0.1.0，Bot API 为 v1。正式实机矩阵进度见 [R03 验证记录](verification.md#r03-candidate)。
 
 ## R01 验收口径
+
+**版本边界（2026-12-14）** 下表记录冻结候选 `16a2432`。工作区已增加绝对坐标移动，原生按地形采样目标高度并交给游戏寻路，旧录制沿用方向步进。按用户安排，[MOVE06](plan.md#move) 实机短测暂缓。通过后重新记录候选提交和两份包的摘要，在新目录复验。原候选的局数和包摘要仅作为历史记录。
 
 | 项目 | 范围 |
 | --- | --- |
