@@ -216,7 +216,7 @@ export default class MonitorBot extends Bot {
 
 ### 坐标移动
 
-使用同一次构建的 Launcher、Bridge 和宿主。原生对局加载地图后可指定绝对世界坐标。Bridge 用本局地形插值计算目标高度，向游戏提交一个移动终点，由游戏选择实际路线。无需对齐建筑网格。原生缺少权威通行网格，地图范围内的点仍可能不可达，跨坡效果待实机验证。Demo 校验终点格，离线模拟校验地图范围，两者直接更新位置。
+使用同一次构建的 Launcher、Bridge 和宿主。原生对局加载地图后可指定绝对世界坐标。Bridge 用本局地形插值计算目标高度，向游戏提交一个移动终点，由游戏选择实际路线。无需对齐建筑网格。原生缺少权威通行网格，地图范围内的点仍可能不可达，[无限岛跨坡短测](../../docs/v1/verification.md#move06)已通过。Demo 校验终点格，离线模拟校验地图范围，两者直接更新位置。
 
 ```ts
 import { Bot, createWorld, unitActionReason, type Snapshot } from '@ra3-agent/sdk';
@@ -244,7 +244,7 @@ export default class RallyBot extends Bot {
 
 | SDK 动作 | 演示 | Windows 原生盟军 | 确认证据 |
 | --- | --- | --- | --- |
-| `move` + `target` | 校验终点 | 新版有地形时可提交，待实机验证 | 观测到起步或已在目标范围 |
+| `move` + `target` | 校验终点 | 有地形时可提交，无限岛实测通过 | 观测到起步或已在目标范围 |
 | `move` + `direction` | 支持 | 支持 | 沿指定方向前进至少 40 |
 | `hold_ground`、`set_stance` | 支持 | 有姿态读数时支持 | 后续快照姿态与请求一致 |
 | `attack` | 仅可见、存活、在范围内的单位 | 不支持指定目标，示例使用侵略姿态和移动 | 同玩家同 ID 的可见目标生命降低，无法归因最后一击 |

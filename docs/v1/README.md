@@ -6,10 +6,10 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-14。按用户要求，R03 暂停实机验收，先实现[坐标移动](../../packages/sdk/README.md#坐标移动)。MOVE01–05 离线完成，工作区尚未冻结 |
+| 最近更新 | 2026-12-14。[MOVE06 实机通过](verification.md#move06)。在 `1a8ff85` 上三名维和步兵各用一条绝对坐标移动指令，从无限岛右侧经高地到达左侧目标范围。未重发 |
 | 当前阶段 | **44/47 项**。MOVE01–07 为 R03 子项。旧候选 `16a2432` 在 Infinity Isle 三局自然结算，两局达标，连续三局未通过 |
-| 下一项 | **MOVE06 待实机**。用户选择本轮仅离线开发，后续确认短测范围再启动实机。见[清单](plan.md#move)和[离线证据与短测步骤](verification.md#move) |
-| 第一个操作 | 复核工作区和 `packages/runtime/src/core/move-tracker.ts`，用相同源码构建 Launcher、Bridge、Electron 和示例。记录单兵远点、跨坡和多单位实测，检查起步、实际轨迹、终点距离和重发次数 |
+| 下一项 | **MOVE07** 重新冻结候选，见[清单](plan.md#move)和[版本边界](release.md#r01-验收口径)。单局短测已停机，本次发令许可已用完 |
+| 第一个操作 | 复核 Git 状态和 `1a8ff85` 至当前版本的差异，按 [R01 构建记录](verification.md#r01-candidate)另建输出目录，固定新候选提交、独立项目包、Windows 包及 SHA-256，重跑受影响的 R02 与 R03 回归 |
 | R03 恢复位置 | MOVE07 重新冻结后排查[右侧双矿零收入](verification.md#右侧双矿零收入)，查看 `artifacts/r03-16a2432/infinity-left-03/docks.json`。核对同图 2 号位双矿到矿、返厂、离厂及实际入账。复验对侧下坡，按新候选重跑[九局矩阵](release.md#九局矩阵) |
 | 验证 | [R03 自动化](verification.md#r03-candidate)、[R02 候选交付包验收](verification.md#r02-candidate)和 [Windows CI](https://github.com/costanzo/ra3-agent/actions/runs/49115367142) |
 
