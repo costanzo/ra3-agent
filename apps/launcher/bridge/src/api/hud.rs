@@ -1,4 +1,3 @@
-use super::control::ClientPoint;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -17,13 +16,24 @@ pub struct Order {
     deny_unknown_fields
 )]
 pub enum Action {
-    ActivateProtocol {
-        protocol_id: u32,
-        button: Option<ClientPoint>,
-    },
-    Evacuate {
-        unit_id: String,
-        selection: Option<ClientPoint>,
-        button: Option<ClientPoint>,
-    },
+    ActivateProtocol { protocol_id: u32 },
+    Evacuate { unit_id: String },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Action;
+
+    #[test]
+    fn hud_accepts_ids_and_rejects_pixel_fallbacks() {
+        let parse = axum::Json::<Action>::from_bytes;
+        assert!(parse(br#"{"type":"evacuate","unitId":"42"}"#).is_ok());
+        assert!(parse(br#"{"type":"activate_protocol","protocolId":1}"#).is_ok());
+        assert!(parse(br#"{"type":"evacuate","unitId":"42","selection":{"x":1,"y":2}}"#).is_err());
+        assert!(parse(br#"{"type":"evacuate","unitId":"42","button":{"x":1,"y":2}}"#).is_err());
+        assert!(
+            parse(br#"{"type":"activate_protocol","protocolId":1,"button":{"x":1,"y":2}}"#)
+                .is_err()
+        );
+    }
 }

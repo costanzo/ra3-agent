@@ -41,11 +41,9 @@ const nativeErrors: Record<NativeUnitFailure, string> = {
   unit_unavailable: '该单位已不可操作。',
   target_unavailable: '该单位的目标坐标暂不可用。',
   unit_contained: '该单位在载具或建筑内，离开后可操作。',
-  game_not_foreground: 'Launcher 仍在使用旧版移动方式，请更新并重启。',
   invalid_point: '移动目标无效。',
   input_busy: '已有指令正在处理，请稍后再试。',
   input_unavailable: '暂时无法读取游戏对局或单位，请稍后再试。',
-  input_failed: '发送单位指令失败。',
   command_unavailable: '游戏指令暂不可用。如果刚更新了 Launcher，请重启游戏。',
   command_unsupported_match: '后台单位操作支持 Steam 1.12 单机遭遇战。',
   command_rejected: '当前单位无法执行这条指令。请检查单位状态或技能冷却。',
@@ -144,9 +142,10 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
         </details>}
       </div>
       {contained ? (
-        <HudActionControl snapshot={snapshot} label={unit.containment === 'garrisoned' ? '撤出驻军' : '离开载具'}
-          action={{ type: 'evacuate', unitId: native ? String(unit.nativeId) : control?.instanceId ?? '' }}
-          points={native && unit.unloadContainerId === undefined ? 'selection_and_button' : undefined} />
+        identifier === undefined || (native && unit.unloadContainerId === undefined)
+          ? <span className="hud-action-feedback">当前容器不支持直接撤出</span>
+          : <HudActionControl snapshot={snapshot} label={unit.containment === 'garrisoned' ? '撤出驻军' : '离开载具'}
+            action={{ type: 'evacuate', unitId: String(identifier) }} />
       ) : <div className="unit-control-groups">
         <fieldset disabled={disabled}>
           <legend>目标坐标</legend>

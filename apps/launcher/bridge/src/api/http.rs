@@ -11,7 +11,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::{
-    control::{Build, Command, MoveUnitCommand},
+    control::MoveUnitCommand,
     hud,
     orders::{Error, Receipt},
     production, sound,
@@ -42,10 +42,10 @@ pub fn router(game: Arc<GameState>, commands: CommandService) -> Router {
         .route("/v1/map", get(match_map))
         .route("/v1/map/{match_id}/preview", get(map_preview))
         .route("/sound", get(get_sound).put(set_sound))
-        .route("/v1/command", post(command))
+        .route("/v1/command", post(move_unit))
         .route("/v1/move", post(move_unit))
         .route("/v1/native-unit-command", post(order_native_unit))
-        .route("/v1/build", post(build))
+        .route("/v1/build", post(order_production))
         .route("/v1/production", post(order_production))
         .route("/v1/hud-action", post(order_hud))
         .route("/v1/unit-command", post(order_unit))
@@ -128,32 +128,6 @@ async fn set_sound(
 #[derive(Serialize)]
 struct SoundFailure {
     reason: sound::Error,
-}
-
-async fn command(
-    State(state): State<HttpState>,
-    headers: HeaderMap,
-    payload: Result<Json<Command>, JsonRejection>,
-) -> Response {
-    execute(
-        &state.commands,
-        &headers,
-        payload.map(|Json(command)| command.input()),
-    )
-    .await
-}
-
-async fn build(
-    State(state): State<HttpState>,
-    headers: HeaderMap,
-    payload: Result<Json<Build>, JsonRejection>,
-) -> Response {
-    execute(
-        &state.commands,
-        &headers,
-        payload.map(|Json(build)| build.input()),
-    )
-    .await
 }
 
 async fn move_unit(
@@ -289,7 +263,6 @@ fn failure_response(failure: Failure) -> Response {
         Reason::UnsupportedSource => StatusCode::NOT_IMPLEMENTED,
         #[cfg(windows)]
         Reason::MatchChanged
-        | Reason::GameNotForeground
         | Reason::InputBusy
         | Reason::SnapshotUnavailable
         | Reason::UnitUnavailable
@@ -300,15 +273,11 @@ fn failure_response(failure: Failure) -> Response {
             StatusCode::UNPROCESSABLE_ENTITY
         }
         #[cfg(windows)]
-        Reason::InputUnavailable | Reason::InputFailed | Reason::CommandUnavailable => {
-            StatusCode::SERVICE_UNAVAILABLE
-        }
+        Reason::InputUnavailable | Reason::CommandUnavailable => StatusCode::SERVICE_UNAVAILABLE,
         #[cfg(windows)]
         Reason::CommandUnconfirmed => StatusCode::BAD_GATEWAY,
         #[cfg(windows)]
-        Reason::ProtocolUnavailable | Reason::NotContained | Reason::TechLocked => {
-            StatusCode::CONFLICT
-        }
+        Reason::NotContained | Reason::TechLocked => StatusCode::CONFLICT,
     };
     (status, Json(failure)).into_response()
 }

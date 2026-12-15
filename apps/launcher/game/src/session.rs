@@ -1,5 +1,5 @@
 use crate::{
-    model::{Click, InputError, InputFailure, LocalMatch, MapTerrain, Observation, SoundStatus},
+    model::{InputError, LocalMatch, MapTerrain, Observation, SoundStatus},
     platform::windows::{
         input,
         process::{DetectedGame, open_game, read_memory, write_memory, write_opcode},
@@ -106,26 +106,13 @@ impl GameInspection {
         Ok(Some(sound.status))
     }
 
-    pub fn send_clicks(&self, expected: &LocalMatch, clicks: &[Click]) -> Result<(), InputFailure> {
-        let game = self.readable_game.as_ref().ok_or(InputFailure {
-            reason: InputError::MatchChanged,
-            clicks_sent: 0,
-        })?;
-        input::send_clicks(game.id, clicks, || {
-            matches!(
-                observe_match(game, false),
-                Ok(Observation::InMatch { player, .. }) if &player == expected
-            )
-        })
-    }
-
     pub fn order_unit(
         &self,
         expected: &LocalMatch,
         unit_id: u32,
         order: crate::UnitOrder,
         active: impl Fn() -> bool,
-    ) -> Result<(), InputFailure> {
+    ) -> Result<(), InputError> {
         self.dispatch_order(expected, unit_id, commands::Order::Unit(order), active)
     }
 
@@ -135,7 +122,7 @@ impl GameInspection {
         building_id: u32,
         order: crate::ProductionOrder,
         active: impl Fn() -> bool,
-    ) -> Result<(), InputFailure> {
+    ) -> Result<(), InputError> {
         self.dispatch_order(
             expected,
             building_id,
@@ -144,48 +131,22 @@ impl GameInspection {
         )
     }
 
-    pub fn send_hud_clicks(
-        &self,
-        expected: &LocalMatch,
-        clicks: &[Click],
-        active: impl Fn() -> bool,
-    ) -> Result<(), InputFailure> {
-        let game = self.readable_game.as_ref().ok_or(InputFailure {
-            reason: InputError::MatchChanged,
-            clicks_sent: 0,
-        })?;
-        input::wait_for_game(game.id, &active).map_err(|reason| InputFailure {
-            reason,
-            clicks_sent: 0,
-        })?;
-        input::send_clicks(game.id, clicks, || {
-            active()
-                && matches!(
-                    observe_match(game, false),
-                    Ok(Observation::InMatch { player, .. }) if &player == expected
-                )
-        })
-    }
-
     fn dispatch_order(
         &self,
         expected: &LocalMatch,
         object_id: u32,
         order: commands::Order,
         active: impl Fn() -> bool,
-    ) -> Result<(), InputFailure> {
-        let game = self.readable_game.as_ref().ok_or(InputFailure {
-            reason: InputError::MatchChanged,
-            clicks_sent: 0,
-        })?;
+    ) -> Result<(), InputError> {
+        let game = self
+            .readable_game
+            .as_ref()
+            .ok_or(InputError::MatchChanged)?;
         let (process, base) = open_game(
             game,
             PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION,
         )
-        .map_err(|_| InputFailure {
-            reason: InputError::InputUnavailable,
-            clicks_sent: 0,
-        })?;
+        .map_err(|_| InputError::InputUnavailable)?;
         commands::dispatch(
             &process,
             base,
@@ -195,10 +156,6 @@ impl GameInspection {
             order,
             active,
         )
-        .map_err(|reason| InputFailure {
-            reason,
-            clicks_sent: 0,
-        })
     }
 }
 

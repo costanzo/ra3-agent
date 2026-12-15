@@ -101,7 +101,7 @@ impl NativeRuntime {
         }
         match input {
             Input::Hud(action) => {
-                let order = match validation::prepare_hud(&state, match_id, action) {
+                let container = match validation::prepare_hud(&state, match_id, action) {
                     Ok(order) => order,
                     Err(reason) => {
                         let _ = reply.send(Err(Failure::new(reason)));
@@ -113,25 +113,17 @@ impl NativeRuntime {
                 spawn_blocking(move || {
                     let _permit = _permit;
                     let active = || !reply.is_closed() && state.match_id() == Some(match_id);
-                    let result = match order {
-                        validation::PreparedHud::Clicks(clicks) => {
-                            game.send_hud_clicks(&current, &clicks, active)
-                        }
-                        validation::PreparedHud::Unload(id) => game.order_unit(
-                            &current,
-                            id,
-                            ra3_agent_game::UnitOrder::UseAbility {
-                                id: "unload".into(),
-                                target: ra3_agent_game::AbilityTarget::None,
-                            },
-                            active,
-                        ),
-                    };
+                    let result = game.order_unit(
+                        &current,
+                        container,
+                        ra3_agent_game::UnitOrder::UseAbility {
+                            id: "unload".into(),
+                            target: ra3_agent_game::AbilityTarget::None,
+                        },
+                        active,
+                    );
                     let _ = reply.send(result.map_err(Failure::from));
                 });
-            }
-            Input::Clicks(clicks) => {
-                let _ = reply.send(game.send_clicks(current, &clicks).map_err(Failure::from));
             }
             Input::Unit { unit_id, mut order } => {
                 if let Err(reason) =

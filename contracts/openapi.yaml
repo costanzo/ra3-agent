@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: RA3 Agent
   version: 0.1.0
-  description: Local Red Alert 3 telemetry, background audio control and foreground player input.
+  description: Local Red Alert 3 telemetry, background audio control and native game orders without simulated input.
 servers:
   - url: http://127.0.0.1:38133
 paths:
@@ -166,17 +166,17 @@ paths:
   /v1/command:
     post:
       operationId: commandUnit
-      summary: Select a unit and send a player command through the game window.
-      description: Requires a supported Windows native match. Attack and ability clicks require the foreground game window. Unit ID moves are executed by the Launcher through the game's native simulation thread.
+      summary: Move a local unit by ID (alias of /v1/move).
+      description: Accepts only unitMove. Pixel-based attack and ability requests are rejected.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CommandRequest'
+              $ref: '#/components/schemas/NativeUnitMoveRequest'
       responses:
         '204':
-          description: Windows received the requested clicks or the in-game interface acknowledged the movement command.
+          description: The game acknowledged the movement command.
         '400':
           $ref: '#/components/responses/InputFailure'
         '403':
@@ -250,29 +250,33 @@ paths:
   /v1/build:
     post:
       operationId: orderProduction
-      summary: Select a producer and click the game's production or upgrade control.
-      description: The game applies its own cost, prerequisites, queue and placement rules. Requires a supported Windows native match and foreground game window.
+      summary: Alias of /v1/production. Uses building IDs and world coordinates.
+      description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/BuildRequest'
+              $ref: '#/components/schemas/ProductionOrder'
       responses:
-        '204':
-          description: Windows received all clicks. Check the game or snapshot to observe the result.
+        '200':
+          description: The minimum snapshot sequence to wait for after an accepted order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductionReceipt'
         '400':
-          $ref: '#/components/responses/InputFailure'
+          $ref: '#/components/responses/ProductionFailure'
         '403':
-          $ref: '#/components/responses/InputFailure'
+          $ref: '#/components/responses/ProductionFailure'
         '409':
-          $ref: '#/components/responses/InputFailure'
-        '422':
-          $ref: '#/components/responses/InputFailure'
-        '501':
-          $ref: '#/components/responses/InputFailure'
+          $ref: '#/components/responses/ProductionFailure'
+        '502':
+          $ref: '#/components/responses/ProductionFailure'
         '503':
-          $ref: '#/components/responses/InputFailure'
+          $ref: '#/components/responses/ProductionFailure'
+        '501':
+          $ref: '#/components/responses/ProductionFailure'
   /v1/production:
     post:
       operationId: manageProduction
@@ -307,7 +311,7 @@ paths:
     post:
       operationId: orderHudAction
       summary: Activate a selected protocol or evacuate a contained local unit.
-      description: Native HUD clicks target the foreground game window. Success confirms input delivery, with targeting and availability still enforced by the game.
+      description: Native evacuation requires a local unit with an unloadContainerId. Protocol activation is Demo-only. No pixel coordinates are accepted.
       requestBody:
         required: true
         content:
@@ -374,7 +378,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProductionFailure'
     InputFailure:
-      description: Input was rejected or interrupted. Earlier clicks may already have been sent.
+      description: The native game order was rejected or interrupted.
       content:
         application/json:
           schema:
@@ -616,18 +620,12 @@ components:
               properties:
                 type: { type: string, const: activate_protocol }
                 protocolId: { type: integer, minimum: 1, maximum: 4294967295 }
-                button:
-                  $ref: '#/components/schemas/ClientPoint'
             - type: object
               additionalProperties: false
               required: [type, unitId]
               properties:
                 type: { type: string, const: evacuate }
                 unitId: { type: string }
-                selection:
-                  $ref: '#/components/schemas/ClientPoint'
-                button:
-                  $ref: '#/components/schemas/ClientPoint'
     HudFailure:
       type: object
       additionalProperties: false
@@ -635,7 +633,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, protocol_unavailable, not_contained, building_unavailable, game_not_foreground, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
+          enum: [invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, protocol_unavailable, not_contained, building_unavailable, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     ProductionOrder:
       type: object
       additionalProperties: false
@@ -692,18 +690,6 @@ components:
         reason:
           type: string
           enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full, tech_locked, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
-    ClientPoint:
-      type: object
-      additionalProperties: false
-      required: [x, y]
-      description: Physical pixels relative to the top-left of the current game window's client area.
-      properties:
-        x: { type: integer, minimum: 0, maximum: 65535 }
-        y: { type: integer, minimum: 0, maximum: 65535 }
-    CommandRequest:
-      oneOf:
-        - $ref: '#/components/schemas/ClientCommandRequest'
-        - $ref: '#/components/schemas/NativeUnitMoveRequest'
     MoveTarget:
       type: object
       additionalProperties: false
@@ -735,61 +721,6 @@ components:
                   type: string
                   enum: [up, down, left, right]
                   description: World-coordinate step of 100. Up increases Y, down decreases Y, left decreases X, and right increases X.
-    ClientCommandRequest:
-      type: object
-      additionalProperties: false
-      required: [matchId, unit, action]
-      properties:
-        matchId: { type: string, format: uuid }
-        unit:
-          $ref: '#/components/schemas/ClientPoint'
-        action:
-          oneOf:
-            - type: object
-              additionalProperties: false
-              required: [type, target]
-              properties:
-                type: { type: string, const: attack }
-                target:
-                  $ref: '#/components/schemas/ClientPoint'
-            - type: object
-              additionalProperties: false
-              required: [type, button]
-              properties:
-                type: { type: string, const: use_ability }
-                button:
-                  $ref: '#/components/schemas/ClientPoint'
-                target:
-                  description: Optional point to click after the ability enters targeting mode.
-                  anyOf:
-                    - $ref: '#/components/schemas/ClientPoint'
-                    - type: 'null'
-    BuildRequest:
-      type: object
-      additionalProperties: false
-      required: [matchId, producer, action]
-      properties:
-        matchId: { type: string, format: uuid }
-        producer:
-          $ref: '#/components/schemas/ClientPoint'
-        action:
-          oneOf:
-            - type: object
-              additionalProperties: false
-              required: [type, button]
-              properties:
-                type: { type: string, enum: [train, queue_structure, research_upgrade] }
-                button:
-                  $ref: '#/components/schemas/ClientPoint'
-            - type: object
-              additionalProperties: false
-              required: [type, button, target]
-              properties:
-                type: { type: string, const: place_structure }
-                button:
-                  $ref: '#/components/schemas/ClientPoint'
-                target:
-                  $ref: '#/components/schemas/ClientPoint'
     InputFailure:
       type: object
       additionalProperties: false
@@ -797,12 +728,13 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_request, invalid_host, unsupported_source, match_changed, game_not_foreground, invalid_point, input_busy, input_unavailable, input_failed, snapshot_unavailable, unit_unavailable, unit_contained, target_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
+          enum: [invalid_request, invalid_host, unsupported_source, match_changed, invalid_point, input_busy, input_unavailable, snapshot_unavailable, unit_unavailable, unit_contained, target_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
         clicksSent:
           type: integer
           minimum: 0
-          maximum: 3
-          description: Number of completed mouse clicks before the failure.
+          maximum: 0
+          deprecated: true
+          description: Compatibility field for earlier clients. Always zero.
     Status:
       type: object
       additionalProperties: false
@@ -1170,7 +1102,7 @@ components:
         unloadContainerId:
           type: integer
           minimum: 1
-          description: Local container that supports direct evacuation. Omitted when only foreground HUD evacuation is available.
+          description: Local container that supports direct evacuation. Omitted when direct evacuation is unavailable.
         localVisibility:
           type: string
           enum: [visible, hidden, unknown]

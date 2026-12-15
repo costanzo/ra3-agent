@@ -147,20 +147,25 @@ npm --prefix apps/desktop run test:agent
 
 ## 指挥和生产接口
 
-生产面板会将尚未满足科技前置条件的项目置灰，并显示解锁条件。「已选协议」会显示已经解锁的协议。原生模式下，释放主动协议需要填写游戏内协议按钮的客户区坐标，发送后在 3 秒内切回游戏。需要指定目标时，在游戏内完成选点。冷却和施放结果以游戏为准。
+生产面板会将尚未满足科技前置条件的项目置灰，并显示解锁条件。「已选协议」会显示已经解锁的协议。原生模式可以查看协议状态。释放主动协议目前只支持 Demo。
 
-驻军或载具内的步兵可从单位操作面板撤出。若识别到支持直接卸载的本方建筑或载具，直接向该容器下达卸载命令。其他情况请填写驻军建筑或载具和撤出按钮的客户区坐标，发送后在 3 秒内切回游戏。演示模式可直接试用释放和撤出。
+驻军或载具中的己方单位具备 `unloadContainerId` 时，可在单位面板直接请求卸载。游戏执行的是容器卸载，可能同时撤出多个乘员。未识别到支持卸载的容器时，面板会显示不可用。
 
 后台移动适用于 Steam 1.12 单机遭遇战。在 Electron 的「我 → 单位」展开类别，点目标单位那一行的「操作」，输入目标世界坐标 X 和 Y，再点「移动到」。新版本从当前地图计算目标高度，实际路线由游戏决定，[无限岛跨坡短测](../docs/v1/verification.md#move06)已通过。也可用「微调 100」沿 X 或 Y 轴移动。Rust Launcher 核对对局和单位归属，由游戏模拟线程执行移动指令，游戏窗口可以留在后台。游戏未推进模拟时，指令会过期并提示移动未确认。
 
-向 `http://127.0.0.1:38133` 发送 JSON，`matchId` 取自 `/v1/status`。攻击、技能和生产指令要求 RA3 处于前台并使用默认鼠标设置。这些指令的坐标使用游戏窗口**客户区左上角为原点的物理像素**。`button` 指选中单位或建筑后游戏内按钮的位置，应按当前镜头、分辨率和界面取值。
+向 `http://127.0.0.1:38133` 发送 JSON，`matchId` 取自 `/v1/status`。单位、建筑和技能 ID 从本局的新鲜快照获取。位置均为游戏世界坐标，不受窗口分辨率和镜头位置影响。
 
 | 接口 | 请求示例 |
 | --- | --- |
 | `POST /v1/move` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitMove":{"unitId":123,"target":{"x":1800,"y":2100}}}`，`unitId` 取自新鲜快照中己方单位的 `nativeId`。微调时将 `target` 替换为 `"direction":"right"` |
-| `POST /v1/command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unit":{"x":320,"y":240},"action":{"type":"attack","target":{"x":500,"y":340}}}` |
-| `POST /v1/build` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","producer":{"x":360,"y":260},"action":{"type":"train","button":{"x":1050,"y":400}}}` |
+| `POST /v1/native-unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":123,"action":{"type":"set_stance","stance":"hold_ground"}}`。技能用 `use_ability`，按公布的能力提供目标 |
+| `POST /v1/production` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","buildingId":"237","action":{"type":"place","typeId":"0x8ECE261C","position":{"x":3541.1865,"y":2292.4441,"z":210}}}`。示例仅适用于当前生产者已完成该建筑的情况 |
+| `POST /v1/hud-action` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","action":{"type":"evacuate","unitId":"123"}}`。传入乘员 ID，由 Bridge 查找本方容器 |
 
-`attack` 左键选单位后右键目标。`use_ability` 选单位后左键技能按钮，定点技能额外传 `target`。`train`、`queue_structure`、`research_upgrade` 选中生产者后点击相应按钮。`place_structure` 点击建筑按钮并点选 `target`，例如盟军完工后放置，或苏联开始施工前选址。帝国纳米核心用 `train` 生产，随后可用 `/v1/move` 移动，用 `use_ability` 展开。
+移动与原生单位操作返回 `204` 表示已提交。生产与卸载返回 `200` 和后续快照序号。建筑落地、矿车返厂和入账需要分别观察。[完整请求和响应定义](../contracts/openapi.yaml)
 
-移动返回 `204` 表示游戏模拟线程已调用移动例程，可以通过快照查看实际走位。其他指令返回 `204` 表示点击已交给 Windows。如果过程被打断，错误响应的 `clicksSent` 表示已经完成的点击数。`--demo` 和非 Windows 原生模式返回 `501`。[完整请求和响应定义](../contracts/openapi.yaml)
+**旧脚本迁移**。项目不再模拟鼠标或键盘。请同步更新 Launcher、Bridge 和 Electron。
+
+- `/v1/command` 仅保留 `/v1/move` 的 `unitMove` 请求。技能迁到 `/v1/native-unit-command`。按目标发出普通攻击尚未接入。
+- `/v1/build` 使用 `/v1/production` 的请求与回执。旧的 `producer`、`button` 和屏幕选点请求返回 `400 invalid_request`。研究升级暂未接入。
+- `/v1/hud-action` 拒绝 `button` 和 `selection`。原生主动协议返回 `unsupported_source`，缺少可用卸载容器时返回 `command_unavailable`。旧错误响应中的 `clicksSent` 保留为 0，以便读取历史诊断。

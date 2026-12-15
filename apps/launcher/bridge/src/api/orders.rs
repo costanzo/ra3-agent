@@ -21,7 +21,6 @@ pub enum Error {
     TechLocked,
     ProtocolUnavailable,
     NotContained,
-    GameNotForeground,
     InvalidPoint,
     #[cfg(windows)]
     InputBusy,

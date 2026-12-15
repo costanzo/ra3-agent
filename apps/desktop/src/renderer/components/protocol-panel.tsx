@@ -26,9 +26,9 @@ export function ProtocolPanel({ protocols, snapshot, local, native }: {
                 <span className="protocol-state">{protocol.cooldownSeconds === undefined
                   ? stateLabels[protocol.state] : `冷却 ${protocol.cooldownSeconds} 秒`}</span>
               </div>
-              {local && protocol.state === 'active' && (
+              {local && !native && protocol.state === 'active' && (
                 <HudActionControl snapshot={snapshot} action={{ type: 'activate_protocol', protocolId: protocol.id }}
-                  label="释放" points={native ? 'button' : undefined} />
+                  label="释放" />
               )}
             </li>
           ))}

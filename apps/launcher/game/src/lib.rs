@@ -14,15 +14,13 @@ mod session;
 
 #[cfg(windows)]
 pub use model::ProductionOption;
-pub use model::{
-    AbilityTarget, Click, ProductionOrder, Stance, TargetKind, TargetUnitKind, UnitOrder,
-};
+pub use model::{AbilityTarget, ProductionOrder, Stance, TargetKind, TargetUnitKind, UnitOrder};
 #[cfg(windows)]
 pub use model::{
-    Building, BuildingControl, Containment, EnemyUnits, Faction, Health, InputError, InputFailure,
-    LocalMatch, MapLandmarks, MapTerrain, MatchUnits, NativeCapabilities, Observation, Power,
-    ProductionItem, Protocol, ProtocolState, SoundOutput, SoundStatus, StructuresSnapshot, Unit,
-    UnitSnapshot, Visibility, WorldObject,
+    Building, BuildingControl, Containment, EnemyUnits, Faction, Health, InputError, LocalMatch,
+    MapLandmarks, MapTerrain, MatchUnits, NativeCapabilities, Observation, Power, ProductionItem,
+    Protocol, ProtocolState, SoundOutput, SoundStatus, StructuresSnapshot, Unit, UnitSnapshot,
+    Visibility, WorldObject,
 };
 #[cfg(windows)]
 pub use platform::windows::{

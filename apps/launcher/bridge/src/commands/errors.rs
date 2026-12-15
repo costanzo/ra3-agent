@@ -25,15 +25,11 @@ pub enum Reason {
     #[cfg(windows)]
     MatchChanged,
     #[cfg(windows)]
-    GameNotForeground,
-    #[cfg(windows)]
     InvalidPoint,
     #[cfg(windows)]
     InputBusy,
     #[cfg(windows)]
     InputUnavailable,
-    #[cfg(windows)]
-    InputFailed,
     #[cfg(windows)]
     SnapshotUnavailable,
     #[cfg(windows)]
@@ -51,24 +47,19 @@ pub enum Reason {
     #[cfg(windows)]
     TargetUnavailable,
     #[cfg(windows)]
-    ProtocolUnavailable,
-    #[cfg(windows)]
     NotContained,
     #[cfg(windows)]
     TechLocked,
 }
 
 #[cfg(windows)]
-impl From<ra3_agent_game::InputFailure> for Failure {
-    fn from(error: ra3_agent_game::InputFailure) -> Self {
+impl From<ra3_agent_game::InputError> for Failure {
+    fn from(error: ra3_agent_game::InputError) -> Self {
         use ra3_agent_game::InputError;
-        let reason = match error.reason {
+        let reason = match error {
             InputError::MatchChanged => Reason::MatchChanged,
-            InputError::GameNotForeground => Reason::GameNotForeground,
-            InputError::InvalidPoint => Reason::InvalidPoint,
             InputError::InputBusy => Reason::InputBusy,
             InputError::InputUnavailable => Reason::InputUnavailable,
-            InputError::InputFailed => Reason::InputFailed,
             InputError::UnitUnavailable => Reason::UnitUnavailable,
             InputError::CommandUnavailable => Reason::CommandUnavailable,
             InputError::CommandUnsupportedMatch => Reason::CommandUnsupportedMatch,
@@ -76,10 +67,7 @@ impl From<ra3_agent_game::InputFailure> for Failure {
             InputError::CommandUnconfirmed => Reason::CommandUnconfirmed,
             InputError::TargetUnavailable => Reason::TargetUnavailable,
         };
-        Self {
-            reason,
-            clicks_sent: error.clicks_sent,
-        }
+        Self::new(reason)
     }
 }
 
@@ -105,13 +93,9 @@ pub fn command_error(reason: crate::commands::Reason) -> crate::api::orders::Err
         #[cfg(windows)]
         Reason::CommandUnconfirmed => Error::CommandUnconfirmed,
         #[cfg(windows)]
-        Reason::ProtocolUnavailable => Error::ProtocolUnavailable,
-        #[cfg(windows)]
         Reason::NotContained => Error::NotContained,
         #[cfg(windows)]
         Reason::TechLocked => Error::TechLocked,
-        #[cfg(windows)]
-        Reason::GameNotForeground => Error::GameNotForeground,
         #[cfg(windows)]
         Reason::InvalidPoint => Error::InvalidPoint,
         #[cfg(windows)]

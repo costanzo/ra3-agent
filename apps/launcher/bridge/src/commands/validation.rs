@@ -3,61 +3,35 @@ use crate::{
     api::{
         hud,
         production::{self, Action, QueueState},
-        telemetry::{Landmarks, OreNode, ProtocolState, Snapshot, TargetUnitKind, Terrain},
+        telemetry::{Landmarks, OreNode, Snapshot, TargetUnitKind, Terrain},
     },
     state::GameState,
 };
 use ra3_agent_game::ProductionOrder;
 use uuid::Uuid;
 
-pub(crate) enum PreparedHud {
-    Clicks(Vec<ra3_agent_game::Click>),
-    Unload(u32),
-}
-
 pub(crate) fn prepare_hud(
     state: &GameState,
     match_id: Uuid,
     action: hud::Action,
-) -> Result<PreparedHud, Reason> {
+) -> Result<u32, Reason> {
     state
         .with_fresh_snapshot(match_id, |sample, _| {
-            let local = &sample.telemetry.local;
-            match action {
-                hud::Action::ActivateProtocol {
-                    protocol_id,
-                    button,
-                } => {
-                    if !local.player.protocols.iter().flatten().any(|protocol| {
-                        protocol.id == protocol_id && protocol.state == ProtocolState::Active
-                    }) {
-                        return Err(Reason::ProtocolUnavailable);
-                    }
-                    Ok(PreparedHud::Clicks(vec![
-                        button.ok_or(Reason::InvalidPoint)?.left(),
-                    ]))
-                }
-                hud::Action::Evacuate {
-                    unit_id,
-                    selection,
-                    button,
-                } => {
-                    let unit_id = unit_id.parse().map_err(|_| Reason::InvalidRequest)?;
-                    let unit = local
-                        .units
-                        .iter()
-                        .find(|unit| unit.native_id == Some(unit_id))
-                        .filter(|unit| unit.containment.is_some())
-                        .ok_or(Reason::NotContained)?;
-                    if let Some(id) = unit.unload_container_id {
-                        return Ok(PreparedHud::Unload(id));
-                    }
-                    Ok(PreparedHud::Clicks(vec![
-                        selection.ok_or(Reason::InvalidPoint)?.left(),
-                        button.ok_or(Reason::InvalidPoint)?.left(),
-                    ]))
-                }
-            }
+            let hud::Action::Evacuate { unit_id } = action else {
+                // Protocol activation currently only exists in Demo.
+                return Err(Reason::UnsupportedSource);
+            };
+            let unit_id = unit_id.parse().map_err(|_| Reason::InvalidRequest)?;
+            sample
+                .telemetry
+                .local
+                .units
+                .iter()
+                .find(|unit| unit.native_id == Some(unit_id))
+                .filter(|unit| unit.containment.is_some())
+                .ok_or(Reason::NotContained)?
+                .unload_container_id
+                .ok_or(Reason::CommandUnavailable)
         })
         .map_err(Reason::from)?
 }

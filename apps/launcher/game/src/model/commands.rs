@@ -59,13 +59,6 @@ pub enum TargetUnitKind {
     Vehicle,
 }
 
-/// A click in physical pixels in the game client.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Click {
-    Left(u16, u16),
-    Right(u16, u16),
-}
-
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug)]
 pub struct Ability {

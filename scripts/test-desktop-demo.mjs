@@ -10,6 +10,7 @@ const port = 38133;
 const address = 'http://127.0.0.1:' + port;
 const packageRoot = process.argv[2] && resolve(process.argv[2]);
 const electron = packageRoot ? join(packageRoot, 'RA3-Agent.exe')
+  : process.platform === 'win32' ? resolve('apps/desktop/node_modules/electron/dist/electron.exe')
   : resolve('apps/desktop/node_modules/.bin/electron');
 
 async function read(path) {
@@ -82,6 +83,25 @@ try {
   }); true`);
   const launched = await evaluate("window.ra3.requestBot({type:'launcher',mode:'demo'})");
   assert.ok(launched.ok, launched.reason);
+  const demo = await read('/v1/status');
+  assert.equal(demo?.source, 'demo');
+  const matchId = '00000000-0000-0000-0000-000000000000';
+  const point = { x: 100, y: 100 };
+  for (const [path, payload] of [
+    ['/v1/command', { unit: point, action: { type: 'attack', target: point } }],
+    ['/v1/command', { unit: point, action: { type: 'use_ability', button: point } }],
+    ['/v1/build', { producer: point, action: { type: 'place_structure', button: point, target: point } }],
+    ['/v1/hud-action', { action: { type: 'activate_protocol', protocolId: 1, button: point } }],
+    ['/v1/hud-action', { action: { type: 'evacuate', unitId: '1', selection: point, button: point } }],
+  ]) {
+    const response = await fetch(address + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ matchId, ...payload }), signal: AbortSignal.timeout(2000),
+    });
+    assert.equal(response.status, 400, path);
+    assert.equal((await response.json()).reason, 'invalid_request', path);
+  }
+  console.log('Legacy pixel orders rejected by command, build and HUD endpoints.');
   const phases = await until('demo lifecycle', async () => {
     const seen = await evaluate('window.demoSeen');
     const fresh = seen.filter(([key]) => key === 'in_match/fresh');

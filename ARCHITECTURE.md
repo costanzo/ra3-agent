@@ -1,6 +1,6 @@
 # RA3 Agent 项目架构
 
-RA3 Agent 显示红色警戒 3 战况，并在 Windows 上支持通过本地 HTTP 向前台对局提交鼠标操作。Rust 启动器加载 Bridge，Bridge 管理游戏状态和最新快照。Electron 负责轮询和展示。Windows 原生模式为匹配的 Steam TUC 1.12 构建探测对局和本地玩家，采集可识别的单位与资金。
+RA3 Agent 显示红色警戒 3 战况，并在 Windows 上支持通过本地 HTTP 按游戏对象 ID 和世界坐标提交指令。Rust 启动器加载 Bridge，Bridge 管理游戏状态和最新快照。Electron 负责轮询和展示。Windows 原生模式为匹配的 Steam TUC 1.12 构建探测对局和本地玩家，采集可识别的单位与资金。
 
 ## 进程与数据流
 
@@ -32,7 +32,7 @@ flowchart LR
     end
 
     Game -->|Windows 只读对局与单位采集| Reader
-    Reader -->|前台鼠标输入与后台声音控制| Game
+    Reader -->|原生指令与后台声音控制| Game
     Demo --> Capture
     HTTP -->|127.0.0.1:38133 · HTTP JSON| Main
 ```
@@ -73,7 +73,7 @@ Bridge 的启动与关闭由 `runtime.rs` 装配。HTTP 处理器调用 `Command
 | --- | --- |
 | `session.rs` | 协调进程身份、构建校验、观测和操作，提供现有公开接口。 |
 | `model/` | 观测、单位、建筑、能力、命令和错误类型。 |
-| `platform/windows/` | Windows 进程发现、句柄、内存访问和前台鼠标输入。 |
+| `platform/windows/` | Windows 进程发现、句柄、内存访问和窗口响应检测。 |
 | `memory.rs` | 32 位地址校验、指针检查和字节解析。 |
 | `catalogs/` | 单位、建筑、生产选项与盟军技能元数据。 |
 | `profiles/steam_tuc_112/` | 已验证构建的内存布局、对局读取、能力读取、声音实现和命令执行。 |
@@ -101,7 +101,7 @@ Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次
 
 ## HTTP 与 Electron
 
-Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Cache-Control: no-store`。Windows 原生请求通道限制同一时刻执行一个游戏操作。坐标请求通过 Game 库转换为前台窗口点击，按对象 ID 的请求使用已验证构建的模拟线程回调。操作期间持续核对游戏与对局身份。[HTTP 路由](apps/launcher/bridge/src/api/http.rs) · [Windows 输入](apps/launcher/game/src/platform/windows/input.rs)
+Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Cache-Control: no-store`。Windows 原生请求通道限制同一时刻执行一个游戏操作。原生对局按对象 ID 和世界坐标执行指令，不模拟鼠标或键盘。暂不支持的动作明确返回失败。操作期间持续核对游戏与对局身份。[HTTP 路由](apps/launcher/bridge/src/api/http.rs) · [窗口响应检测](apps/launcher/game/src/platform/windows/input.rs)
 
 | 接口 | 响应 |
 | --- | --- |
@@ -109,11 +109,12 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
 | `GET /sound`、`PUT /sound` | 读取失焦音频状态，或使用当前 `sessionId` 更新后台声音设置。 |
 | `POST /v1/move` | 使用己方单位的 `nativeId` 和绝对世界坐标 `target`，兼容 `direction`。Bridge 使用同一份新鲜快照关联的地形对目标高度做双线性插值。Game 验证 Steam 1.12 的引擎入口和单机遭遇战模式。首次执行时安装命令回调，随游戏进程结束释放。回调在模拟线程重新核对单位归属，执行限时指令并确认引擎调用。 |
-| `POST /v1/command` | 发送客户区坐标攻击或技能指令，也接受按 ID 的移动请求。 |
-| `POST /v1/build` | 选择生产者并点击原版生产、建造、放置或升级按钮。点击送达 Windows 后返回 `204`。 |
+| `POST /v1/command` | 与 `/v1/move` 共用处理函数，仅接受 `unitMove`。 |
+| `POST /v1/build` | 与 `/v1/production` 共用处理函数，按建筑实例和类型 ID 处理生产与放置。 |
 | `POST /v1/unit-command` | 演示模式按单位实例执行坐标移动、方向微调、设置姿态或切换模式。回执提供等待后续快照的序号。 |
 | `POST /v1/native-unit-command` | 单机遭遇战按己方单位 ID 设置姿态、指定模式或使用已公布的技能。 |
 | `POST /v1/production` | 按建筑实例操作生产。支持的动作由数据来源和生产者能力决定。 |
+| `POST /v1/hud-action` | 原生模式根据己方单位 ID 查找支持卸载的容器并直接卸载。主动协议释放仅在 Demo 可用。 |
 
 Electron 主进程并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 100 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](packages/runtime/src/bridge-client.ts)
 
@@ -225,7 +226,7 @@ Manager 类使用 PascalCase 并以 `Manager` 结尾，文件使用 kebab-case �
 4. **基础多任务（已实现）。** 防守、规则补员和单单位近程侦察共用运行时与命令执行器。
 5. **盟军固定开局（已实现）。** 验证选址录入、建造、待放置和实际落地之间的状态转换。原生建造、放置与地图可达性仍需 Windows 实机验证。
 6. **核心与策略分层（已实现）。** 提取默认盟军策略，将对局调度、任务归属、生产执行、命令仲裁和效果确认保留在核心。通过替代策略验证开局顺序和任务优先级可独立替换。
-7. **自主进攻与进阶规划。** 自主选敌需要经验证的本地玩家视野以及按游戏目标发出的普通攻击命令。原生快照读取敌方单位对本地玩家的迷雾状态。短暂读不到有效值时最多沿用 400 毫秒内的上次确认状态，过后标为 `unknown`。已有普通攻击接口使用前台窗口坐标。等观测、命令和对局数据经过实机校准，再引入建造顺序搜索与局部战斗模拟。
+7. **自主进攻与进阶规划。** 自主选敌需要经验证的本地玩家视野以及按游戏目标发出的普通攻击命令。原生快照读取敌方单位对本地玩家的迷雾状态。短暂读不到有效值时最多沿用 400 毫秒内的上次确认状态，过后标为 `unknown`。原生模式尚无按目标 ID 的普通攻击命令。等观测、命令和对局数据经过实机校准，再引入建造顺序搜索与局部战斗模拟。
 
 Electron 和演示 Bridge 已验证观察、移动与姿态反馈、手动接管、暂停、快照过期和切局。补员演示覆盖从预览、排产确认到新单位完成，达到储备目标后停止加单。侦察演示中，后备步兵经过三个路点后回到起点，防守小队始终保有三名成员。匹配原生接口形态的本地模拟服务验证了 Electron 开局表单和六次建造、放置请求。Agent 回归测试补充验证资金预留、未知回执、名册空缺、遭遇敌军和单位观测丢失。Windows 实机进度见 [V1.0 验证记录](docs/v1/verification.md)。[运行与测试](apps/README.md#小队指挥)
 

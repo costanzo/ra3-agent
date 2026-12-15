@@ -11,12 +11,11 @@ pub(crate) use errors::{Failure, Reason};
 pub(crate) use service::CommandService;
 
 use crate::api::{hud, production};
-use ra3_agent_game::{Click, UnitOrder};
+use ra3_agent_game::UnitOrder;
 
 #[derive(Debug, PartialEq)]
 pub enum Input {
     Hud(hud::Action),
-    Clicks(Vec<Click>),
     Unit {
         unit_id: u32,
         order: UnitOrder,
