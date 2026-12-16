@@ -628,6 +628,152 @@ node scripts/audit-harvest.mjs artifacts/r03-5ef4b67/infinity-mixed-01/native.js
 - `node scripts/test-desktop-demo.mjs` 使用新构建，旧格式攻击、技能、放置、协议和撤出五种请求均返回 `400 invalid_request`。菜单、加载、快照新鲜及过期、退局、下一局通过。Electron 模拟数据实际渲染检查原生协议只读、Demo 释放、容器支持与不支持两种状态，见 `artifacts/api-only/panels.png`。
 - 未使用 API01 之后的二进制向原生局发令。下一步按 [DOCK02–04](plan.md#dock) 排查后台放置、重做新版原生验证和候选冻结。旧包仍含旧路径，不作为新版无模拟输入的证据。
 
+<a id="dock02"></a>
+### 2026-12-15 · DOCK02 返厂轨迹分段与转台对照（进行中）
+
+在 `49863ed` 上只更新离线审计、测试和交接。没有新局、游戏发令、原生实现变更或重新冻结。复用 [DOCK01](#dock01) 的两份录制，按 `capturedAt` 计时。以精炼厂中心为原点，向矿点为纵轴，侧向与它垂直。到矿、返厂分别指进入对应中心的 55 单位范围。这些是观测判据，不能据此认定游戏已入账。
+
+| 上方矿点首轮 | 手动放置 · 253 | 后台放置 · 249 |
+| --- | ---: | ---: |
+| 首见厂 → 首见车 | 4.002 s | 3.898 s |
+| 出厂距离、方向 | 37.50、135° | 37.50、135° |
+| 首见车 → 到矿 | 1.897 s | 1.900 s |
+| 到矿 → 返厂 | 4.402 s | 4.497 s |
+| 距厂中心最近 | 29.84 | 0 |
+| 返厂后至下次到矿的最大侧向偏离 | 0.72 | 78.93 |
+| 首次到矿 → 再次到矿 | 8.801 s | 14.100 s |
+| 第二次到矿 → 第三次到矿 | 9.901 s | 14.101 s |
+
+- 手动局首轮第 560 帧出厂，第 574 帧再次到矿。混合局第 497 帧到厂中心，499 帧首次越过 55 单位边界且玩家资金上涨，随后又进厂，539 帧才最后离开，583 帧再次到矿。首轮多用 5.299 s。下方两座手动厂首轮分别用时 8.701 和 8.802 s。资金变化受其他生产和收入影响。
+- EA `CnC_Modding_Support/Red Alert 3/Xml/Allied/Structures/AlliedRefinery.xml` 的 `QueueProductionExitUpdate` 定义出生点 x=37.5，`SpawnBehavior` 在展开时生成矿车。`QueueDockBehavior` 单独指定 `DockStart`、`DockAction`、`DockEnd` 和 `BONE_TABLE`。展开时主体使用建造模型，转台所在的臂模型在该状态为空。`Xml/Allied/Units/AlliedMiner.xml` 继承 `Xml/BaseObjects/BaseMiner.xml`，交货时间为 2 s。配置可解释为何需要分开检查出厂、进站与转台，不能证明 Steam TUC 1.12 的实际初始化顺序。
+- `scripts/audit-harvest.mjs` 有建筑 ID 时按 ID 跟踪原厂，避免同址重建串车。保留 `exit` 为首次出界，新增 `finalExit` 只在再次到矿后确认，`roundTripMs` 为连续两次到矿间隔。`centerArc` 对距厂中心首次 ≤2 后 200–1900 ms 的轨迹取首、中、末三点拟合圆，检查其余点残差、采样间隔和弦长。缺失该字段不能单独说明正常。混合局第一轮 16 个采样，圆心沿矿轴 30.55、侧向约 0，半径 30.55。该位置来自轨迹拟合，未直接读取模型骨骼。
+- 本机 `artifacts/dock02-49863ed/evidence.json` 和 `dock.svg` 留存逐车结果及对照图。16 局按对局 ID 去重，31 辆车，均无对该车的宿主指令。3 辆手动对照，其余 28 辆的厂首见帧与同位置后台提交回执相差 ≤2 帧、距离 <1。16 辆首轮拟合出圆弧，圆心沿轴距离绝对值均为 30.55，包括反向放置的 `9d158832` 车 278 和 `12264758` 车 259（均为 −30.55）。另 3 辆在中心停留约 147–216 s，3 辆越界，5 辆到矿后未观察到进入厂区，1 辆未观察到到矿。录制跨版本且包含中断局，仅用于定位问题。
+- 三辆越界车 `e5c24430` 254、`9ce910be` 259、`d134358c` 253 最近分别距厂中心 102.91、102.92、102.88，最大侧向偏移绝对值分别为 3973.88、3992.35、3936.43。它们在到达转台前已偏航，不能把全部异常归为转台动画。另有只停在约 103 位置的短录制，未计入越界。
+- 复查时运行 `node --test scripts/audit-harvest.test.mjs`（7 项通过），按 [DOCK01](#dock01) 命令重算首两轮。补充越界样本为 `artifacts/r03-5ef4b67/infinity-right-01/native.jsonl`、`artifacts/s06-restart/native.jsonl`、`artifacts/squad-check/final.jsonl`。停滞样本另见 `artifacts/r03-16a2432/infinity-left-03/right.jsonl`。
+
+**剩余工作**。当前实现经 `/v1/production`、Bridge `commands/validation.rs`、Game `profiles/steam_tuc_112/commands/encoding.rs` 交付世界坐标和角度。`command_callback.s` 的放置分支在原模拟更新前直接处理就绪建筑。手动放置实际执行阶段、内部停靠点、转台绑定及矿车关联均未在快照中暴露。优先确认可观测的创建和展开顺序以及正常游戏指令流程，分别核查进站和卸货；有可验证的改动后再做 DOCK03。保留同一坐标和角度，禁止模拟输入，不用移动矿车或修改厂址掩盖问题。
+
+<a id="dock02-preview"></a>
+### 2026-12-15 · DOCK02 原生预览后取消对照及告警
+
+工作区基线 `49863ed`，新版 Electron 与 Release Launcher，Steam TUC 1.12。用户授权单局，21:03:15–21:05:42，`bd35c425`，无限岛右侧 2 号位盟军。初始 10000，Bot 仅建造并放置发电厂和上方精炼厂，4 次提交均确认，合计 2800。没有训练、移动或操作矿车。精炼厂第 335 帧就绪，用户确认看到原生吸附并取消预览后，Bot 第 763 帧只请求一次放置。已导出报告，宿主记录 `STOPPED` 并退出，授权用完。此对照不计 R03 矩阵。
+
+- 厂 245 第 764 帧出现在与手动对照相同的坐标 (3541.1865234375, 2292.444091796875, 210)。3901 ms 后耗电增加 50，矿车 246 第 803 帧出厂，方向 135°、距厂中心 37.5。第 822 帧到矿，第 867 帧进厂区，第 877 帧进入中心，连续 59800 ms 与厂中心重合，未观察到再次到矿，资金保持 7200。用户确认游戏运行正常、矿车停住。
+- 这说明提前显示再取消预览不足以恢复卸货。手动局、混合局、本局均在厂首见后约 4 秒观察到耗电增加和出车。原生预览、厂址、角度、外部可见的展开时间都无法单独解释差异。不能推断内部停靠点已正确初始化。本局只有一个目标矿点匹配，下述冲突修正不改变这次放置。
+- 本机 `artifacts/dock02-preview-01/` 保存测试脚本、四份请求、`monitor.jsonl`、两份诊断、`native.jsonl`（SHA-256 `607f842c619b5ec67d81e4ed68c85014ad8785e71de37da160008fd3eec25764`）与 `offline-warnings.json`。复核命令为 `node scripts/audit-harvest.mjs artifacts/dock02-preview-01/native.jsonl`。单次脚本包含本局确认信息，勿复用。
+
+实测之后的工作区改动及验证
+
+- SDK 的自动选址改为要求唯一矿点。原生 Bridge 遇到多个配对中心同时命中时返回 `command_rejected`，避免沿用建造场朝向。无匹配的手填位置仍保留原语义。未改 HTTP 字段、原生放置分支或游戏指令参数。
+- `AlliedHarvestMonitor` 和 `examples/allied-baseline` 按车和厂报告新出现的进入中心、中心持续停留和越界。只告警，不改变决策。用上一节 16 局离线核对，16 辆绕行车都检测到进入中心，3 辆停滞车和 3 辆越界车都有对应告警，3 辆手动对照无告警。新局回放第 877 帧报告进入中心，第 927 帧报告持续停留。5 秒是采集时间，暂停也可触发，不能代替模拟时钟或收入证明。
+- Rust fmt、锁定检查、40 项测试、Release 构建通过，框架 87 项、审计 7 项测试和桌面构建通过。沙箱拒读用户临时路径后在当前用户下复跑框架测试。Runner 用新版官方示例离线重放 `e5c24430`，5699 帧中 5698 个有原始仲裁记录，决策全部一致。新局运行的是受限测试脚本，只用于检查告警。新增改动未实机验收。
+
+**仍缺的证据**。当前 `/v1/production` 是项目自建 API。现有快照不提供游戏内部停靠点和转台关联，EA 本地 Modding Support 资料提供数据定义，未找到可直接提交正常玩家放置命令的公开接口。下一步优先核对可用的游戏命令接口或停靠点生命周期证据。不要把预览、延迟、平移建筑或向矿车补发移动当作修复。修复后再按 DOCK03 验证。
+
+#### Ra3-Copilot 源码交叉检查
+
+只读参考本机 `ProbiusOfficial/Ra3-Copilot`，未运行、接入或复制其实现。该项目主要针对日冕 Mod。核对源码后确认以下区别。
+
+- `ra3-copilot/mcp/ra3_mcp.py` 的 `t_build_structure`（254–273 行）直接生成建筑，跳过生产队列、科技和资金，见 `docs/AI接入指南.md` 109–110 行。`ra3-copilot/src/httpapi.cpp` 的 `/place`（1625 行和 case 37）只推荐候选点，`/buildable` 检查地块。未找到能放置已完成队列项目并验证矿车正常卸货的专用实现。
+- `ra3-copilot/src/actions.cpp` 1578 行附近记录了另一种对象直接生成后出现初始化差异的案例。仅借鉴同类型对象按阶段比对的方法，不能据此类推精炼厂根因。其 `battle_catalog.h` 的 `AlliedRefinery` 和 `AlliedMiner` 与三局录制类型一致。
+- 对比手动、混合、预览取消三局上方矿点的厂首见帧（427、384、764）与车首见帧（467、423、803）。三局均为本地玩家 2，厂生命 2000/2000，车生命 500/500 且未被收容。出车时均观察到电耗从 0 到 50，装甲工厂从禁用变为可建。现有字段未显示整座厂未激活的迹象。下一步应针对矿车专属的进站目标、卸货及离站关联寻找证据，保留正常资金、前置和队列逻辑。
+
+<a id="dock02-save"></a>
+### 2026-12-15 · DOCK02 交换放置顺序与两份新局存档
+
+基线 `49863ed` 加工作区改动，Electron 与 Release Launcher，Steam TUC 1.12。两局均为无限岛右侧盟军单机，初始 10000。Bot 通过 API 建造并放置发电厂、生产两座精炼厂，仅放上方一座，用户按默认吸附放下方一座。每局提交 5 次、总支出 4800，未操作矿车、训练或模拟输入。两次均记录 `STOPPED` 并退出，授权已用完，不计入 R03。
+
+| 对照 | API 请求帧 | 上方 API 厂 / 车 | 下方手动厂 / 车 |
+| --- | --- | --- | --- |
+| `604f853c`，21:24–21:26，先放上方 | 2、104、135、334、336 | 248 / 249，第 449 帧进中心，451 帧首见资金增加，之后偏航，未观测到第二次到矿 | 254 / 255，第 924 帧距中心 30.53，929 帧离厂 |
+| `b7f0810e`，21:36–21:39，先放下方 | 3、103、134、476、675 | 254 / 255，第 790、903 帧进中心，两轮均拟合出半径 30.55 的转弯，首次第 847 帧重新到矿 | 248 / 249，第 475 帧厂已出现，前两轮最近 30.45、30.60，均再次到矿 |
+
+两局出车均距厂 37.5，沿矿轴，厂到矿均为 180。只读存档中的建筑矩阵确认了上方 +135°、下方 −45°，与[手动重播](#dock01)相符。两局结束录制时余额分别为 5700、6700。多车收入不能直接归因给某一辆。用户另行重新读取第一份存档后反馈矿车依旧异常，未另存该次读档。第二份是独立新局。
+
+**存档和轨迹交叉核对**。两局对象 ID 互换后，下表数值均保持一致。用停靠模块矩阵的平移量与其重复坐标核对，相等且非零时再加相对位移，得到下表推算点。位置按 XY 计算距离，保留三位小数。
+
+| 对象 | 停靠模块计数 | 接触记录数 | 转台位置 XYZ | 相对位移 XYZ | 位移半径 | 推算点距厂中心 |
+| --- | ---: | ---: | --- | --- | ---: | ---: |
+| 上方 API 厂 | 0 | 0 | 3519.582, 2314.048, 210.350 | +21.604, −21.604, −0.350 | 30.553 | 0 |
+| 下方手动厂 | 6 | 7 | 4050.695, 1740.510, 210.350 | +0.110, −0.708, −0.350 | 0.716 | 31.134 |
+
+- 上方推算点三轴与厂中心完全重合，位移半径与实测绕行半径相符。下方推算点在转台附近，存档时刻和轨迹最近点采样时刻不同。每份存档中 10 座矿点和升阳精炼厂的停靠模块计数均为 6。带同一接触模块的 16 个对象中，仅 API 放置的发电厂 241 与上方厂计数为 0，盟军建造场 237 有 8 条。缺少手动发电厂的同类型存档对照，不能据此认定所有建筑都受影响。
+- 交换的是先后顺序，两局内放置方式和矿位仍绑定。历史手动局 `d0940e68` 同一上方坐标首轮最近 29.84。历史自动局 `d016577a` 下方约差 0.001，车 255 也进中心。结合[取消预览](#dock02-preview)，提前预览或先实际创建同模板建筑均不足以恢复 API 厂停靠。
+
+**依据和限制**。EA 的 [AlliedRefinery.xml](https://github.com/electronicarts/CnC_Modding_Support/blob/main/Red%20Alert%203/Xml/Allied/Structures/AlliedRefinery.xml) 中，主体模型列出两组不同用途的位置标记。
+
+- `DockStart`、`DockAction`、`DockEnd` 用于进站、卸货和离站，`QUE01–06` 用于排队。转台标记 `BONE_TABLE` 来自单独的模型。[QueueDockBehavior.xsd](https://github.com/electronicarts/CnC_Modding_Support/blob/main/Red%20Alert%203/Schemas/Modules/QueueDockBehavior.xsd) 继承 CreateModuleData。
+- 文中的“接触点”指 `BONE_CONTACT_POINT_01–08`。建筑被摧毁时，`BuildingDestructionBehavior` 用这组标记定位特效和碎片。它们与矿车停靠点分开配置，仅用于交叉检查主体模型数据是否完整。XML 声明 8 个名称，手动厂存档实际读到 7 条记录，不能直接等同两种数量。
+
+存档中 `ModuleTag_QueueDockBehavior` 和 `ModuleTag_BuildingDestruction` 的小写标签散列分别为 `0xafb7703a`、`0x4a1e4f32`。工具仅识别已核对的记录布局，`queueCount` 是疑似排队点计数，`contacts` 按每条 73 字节校验。字段含义及推算点仍缺 RA3 官方序列化定义。
+
+同系列开源引擎的 [DockUpdate.cpp](https://github.com/electronicarts/CnC_Generals_Zero_Hour/blob/main/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Update/DockUpdate/DockUpdate.cpp) 会从模型骨骼取停靠位置。[W3DModelDraw.cpp](https://github.com/electronicarts/CnC_Generals_Zero_Hour/blob/main/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.cpp) 限制逻辑骨骼计算阶段，[GameLogic.cpp](https://github.com/electronicarts/CnC_Generals_Zero_Hour/blob/main/GeneralsMD/Code/GameEngine/Source/GameLogic/System/GameLogic.cpp) 在更新内部限定作用域。这些仅用于提出假说。项目 [放置分支](../../apps/launcher/game/src/profiles/steam_tuc_112/commands/command_callback.s) 在原模拟更新之前直接调用生产接口，可能在创建时缺失主体模型挂点，之后转台仍能独立工作。尚未证明 RA3 使用相同机制。
+
+**复查**。本机 `artifacts/dock02-save-01/` 与 `artifacts/dock02-manual-first-01/` 各含单局脚本、五份请求、报告与录制。勿复用单局脚本。按上表顺序，`native.jsonl` SHA-256 为 `e55ac90e8acf46572a8dc4d958f2405c6b35d00a6ab14b600ab84e39b470748b`、`efce69fe3086f327aceae524ea0713edb4413690ef9389b6449c16c57d607ad4`。两份用户存档只在原处读取，SHA-256 为 `12ce4b1e5676c6d15b977de86d636aaf0fb3539a42af04b5a82ed52718dded0e`、`73cf109012939757db323785f1f7fe5fe9eba5c802a77041ed02c54c96981de7`。
+
+```sh
+node scripts/audit-harvest.mjs artifacts/dock02-save-01/native.jsonl artifacts/dock02-manual-first-01/native.jsonl
+node scripts/audit-dock-save.mjs "<授权的第一份.RA3Skirmish>" "<授权的新局.RA3Skirmish>"
+node --test scripts/audit-dock-save.test.mjs scripts/audit-harvest.test.mjs
+```
+
+离线 12 项通过，测试仅用合成记录。DOCK02 保持进行中。下一步优先核对游戏是否有受支持的正常玩家放置命令入口，保留已有生产、资金、队列及位置校验。现有 EA XML、Schema、Ra3-Copilot 均未提供可直接使用的该接口。候选修复需在同址交叉验证停靠模块、接触点和连续两轮实际返矿，再推进 DOCK03。不改存档、不伪造游戏更新状态、不平移建筑、不补发矿车指令。
+
+<a id="dock02-commands"></a>
+### 2026-12-15 · DOCK02 玩家建筑命令与生产队列对照
+
+只读复核本机已有的四组重播和 Runner 录制，无新局、无发令。基线 `49863ed` 加工作区改动。更新 [audit-harvest.mjs](../../scripts/audit-harvest.mjs) 并新增 [replay-production.mjs](../../scripts/replay-production.mjs)。按[社区重播格式说明](https://github.com/Abgetrennter/RA3-Replay-Format)读取完整单机重播，校验 1.12.3444.25830 版本、记录和尾界，逐条解析同一命令块中的多个操作。命令 519 为生产建筑，521 为放置建筑。保留原有的盟军精炼厂落点列表 `records`，新增 `structures`、`lastFrame`、`commandCount`。不识别的格式、截断记录及未支持的建筑参数会报错。Runner 的 `placements` 同时报告提交用的建造场 ID。
+
+| 局 / 本机路径（相对 artifacts） | 全部玩家命令数 | 建筑 519 / 521 | 精炼厂 519 重播帧 | 精炼厂 521 重播帧 |
+| --- | ---: | ---: | --- | --- |
+| 手动 `d0940e68` · `r03-5ef4b67/infinity-manual-01/manual.RA3Replay` | 66 | 4 / 4 | 296、666 | 643 上方、1006 下方 |
+| 混合 `75439c13` · `r03-5ef4b67/infinity-mixed-01/mixed.RA3Replay` | 47 | 3 / 2 | 251、655 | 1191 下方 |
+| 自动 `e5c24430` · `r03-5ef4b67/infinity-right-01/right.RA3Replay` | 197 | 0 / 0 | 无 | 无 |
+| 自动 `f6e6a3fa` · `r03-16a2432/infinity-left-03/right.RA3Replay` | 114 | 0 / 0 | 无 | 无 |
+
+- 手动和混合局的上述建筑命令均指向玩家 2、建造场 237。混合局第 226 重播帧的第二条命令为手动放置发电厂，验证了多命令块的处理。两局的下方 521 坐标和角度相同，均与手动重播一致。
+- 分开核对 Runner 快照序号。手动局上方厂在 395 就绪，427 看见厂，428 空队列。混合局上方厂在 367 就绪，382 提议、383 录到提交、384 看见厂、385 空队列。两局都能清空同一建造场的就绪队列，混合局缺上方的 521，车却实际出厂并进中心。两份自动局各能在录制中看到两次 API 放厂，重播均无对应玩家命令。重播逻辑帧和快照序号不能直接相减。
+- 项目 [encoding.rs](../../apps/launcher/game/src/profiles/steam_tuc_112/commands/encoding.rs) 接收模板、世界坐标和朝向，[command_callback.s](../../apps/launcher/game/src/profiles/steam_tuc_112/commands/command_callback.s) 在原模拟更新前直接请求生产组件放置。EA 同系列开源 [GameLogic.cpp](https://github.com/electronicarts/CnC_Generals_Zero_Hour/blob/main/GeneralsMD/Code/GameEngine/Source/GameLogic/System/GameLogic.cpp#L3576-L3693) 在更新作用域内先更新录制器，再派发玩家命令。此顺序可解释为什么要核对重播，不能证明 RA3 实现相同，也不能证明漏录本身导致模型挂点缺失。
+
+**接口缺口**。EA [LogicCommand.xml](https://github.com/electronicarts/CnC_Modding_Support/blob/main/Red%20Alert%203/Xml/GlobalData/LogicCommand.xml) 中的 `Command_ConstructAlliedRefinery` 声明了建造场命令类型和建筑模板，未提供向正在运行的原版游戏提交指定落点的接口。[地图 Lua 库](https://github.com/dreamness-dnalm/Ra3CoronaMapLuaLib/tree/HEAD/lib/basic_module) 的 BuildModule 和 ProductionQueueModule 仅见建造许可及队列查询，[Tacticore](https://github.com/RA3-Remix-AI/Tacticore) 由游戏 AI 自主选址施工。上述方案都未证明能按指定位置消费本地玩家的已完成队列。重播的 519、521 是观察依据，不能充当实时 API。
+
+**验证与下一步**。执行 `node --test scripts/audit-harvest.test.mjs scripts/audit-dock-save.test.mjs`，13 项通过。使用 `node scripts/audit-harvest.mjs <重播路径> <同局录制路径>` 复查上表。前三局录制为同目录 `native.jsonl`，最后一局为 `right.jsonl`。未更改游戏进程、原生发令或 HTTP 契约。DOCK02 仍缺能在正常游戏逻辑阶段发起指定落点放置的可用接口。找到候选后先保留原有生产队列，仅替换放置环节，核验建造场、模板、坐标与朝向。再对照[存档和矿车轨迹](#dock02-save)，仅出现 521 不算修复。不重复无改动实机测试。
+
+<a id="dock02-replay"></a>
+### 2026-12-15 · DOCK02 单条放置命令重播对照，资料不同步中断
+
+用户同意一次离线重播试验。原始重播和存档均未更改，未启动 Bot 或向运行中的游戏发令。本机 `Data/Misc.big` 的 `scriptevents.xml`、`scripts.lua` 中，`AlliedConstructionYardFunctions` 绑定创建和供电事件，未找到指定已就绪建筑落点的动作。Worldbuilder 手册的 Build List 面向地图内电脑玩家的预设建造顺序。
+
+- 在 `artifacts/dock02-replay-01/` 单独保留混合局副本。取 [75439c13](#dock02-commands) 的唯一 API 请求、建造场 237、上方矿轴，按两次生产记录与快照时间估算第 575 重播帧。新增一条 521，除帧号外该记录与手动局第 643 帧的记录逐字节相同。副本由 9556 增至 9609 字节，SHA-256 为 `8df287257ecb1de10fc23be6275ae2323daf4e4ef2db56bb127b93cd0bc42b1d`。新增记录前后所有原字节均保持一致，包括原局校验记录。版本均为 1.12.3444.25830，结束帧均为 1841。
+- 用户确认上方厂出现，矿车在靠矿侧正常卸货，随后被迫退出。截图标题为“資料不同步”，正文与本机 `GUI:DESYNCTEXT` 一致。原局的异常轨迹和试验中的正常停靠可能使后续状态与原局校验值分离，执行帧也只是估计。未定位首次分歧帧，不能把提示中提到的版本修改当成已证实原因。保留校验，不再播放该副本。已核对摘要并从游戏 Replays 目录移除本次新建的临时副本。
+- 首个只读宿主在加载切换时退出。第二个宿主在 `artifacts/dock02-replay-01b/`，记录到观战者 ID 5，427 个样本均为 paused，无可用的目标建筑或矿车位置。两个宿主均记录 STOPPED。目视反馈不能代替轨迹、存档和双轮收入验证。本次不计入 DOCK03 或 R03。
+- [Bridge 测试](../../apps/launcher/bridge/src/commands/validation.rs) 将生产校验限定到原有本地建筑和矿点切片。新增 `ready_yard_preserves_the_manual_replay_placement_fields`，显式传入两处手动吸附坐标，检查生产者、模板、XYZ 与朝向的 f32 位模式，并验证错误建造场和未就绪队列会被拒绝。未改变 SDK 自动选址、HTTP 契约或原生发令时机。通过 Rust fmt、workspace check、41 项 Rust 测试、13 项 Node 审计测试及桌面构建。
+
+**下一步**。目前只有原生玩家命令路径与正确停靠相关的证据。仍需可由实时 API 调用的放置入口。验证时用新局保留原始重播，检查玩家 521、存档停靠模块、两轮离厂返矿及入账。禁止将离线重播编辑或修改校验作为实时方案。
+
+<a id="dock02-manual"></a>
+### 2026-12-15 · DOCK02 精炼厂手动放置版（已交付，待实机）
+
+用户选择暂用手动放置，稍后实测。本轮没有连接实机或向游戏发令。全自动放置的停靠问题仍未修复，暂停该方向。里程碑保持 44/47，旧候选 `5ef4b67` 仍为 1/9。
+
+**本地交付**。工作区基于 `49863ed`。独立目录 `artifacts/dock02-manual-ui/RA3-Agent/` 包含 `RA3-Agent.exe`、`allied-baseline.cjs` 和使用说明。脚本与示例构建产物 SHA-256 均为 `d2d1e70f1136d54d1c2369e32243c1bb50684833ab6b866cb0797767149f155a`。请保留整个目录，在「机器人管理」选择同目录脚本。旧包与已有用户项目不会自动更新。
+
+- [外部盟军示例](../../examples/allied-baseline/src/bot.ts) 在原生开局和经济扩张中分别使用 `manualPlacement`、`manualRefineryPlacement`。SDK 默认行为不变。其他自动操作仍走 API，无模拟输入。内置手填坐标计划不使用此模式。
+- 精炼厂就绪后进入 `waiting_for_placement`，不提交放置指令。Electron 概览和当前机器人管理页提示玩家在游戏中吸附放置。保持自动指挥，确认新建筑与原队列清除后继续。未指定精确坐标时允许改选空闲矿点。仅取消队列不会触发重新付费，需在同一建造场手动重新生产并放置。
+
+**离线证据**
+
+- `npm test` 90/90，桌面 `test:agent` 56/56，`test:workbench` 6/6，桌面构建和 Rust release 构建通过。合成测试覆盖不同落点、旧队列残留、取消、切局、扩张与提示失效。用 Electron 渲染两处提示，检查 1060 和 660 宽度、暂停及仅观察状态。截图保存在 `artifacts/dock02-manual-ui/`。
+- 源码与便携包均通过 `scripts/test-desktop-demo.mjs`，覆盖菜单、加载、有效快照、过期、退局、新局及旧像素请求拒绝。Demo 不验证实机矿车。
+- 使用包内 worker 和脚本对历史 JSONL 逐帧计算到序号 840，清空旧命令回执。两份录制均无精炼厂 `place`，均在观察到首厂后生产第二座、第二座落地后补电。建筑来自原录制，不能据此证明新版实机交接或卸货成功。
+
+| 历史录制（相对 artifacts） | 快照数 | 两次就绪提示序号 | 观察到落地的序号 |
+| --- | ---: | --- | --- |
+| `r03-5ef4b67/infinity-right-01/native.jsonl` | 826 | 410、611 | 411、613 |
+| `r03-16a2432/infinity-left-03/right.jsonl` | 821 | 407、608 | 408、610 |
+
+**下次短测**。等用户准备好后另行确认授权，先重启游戏。无限岛右侧 2 号位，盟军单机，初始资金 10000。先离线验证专用受限脚本，只自动建放一座发电厂、一座训练营并生产两座精炼厂，最多 5300 游戏资金。禁止训练、移动、出售和小队调度。不要直接运行包内完整策略。玩家分两次吸附放置，记录提示、原队列清空、接续生产和两辆矿车返厂卸货与入账，观察后停机。短测不计入 DOCK03 或 R03。
+
 ### 未完成任务交接模板
 
 ```text

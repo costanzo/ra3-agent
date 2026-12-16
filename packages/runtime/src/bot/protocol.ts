@@ -20,6 +20,7 @@ export type Reply = { type: 'error'; message: string } | { type: 'end' }
       rssBytes?: number;
       timings?: import('../../../sdk/src').Timing[];
       drawings?: import('../../../sdk/src').Drawing[];
+      manualPlacement?: { buildingId: string; kind: import('../../../sdk/src').Structure };
       squads?: { id: string; memberIds: string[] }[] };
 
 export type Decision = Extract<Reply, { type: 'decision' }>;

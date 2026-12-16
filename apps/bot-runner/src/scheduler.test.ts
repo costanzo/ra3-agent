@@ -211,6 +211,41 @@ test('timeout is terminal and stays protected even if an obsolete confirmation a
   agent.close();
 });
 
+test('placement hints require a current ready yard in control mode and clear on pause', async () => {
+  const profile: StrategyProfile = { id: 'external-bot', version: 1, create() {
+    const manager = new BotManager('handoff', {
+      async step() {
+        return { type: 'decision', actions: [], logs: [], elapsedMs: 0,
+          manualPlacement: { buildingId: 'yard', kind: 'refinery' } };
+      },
+      end() {},
+    });
+    return { managers: [manager], bot: manager.status };
+  } };
+  const agent = configureAgent([profile], profile.id)(async () => assert.fail('unexpected order'), () => {});
+  async function advance(sequence: number, ready: boolean) {
+    const next = frame(sequence);
+    next.canBuild = true;
+    const position = { x: 100, y: 200, z: 0 };
+    next.world = { ...next.world, source: 'native', construction: { complete: true,
+      owned: [{ kind: 'refinery', position }],
+      yards: new Map([['yard', { id: 'yard', position, costs: new Map([['refinery', 2000]]),
+        queue: [{ kind: 'refinery', ready }] }]]) } };
+    agent.receive(next);
+    await setImmediate();
+    return agent.status.bot?.manualPlacement;
+  }
+  try {
+    assert.equal(await advance(1, true), undefined);
+    agent.setMode('control', 'm');
+    assert.deepEqual(await advance(2, true), { kind: 'refinery', number: 2 });
+    assert.equal(await advance(3, false), undefined);
+    assert.deepEqual(await advance(4, true), { kind: 'refinery', number: 2 });
+    agent.setMode('paused', 'm');
+    assert.equal(agent.status.bot?.manualPlacement, undefined);
+  } finally { agent.close(); }
+});
+
 test('a cancelled pending decision is recorded as discarded and cannot issue a command', async () => {
   const records: Recording[] = [];
   const profile: StrategyProfile = { id: 'external-bot', version: 1, create() {

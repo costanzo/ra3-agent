@@ -1,14 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { audit, refineryRecords } from './audit-harvest.mjs';
+import { audit, auditReplay } from './audit-harvest.mjs';
 
-test('recognizes a tagged Allied refinery placement, ignoring wrong buildings and truncated records', () => {
-  const record = Buffer.from('101c26ce8e0100000007fc525d451b470f450000524301e4cb1640ff', 'hex');
-  const other = Buffer.from(record);
-  other[1] = 0;
-  assert.deepEqual(refineryRecords(Buffer.concat([other, record, record.subarray(0, -1)])), [
-    { offset: other.length + 10, x: 3541.1865234375, y: 2292.444091796875, z: 210, angle: Math.fround(Math.PI * .75) },
+function replay(...commands) {
+  const int = n => Buffer.from([n, n >>> 8, n >>> 16, n >>> 24]);
+  const packet = (kind, data) => Buffer.concat([int(42), Buffer.from([kind]), int(data.length), data, int(0)]);
+  const body = Buffer.concat([Buffer.from([1]), int(commands.length), ...commands]);
+  return Buffer.concat([
+    Buffer.from('RA3 REPLAY HEADER'), Buffer.from([4]), int(1), int(12), int(3444), int(25830),
+    Buffer.alloc(10), Buffer.from([1]), Buffer.alloc(12), int(12), int(8), Buffer.from('CNC3RPL\0'), int(0),
+    packet(2, place), // an exact lookalike outside the command stream must be ignored
+    packet(1, body), int(0x7fffffff), Buffer.from('RA3 REPLAY FOOTER'), int(42), Buffer.from([2]), int(26),
   ]);
+}
+
+const queue = Buffer.from('071204ed000000101c26ce8e00000000ff', 'hex');
+const place = Buffer.from('091204ed000000101c26ce8e0100000007fc525d451b470f450000524301e4cb1640ff', 'hex');
+
+test('reads all commands in a packet and separates queueing from placement by player and yard', () => {
+  const other = Buffer.from(place);
+  other.writeUInt16LE((1 << 11) | 521);
+  other.writeUInt32LE(99, 3);
+  other.writeUInt32LE(0x89b86e3d, 8);
+  const bytes = replay(queue, Buffer.from('21120a03ffff00ff', 'hex'), other, place);
+  const result = auditReplay(bytes);
+  assert.equal(result.commandCount, 4);
+  assert.deepEqual(result.structures.map(c => [c.frame, c.id, c.player, c.producer, c.value]),
+    [[42, 519, 2, 237, 0], [42, 521, 1, 99, 1], [42, 521, 2, 237, 1]]);
+  assert.deepEqual(result.records, [
+    { offset: bytes.lastIndexOf(place) + 17, x: 3541.1865234375, y: 2292.444091796875, z: 210, angle: Math.fround(Math.PI * .75) },
+  ]);
+  assert.deepEqual(auditReplay(replay(queue, queue)).records, []);
+});
+
+test('rejects incomplete or unrecognized replay data instead of reporting a missing command', () => {
+  const valid = replay(place);
+  const bad = Buffer.from(place);
+  bad.writeFloatLE(NaN, 17);
+  const wrongType = Buffer.from(place);
+  wrongType[2] = 0;
+  const count = Buffer.from(valid);
+  count[count.lastIndexOf(place) - 4] = 2;
+  for (const bytes of [place, valid.subarray(0, -1), replay(place.subarray(0, -1)),
+    replay(queue.subarray(0, -3)), replay(bad), replay(wrongType), count]) {
+    assert.throws(() => auditReplay(bytes), /单机重播/);
+  }
 });
 
 const terrain = { name: 'test', width: 900, height: 900,
@@ -45,4 +81,47 @@ test('standing at the center does not imply income and missing samples break a c
     frame(7, 280, 100, { structures: [] })]);
   assert.equal(game.firstIncrease, undefined);
   assert.equal(game.trucks[0].centerMs, 100);
+});
+
+test('measures the last departure only after reaching ore again, using capture time', async () => {
+  const lines = [frame(1, 242.5, 100), frame(2, 110, 100), frame(4, 230, 100),
+    frame(5, 280, 100), frame(6, 220, 125), frame(7, 256, 150), frame(8, 210, 150)];
+  const [before] = await audit(lines);
+  assert.equal(before.trucks[0].firstCycles[0].finalExit, undefined);
+  const [after] = await audit([...lines, frame(12, 140, 150, { capturedAt: 1480 })]);
+  const truck = after.trucks[0], c = truck.firstCycles[0];
+  assert.equal(truck.spawnDistance, 37.5);
+  assert.deepEqual([c.oreAfterSpawnMs, c.oreToDockMs, c.roundTripMs], [100, 200, 1280]);
+  assert.deepEqual([c.nearCenter, c.exit, c.reentries, c.finalExit, c.nextOre], [5, 6, 1, 8, 12]);
+  assert.equal(c.centerArc, undefined);
+});
+
+test('does not count docking at a different refinery rebuilt in place', async () => {
+  const factory = id => [{ id, typeId: '0x8ECE261C', ownership: 'local', position: site.position }];
+  const [game] = await audit([
+    frame(1, 0, 100, { buildings: factory('A'), observedUnits: [] }),
+    frame(3, 242.5, 100, { buildings: factory('A') }),
+    frame(5, 110, 100, { buildings: factory('A') }),
+    frame(6, 250, 100, { buildings: factory('B') }),
+  ]);
+  const t = game.trucks[0];
+  assert.deepEqual([t.refineryId, t.refineryFirst, t.spawnAfterRefineryMs, t.returns], ['A', 1, 200, 0]);
+});
+
+test('fits a near-center turn in the ore axis and rejects gaps, outliers and stationary samples', async () => {
+  const start = [frame(1, 242, 100), frame(2, 100, 100), frame(3, 280, 100)];
+  async function arc(points) {
+    const [game] = await audit([...start, ...points]);
+    return game.trucks[0].firstCycles[0].centerArc;
+  }
+  const samples = Array.from({ length: 18 }, (_, i) => {
+    const angle = i * Math.PI / 20;
+    const position = { x: 250 + 30 * Math.cos(angle), y: 300 + 30 * Math.sin(angle), z: 210 };
+    return frame(5 + i, 0, 100, { observedUnits: [{ id: '1', ownership: 'local', typeId: '0x2A196E71', position }] });
+  });
+  const fit = await arc(samples);
+  assert.deepEqual([fit.center.along, Math.abs(fit.center.across), fit.radius, fit.maxError, fit.samples], [30, 0, 30, 0, 18]);
+  assert.equal(await arc(samples.filter((_, i) => i < 5 || i > 8)), undefined);
+  assert.equal(await arc(samples.map((p, i) => i === 4 ? frame(i + 5, 250, 100) : p)), undefined);
+  assert.equal(await arc(samples.map((_, i) => frame(i + 5, 280, 100))), undefined);
 });

@@ -115,7 +115,13 @@ npm --prefix apps/desktop start -- --agent-strategy=allied-assault
 
 ### 盟军开局
 
-使用外部 Bot 时，可在「机器人管理」点「选择脚本」打开 `examples/allied-baseline/dist/bot.cjs`，让 Bot 自动选址并完成盟军开局。需使用提供地图矿点的新版 Launcher 和 Bridge，详见[地图与自动建造](../packages/sdk/README.md#地图与自动建造)。开局后 Bot 会继续扩张和补员，在运行日志中查看 `economy` 状态。`waiting_for_reserve` 表示支付后会低于预留余额，收入恢复后自动继续。目标和预留可在[示例源码](../examples/allied-baseline/src/bot.ts)中修改，见[经济与持续生产](../packages/sdk/README.md#经济与持续生产)。
+在「机器人管理」点「选择脚本」打开新版 `examples/allied-baseline/dist/bot.cjs`，连接支持地图矿点的 Launcher 和 Bridge，启用「自动指挥」。旧版独立项目不会随示例自动更新。
+
+1. 实机中 Bot 自动建放发电厂和训练营，随后生产第一座精炼厂。
+2. 概览和当前机器人的管理页会显示精炼厂就绪提示。在游戏里点已完成的精炼厂，移动到任一空闲矿点，等自动吸附后放下。保持自动指挥，无需暂停或接管建造场。
+3. Bot 看到己方精炼厂落地、原队列清空后自动继续。第二座和后续补建的精炼厂也由你放置。若取消了已入队的建筑，请在同一建造场手动重新生产并放置，Bot 不会因队列消失而重复扣费。
+
+实机手动放置用于避开[矿车异常](../docs/v1/verification.md#dock02-save)。开局后 Bot 继续扩张和补员，运行日志中的 `waiting_for_reserve` 表示支出后会低于预留余额。参见[地图与自动建造](../packages/sdk/README.md#地图与自动建造)与[经济与持续生产](../packages/sdk/README.md#经济与持续生产)。
 
 以下为内置策略的手填坐标入口。在 Windows 原生盟军单机遭遇战中展开建造场后，「对局概览 → 小队指挥」会提供「盟军开局」。选择建造场，为发电厂、新兵训练营和矿石精炼厂填写游戏世界坐标，再启用计划。「仅观察」展示当前步骤，「自动指挥」在建好后提交放置，看到建筑实际落地才推进。请按地图选取可用建筑用地，精炼厂需要有效的矿点位置。手动接管建造场或选择「结束开局计划」会停止提交该计划的新指令。
 

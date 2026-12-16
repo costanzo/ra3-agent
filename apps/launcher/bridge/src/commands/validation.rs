@@ -3,7 +3,7 @@ use crate::{
     api::{
         hud,
         production::{self, Action, QueueState},
-        telemetry::{Landmarks, OreNode, Snapshot, TargetUnitKind, Terrain},
+        telemetry::{Building, OreNode, Snapshot, TargetUnitKind, Terrain},
     },
     state::GameState,
 };
@@ -45,8 +45,10 @@ pub(crate) fn prepare_production(
     state
         .with_fresh_snapshot(match_id, |sample, terrain| {
             production_order(
-                sample,
-                terrain.and_then(|t| t.landmarks.as_ref()),
+                &sample.telemetry.local.buildings,
+                terrain
+                    .and_then(|t| t.landmarks.as_ref())
+                    .map_or(&[], |map| map.ore_nodes.as_slice()),
                 building_id,
                 action,
             )
@@ -56,30 +58,136 @@ pub(crate) fn prepare_production(
 
 // Match the SDK's predicted refinery center, not the ore node nearest the yard.
 // The node faces its unloading site. The refinery should face back toward the node.
-fn refinery_facing(template: u32, [x, y, _]: [f32; 3], nodes: &[OreNode]) -> Option<f32> {
+fn refinery_facing(
+    template: u32,
+    [x, y, _]: [f32; 3],
+    nodes: &[OreNode],
+) -> Result<Option<f32>, Reason> {
     if template != 0x8ECE261C {
-        return None;
+        return Ok(None);
     }
     let mut matches = nodes.iter().filter(|node| {
         let (sin, cos) = node.angle.sin_cos();
         (node.x + 180.0 * cos - x).hypot(node.y + 180.0 * sin - y) <= 25.0
     });
-    let node = matches.next()?;
+    let Some(node) = matches.next() else {
+        // Explicit off-site placements retain the producer facing.
+        return Ok(None);
+    };
     if matches.next().is_some() {
-        return None;
+        // A conflicting pair must not silently inherit the yard's angle.
+        return Err(Reason::CommandRejected);
     }
     // Keep the dock parallel to the ore lane even when the site is slightly
     // offset. Computing a bearing from the rounded center can skew that axis.
     let angle = f64::from(node.angle);
-    Some((-angle.sin()).atan2(-angle.cos()) as f32)
+    Ok(Some((-angle.sin()).atan2(-angle.cos()) as f32))
 }
 
 #[cfg(test)]
 mod refinery_tests {
-    use super::{OreNode, refinery_facing};
+    use super::{
+        Action, Building, OreNode, ProductionOrder, QueueState, Reason, production,
+        production_order, refinery_facing,
+    };
+    use crate::api::telemetry::{Position, ProductionItem, WorldObject};
     use std::f32::consts::FRAC_PI_4;
 
     const REFINERY: u32 = 0x8ECE261C;
+
+    #[test]
+    fn ready_yard_preserves_the_manual_replay_placement_fields() {
+        let mut yard = Building {
+            object: WorldObject {
+                type_id: "0x61A093F6".into(),
+                name: "建造场".into(),
+                position: Position {
+                    x: 3976.0574,
+                    y: 2175.7715,
+                    z: 210.,
+                },
+                health: None,
+            },
+            instance_id: Some("237".into()),
+            local_visibility: None,
+            native_control: None,
+            production: Some(vec![ProductionItem {
+                id: None,
+                type_id: "0x8ECE261C".into(),
+                name: None,
+                progress: Some(1.),
+                state: Some(QueueState::ReadyToPlace),
+            }]),
+            trainable: Some(vec![production::TrainingOption {
+                type_id: "0x8ECE261C".into(),
+                name: "精炼厂",
+                cost: 2000,
+                structure: Some(true),
+                disabled_reason: None,
+            }]),
+        };
+        let nodes = [
+            OreNode {
+                x: 3413.9072,
+                y: 2419.7234,
+                angle: -FRAC_PI_4,
+            },
+            OreNode {
+                x: 4156.369,
+                y: 1634.835,
+                angle: 3.0 * FRAC_PI_4,
+            },
+        ];
+        let place = |yard: &Building, id: &str, x, y| {
+            production_order(
+                std::slice::from_ref(yard),
+                &nodes,
+                id,
+                Action::Place {
+                    type_id: "0x8ECE261C".into(),
+                    position: production::Position { x, y, z: 210. },
+                },
+            )
+        };
+        // Independent f32 words from the two MSG_PLACE_STRUCTURE records in
+        // d0940e68 (frames 643 and 1006). These are explicit snapped sites.
+        for (x, y, expected) in [
+            (
+                3541.1865,
+                2292.444,
+                [0x455d52fc, 0x450f471b, 0x43520000, 0x4016cbe4],
+            ),
+            (
+                4029.0908,
+                1762.114,
+                [0x457bd174, 0x44dc43a6, 0x43520000, 0xbf490fdb],
+            ),
+        ] {
+            let (
+                id,
+                ProductionOrder::Place {
+                    template_hash,
+                    position,
+                    facing: Some(angle),
+                },
+            ) = place(&yard, "237", x, y).unwrap()
+            else {
+                panic!("missing placement or facing")
+            };
+            assert_eq!((id, template_hash), (237, REFINERY));
+            let [x, y, z] = position;
+            assert_eq!([x, y, z, angle].map(f32::to_bits), expected);
+        }
+        assert!(matches!(
+            place(&yard, "238", 3541.1865, 2292.444),
+            Err(Reason::UnitUnavailable)
+        ));
+        yard.production.as_mut().unwrap()[0].state = Some(QueueState::Producing);
+        assert!(matches!(
+            place(&yard, "237", 3541.1865, 2292.444),
+            Err(Reason::CommandRejected)
+        ));
+    }
 
     #[test]
     fn snapped_manual_refinery_keeps_the_map_axis_across_site_tolerance() {
@@ -91,7 +199,7 @@ mod refinery_tests {
         }];
         for x in [5683.791, 5693.791] {
             assert_eq!(
-                refinery_facing(REFINERY, [x, 3798.5105, 280.], &nodes),
+                refinery_facing(REFINERY, [x, 3798.5105, 280.], &nodes).unwrap(),
                 Some(-FRAC_PI_4)
             );
         }
@@ -112,8 +220,12 @@ mod refinery_tests {
                 angle: -FRAC_PI_4,
             },
         ];
-        let lower = refinery_facing(REFINERY, [4029.09, 1762.1143, 210.], &nodes).unwrap();
-        let upper = refinery_facing(REFINERY, [3541.1865, 2292.444, 210.], &nodes).unwrap();
+        let lower = refinery_facing(REFINERY, [4029.09, 1762.1143, 210.], &nodes)
+            .unwrap()
+            .unwrap();
+        let upper = refinery_facing(REFINERY, [3541.1865, 2292.444, 210.], &nodes)
+            .unwrap()
+            .unwrap();
         assert!((lower + FRAC_PI_4).abs() < 0.001);
         assert!((upper - 3.0 * FRAC_PI_4).abs() < 0.001);
     }
@@ -127,11 +239,28 @@ mod refinery_tests {
         };
         let site = [280., 400., 10.];
         let nodes = [node.clone()];
-        assert!(refinery_facing(REFINERY, site, &[]).is_none());
-        assert!(refinery_facing(0x89B86E3D, site, &nodes).is_none());
-        assert!(refinery_facing(REFINERY, [306., 400., 10.], &nodes).is_none());
-        assert!(refinery_facing(REFINERY, [305., 400., 10.], &nodes).is_some());
-        assert!(refinery_facing(REFINERY, site, &[node.clone(), node]).is_none());
+        assert!(matches!(refinery_facing(REFINERY, site, &[]), Ok(None)));
+        assert!(matches!(
+            refinery_facing(0x89B86E3D, site, &nodes),
+            Ok(None)
+        ));
+        assert!(matches!(
+            refinery_facing(REFINERY, [306., 400., 10.], &nodes),
+            Ok(None)
+        ));
+        assert!(matches!(
+            refinery_facing(REFINERY, [305., 400., 10.], &nodes),
+            Ok(Some(_))
+        ));
+        let opposite = OreNode {
+            x: 460.,
+            y: 400.,
+            angle: std::f32::consts::PI,
+        };
+        assert!(matches!(
+            refinery_facing(REFINERY, site, &[node, opposite]),
+            Err(Reason::CommandRejected)
+        ));
     }
 }
 
@@ -156,15 +285,12 @@ fn movement_elevation_respects_partial_cells_and_edges() {
 }
 
 fn production_order(
-    sample: &Snapshot,
-    landmarks: Option<&Landmarks>,
+    local_buildings: &[Building],
+    ore_nodes: &[OreNode],
     building_id: &str,
     action: production::Action,
 ) -> Result<(u32, ProductionOrder), Reason> {
-    let building = sample
-        .telemetry
-        .local
-        .buildings
+    let building = local_buildings
         .iter()
         .find(|building| building.instance_id.as_deref() == Some(building_id))
         .ok_or(Reason::UnitUnavailable)?;
@@ -239,8 +365,7 @@ fn production_order(
         ProductionOrder::Place {
             template_hash,
             position,
-            facing: landmarks
-                .and_then(|map| refinery_facing(template_hash, position, &map.ore_nodes)),
+            facing: refinery_facing(template_hash, position, ore_nodes)?,
         }
     } else {
         ProductionOrder::Queue {

@@ -1,4 +1,5 @@
 import { BenchmarkPanel } from './bot-benchmark';
+import { placementHint } from './placement-hint';
 import type { BenchmarkSummary } from '../../bot-api';
 import { LiveInspector, ReplayInspector, useHistory, type Review } from './bot-inspector';
 import type { Versions } from '../../bot-api';
@@ -131,6 +132,8 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
   const work = selectedWork;
   const status = feed.connection === 'connected' ? feed.status : undefined;
   const bot = isActive ? agent?.bot : undefined;
+  const placement = isActive && status?.matchId === agent?.matchId && status?.gamePhase === 'in_match'
+    ? placementHint(agent) : undefined;
   const waiting = !status ? '等待启动器'
     : status.gamePhase !== 'in_match' ? '等待对局'
     : !agent?.canObserve && !bot?.error ? '等待新快照' : '';
@@ -214,6 +217,7 @@ export function BotManagerPage({ feed }: { feed: Feed }) {
               </div>
               <span className="bot-activity" data-control={isActive && agent?.mode === 'control'} role="status">{activity}</span>
             </header>
+            {placement && <p className="placement-hint" role="status">{placement}</p>}
             {selected.kind === 'project' && !isActive && (
               <p className="bot-path">入口 {entry} · {work?.entry ? '已构建' : '待构建'}</p>
             )}

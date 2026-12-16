@@ -1,6 +1,7 @@
 import type { Action, Behavior, CommandResult, Location, Point, Snapshot, Structure } from './index';
 import { distance } from './resources';
 import { canAfford } from './economy';
+import { waitForPlacement } from './debug';
 import { placementCandidates, type Plot, type SiteCandidate } from './placement';
 
 export interface BuildStep {
@@ -11,11 +12,13 @@ export interface BuildStep {
   readonly position?: Location;
   readonly near?: Point;
   readonly yardId?: string;
+  /** Queue normally, then let the player choose the actual site in game. */
+  readonly manualPlacement?: boolean;
 }
 
 export type BuildState = 'waiting_for_snapshot' | 'waiting_for_yard' | 'waiting_for_queue' | 'waiting_for_funds'
   | 'waiting_for_tech' | 'waiting_for_prerequisite' | 'no_site' | 'building' | 'ready_to_build' | 'ready_to_place'
-  | 'submitted' | 'unknown' | 'rejected' | 'cancelled' | 'complete';
+  | 'waiting_for_placement' | 'submitted' | 'unknown' | 'rejected' | 'cancelled' | 'complete';
 
 export interface BuildProgress {
   readonly state: BuildState;
@@ -137,10 +140,17 @@ export class BuildOrder implements Behavior {
       const { step } = job;
       const missing = step.requires?.find(id => this.jobs.some(j => j.step.id === id && !this.matched.has(j)));
       if (missing) return this.set('waiting_for_prerequisite', missing);
-      const target = job.site ?? step.position;
+      // An automatic candidate is only a suggestion for a manual placement.
+      const target = step.manualPlacement ? step.position : job.site ?? step.position;
       const existing = input.structures.find(b => b.kind === step.kind && (!target || sameSite(target, b.position))
         && ![...this.matched.values()].some(p => sameSite(p, b.position)));
       if (existing) {
+        // The structure can appear one sample before its queue entry clears.
+        // Do not let the next plan adopt this same ready item as another building.
+        if (step.manualPlacement && job.queued && job.yard &&
+          input.yards.find(y => y.id === job.yard)?.queue.some(q => q.kind === step.kind)) {
+          return this.set('waiting_for_queue', 'placement_observed');
+        }
         this.matched.set(job, existing.position);
         // Placement can appear before the yard clears, even with ready=false. Only
         // retire a queue we observed for this job, never a new plan's existing order.
@@ -156,10 +166,17 @@ export class BuildOrder implements Behavior {
       if (!input.capabilities.canBuild || !yard) return this.set('waiting_for_yard');
       if (this.clearing.has(yard.id)) return this.set('waiting_for_queue');
       const queued = yard.queue.find(item => item.kind === step.kind);
-      if (queued) job.queued = true;
+      if (queued) {
+        job.queued = true;
+        job.yard = yard.id;
+      }
       if (!queued && job.queued) return this.set('waiting_for_queue', 'queue_disappeared');
       if (yard.queue.length && !queued) return this.set('waiting_for_queue');
       if (queued && !queued.ready) return this.set('building');
+      if (queued && step.manualPlacement) {
+        waitForPlacement(input, yard.id, step.kind);
+        return this.set('waiting_for_placement');
+      }
       if (!queued && yard.disabled?.includes(step.kind)) return this.set('waiting_for_tech');
       if (!queued && !canAfford(input.economy, yard.costs[step.kind]!)) return this.set('waiting_for_funds');
       if (step.position) job.site = step.position;

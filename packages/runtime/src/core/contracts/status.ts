@@ -35,6 +35,7 @@ export interface OpeningStatus {
 }
 
 export interface BotStatus {
+  manualPlacement?: { kind: ConstructionKind; number: number };
   trace?: import('../../bot/scheduler').Arbitration;
   feedback?: readonly import('../../../../sdk/src').CommandResult[];
   name: string;

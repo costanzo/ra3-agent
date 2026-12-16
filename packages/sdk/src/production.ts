@@ -97,6 +97,7 @@ export interface AlliedPolicy {
   readonly minimumPower: number;
   readonly maxPowerPlants: number;
   readonly refineries: number;
+  readonly manualRefineryPlacement?: boolean;
   readonly warFactory?: boolean;
 }
 
@@ -152,7 +153,8 @@ export class AlliedEconomy implements Behavior {
       }
       if (kind) {
         const target = count(kind) + 1;
-        this.plan = { kind, target, order: new BuildOrder([{ id: kind, kind, count: target }]) };
+        this.plan = { kind, target, order: new BuildOrder([{ id: kind, kind, count: target,
+          manualPlacement: kind === 'refinery' && this.policy.manualRefineryPlacement }]) };
       }
     }
     let reserve = reserveCredits;
@@ -173,7 +175,7 @@ export class AlliedEconomy implements Behavior {
         this.state = kind + ':waiting_for_reserve';
         return;
       }
-      if (order.status.state === 'waiting_for_funds') return;
+      if (order.status.state === 'waiting_for_funds' || order.status.state === 'waiting_for_placement') return;
       if (kind === 'power_plant' || order.status.state === 'unknown') return;
       if (order.status.state === 'waiting_for_yard' && !queue.length) {
         reserve += input.yards.find(y => y.costs[kind] !== undefined)?.costs[kind] ?? 0;

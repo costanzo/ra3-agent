@@ -59,7 +59,9 @@ npm --prefix ../my-ra3-bot run dev
 
 在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](packages/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。通过 [ActionManager](packages/sdk/README.md#任务与指令调度) 可组合行为、设置优先级和预留资金，并查看候选获选或跳过的原因。更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](packages/sdk/README.md)。
 
-在 Electron 的「机器人管理」中选择已构建的 `examples/allied-baseline/dist/bot.cjs`，先观察，再启用自动指挥。盟军示例会从建造场[自动选址开局](packages/sdk/README.md#地图与自动建造)，也可在检测到可原地展开的盟军基地车时申请展开。之后按[运营规则](packages/sdk/README.md#经济与持续生产)补电、建第二座精炼厂和装甲工厂，持续补员。用 [SquadManager 与小队策略](packages/sdk/README.md#小队与策略)分别管理防守、突击和侦察，可替换路线、目标选择或整套行为。
+在 Electron 的「机器人管理」中选择已构建的 `examples/allied-baseline/dist/bot.cjs`，先观察，再启用自动指挥。实机中，**精炼厂由 Bot 生产、玩家放置**。看到就绪提示后在游戏中将精炼厂吸附到空闲矿点并放下，第二座同样操作。保持自动指挥，Bot 检测到建筑落地后继续运营。其他开局建筑仍由 Bot 自动放置。
+
+盟军示例可原地展开基地车、[选址开局](packages/sdk/README.md#地图与自动建造)，按[运营规则](packages/sdk/README.md#经济与持续生产)补电、扩张和补员。用 [SquadManager 与小队策略](packages/sdk/README.md#小队与策略)分别管理防守、突击和侦察，可替换路线、目标选择或整套行为。
 
 ## 项目目录
 

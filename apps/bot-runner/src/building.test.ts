@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
-import { cellCenter, createWorld, elevationAt, inspectSite, mapBounds, MapManager, mapToWorld, opening, PathManager, placementCandidates,
+import { AlliedHarvestMonitor, cellCenter, createWorld, elevationAt, inspectSite, mapBounds, MapManager, mapToWorld, opening, PathManager, placementCandidates,
   refinerySite, ResourceManager, terrainAt, validTerrain, worldToCell, worldToMap,
   type Action, type Location, type Snapshot, type Structure, type Terrain } from '@ra3-agent/sdk';
 import { BridgeClient } from '../../../packages/runtime/src/bridge-client';
@@ -142,6 +142,48 @@ test('resource queries separate possible spawns, allies, known threats and ore f
   assert.equal(manager.expansions(origin), undefined);
 });
 
+test('automatic refinery sites require one unambiguous ore axis', () => {
+  const point = { ...refinerySite(mine), z: 210 };
+  const opposite = { x: 2 * point.x - mine.x, y: 2 * point.y - mine.y, angle: mine.angle + Math.PI };
+  const ambiguous = { ...base, terrain: { ...terrain, landmarks: { starts: [], oreNodes: [mine, opposite] } } };
+  assert.equal(inspectSite(base, origin, 'refinery', point), undefined);
+  assert.equal(inspectSite(ambiguous, origin, 'refinery', point), 'no_ore');
+  assert.ok(placementCandidates(ambiguous, origin, 'refinery').every(p => p.reason === 'no_ore'));
+});
+
+function harvestFrame(sequence: number, position = refinerySite(mine), overrides: Partial<Snapshot> = {}): Snapshot {
+  return { ...base, sequence, capturedAt: sequence * 500,
+    buildings: [{ ...base.buildings[0], id: '245', typeId: '0x8ECE261C', constructionYard: false, position: refinerySite(mine) }],
+    observedUnits: [{ id: '246', typeId: '0x2A196E71', ownership: 'local', contained: false, position }],
+    ...overrides };
+}
+
+test('only flags the center after an ore visit, separates a sustained stay from entry and ignores duplicate frames', () => {
+  const monitor = new AlliedHarvestMonitor();
+  const observe = (n: number, pos = refinerySite(mine)) => monitor.observe(harvestFrame(n, pos));
+  assert.deepEqual(observe(1), []);
+  assert.deepEqual(observe(2, mine), []);
+  assert.deepEqual(observe(3, { ...refinerySite(mine), x: refinerySite(mine).x + 30 }), []);
+  assert.deepEqual(observe(4), [{ truckId: '246', refineryId: '245', reason: 'center_entry' }]);
+  assert.deepEqual(observe(4), []);
+  assert.deepEqual(observe(20), []); // capture gap resets the observation timer
+  for (let i = 21; i < 30; ++i) assert.deepEqual(observe(i), []);
+  assert.deepEqual(observe(30), [{ truckId: '246', refineryId: '245', reason: 'center_hold' }]);
+  assert.deepEqual(observe(31), []);
+  assert.deepEqual(observe(32, { x: -1, y: 500 }).map(w => w.reason), ['outside_map']);
+  assert.deepEqual(observe(33, { x: -2, y: 500 }), []);
+});
+
+test('a missing truck, manual takeover, rebuilding or a match boundary cannot carry an old return into a new one', () => {
+  for (const overrides of [{ observedUnits: [] }, { manualUnits: ['246'] }, { matchId: 'next' },
+    { buildings: [{ ...harvestFrame(1).buildings[0], id: 'new' }] }]) {
+    const monitor = new AlliedHarvestMonitor();
+    monitor.observe(harvestFrame(1, mine));
+    assert.deepEqual(monitor.observe(harvestFrame(2, undefined, overrides)), []);
+    assert.deepEqual(monitor.observe(harvestFrame(3)), []);
+  }
+});
+
 test('placement checks full footprint, mine pairing, blocked tiles, reservations and latest occupancy', () => {
   const sites = placementCandidates(base, origin, power.kind);
   const point = sites.find(p => !p.reason)!.position;
@@ -262,13 +304,71 @@ test('explicit rejection permits at most two alternate sites and never repeats t
   assert.equal(order.status.state, 'rejected');
 });
 
-test('external allied-baseline completes the six opening actions from one static terrain record', async () => {
+test('manual placement accepts the actual site, waits out the old queue and never rebuilds on cancellation', () => {
+  const order = opening([{ id: 'ore', kind: 'refinery', manualPlacement: true }]);
+  const build = order.onStep(base);
+  assert.ok(build?.type === 'build');
+  const queued = { ...yard, queue: [{ kind: 'refinery' as const, ready: true }] };
+  const otherSite = placementCandidates(base, origin, 'refinery').find(c => !c.reason &&
+    Math.hypot(c.position.x - build.position.x, c.position.y - build.position.y) > 100)!;
+  const structures = [{ kind: 'refinery' as const, position: otherSite.position }];
+  for (const sequence of [2, 3]) {
+    assert.equal(order.onStep({ ...base, terrain: undefined, sequence, yards: [queued] }), undefined);
+    assert.equal(order.status.state, 'waiting_for_placement');
+  }
+  assert.equal(order.onStep({ ...base, sequence: 4 }), undefined);
+  assert.equal(order.status.reason, 'queue_disappeared');
+  assert.equal(order.onStep({ ...base, sequence: 5, structures, constructionComplete: false }), undefined);
+  assert.equal(order.status.state, 'waiting_for_snapshot');
+  assert.equal(order.onStep({ ...base, sequence: 6, structures, yards: [queued] }), undefined);
+  assert.equal(order.status.reason, 'placement_observed');
+  assert.equal(order.onStep({ ...base, sequence: 7, structures }), undefined);
+  assert.equal(order.status.state, 'complete');
+  assert.equal(order.onStep({ ...base, matchId: 'new' })?.type, 'build');
+  assert.equal(opening([{ id: 'auto', kind: 'refinery' }]).onStep({ ...base, yards: [queued] })?.type, 'place');
+});
+
+test('native baseline hands off the first refinery once and expands from the player-chosen site', async () => {
+  const bot = new BotProcess(resolve('examples/allied-baseline/dist/bot.cjs'));
+  const structures: Snapshot['structures'][number][] = [
+    { kind: 'power_plant', position: { x: 1148, y: 1582, z: 210 } },
+    { kind: 'barracks', position: { x: 1388, y: 1342, z: 210 } },
+  ];
+  let sequence = 0;
+  const step = (queue: Snapshot['yards'][number]['queue']) => bot.step({ snapshot: { ...base,
+    structures, sequence: ++sequence, capturedAt: 100 * sequence, yards: [{ ...yard, queue }],
+    economy: { ...base.economy, power: { generated: 200, consumed: 95 } } }, results: [] });
+  try {
+    const first = (await step([])).actions[0];
+    assert.ok(first?.type === 'build' && first.kind === 'refinery');
+    const ready = [{ kind: 'refinery' as const, ready: true }];
+    const waiting = await step(ready);
+    assert.deepEqual(waiting.actions, []);
+    assert.deepEqual(waiting.manualPlacement, { kind: 'refinery', buildingId: yard.id });
+    assert.equal(waiting.logs.filter(m => m.includes('第 1 座精炼厂')).length, 1);
+    const again = await step(ready);
+    assert.deepEqual(again.actions, []);
+    assert.deepEqual(again.logs, []);
+    const actual = [mine, other].map(refinerySite).find(p => Math.hypot(p.x - first.position.x, p.y - first.position.y) > 100)!;
+    structures.push({ kind: 'refinery', position: { ...actual, z: 210 } });
+    assert.equal((await step(ready)).manualPlacement, undefined);
+    const second = (await step([])).actions[0];
+    assert.ok(second?.type === 'build' && second.kind === 'refinery');
+    assert.deepEqual(second.position, first.position);
+    const expansion = await step(ready);
+    assert.deepEqual(expansion.actions, []);
+    assert.deepEqual(expansion.manualPlacement, waiting.manualPlacement);
+    assert.ok(expansion.logs.some(m => m.includes('第 2 座精炼厂')));
+  } finally { bot.end(); }
+});
+
+test('demo allied-baseline completes the six opening actions from one static terrain record', async () => {
   const bot = new BotProcess(resolve('examples/allied-baseline/dist/bot.cjs'));
   let sequence = 0;
   const structures: { kind: Structure; position: Location }[] = [];
   const step = async (queue: Snapshot['yards'][number]['queue']) => {
     sequence++;
-    const result = await bot.step({ snapshot: { ...base, sequence, capturedAt: 100 * sequence, structures,
+    const result = await bot.step({ snapshot: { ...base, source: 'demo', sequence, capturedAt: 100 * sequence, structures,
       terrain: sequence === 1 ? terrain : undefined, yards: [{ ...yard, queue }] }, reuseTerrain: sequence > 1, results: [] });
     return result.actions[0];
   };

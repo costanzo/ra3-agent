@@ -10,6 +10,17 @@ export function refinerySite(node: OreNode): Point {
   return { x: node.x + 180 * Math.cos(node.angle), y: node.y + 180 * Math.sin(node.angle) };
 }
 
+/** Automatic placement must have the same unique ore axis as Bridge. */
+export function pairedOreNode(nodes: readonly OreNode[] | undefined, site: Point): OreNode | undefined {
+  let match: OreNode | undefined;
+  for (const node of nodes ?? []) {
+    if (!(distance(refinerySite(node), site) <= 25)) continue;
+    if (match) return;
+    match = node;
+  }
+  return match;
+}
+
 export type ResourceInput = Pick<Snapshot, 'terrain' | 'navigationGrid' | 'buildings' | 'enemies'>;
 
 export function resourceView(input: ResourceInput) {

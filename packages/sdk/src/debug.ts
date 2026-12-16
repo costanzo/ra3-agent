@@ -1,4 +1,4 @@
-import type { Point, Snapshot } from './index';
+import type { Point, Snapshot, Structure } from './index';
 
 export type Drawing =
   | { type: 'circle'; center: Point; radius: number }
@@ -15,6 +15,7 @@ export interface Timing {
 interface Diagnostics {
   timings: Timing[];
   drawings: Drawing[];
+  manualPlacement?: { buildingId: string; kind: Structure };
 }
 
 // The installed SDK and bundled worker can be two copies. Scope the collector to one input.
@@ -25,6 +26,12 @@ export function collect(input: Snapshot): Diagnostics {
   const data: Diagnostics = { timings: [], drawings: [] };
   Object.defineProperty(input, key, { value: data });
   return data;
+}
+
+/** Request a per-frame handoff. No game action is issued by this signal. */
+export function waitForPlacement(input: Snapshot, buildingId: string, kind: Structure) {
+  const data = collector(input);
+  if (data) data.manualPlacement ??= { buildingId, kind };
 }
 
 export function draw(input: Snapshot, shape: Drawing) {

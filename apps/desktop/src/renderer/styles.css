@@ -303,6 +303,8 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
   line-height: 1.6;
 }
 .bot-report summary { cursor: pointer; }
+.placement-hint { color: var(--warn); font-size: 14px; line-height: 1.6; }
+p.placement-hint { margin-top: 10px; }
 .bot-report details[open] { flex-basis: 100%; max-height: 160px; overflow: auto; }
 .bot-report details[open] summary { color: var(--text); }
 .agent-info h2 { font-size: 14px; }

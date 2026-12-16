@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentStatus, ReinforcementStatus, ScoutingStatus } from '../../agent-api';
 import { OpeningControls } from './opening-controls';
+import { placementHint } from './placement-hint';
 import { StrategyScriptEditor } from './strategy-script-editor';
 import { namedUnitLabel, type UnitRosterView } from '../../unit-roster';
 
@@ -115,6 +116,7 @@ export function AgentControls({ roster }: { roster?: UnitRosterView }) {
 
   const mode = status?.mode ?? 'paused';
   const bot = status?.bot;
+  const placement = placementHint(status);
   const command = status?.command;
   const reinforcement = status?.reinforcement;
   const scouting = status?.scouting;
@@ -174,7 +176,8 @@ export function AgentControls({ roster }: { roster?: UnitRosterView }) {
       </div>
       {bot && status?.canObserve && mode !== 'paused' && bot.sequence !== undefined && (
         <div className="agent-detail agent-task-detail bot-report">
-          <span>{bot.actions.length ? '计划 ' + bot.actions.join('、') : '本次无需操作'}</span>
+          {placement && <span className="placement-hint" role="status">{placement}</span>}
+          {bot.actions.length ? <span>计划 {bot.actions.join('、')}</span> : !placement && <span>本次无需操作</span>}
           {!!bot.skipped.length && <details>
             <summary>跳过 {bot.skipped.length} 项</summary>
             {bot.skipped.map((item, index) => <div key={index}>{item}</div>)}

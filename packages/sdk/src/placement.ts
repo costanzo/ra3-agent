@@ -1,6 +1,6 @@
 import type { Location, Point, Snapshot, Structure } from './index';
 import { queryType } from './catalog';
-import { distance, refinerySite, resourceView, type ResourceInput } from './resources';
+import { distance, pairedOreNode, refinerySite, resourceView, type ResourceInput } from './resources';
 import { terrainAt } from './terrain';
 
 // Conservative planning margins for the Allied opening, not engine collision shapes.
@@ -39,7 +39,7 @@ export function inspectSite(input: SiteInput, yard: Point, kind: Structure, posi
     input.structures.some(b => distance(b.position, position) < radius + radii[b.kind])) return 'occupied';
   if (options.reserved?.some(b => distance(b.position, position) < radius + radii[b.kind])) return 'reserved';
   const nodes = input.terrain?.landmarks?.oreNodes;
-  if (kind === 'refinery' && !nodes?.some(n => distance(refinerySite(n), position) <= 25)) return 'no_ore';
+  if (kind === 'refinery' && !pairedOreNode(nodes, position)) return 'no_ore';
   if (nodes?.some(n => distance(n, position) < radius + 65 || kind !== 'refinery'
     && distance(refinerySite(n), position) < radius + radii.refinery + 50)) return 'ore_conflict';
   if (!input.terrain || !Number.isInteger(input.terrain.step) || input.terrain.step < 1) return 'unknown';

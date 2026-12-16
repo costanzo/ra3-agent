@@ -22,7 +22,7 @@ npm run dev
 | `sentry-bot` | 组合基地防守与步兵警戒，按顺序选择动作 |
 | `production-bot` | 统计已有和在训步兵，预留 500 资金 |
 | `custom-manager` | 替换 EnemyManager，查询附近仍存活或生命值未知的可见单位 |
-| `allied-baseline` | 原生盟军自动开局、运营、补员，调度防守、突击与侦察队。演示跳过建筑开局，直接训练与调度 |
+| `allied-baseline` | 实机由玩家放置就绪的精炼厂，Bot 负责其他开局建筑、运营、补员和小队调度。演示跳过建筑开局，直接训练与调度 |
 
 也可在仓库根目录执行 `npm run build` 后直接运行示例，例如 `node apps/bot-runner/dist/cli.cjs examples/sentry-bot/dist/bot.cjs`。
 
@@ -295,13 +295,17 @@ export default class OpeningBot extends Bot {
   private readonly order = opening([
     { id: 'power', kind: 'power_plant' },
     { id: 'infantry', kind: 'barracks', requires: ['power'] },
-    { id: 'ore', kind: 'refinery', requires: ['infantry'] },
+    { id: 'ore', kind: 'refinery', requires: ['infantry'], manualPlacement: true },
   ]);
 
   onStep(snapshot: Snapshot) { return this.order.onStep(snapshot); }
   onCommandResult(result: CommandResult) { this.order.onCommandResult(result); }
 }
 ```
+
+实机中的 `allied-baseline` 启用精炼厂手放，避免后台放置后矿车进入厂中心。SDK 默认行为保持自动。新项目需同时启用开局步骤的 `manualPlacement: true` 和运营策略的 `manualRefineryPlacement: true` 才能覆盖开局和后续扩张。官方示例仅在 `source === 'native'` 时启用，离线模拟继续自动放置。
+
+手放步骤照常选址、检查预算并提交 `build`。队列就绪后状态为 `waiting_for_placement`，不会提交 `place`。Electron 在自动指挥时展示提示。没有指定 `position` 时，玩家可改选矿位，实际建成地点决定后续候选。指定了 `position` 时仍需在目标附近放置。已入队的项目消失而未检测到建筑时，计划保留等待状态，避免重复生产。
 
 ### 查询地形和资源
 
@@ -316,9 +320,11 @@ export default class OpeningBot extends Bot {
 
 - 步骤按数组顺序执行，`id` 唯一，`requires` 只引用前面的步骤。可指定 `yardId`、偏好位置 `near`、数量 `count`（1–128）或精确位置 `position: { x, y, z }`。精确位置每步一座。已有建筑只能匹配一次，同类多座可用 `count: 2` 或分成两个步骤。无 ID 的旧 `opening([{ kind, position }])` 仍按种类补齐一座。
 - `new BuildOrder(steps, reservedPlots)` 可传入预留地块 `{ kind, position }`。自动选址也会避让后续明确指定的位置。用 `order.candidates` 或 `placementCandidates(snapshot, yard.position, kind)` 检查各候选与淘汰原因。自动选择使用 450 世界单位范围（精炼厂放宽到 465）、估计占地、坡度、水面、导航障碍及已知建筑。按矿点朝向偏移 180 估计配对中心。参数仅供盟军开局筛选，最终由游戏验证。手填坐标沿用旧入口，需自行确认地形与矿点。
-- `order.status` 提供步骤、序号、目标、状态和原因。预算或科技不足、建造场失联、接管、无合适位置时等待，条件恢复后重新评估。明确拒绝自动放置最多换点两次，未知结果不自动重发。确认入队后等待可放置状态，只有完整新快照在目标附近 75 单位内看到相应建筑才完成该次放置。
+- `order.status` 提供步骤、序号、目标、状态和原因。预算或科技不足、建造场失联、接管、无合适位置时等待，条件恢复后重新评估。明确拒绝自动放置最多换点两次，未知结果不自动重发。确认入队后等待可放置状态。自动放置或显式指定坐标时，只有完整新快照在目标附近 75 单位内看到相应建筑才完成该次放置。
 - `placementCandidates` 返回世界坐标。地形采样网格用于计算高度并检查坡度和水面。SDK 暂无原生建造网格吸附，游戏仍校验放置是否合法。精炼厂落地后，矿车的停靠和卸货由游戏处理。
 - 连续建造同类建筑时，上一座落地后，原建造场的旧记录可能多留几帧。此时计划显示 `waiting_for_queue`，旧记录消失后才继续。新计划仍可接管已有队列。原生盟军精炼厂在配对中心 25 单位内唯一匹配矿点时，Bridge 按矿点轴线朝向矿点放置。建筑确认只表示已落地，采矿还需核对矿车往返和实际收入。
+- 自动选址要求唯一匹配矿点，缺失或冲突时 `inspectSite` 返回 `no_ore`。两个矿点同时命中同一厂址时，原生 Bridge 也会拒绝放置，避免误用建造场朝向。
+- 监测原生盟军矿车时，每局创建一个 `new AlliedHarvestMonitor()`，每帧调用 `monitor.observe(snapshot)`。返回本帧新发现的 `{ truckId, refineryId, reason }` 列表，官方示例会写到 Bot 日志。仅在己方矿车已到过唯一配对的矿点后报告 `center_entry`（距厂中心 ≤2）、`center_hold`（连续采样至少 5 秒仍在中心）和 `outside_map`（位置超出地形边界）。这些是位置观测，暂停期间采样时间也会增加。监测器不发令，不根据玩家余额判断某辆车交货成功。
 - `cancel(id)` 跳过该步骤，依赖它的步骤等待。`resume(id)` 恢复计划。它们不撤销已发到游戏的订单。若已观测到队列后项目消失且建筑未落地，状态为 `waiting_for_queue`，原因为 `queue_disappeared`。核实已人工取消后，可先 cancel 再 resume 允许重新排队。
 
 ## 经济与持续生产
