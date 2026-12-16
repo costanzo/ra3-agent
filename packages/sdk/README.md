@@ -353,7 +353,8 @@ export default class EconomyBot extends Bot {
 - 在途订单只计一次。宿主观察到入队后移除 `inFlight`，按目录价格和剩余进度向上取整估算队列费用，待放置建筑不再扣费。缺进度按全额预留。对局修正或采样误差可能使估值与实际扣款有差异。
 - `new ProductionPlan(goals, reserveCredits)` 可单独使用。每种产品一个目标，按优先级从高到低选择可用空队列，同种产品优先价格低的生产者。每帧最多一个候选。调用 `pause()` 暂停新订单，`resume()` 恢复，已入队任务继续。组合计划用 `plan.production.pause()` 只暂停训练。
 - `productionCount(frame, kind)` 或 `managers.get('production').count(kind)` 返回 `owned`、`queued`、`submitted`、`total` 和 `complete`。队列未知时停止排产。队列消失而单位尚未出现时再等一个完整样本，取消或损失造成的缺口会重新计入目标。
-- 可用电力低于 `minimumPower` 时优先补电，最多保有 `maxPowerPlants` 座。补电允许使用预留，已在建项目先完成放置。负电力时暂停新扩张和训练。精炼厂数为目标总数，受矿位和建造范围限制。装甲工厂需要精炼厂。以示例参数为例，工厂价格 2000，队列为空时余额需达到 5000。查看 `plan.status` 可区分 `waiting_for_funds`、`waiting_for_reserve` 和 `waiting_for_tech`。
+- 可用电力低于 `minimumPower` 时优先补电，最多保有 `maxPowerPlants` 座。补电允许使用预留，已在建项目先完成放置。负电力时暂停新扩张和训练。丢失全部建造场后，如果完整快照确认发电量已覆盖用电量，仍可在预留资金范围内补员。建造场恢复后继续优先补电。
+- 精炼厂数为目标总数，受矿位和建造范围限制。装甲工厂需要精炼厂。以示例参数为例，工厂价格 2000，队列为空时余额需达到 5000。查看 `plan.status` 可区分 `waiting_for_funds`、`waiting_for_reserve` 和 `waiting_for_tech`。
 - 在 Steam TUC 1.12，通过 `war_factory` 建造装甲工厂。训练营的 `engineer` 和工厂的 `riptide` 仅在实际生产列表开放时参与训练规划。两种新增产品均可查询，未加入可移动步兵集合，也未实机下单测试。普通演示只能使用演示生产者提供的项目。
 
 ## 任务与指令调度

@@ -1,5 +1,7 @@
 # RA3 Agent
 
+[开发者指南](docs/v1/developer.md) · [SDK 参考](packages/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
+
 红色警戒 3 单机遭遇战的 TypeScript Bot 开发框架。Rust Bridge 提供战场观测和游戏操作，Bot 可以通过命令行独立运行，也可以在 Electron 桌面端预览决策、启停指挥和查看指令记录。
 
 参与框架开发请从 [V1.0 里程碑与当前进度](docs/v1/README.md) 开始。这里记录了下一项任务、[分步开发清单](docs/v1/plan.md)和[验证方法](docs/v1/verification.md)。

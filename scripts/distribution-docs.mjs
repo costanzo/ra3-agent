@@ -1,0 +1,52 @@
+import { copyFile, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+// Keep local Markdown links usable when the distribution is moved off the source tree.
+export async function verifyDocs(root) {
+  let count = 0;
+  for (const name of ['Guide.md', 'SDK.md', 'README.md']) {
+    const file = join(root, name);
+    const markdown = await readFile(file, 'utf8');
+    for (const [, link] of markdown.matchAll(/\]\(([^)]+)\)/g)) {
+      if (/^https?:\/\//i.test(link)) continue;
+      const [path, anchor] = decodeURIComponent(link).split('#');
+      const target = path ? resolve(dirname(file), path) : file;
+      const local = relative(root, target);
+      if (isAbsolute(path) || isAbsolute(local) || local === '..' || local.startsWith('..' + sep)
+        || !(await stat(target).catch(() => null))?.isFile()) throw new Error(name + ' 无效链接 ' + link);
+      if (anchor) {
+        const text = await readFile(target, 'utf8');
+        if (!text.includes('id="' + anchor + '"') && !text.split(/\r?\n/).some(line =>
+          /^#+ /.test(line) && line.replace(/^#+ /, '').toLowerCase().replaceAll(' ', '-') === anchor)) {
+          throw new Error(name + ' 缺少锚点 ' + link);
+        }
+      }
+      count++;
+    }
+  }
+  return count;
+}
+
+export async function writeDocs(root, windows = false) {
+  const source = path => new URL('../' + path, import.meta.url);
+  const kit = 'resources/app/dist/kit/';
+  const sdk = (await readFile(source('packages/sdk/README.md'), 'utf8'))
+    .replaceAll('../../examples/allied-baseline/src/bot.ts', windows ? kit + 'allied-baseline.ts' : 'src/bot.ts')
+    .replaceAll('../../examples/custom-manager/src/bot.ts', windows ? kit + 'custom-manager.ts' : 'custom-manager.ts')
+    .replaceAll('../../docs/v1/verification.md#move06', 'Guide.md#move06')
+    .replaceAll('../../apps/README.md#版本与迁移', 'Guide.md#migration');
+  await copyFile(source('docs/v1/developer.md'), join(root, 'Guide.md'));
+  await writeFile(join(root, 'SDK.md'), sdk);
+  const intro = windows ? '解压后双击 `RA3-Agent.exe`，从「机器人管理」开始。保留整个目录。'
+    : await readFile(source('benchmarks/README.md'), 'utf8');
+  await writeFile(join(root, 'README.md'), '[开发者指南](Guide.md) · [SDK 参考](SDK.md)\n\n' + intro + '\n');
+  console.log('已核验包内链接', await verifyDocs(root));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const [, , mode, root] = process.argv;
+  if (root && mode === '--windows') await writeDocs(root, true);
+  else if (root && mode === '--check') console.log('已核验解压目录链接', await verifyDocs(root));
+  else throw new Error('需要 --windows 或 --check 和目录');
+}

@@ -262,6 +262,92 @@ mod tests {
     };
     use std::{sync::Barrier, thread};
 
+    #[cfg(windows)]
+    #[test]
+    fn native_evacuation_requires_a_supported_container_on_the_current_passenger() {
+        use crate::commands::{Reason, validation::prepare_hud};
+
+        let state = GameState::new(Source::Native);
+        state.begin_match(1, 2, None);
+        let id = state.match_id().unwrap();
+        let evacuate = |unit: u32| {
+            prepare_hud(
+                &state,
+                id,
+                hud::Action::Evacuate {
+                    unit_id: unit.to_string(),
+                },
+            )
+        };
+        let mut sample = capture::demo_sample(5000);
+        sample.local.units[0].native_id = Some(40);
+        let passenger = &mut sample.local.units[1];
+        passenger.native_id = Some(41);
+        passenger.containment = Some("garrisoned");
+        passenger.unload_container_id = Some(77);
+        state.publish(1, sample);
+        assert_eq!(evacuate(41).unwrap(), 77);
+        assert!(matches!(evacuate(40), Err(Reason::NotContained)));
+        assert!(matches!(evacuate(77), Err(Reason::NotContained)));
+
+        let mut next = capture::demo_sample(5100);
+        next.local.units[1].native_id = Some(41);
+        next.local.units[1].containment = Some("garrisoned");
+        state.publish(1, next);
+        assert!(matches!(evacuate(41), Err(Reason::CommandUnavailable)));
+        assert!(matches!(
+            prepare_hud(&state, id, hud::Action::ActivateProtocol { protocol_id: 1 }),
+            Err(Reason::UnsupportedSource)
+        ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn native_ability_requires_the_selected_unit_to_still_offer_it() {
+        use crate::commands::{Reason, validation::validate_unit};
+        use ra3_agent_game::{AbilityTarget, UnitOrder};
+        use unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities};
+
+        let state = GameState::new(Source::Native);
+        state.begin_match(1, 2, None);
+        let id = state.match_id().unwrap();
+        let mut sample = capture::demo_sample(5000);
+        sample.local.units[0].native_id = Some(40);
+        sample.local.units[0].native_control = Some(NativeCapabilities {
+            stance: None,
+            mode: None,
+            abilities: vec![NativeAbility {
+                id: "test-ability",
+                label: "测试技能",
+                target: AbilityTargetKind::None,
+            }],
+        });
+        sample.local.units[1].native_id = Some(41);
+        sample.local.units[1].containment = None;
+        state.publish(1, sample);
+        let mut action = UnitOrder::UseAbility {
+            id: "test-ability".into(),
+            target: AbilityTarget::None,
+        };
+        validate_unit(&state, id, 40, &mut action).unwrap();
+        assert!(matches!(
+            validate_unit(&state, id, 41, &mut action),
+            Err(Reason::CommandRejected)
+        ));
+        let mut next = capture::demo_sample(5100);
+        next.local.units[0].native_id = Some(40);
+        state.publish(1, next);
+        assert!(matches!(
+            validate_unit(&state, id, 40, &mut action),
+            Err(Reason::CommandRejected)
+        ));
+        state.begin_match(2, 2, None);
+        assert!(matches!(
+            validate_unit(&state, id, 40, &mut action),
+            Err(Reason::MatchChanged)
+        ));
+    }
+
     #[test]
     fn destination_move_checks_the_demo_map() {
         let mut sample = capture::demo_sample(5000);

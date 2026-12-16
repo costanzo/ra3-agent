@@ -1,9 +1,10 @@
+param([string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 
 $Project = Split-Path $PSScriptRoot
 $Desktop = Join-Path $Project 'apps/desktop'
 $Launcher = Join-Path $Project 'apps/launcher/target/release'
-$Output = Join-Path $Project 'artifacts/windows'
+$Output = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $Project 'artifacts/windows' }
 $Stage = Join-Path $Output 'RA3-Agent'
 $Archive = "$Stage.zip"
 if ((Test-Path $Stage) -or (Test-Path $Archive) -or (Test-Path "$Archive.sha256")) {
@@ -34,6 +35,9 @@ foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'hello-bot.cjs', 'strategy-wor
     Set-Content -LiteralPath (Join-Path $ResourceApp 'package.json') -Encoding utf8
 Copy-Item -LiteralPath (Join-Path $Launcher 'ra3-agent-launcher.exe'), (Join-Path $Launcher 'ra3_agent_bridge.dll') -Destination $ResourceLauncher
 Copy-Item -LiteralPath (Join-Path $Project 'LICENSE') -Destination (Join-Path $Stage 'RA3-Agent-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-baseline.cjs') -Destination $Stage
+node (Join-Path $PSScriptRoot 'distribution-docs.mjs') --windows $Stage
+if ($LASTEXITCODE -ne 0) { throw 'Invalid package documentation.' }
 @'
 Run RA3-Agent.exe. Open the Bot workspace and start Demo to try without the game.
 For project builds and npm installs, install Node.js 22.12+ and npm on PATH.

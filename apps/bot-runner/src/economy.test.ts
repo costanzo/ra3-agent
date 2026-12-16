@@ -127,6 +127,28 @@ test('expansion saves funds, prioritizes power, protects pending costs and resum
   assert.equal(step(700, 150, { structures: [...structures, { kind: factory.kind, position: factory.position }] })?.type, 'train');
 });
 
+test('losing the last yard does not block reinforcement once actual power recovers', () => {
+  const strategy = new AlliedEconomy({ ...policy, maxPowerPlants: 2, minimumPower: 85 });
+  let sequence = 0;
+  const step = (consumed: number, changes: Partial<Snapshot> = {}) => strategy.onStep({
+    ...powered, sequence: ++sequence, yards: [], capabilities: { ...input.capabilities, canBuild: false },
+    structures: [{ kind: 'power_plant', position: { x: 500, y: 500, z: 210 } }],
+    economy: { ...cash, power: { generated: 100, consumed } }, ...changes,
+  });
+  assert.equal(step(175), undefined);
+  assert.equal(step(125), undefined);
+  assert.equal(step(75, { constructionComplete: false }), undefined);
+  assert.equal(step(75, { economy: { ...cash, credits: 699, power: { generated: 100, consumed: 75 } } }), undefined);
+  const train = step(75);
+  assert.ok(train?.type === 'train' && train.kind === 'peacekeeper');
+  assert.equal(train.task?.reserveCredits, policy.reserveCredits);
+  assert.equal(step(75, { producers: [{ ...producer, queue: ['peacekeeper'] }] }), undefined);
+  assert.equal(step(125), undefined);
+  assert.equal(step(75, { yards: [{ ...yard, available: false }] }), undefined);
+  const restored = step(75, { yards: [yard], capabilities: input.capabilities });
+  assert.ok(restored?.type === 'build' && restored.kind === 'power_plant');
+});
+
 test('external baseline ignores a lingering first refinery queue, expands, saves and replaces a loss', async () => {
   const bot = new BotProcess(resolve('examples/allied-baseline/dist/bot.cjs'));
   const base = { ...yard, position: { x: 3976.057, y: 2175.771, z: 210 },

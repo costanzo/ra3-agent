@@ -176,7 +176,10 @@ export class AlliedEconomy implements Behavior {
         return;
       }
       if (order.status.state === 'waiting_for_funds' || order.status.state === 'waiting_for_placement') return;
-      if (kind === 'power_plant' || order.status.state === 'unknown') return;
+      // A lost yard cannot restore the desired margin. Keep the plan for its
+      // return, but let surviving producers train when actual power suffices.
+      const lostYard = order.status.state === 'waiting_for_yard' && input.yards.length === 0;
+      if (order.status.state === 'unknown' || (kind === 'power_plant' && !lostYard)) return;
       if (order.status.state === 'waiting_for_yard' && !queue.length) {
         reserve += input.yards.find(y => y.costs[kind] !== undefined)?.costs[kind] ?? 0;
       }

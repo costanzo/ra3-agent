@@ -60,6 +60,8 @@ jobs:
           if ($Expected -ne $Actual) { throw 'Incorrect package checksum.' }
           $TestPackage = Join-Path $env:RUNNER_TEMP 'ra3-package'
           Expand-Archive -LiteralPath artifacts/windows/RA3-Agent.zip -DestinationPath $TestPackage
+          node scripts/distribution-docs.mjs --check (Join-Path $TestPackage 'RA3-Agent')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/test-desktop-demo.mjs (Join-Path $TestPackage 'RA3-Agent')
       - uses: actions/upload-artifact@v4
         with:

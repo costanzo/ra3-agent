@@ -56,10 +56,12 @@ jobs:
           npm run pack:offline -- artifacts/allied-baseline.tar.gz
           (cd artifacts && shasum -a 256 -c allied-baseline.tar.gz.sha256)
           tar -xzf artifacts/allied-baseline.tar.gz -C "$RUNNER_TEMP"
+          node scripts/distribution-docs.mjs --check "$RUNNER_TEMP/allied-baseline"
           cd "$RUNNER_TEMP/allied-baseline"
           npm ci --offline --no-audit --no-fund
           npm run build
           npm start -- --benchmark benchmarks/smoke.json --report results
+          npm start -- --replay results/candidate-recovery-20261213.jsonl
       - name: Test recovery across 120 games
         run: npm run bench -- --benchmark benchmarks/stress.json --report artifacts/stress
       - name: Run extended games

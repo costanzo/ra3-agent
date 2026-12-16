@@ -2,17 +2,17 @@
 
 [当前交接](README.md) · [执行清单](plan.md#release) · [验证记录](verification.md#offline-bench)
 
-2026-12-14。已完成 [V0.5 完整对局](verification.md#s06-complete)。SDK 与 Runner 包版本为 0.1.0，Bot API 为 v1。当前验收候选含绝对坐标移动，正式实机进度见 [R03 清单](plan.md#release)。
+2026-12-16。SDK 与 Runner 包版本为 0.1.0，Bot API 为 v1。[开发者指南](developer.md)覆盖桌面入门、兼容性、调试、迁移和回退。正式实机进度见 [R03 清单](plan.md#release)。
 
 ## R01 验收口径
 
-**版本边界（2026-12-14）** 当前候选 `5ef4b67` 的构建、交付包和离线验证见 [MOVE07](verification.md#move07)。`1a8ff85` 的 [MOVE06 单局短测](verification.md#move06)与[旧候选 `16a2432`](verification.md#r01-candidate)的实机结果独立留档。新矩阵从无限岛 2 号位开始，使用同一批本地产物。
+**版本边界（2026-12-16）** 用户确认 V1.0 采用精炼厂手动交接，全自动放置移至 V1.1。[原候选](verification.md#move07)和[简单升阳专项](verification.md#dock03-manual)独立留档。新候选从 0/9 开始，按同一提交和构建产物验收。
 
 | 项目 | 范围 |
 | --- | --- |
-| 候选版本 | Git `5ef4b67c229f0a15b2d2cdade9253734cf52d55a`。以 [MOVE07 构建记录](verification.md#move07)里的本地 Windows ZIP、独立项目包和 SHA-256 为准。外部 allied-baseline 仅使用公开 SDK |
+| 候选版本 | 以[候选记录](verification.md#rc-manual)中的本地 Git 提交、Windows ZIP、独立项目包和 SHA-256 为准。外部 allied-baseline 仅使用公开 SDK |
 | 原生环境 | Windows x64，Steam TUC 1.12，游戏构建指纹 `014c-50185c01-00950000-000d3ccd`。盟军，单机遭遇战，起始资金 10000。一名固定升阳帝国电脑对手，难度选择「中」（Medium）。四人地图其余两个位置留空。仅在已授权的对局使用自动指挥 |
-| 通过标准 | 同一候选版本完成三张地图各连续三局，共 9 局。每局从正常出生运行到自然结算，记录开局、收入、生产与小队活动。允许胜或负。开局后全程由 Bot 决策，保留录制和诊断 |
+| 通过标准 | 同一候选版本完成三张地图各连续三局，共 9 局。每局从正常出生运行到自然结算，记录开局、收入、生产与小队活动。允许胜或负。开局后仅允许玩家吸附放置已就绪的精炼厂（含补建）。Bot 决定生产时机，其他操作全部自动完成，保留录制和诊断 |
 | 终局与隔离 | 保存正式结算画面，核对 `match_end`、`onGameEnd`、`onEnd`、名册清空和下一局新实例。断线、进程退出、人工退局和窗口无响应均按异常留档。SDK 原生 `result` 仍为 `unknown` |
 | 能力与降级 | 原生提供观测、盟军开局和建造、训练、移动及姿态切换。`capabilities.moveTo` 可用时示例提交世界坐标，Bridge 采样地形高度，游戏选择路径。目标在地图内仍可能不可达。保留方向微调，缺少新能力的旧录制按原步进逻辑回放。原生暂无权威通行网格、指定目标攻击和胜负信号。其他阵营保留现有观测能力，在线对战和全阵营自动运营留待后续验收 |
 
@@ -30,6 +30,8 @@ Battlebase Octopon（`map_mp_4_feasel5`）保留为手动采矿对照。现有�
 
 R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿车是否完成采矿、返厂和入账，记录轨迹、建筑中心和资金变化。核对小队是否实际越过坡顶并继续推进，单靠离线路线或到达坡脚不能确认。若战斗过早中断观察，可在同一构建另做短测并留档。
 
+每次手放记录提示序号、矿点、落地与队列清除序号，验证自动继续。玩家干预生产、取消、调度、协议或其他操作的局单独留档。只走 API，禁止程序模拟输入。
+
 每局按[实机记录表](verification.md#单局记录模板)留存候选提交和包摘要、具体地图和出生位、胜负证据、异常、时延和资源采样。失败局保留。变更候选后重新固定包摘要并重跑受影响的验收，连续局必须属于同一候选。S06 记录用作历史证据。
 
 ## R02 独立项目和兼容性
@@ -41,7 +43,7 @@ R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿�
 | 版本不符 | 将项目声明改成 `apiVersion: 99`，检查桌面提示。让独立 Runner 加载同样声明 API 99 的 Bot，检查 worker 提示 |
 | 独立运行与新 API | 解压候选包后按[离线指南](../../benchmarks/README.md)从空缓存执行 `npm ci --offline`、构建、模拟、批量测试和回放。验证默认 Manager、坐标移动与到达、旧版方向步进、调试绘图和耗时标注 |
 
-冻结候选已在仓库外完成[以上验收](verification.md#move07)。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。详见[历史兼容记录](verification.md#r02-candidate)。
+[上一候选](verification.md#move07)在仓库外完成过以上验收。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。详见[历史兼容记录](verification.md#r02-candidate)。
 
 ## R03 自动化
 
@@ -73,5 +75,5 @@ npm start -- --replay results/candidate-recovery-20261213.jsonl
 
 - [SDK 参考与教程](../../packages/sdk/README.md) · [工作台、迁移与回退](../../apps/README.md#workbench) · [调试、场景与报告](../../benchmarks/README.md) · [架构](../../ARCHITECTURE.md#离线工作台)
 - 如果输出目录已存在，改用新目录并保留旧结果。离线安装缺包时，先核对摘要、vendor 与锁文件。Bot 未达标时按 games.jsonl 的 name 和 seed 单局复现。检查未触发事件、恢复帧、资源和队列。回放报错时按行号检查 JSONL 是否截断。
-- 本轮变更增加合成地图、按种子重复、事件恢复、性能报告、版本对比和独立项目打包。保留原有 `--simulate` 与 `--faults`，未修改 HTTP 字段。
+- 两种包根目录均包含 `Guide.md` 和 `SDK.md`。用 `node scripts/distribution-docs.mjs --check <解压后的包根目录>` 核对链接与锚点。Windows 包根目录的 `allied-baseline.cjs` 内含 SDK，可以直接选择脚本。
 - 发布前仍要在冻结的候选提交上重走 D06，确认包版本、变更记录、兼容边界和回退流程。原生验收完成后按 R05 逐条复核。当前没有发布 npm 包、安装应用或创建远程 Release。

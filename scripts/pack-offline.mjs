@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createBot } from './bot-kit.mjs';
 import { packKit } from './pack-kit.mjs';
+import { writeDocs } from './distribution-docs.mjs';
 
 if (!process.argv[2]) throw new Error('npm run pack:offline -- <新的 .tar.gz 路径>');
 const output = resolve(process.argv[2]);
@@ -18,13 +19,8 @@ try {
   await createBot(kit, root, name);
   await cp('benchmarks', join(root, 'benchmarks'), { recursive: true });
   await copyFile('LICENSE', join(root, 'LICENSE'));
-  const guide = (await readFile('packages/sdk/README.md', 'utf8'))
-    .replaceAll('../../examples/allied-baseline/src/bot.ts', 'src/bot.ts')
-    .replaceAll('../../examples/custom-manager/src/bot.ts', 'custom-manager.ts')
-    .replaceAll('../../apps/README.md#版本与迁移', 'README.md#判读结果');
-  await writeFile(join(root, 'SDK.md'), guide);
   await copyFile(join(kit, 'custom-manager.ts'), join(root, 'custom-manager.ts'));
-  await copyFile('benchmarks/README.md', join(root, 'README.md'));
+  await writeDocs(root);
   execFileSync(process.execPath, [process.env.npm_execpath, 'install', '--offline', '--ignore-scripts',
     '--package-lock-only', '--no-audit', '--no-fund'], { cwd: root });
   await mkdir(dirname(output), { recursive: true });
