@@ -22,7 +22,7 @@ npm run dev
 | `sentry-bot` | 组合基地防守与步兵警戒，按顺序选择动作 |
 | `production-bot` | 统计已有和在训步兵，预留 500 资金 |
 | `custom-manager` | 替换 EnemyManager，查询附近仍存活或生命值未知的可见单位 |
-| `allied-baseline` | 实机由玩家放置就绪的精炼厂，Bot 负责其他开局建筑、运营、补员和小队调度。演示跳过建筑开局，直接训练与调度 |
+| `allied-baseline` | 实机自动建造和放置精炼厂，负责开局、运营、补员和小队调度。演示跳过建筑开局，直接训练与调度 |
 
 也可在仓库根目录执行 `npm run build` 后直接运行示例，例如 `node apps/bot-runner/dist/cli.cjs examples/sentry-bot/dist/bot.cjs`。
 
@@ -295,7 +295,7 @@ export default class OpeningBot extends Bot {
   private readonly order = opening([
     { id: 'power', kind: 'power_plant' },
     { id: 'infantry', kind: 'barracks', requires: ['power'] },
-    { id: 'ore', kind: 'refinery', requires: ['infantry'], manualPlacement: true },
+    { id: 'ore', kind: 'refinery', requires: ['infantry'] },
   ]);
 
   onStep(snapshot: Snapshot) { return this.order.onStep(snapshot); }
@@ -303,7 +303,7 @@ export default class OpeningBot extends Bot {
 }
 ```
 
-实机中的 `allied-baseline` 启用精炼厂手放，避免后台放置后矿车进入厂中心。SDK 默认行为保持自动。新项目需同时启用开局步骤的 `manualPlacement: true` 和运营策略的 `manualRefineryPlacement: true` 才能覆盖开局和后续扩张。官方示例仅在 `source === 'native'` 时启用，离线模拟继续自动放置。
+SDK 和 `allied-baseline` 默认自动放置精炼厂，包括扩张与补建。使用配套新版 Launcher 和 Bridge，旧 Bridge 直接创建精炼厂时可能缺少停靠点。原手放版项目请移除开局步骤的 `manualPlacement: true` 和运营策略的 `manualRefineryPlacement: true` 后重新构建。仍需手放的项目可保留这两项。
 
 手放步骤照常选址、检查预算并提交 `build`。队列就绪后状态为 `waiting_for_placement`，不会提交 `place`。Electron 在自动指挥时展示提示。没有指定 `position` 时，玩家可改选矿位，实际建成地点决定后续候选。指定了 `position` 时仍需在目标附近放置。已入队的项目消失而未检测到建筑时，计划保留等待状态，避免重复生产。
 

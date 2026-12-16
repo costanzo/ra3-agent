@@ -181,12 +181,6 @@ test('external baseline ignores a lingering first refinery queue, expands, saves
       assert.ok(build?.type === 'build' && build.kind === kind);
       assert.equal(await step(4000, [{ kind, ready: false }]), undefined);
       const place = await step(3000, [{ kind, ready: true }]);
-      if (kind === 'refinery') {
-        assert.equal(place, undefined);
-        assert.equal(await step(3000, [{ kind, ready: true }]), undefined);
-        structures.push({ kind, position: build.position });
-        continue;
-      }
       assert.ok(place?.type === 'place' && place.kind === kind);
       assert.deepEqual(place.position, build.position);
       structures.push({ kind, position: place.position });

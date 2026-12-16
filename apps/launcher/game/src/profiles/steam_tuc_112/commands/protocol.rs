@@ -19,3 +19,6 @@ pub(super) const QUEUE_PRODUCTION: u32 = 7;
 pub(super) const PLACE_STRUCTURE: u32 = 8;
 pub(super) const SELL: u32 = 9;
 pub(super) const SET_REPAIR: u32 = 10;
+
+// Steam 1.12 player order, distinct from our internal PLACE_STRUCTURE.
+pub(super) const PLAYER_PLACE_STRUCTURE: u32 = 521;

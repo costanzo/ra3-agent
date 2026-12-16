@@ -3,15 +3,14 @@ import { measure, AlliedEconomy, AlliedHarvestMonitor, AlliedSquads, Bot, Produc
 
 const reserveCredits = 3000;
 
-function constructionPlans(manualPlacement: boolean) {
+function constructionPlans() {
   const order = opening([
     { id: 'power', kind: 'power_plant' },
     { id: 'infantry', kind: 'barracks', requires: ['power'] },
-    { id: 'ore', kind: 'refinery', requires: ['infantry'], manualPlacement },
+    { id: 'ore', kind: 'refinery', requires: ['infantry'] },
   ]);
   const economy = new AlliedEconomy({
     minimumPower: 85, maxPowerPlants: 2, refineries: 2, warFactory: true, reserveCredits,
-    manualRefineryPlacement: manualPlacement,
     units: [
       { kind: 'peacekeeper', count: 6, priority: 65 },
       { kind: 'javelin', count: 4, priority: 60 },
@@ -31,14 +30,7 @@ export default class AlliedBot extends Bot {
   private context?: BotContext;
   private lastProgress?: string;
   private lastEconomy?: string;
-  private plans?: ReturnType<typeof constructionPlans>;
-
-  private logConstruction(snapshot: Snapshot, status: string) {
-    if (status.endsWith('waiting_for_placement')) {
-      const number = snapshot.structures.filter(b => b.kind === 'refinery').length + 1;
-      this.context?.log(`第 ${number} 座精炼厂已就绪，请在游戏中吸附到空闲矿点放置`);
-    } else this.context?.log(status);
-  }
+  private readonly plans = constructionPlans();
 
   onStart(context: BotContext) { this.context = context; }
 
@@ -66,12 +58,12 @@ export default class AlliedBot extends Bot {
         if (!unitActionReason(snapshot, deploy)) return propose(snapshot, 'deploy', deploy, { priority: 100 });
         return;
       }
-      const { order, economy } = this.plans ??= constructionPlans(snapshot.source === 'native');
+      const { order, economy } = this.plans;
       const action = measure(snapshot, 'order', () => order.onStep(snapshot));
       const { stepId, state, reason } = order.status;
       const progress = [stepId, state, reason].filter(Boolean).join(' · ');
       if (progress !== this.lastProgress) {
-        this.logConstruction(snapshot, progress);
+        this.context?.log(progress);
         this.lastProgress = progress;
       }
       if (action) return propose(snapshot, 'opening', action, { source: stepId, priority: 90 });
@@ -79,7 +71,7 @@ export default class AlliedBot extends Bot {
       const next = measure(snapshot, 'economy', () => economy.onStep(snapshot));
       if (this.lastEconomy !== economy.status) {
         this.lastEconomy = economy.status;
-        this.logConstruction(snapshot, 'economy · ' + this.lastEconomy);
+        this.context?.log('economy · ' + this.lastEconomy);
       }
       if (next) actions.push(next);
       else if (economy.status === 'target_met' && snapshot.roster?.self.unitsComplete
@@ -96,8 +88,8 @@ export default class AlliedBot extends Bot {
   }
 
   onCommandResult(result: CommandResult) {
-    if (result.action.task?.id === 'opening') return this.plans?.order.onCommandResult(result);
-    if (result.action.task?.id.startsWith('expand-')) return this.plans?.economy.onCommandResult(result);
+    if (result.action.task?.id === 'opening') return this.plans.order.onCommandResult(result);
+    if (result.action.task?.id.startsWith('expand-')) return this.plans.economy.onCommandResult(result);
   }
 
   onEnd() { this.squads?.stop(); }

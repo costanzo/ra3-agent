@@ -4,6 +4,8 @@ use super::{buildings as building_catalog, units as unit_catalog};
 
 use crate::model::ProductionOption;
 
+pub(crate) const ALLIED_REFINERY: u32 = 0x8ECE261C;
+
 impl ProductionOption {
     pub fn name(self) -> Option<&'static str> {
         if self.structure {
@@ -98,9 +100,9 @@ pub(crate) fn required_upgrade(template: u32) -> Option<(&'static [u32], &'stati
 }
 
 const ALLIED_CONSTRUCTION_YARD: &[ProductionOption] = &[
-    structure(0x89B86E3D, 800),  // AlliedPowerPlant
-    structure(0x509BD329, 500),  // AlliedBarracks
-    structure(0x8ECE261C, 2000), // AlliedRefinery
+    structure(0x89B86E3D, 800), // AlliedPowerPlant
+    structure(0x509BD329, 500), // AlliedBarracks
+    structure(ALLIED_REFINERY, 2000),
     structure(0x8209C058, 2000), // AlliedWarFactory
     structure(0x7848F598, 1000), // AlliedNavalYard
     structure(0x5B3008B7, 1000), // AlliedAirfield

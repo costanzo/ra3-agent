@@ -147,16 +147,17 @@ export class BuildOrder implements Behavior {
       if (existing) {
         // The structure can appear one sample before its queue entry clears.
         // Do not let the next plan adopt this same ready item as another building.
-        if (step.manualPlacement && job.queued && job.yard &&
-          input.yards.find(y => y.id === job.yard)?.queue.some(q => q.kind === step.kind)) {
+        const clearing = job.queued && job.yard &&
+          input.yards.find(y => y.id === job.yard)?.queue.some(q => q.kind === step.kind);
+        // The economy takes over as soon as the opening completes. Its own
+        // BuildOrder cannot see our clearing map when expanding to mine two.
+        if (clearing && (step.manualPlacement || (step.kind === 'refinery' && job === this.jobs.at(-1)))) {
           return this.set('waiting_for_queue', 'placement_observed');
         }
         this.matched.set(job, existing.position);
         // Placement can appear before the yard clears, even with ready=false. Only
         // retire a queue we observed for this job, never a new plan's existing order.
-        if (job.queued && job.yard && input.yards.find(y => y.id === job.yard)?.queue.some(q => q.kind === step.kind)) {
-          this.clearing.set(job.yard, step.kind);
-        }
+        if (clearing && job.yard) this.clearing.set(job.yard, step.kind);
         continue;
       }
       if (job.pending) return;

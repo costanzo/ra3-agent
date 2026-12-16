@@ -31,6 +31,14 @@ pub(super) const BATCH_QUEUE_CALLBACK_SHA256: [u8; 32] = [
     0x0e, 0xa8, 0x34, 0x00, 0x5f, 0x6c, 0x94, 0xb6, 0xcc, 0x59, 0xc4, 0x3e, 0xf5, 0x0e, 0x4a, 0x4e,
 ];
 
+// The last pre-message-stream build (including the manual RC) also had
+// repair and sell constants. Check its complete earlier constant prefix.
+const DIRECT_PLACE_CALLBACK_SIZE: usize = 1555;
+const DIRECT_PLACE_CALLBACK_SHA256: [u8; 32] = [
+    0xca, 0x37, 0x32, 0x87, 0xac, 0xb2, 0x96, 0x43, 0x7f, 0xf0, 0x8d, 0x8c, 0xce, 0xfe, 0x1e, 0x48,
+    0x50, 0xe7, 0x42, 0xcd, 0x37, 0x5b, 0x00, 0x07, 0xd0, 0x81, 0x16, 0x2b, 0x1f, 0xd2, 0x7a, 0x23,
+];
+
 // The code and record have separate page protections. Addresses after the
 // payload are fixed when the callback is installed.
 #[repr(C)]
@@ -72,6 +80,12 @@ struct Record {
     sell_manager: u32,
     sell_vtable: u32,
     sell_function: u32,
+    player_messages: u32,
+    append_message: u32,
+    append_object_id: u32,
+    append_integer: u32,
+    append_position: u32,
+    append_float: u32,
 }
 
 unsafe extern "C" {
@@ -121,6 +135,14 @@ global_asm!(
     sell_manager = const offset_of!(Record, sell_manager),
     sell_vtable = const offset_of!(Record, sell_vtable),
     sell_function = const offset_of!(Record, sell_function),
+    player_messages = const offset_of!(Record, player_messages),
+    append_message = const offset_of!(Record, append_message),
+    append_object_id = const offset_of!(Record, append_object_id),
+    append_integer = const offset_of!(Record, append_integer),
+    append_position = const offset_of!(Record, append_position),
+    append_float = const offset_of!(Record, append_float),
+    allied_refinery = const crate::catalogs::production::ALLIED_REFINERY,
+    player_place_structure = const PLAYER_PLACE_STRUCTURE,
     ready = const READY,
     running = const RUNNING,
     accepted = const ACCEPTED,
@@ -190,7 +212,7 @@ impl Profile {
         // A Launcher restart can reuse this game's already installed callback.
         let record = checked_address(callback as usize, PAGE)?;
         let expected = callback_image(callback, record as u32, self.original_tick);
-        let mut actual = vec![0; expected.len().max(BATCH_QUEUE_CALLBACK_SIZE)];
+        let mut actual = vec![0; expected.len().max(DIRECT_PLACE_CALLBACK_SIZE)];
         read(callback as usize, &mut actual)?;
         let expected_constants = self.constants();
         let mut constants = vec![0; expected_constants.len()];
@@ -198,25 +220,36 @@ impl Profile {
         if constants == expected_constants && actual.starts_with(&expected) {
             return Ok(record);
         }
-        let previous_constants_size =
-            offset_of!(Record, repair_start) - offset_of!(Record, thing_vtable);
-        if constants[..previous_constants_size] == expected_constants[..previous_constants_size]
-            && [
-                (SINGLE_QUEUE_CALLBACK_SIZE, SINGLE_QUEUE_CALLBACK_SHA256),
-                (BATCH_QUEUE_CALLBACK_SIZE, BATCH_QUEUE_CALLBACK_SHA256),
-            ]
-            .iter()
-            .any(|(size, hash)| {
-                is_previous_callback(
-                    &actual[..*size],
+        let old_end = offset_of!(Record, repair_start);
+        for (size, hash, end) in [
+            (
+                SINGLE_QUEUE_CALLBACK_SIZE,
+                SINGLE_QUEUE_CALLBACK_SHA256,
+                old_end,
+            ),
+            (
+                BATCH_QUEUE_CALLBACK_SIZE,
+                BATCH_QUEUE_CALLBACK_SHA256,
+                old_end,
+            ),
+            (
+                DIRECT_PLACE_CALLBACK_SIZE,
+                DIRECT_PLACE_CALLBACK_SHA256,
+                offset_of!(Record, player_messages),
+            ),
+        ] {
+            let len = end - offset_of!(Record, thing_vtable);
+            if constants[..len] == expected_constants[..len]
+                && is_previous_callback(
+                    &actual[..size],
                     callback,
                     record as u32,
                     self.original_tick,
-                    hash,
+                    &hash,
                 )
-            })
-        {
-            return self.install(process, callback);
+            {
+                return self.install(process, callback);
+            }
         }
         Err(io::Error::other(
             "unknown handler in Steam simulation callback",
@@ -253,6 +286,12 @@ impl Profile {
             self.sell_manager,
             self.sell_vtable,
             self.sell_function,
+            self.player_messages,
+            self.append_message,
+            self.append_object_id,
+            self.append_integer,
+            self.append_position,
+            self.append_float,
         ])
     }
 

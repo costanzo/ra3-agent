@@ -27,6 +27,14 @@ pub(super) const TEMPLATE_REGISTRY: usize = 0x8ebde8;
 pub(super) const TEMPLATE_LOOKUP: usize = 0x422510;
 pub(super) const GET_PRODUCER: usize = 0x355eb0;
 pub(super) const PRODUCTION_INTERFACE: usize = 0x846a30;
+// The local placement UI appends message 521 at RVA 0x6296ea. The stream
+// supplies the local player and owns the message and its typed arguments.
+const PLAYER_MESSAGES: usize = 0x8e8148;
+const APPEND_MESSAGE: usize = 0x24b300;
+const APPEND_OBJECT_ID: usize = 0x23f140;
+const APPEND_INTEGER: usize = 0x23f0c0;
+const APPEND_POSITION: usize = 0x241ea0;
+const APPEND_FLOAT: usize = 0x23f0e0;
 pub(super) const EMPTY_GAME_STRING: usize = 0x8d7e04;
 pub(super) const REPAIR_START: usize = 0x3c8040;
 pub(super) const REPAIR_STOP: usize = 0x3966d0;
@@ -75,6 +83,12 @@ pub(super) struct Profile {
     pub(super) sell_manager: u32,
     pub(super) sell_vtable: u32,
     pub(super) sell_function: u32,
+    pub(super) player_messages: u32,
+    pub(super) append_message: u32,
+    pub(super) append_object_id: u32,
+    pub(super) append_integer: u32,
+    pub(super) append_position: u32,
+    pub(super) append_float: u32,
 }
 
 impl Profile {
@@ -99,6 +113,26 @@ impl Profile {
             ),
             (POWER_FUNCTION, POWER_ENTRY),
             (TEMPLATE_LOOKUP, &[0x83, 0xec, 0x08, 0x56, 0x8d, 0x71, 0x28]),
+            (
+                APPEND_MESSAGE,
+                &[0x83, 0xec, 0x0c, 0x56, 0x57, 0x6a, 0x74, 0x8b, 0xf1],
+            ),
+            (
+                APPEND_OBJECT_ID,
+                &[0xe8, 0x0b, 0xff, 0xff, 0xff, 0x8b, 0x4c, 0x24, 0x04],
+            ),
+            (
+                APPEND_INTEGER,
+                &[0xe8, 0x8b, 0xff, 0xff, 0xff, 0x8b, 0x4c, 0x24, 0x04],
+            ),
+            (
+                APPEND_POSITION,
+                &[0xe8, 0xab, 0xd1, 0xff, 0xff, 0x8b, 0x4c, 0x24, 0x04],
+            ),
+            (
+                APPEND_FLOAT,
+                &[0xe8, 0x6b, 0xff, 0xff, 0xff, 0xf3, 0x0f, 0x10],
+            ),
             (REPAIR_START, &[0x83, 0xec, 0x3c, 0x56, 0x57, 0x8b, 0xf9]),
             (REPAIR_STOP, &[0x56, 0x8b, 0xf1, 0xf6, 0x46, 0x30, 0x01]),
             (
@@ -151,6 +185,12 @@ impl Profile {
             sell_manager: checked_address(base, SELL_MANAGER)? as u32,
             sell_vtable: checked_address(base, SELL_VTABLE)? as u32,
             sell_function: checked_address(base, SELL_FUNCTION)? as u32,
+            player_messages: checked_address(base, PLAYER_MESSAGES)? as u32,
+            append_message: checked_address(base, APPEND_MESSAGE)? as u32,
+            append_object_id: checked_address(base, APPEND_OBJECT_ID)? as u32,
+            append_integer: checked_address(base, APPEND_INTEGER)? as u32,
+            append_position: checked_address(base, APPEND_POSITION)? as u32,
+            append_float: checked_address(base, APPEND_FLOAT)? as u32,
         })
     }
 }

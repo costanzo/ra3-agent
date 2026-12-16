@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { AlliedHarvestMonitor, cellCenter, createWorld, elevationAt, inspectSite, mapBounds, MapManager, mapToWorld, opening, PathManager, placementCandidates,
   refinerySite, ResourceManager, terrainAt, validTerrain, worldToCell, worldToMap,
-  type Action, type Location, type Snapshot, type Structure, type Terrain } from '@ra3-agent/sdk';
+  type Action, type CommandResult, type Location, type Snapshot, type Structure, type Terrain } from '@ra3-agent/sdk';
 import { BridgeClient } from '../../../packages/runtime/src/bridge-client';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
 import { toIntent } from '../../../packages/runtime/src/bot/actions';
@@ -328,37 +328,40 @@ test('manual placement accepts the actual site, waits out the old queue and neve
   assert.equal(opening([{ id: 'auto', kind: 'refinery' }]).onStep({ ...base, yards: [queued] })?.type, 'place');
 });
 
-test('native baseline hands off the first refinery once and expands from the player-chosen site', async () => {
+test('native baseline places both refineries and rebuilds a loss without reusing a pending order', async () => {
   const bot = new BotProcess(resolve('examples/allied-baseline/dist/bot.cjs'));
   const structures: Snapshot['structures'][number][] = [
     { kind: 'power_plant', position: { x: 1148, y: 1582, z: 210 } },
     { kind: 'barracks', position: { x: 1388, y: 1342, z: 210 } },
   ];
   let sequence = 0;
-  const step = (queue: Snapshot['yards'][number]['queue']) => bot.step({ snapshot: { ...base,
+  const step = (queue: Snapshot['yards'][number]['queue'], results: CommandResult[] = []) => bot.step({ snapshot: { ...base,
     structures, sequence: ++sequence, capturedAt: 100 * sequence, yards: [{ ...yard, queue }],
-    economy: { ...base.economy, power: { generated: 200, consumed: 95 } } }, results: [] });
+    economy: { ...base.economy, power: { generated: 200, consumed: 95 } } }, results });
   try {
-    const first = (await step([])).actions[0];
-    assert.ok(first?.type === 'build' && first.kind === 'refinery');
     const ready = [{ kind: 'refinery' as const, ready: true }];
-    const waiting = await step(ready);
-    assert.deepEqual(waiting.actions, []);
-    assert.deepEqual(waiting.manualPlacement, { kind: 'refinery', buildingId: yard.id });
-    assert.equal(waiting.logs.filter(m => m.includes('第 1 座精炼厂')).length, 1);
-    const again = await step(ready);
-    assert.deepEqual(again.actions, []);
-    assert.deepEqual(again.logs, []);
-    const actual = [mine, other].map(refinerySite).find(p => Math.hypot(p.x - first.position.x, p.y - first.position.y) > 100)!;
-    structures.push({ kind: 'refinery', position: { ...actual, z: 210 } });
-    assert.equal((await step(ready)).manualPlacement, undefined);
-    const second = (await step([])).actions[0];
-    assert.ok(second?.type === 'build' && second.kind === 'refinery');
-    assert.deepEqual(second.position, first.position);
-    const expansion = await step(ready);
-    assert.deepEqual(expansion.actions, []);
-    assert.deepEqual(expansion.manualPlacement, waiting.manualPlacement);
-    assert.ok(expansion.logs.some(m => m.includes('第 2 座精炼厂')));
+    async function placeRefinery(id: string) {
+      const build = (await step([])).actions[0];
+      assert.ok(build?.type === 'build' && build.kind === 'refinery');
+      assert.deepEqual((await step([{ kind: 'refinery', ready: false }])).actions, []);
+      const decision = await step(ready);
+      assert.equal(decision.manualPlacement, undefined);
+      const action = decision.actions[0];
+      assert.ok(action?.type === 'place' && action.kind === 'refinery' && action.autoSite);
+      assert.equal(action.buildingId, yard.id);
+      assert.deepEqual(action.position, build.position);
+      assert.deepEqual((await step(ready, [{ id, action, status: 'submitted' }])).actions, []);
+      structures.push({ kind: 'refinery', position: action.position });
+      assert.deepEqual((await step(ready, [{ id, action, status: 'confirmed' }])).actions, []);
+      return action.position;
+    }
+    const first = await placeRefinery('first');
+    const second = await placeRefinery('second');
+    assert.notDeepEqual(first, second);
+    structures.push({ kind: 'war_factory', position: { x: 1670, y: 1760, z: 210 } });
+    await step([]);
+    structures.splice(2, 1);
+    assert.deepEqual(await placeRefinery('replacement'), first);
   } finally { bot.end(); }
 });
 

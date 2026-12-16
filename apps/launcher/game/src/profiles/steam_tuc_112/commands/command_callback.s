@@ -372,6 +372,8 @@
     jne .Lrestore_rejected
     cmp dword ptr [eax + 0x10], ebp
     jne .Lrestore_rejected
+    cmp dword ptr [ebx + {args}], {allied_refinery}
+    je .Lplace_refinery
     lea eax, [ebx + {args} + 8]
     lea edx, [ebx + {args} + 20]
     mov ecx, esi
@@ -382,6 +384,38 @@
     call dword ptr [edx + 0x48]    // Game checks build radius, terrain and obstructions.
     test eax, eax
     jz .Lrestore_rejected
+    jmp .Lrestore
+
+.Lplace_refinery:
+    // Creating the refinery directly before the simulation step can leave
+    // it without dock points. Submit the same single-site order as the UI.
+    // All producer/owner/ready checks above must precede message creation.
+    mov ecx, dword ptr [ebx + {player_messages}]
+    mov ecx, dword ptr [ecx]
+    test ecx, ecx
+    jz .Lrestore_rejected
+    push {player_place_structure}
+    call dword ptr [ebx + {append_message}]
+    test eax, eax
+    jz .Lrestore_rejected
+    mov esi, eax
+    push dword ptr [ebx + {id}]          // Construction yard object ID.
+    mov ecx, esi
+    call dword ptr [ebx + {append_object_id}]
+    push dword ptr [ebx + {args}]        // Structure template hash.
+    mov ecx, esi
+    call dword ptr [ebx + {append_integer}]
+    push 1                               // One position and facing.
+    mov ecx, esi
+    call dword ptr [ebx + {append_integer}]
+    lea eax, [ebx + {args} + 8]
+    push eax
+    mov ecx, esi
+    call dword ptr [ebx + {append_position}]
+    push dword ptr [ebx + {args} + 20]
+    mov ecx, esi
+    call dword ptr [ebx + {append_float}]
+    // Accepted means queued. A fresh observation must confirm placement.
     jmp .Lrestore
 
 .Lbuilding_control:
