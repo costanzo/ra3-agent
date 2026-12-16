@@ -43,7 +43,7 @@ R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿�
 | 版本不符 | 将项目声明改成 `apiVersion: 99`，检查桌面提示。让独立 Runner 加载同样声明 API 99 的 Bot，检查 worker 提示 |
 | 独立运行与新 API | 解压候选包后按[离线指南](../../benchmarks/README.md)从空缓存执行 `npm ci --offline`、构建、模拟、批量测试和回放。验证默认 Manager、坐标移动与到达、旧版方向步进、调试绘图和耗时标注 |
 
-[上一候选](verification.md#move07)在仓库外完成过以上验收。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。详见[历史兼容记录](verification.md#r02-candidate)。
+[候选 `337e148`](verification.md#rc-manual) 在仓库外完成以上验收。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。详见[历史兼容记录](verification.md#r02-candidate)。
 
 ## R03 自动化
 
@@ -76,4 +76,4 @@ npm start -- --replay results/candidate-recovery-20261213.jsonl
 - [SDK 参考与教程](../../packages/sdk/README.md) · [工作台、迁移与回退](../../apps/README.md#workbench) · [调试、场景与报告](../../benchmarks/README.md) · [架构](../../ARCHITECTURE.md#离线工作台)
 - 如果输出目录已存在，改用新目录并保留旧结果。离线安装缺包时，先核对摘要、vendor 与锁文件。Bot 未达标时按 games.jsonl 的 name 和 seed 单局复现。检查未触发事件、恢复帧、资源和队列。回放报错时按行号检查 JSONL 是否截断。
 - 两种包根目录均包含 `Guide.md` 和 `SDK.md`。用 `node scripts/distribution-docs.mjs --check <解压后的包根目录>` 核对链接与锚点。Windows 包根目录的 `allied-baseline.cjs` 内含 SDK，可以直接选择脚本。
-- 发布前仍要在冻结的候选提交上重走 D06，确认包版本、变更记录、兼容边界和回退流程。原生验收完成后按 R05 逐条复核。当前没有发布 npm 包、安装应用或创建远程 Release。
+- [本地冻结候选 `337e148`](verification.md#rc-manual) 已按指南重走 D06，核对包版本、变更记录、兼容边界和旧包回退。实机九局仍待完成，之后按 R05 逐条复核。当前未推送、未发布 npm 包或远程 Release。
