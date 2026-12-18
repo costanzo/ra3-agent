@@ -96,8 +96,9 @@ test('measures the last departure only after reaching ore again, using capture t
   assert.equal(c.centerArc, undefined);
 });
 
+const factory = id => [{ id, typeId: '0x8ECE261C', ownership: 'local', position: site.position }];
+
 test('does not count docking at a different refinery rebuilt in place', async () => {
-  const factory = id => [{ id, typeId: '0x8ECE261C', ownership: 'local', position: site.position }];
   const [game] = await audit([
     frame(1, 0, 100, { buildings: factory('A'), observedUnits: [] }),
     frame(3, 242.5, 100, { buildings: factory('A') }),
@@ -106,6 +107,35 @@ test('does not count docking at a different refinery rebuilt in place', async ()
   ]);
   const t = game.trucks[0];
   assert.deepEqual([t.refineryId, t.refineryFirst, t.spawnAfterRefineryMs, t.returns], ['A', 1, 200, 0]);
+  assert.deepEqual(game.rebuilds, []);
+});
+
+test('attributes fresh trips to the rebuilt refinery when the old collector survives', async () => {
+  const waiting = { id: '2', ownership: 'local', typeId: '0x2A196E71', position: { x: 195, y: 300, z: 210 } };
+  const lines = [frame(1, 250, 100, { buildings: factory('A') }), frame(2, 110, 100, { buildings: factory('A') }),
+    frame(3, 250, 100, { buildings: factory('A') }), frame(4, 110, 100, { buildings: [], structures: [] })];
+  for (const x of [250, 110, 250, 210, 110, 250]) {
+    const row = JSON.parse(frame(lines.length + 1, x, 100, { buildings: factory('B') }));
+    row.snapshot.observedUnits.push(waiting);
+    lines.push(JSON.stringify(row));
+  }
+  const [game] = await audit(lines);
+  assert.deepEqual(game.trucks.map(t => [t.id, t.refineryId, t.returns]), [['1', 'A', 1], ['2', 'B', 0]]);
+  assert.equal(game.rebuilds.length, 1);
+  const [r] = game.rebuilds;
+  assert.deepEqual([r.id, r.originalRefineryId, r.refineryId, r.refineryFirst, r.returns], ['1', 'A', 'B', 5, 2]);
+  assert.deepEqual(r.firstCycles.map(c => [c.ore, c.dock, c.nextOre]), [[6, 7, 9], [9, 10, undefined]]);
+  assert.equal(game.firstIncrease, undefined);
+});
+
+test('keeps separate replacements and ignores an enemy refinery at the same position', async () => {
+  const [game] = await audit([frame(1, 250, 100, { buildings: factory('A') }),
+    frame(2, 110, 100, { buildings: [{ ...factory('X')[0], ownership: 'enemy' }] }),
+    frame(3, 110, 100, { buildings: factory('B') }),
+    frame(4, 250, 100, { buildings: factory('C') }),
+    frame(5, 110, 100, { buildings: factory('C') }),
+    frame(6, 250, 100, { buildings: factory('C') })]);
+  assert.deepEqual(game.rebuilds.map(r => [r.refineryId, r.visits, r.returns]), [['B', 1, 0], ['C', 1, 1]]);
 });
 
 test('fits a near-center turn in the ore axis and rejects gaps, outliers and stationary samples', async () => {

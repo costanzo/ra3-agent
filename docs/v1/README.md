@@ -6,12 +6,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-16。用户将精炼厂全自动放置恢复为 V1.0 最高优先级。DOCK02 已通过[双矿实机短测](verification.md#dock02-auto)，两车分别返厂 6 次和 4 次。旧手放版留档 |
-| 当前阶段 | **45/47 项**。剩余 R03 和 R05。DOCK02–03 为 R03 子项。全自动候选待冻结，正式实机 **0/9**。旧 [`337e148`](verification.md#rc-manual) 及其手放首局不计入新候选 |
-| 下一项 | [DOCK03](plan.md#dock) 用完整外部 `allied-baseline` 验证全自动运营、各厂停靠与收入、补电、生产和终局。遇到损失时核对自动补建。之后冻结新的双包，复测 R02–R04，再从[无限岛第一局](release.md#九局矩阵)开始 |
-| 第一个操作 | 核对 `artifacts/dock02-auto-521/windows/RA3-Agent.zip.sha256`。该包为本地测试版。用解压目录的 `RA3-Agent.exe` 和同目录 `allied-baseline.cjs`，按[单局模板](verification.md#单局记录模板)新建录制与诊断。旧单局脚本不可复用 |
-| 实机恢复 | 本次短测授权已用完，宿主已停止。需另获完整局授权和就绪提示。使用 Windows Steam TUC 1.12 无限岛右侧盟军，起始 10000。全程不手放，不模拟输入 |
-| 验证 | [全自动双矿](verification.md#dock02-auto) · [手放完整局](verification.md#dock03-manual) · [接口迁移](../../apps/README.md#指挥和生产接口) |
+| 最近更新 | 2026-12-17。[R05 工作区修复与离线验证](verification.md#r05-recovery)覆盖工厂和电厂换址、补建中再损失同类建筑、训练拒绝后的改选。217 项测试、126 局模拟通过。九局旧录制有 523 帧预期决策变化 |
+| 当前阶段 | **46/47 项**。仅 [`86cd246` 九局](verification.md#r03-matrix)完成 R03 正式实机 **9/9**，22 座精炼厂自动落地，926 次返厂，盟军九局均负。修复版尚未冻结及实机复验，R05 暂不通过 |
+| 下一项 | [R05](plan.md#release) 固定修复版提交，重新冻结 Windows 和独立项目双包。优先验证 [Pool Party 第三局](r03-86cd246-pool.md#补建阻塞)对应的换址、清队列、补矿和实际入账，再核对 [Canals 训练改选](r03-86cd246-canals.md#训练拒绝与跳过)和连续损失后的补电 |
+| 第一个操作 | 检查工作区与 [R05 记录](verification.md#r05-recovery)，运行 `npm test` 和 `node artifacts/r05-recovery-86cd246/check-recovery.cjs`。确认待冻结源码与提交一致后，在新目录打包并核对摘要。原 `blocked.cjs` 只适用于旧版 SDK |
+| 其他复核项 | [长图 90 秒撤退](r03-86cd246-canals.md#长距离行军) · [四人图重复访问空位](r03-86cd246-pool.md#空置出生位的选择) · [补员与原生操作缺口](plan.md#dock) |
+| 实机恢复 | Canals of Carnage 三局授权已用完，宿主及 Launcher 已退出。第九局之后的隔离使用离线回放。新实机局需单独授权，逐局提示开局。候选变更后重冻双包，按 [R01](release.md#r01-验收口径) 复验受影响项 |
+| 验证 | [双矿短测](verification.md#dock02-auto) · [完整局和补建](verification.md#dock03-auto) · [双包摘要及旧录制单帧差异](verification.md#rc-auto) · [接口迁移](../../apps/README.md#指挥和生产接口) |
 
 ## 无上下文时如何接手
 

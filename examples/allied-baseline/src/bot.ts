@@ -90,6 +90,11 @@ export default class AlliedBot extends Bot {
   onCommandResult(result: CommandResult) {
     if (result.action.task?.id === 'opening') return this.plans.order.onCommandResult(result);
     if (result.action.task?.id.startsWith('expand-')) return this.plans.economy.onCommandResult(result);
+    if (result.action.type === 'train') {
+      this.plans.economy.onCommandResult(result);
+      this.demoProduction.onCommandResult(result);
+      this.scoutProduction.onCommandResult(result);
+    }
   }
 
   onEnd() { this.squads?.stop(); }

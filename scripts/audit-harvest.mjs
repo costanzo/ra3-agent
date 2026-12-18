@@ -137,6 +137,33 @@ function summarizeCycle(truck, { oreAt, out, lastExit, centerAt, points, closest
   };
 }
 
+// A surviving collector can resume work at a replacement on the same footprint.
+// Keep the original truck's trips intact. Require a fresh ore visit while the new
+// building exists, so an approach that began at the old plant cannot count.
+function sampleRebuild(game, truck, s, position) {
+  if (truck.refineryId === undefined || !s.buildings ||
+      s.buildings.some(b => b.id === truck.refineryId)) return;
+  const replacement = s.buildings.find(b => b.id != null && b.ownership === 'local' && b.typeId === '0x8ECE261C'
+    && b.position && distance(b.position, truck.site) < 1);
+  if (!replacement) return;
+  let route = game.rebuilds.find(r => r.id === truck.id && r.refineryId === replacement.id);
+  if (!route) {
+    if (distance(position, truck.node) > 55) return;
+    route = {
+      id: truck.id, originalRefineryId: truck.refineryId, refineryId: replacement.id,
+      refineryFirst: game.refineries.get(replacement.id).frame,
+      site: replacement.position, node: truck.node, firstAt: truck.firstAt,
+      visits: 0, returns: 0, centerMs: 0, cycles: [],
+    };
+    game.rebuilds.push(route);
+  }
+  sample(route, s, position, game.terrain);
+}
+
+function summarizeRoute({ since, firstAt, cycles, ...route }) {
+  return { ...route, firstCycles: cycles.slice(0, 2).map(c => summarizeCycle(route, c)) };
+}
+
 export async function audit(lines) {
   const games = new Map();
   for await (const line of lines) {
@@ -145,7 +172,7 @@ export async function audit(lines) {
     const id = s?.matchId ?? matchId;
     if (!id) continue;
     if (!games.has(id)) games.set(id, {
-      matchId: id, trucks: new Map(), refineries: new Map(), submitted: 0, orders: new Map(), placements: [],
+      matchId: id, trucks: new Map(), refineries: new Map(), rebuilds: [], submitted: 0, orders: new Map(), placements: [],
     });
     const game = games.get(id);
     for (const r of results ?? []) if (r.status === 'submitted') {
@@ -177,15 +204,19 @@ export async function audit(lines) {
       game.trucks.set(u.id, truck);
       seen.add(u.id);
       sample(truck, s, u.position, game.terrain);
+      sampleRebuild(game, truck, s, u.position);
     }
     for (const truck of game.trucks.values()) if (!seen.has(truck.id)) delete truck.since;
+    for (const route of game.rebuilds) {
+      if (!seen.has(route.id) || !s.buildings?.some(b => b.id === route.refineryId)) delete route.since;
+    }
   }
-  return [...games.values()].map(({ terrain, orders, trucks, refineries, ...game }) => ({
+  return [...games.values()].map(({ terrain, orders, trucks, refineries, rebuilds, ...game }) => ({
     ...game, map: terrain?.name,
-    trucks: [...trucks.values()].map(({ since, firstAt, cycles, ...truck }) => ({
-      ...truck, orders: orders.get(truck.id) ?? 0,
-      firstCycles: cycles.slice(0, 2).map(c => summarizeCycle(truck, c)),
+    trucks: [...trucks.values()].map(truck => ({
+      ...summarizeRoute(truck), orders: orders.get(truck.id) ?? 0,
     })),
+    rebuilds: rebuilds.map(summarizeRoute),
   }));
 }
 

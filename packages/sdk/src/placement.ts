@@ -19,6 +19,7 @@ export interface SiteOptions {
   readonly near?: Point;
   readonly reserved?: readonly Plot[];
   readonly rejected?: readonly Point[];
+  readonly unitPositions?: readonly Point[];
 }
 
 function footprint(type?: string) {
@@ -35,6 +36,7 @@ export function inspectSite(input: SiteInput, yard: Point, kind: Structure, posi
   if (distance(yard, position) > range + (kind === 'refinery' ? 15 : 0)) return 'range';
   if (options.rejected?.some(p => distance(p, position) < 60)) return 'rejected';
   if (distance(yard, position) < radius + 90 ||
+    options.unitPositions?.some(p => distance(p, position) <= radius) ||
     input.buildings.some(b => distance(b.position, position) < radius + footprint(b.typeId)) ||
     input.structures.some(b => distance(b.position, position) < radius + radii[b.kind])) return 'occupied';
   if (options.reserved?.some(b => distance(b.position, position) < radius + radii[b.kind])) return 'reserved';

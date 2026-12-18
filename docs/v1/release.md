@@ -6,11 +6,11 @@
 
 ## R01 验收口径
 
-**版本边界（2026-12-16）** 用户将精炼厂全自动放置恢复为 V1.0 最高优先级。[手放候选](verification.md#rc-manual)、[原候选](verification.md#move07)和[简单升阳专项](verification.md#dock03-manual)独立留档。先通过 [DOCK02–03](plan.md#dock)，再冻结全自动候选，从 0/9 开始。
+**版本边界（2026-12-16）** 用户将精炼厂全自动放置恢复为 V1.0 最高优先级。[DOCK02–03](plan.md#dock) 已通过。[全自动专项局](verification.md#dock03-auto)、[手放候选](verification.md#rc-manual)、[原候选](verification.md#move07)和[简单升阳专项](verification.md#dock03-manual)独立留档。全自动候选从 0/9 开始。
 
 | 项目 | 范围 |
 | --- | --- |
-| 候选版本 | 全自动版待冻结。核对本地 Git 提交、Windows ZIP、独立项目包和 SHA-256。外部 allied-baseline 仅使用公开 SDK |
+| 候选版本 | [全自动版 `86cd246`](verification.md#rc-auto)。核对 `artifacts/v1-auto-rc1/` 下的提交、Windows ZIP、独立项目包和 SHA-256。外部 allied-baseline 仅使用公开 SDK |
 | 原生环境 | Windows x64，Steam TUC 1.12，游戏构建指纹 `014c-50185c01-00950000-000d3ccd`。盟军，单机遭遇战，起始资金 10000。一名固定升阳帝国电脑对手，难度选择「中」（Medium）。四人地图其余两个位置留空。仅在已授权的对局使用自动指挥 |
 | 通过标准 | 同一候选版本完成三张地图各连续三局，共 9 局。每局从正常出生运行到自然结算，记录开局、收入、生产与小队活动。允许胜或负。Bot 自主完成全部操作，包括首座精炼厂、扩张和补建的选址、生产和放置。保留录制和诊断 |
 | 终局与隔离 | 保存正式结算画面，核对 `match_end`、`onGameEnd`、`onEnd`、名册清空和下一局新实例。断线、进程退出、人工退局和窗口无响应均按异常留档。SDK 原生 `result` 仍为 `unknown` |
@@ -43,7 +43,7 @@ R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿�
 | 版本不符 | 将项目声明改成 `apiVersion: 99`，检查桌面提示。让独立 Runner 加载同样声明 API 99 的 Bot，检查 worker 提示 |
 | 独立运行与新 API | 解压候选包后按[离线指南](../../benchmarks/README.md)从空缓存执行 `npm ci --offline`、构建、模拟、批量测试和回放。验证默认 Manager、坐标移动与到达、旧版方向步进、调试绘图和耗时标注 |
 
-[候选 `337e148`](verification.md#rc-manual) 在仓库外完成以上验收。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。详见[历史兼容记录](verification.md#r02-candidate)。
+[候选 `86cd246`](verification.md#rc-auto) 在仓库外完成以上复测。旧脚本加载新 SDK 时，历史录制的第 409 帧因等待精炼厂队列清除而改变决策。逐帧复现历史行为需配套旧 SDK。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。详见[历史兼容记录](verification.md#r02-candidate)。
 
 ## R03 自动化
 
@@ -76,4 +76,4 @@ npm start -- --replay results/candidate-recovery-20261213.jsonl
 - [SDK 参考与教程](../../packages/sdk/README.md) · [工作台、迁移与回退](../../apps/README.md#workbench) · [调试、场景与报告](../../benchmarks/README.md) · [架构](../../ARCHITECTURE.md#离线工作台)
 - 如果输出目录已存在，改用新目录并保留旧结果。离线安装缺包时，先核对摘要、vendor 与锁文件。Bot 未达标时按 games.jsonl 的 name 和 seed 单局复现。检查未触发事件、恢复帧、资源和队列。回放报错时按行号检查 JSONL 是否截断。
 - 两种包根目录均包含 `Guide.md` 和 `SDK.md`。用 `node scripts/distribution-docs.mjs --check <解压后的包根目录>` 核对链接与锚点。Windows 包根目录的 `allied-baseline.cjs` 内含 SDK，可以直接选择脚本。
-- [手放候选 `337e148`](verification.md#rc-manual) 已按指南重走 D06，核对包版本、变更记录、兼容边界和旧包回退。全自动版冻结后需复测交付包并完成九局，再按 R05 逐条复核。当前未推送、未发布 npm 包或远程 Release。
+- [全自动候选 `86cd246`](verification.md#rc-auto) 已按指南复测 D06、包版本、兼容边界和旧包回退。完成九局后按 R05 逐条复核。候选包仅供本地验收，未发布 npm 包或远程 Release。
