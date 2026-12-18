@@ -2,7 +2,35 @@
 
 [当前交接](README.md) · [执行清单](plan.md#release) · [验证记录](verification.md#offline-bench)
 
-2026-12-16。SDK 与 Runner 包版本为 0.1.0，Bot API 为 v1。[开发者指南](developer.md)覆盖桌面入门、兼容性、调试、迁移和回退。正式实机进度见 [R03 清单](plan.md#release)。
+2026-12-18。修复版 `b817bbd` 完成 V1.0 本地验收。[Pool Party](r05-b817bbd-pool.md)、[Canals of Carnage](r05-b817bbd-canals.md)、[无限岛](r05-b817bbd-infinity.md)各三局均自然结算，盟军九负。[九局验收 9/9](verification.md#r05-b817bbd)与 [R05 定向实机](verification.md#r05-slope)分别留档。SDK 与 Runner 包版本为 0.1.0，Bot API 为 v1。[开发者指南](developer.md)覆盖桌面入门、兼容性、调试、迁移和回退。
+
+<a id="pub01"></a>
+## PUB01 · 本地发布目录
+
+发布说明草案 [v1.0.0.md](v1.0.0.md) 和[版本清单](v1.0.0.json)与已验收的两个压缩包配套。运行 [stage-release.mjs](../../scripts/stage-release.mjs) 只整理本地文件，不触发编译、签名、上传或 Git 操作。[本地复验记录](verification.md#pub01)
+
+**检查当前目录**。在仓库根目录运行以下命令。检查会逐字节核对清单与说明、重算摘要，并拒绝目录内额外的文件。
+
+```sh
+node --test scripts/stage-release.test.mjs
+node scripts/stage-release.mjs --check docs/v1/v1.0.0.json artifacts/releases/v1.0.0
+```
+
+**在新目录复现**。保留冻结目录的 `source.txt`、`windows/RA3-Agent.zip` 和 `allied-baseline.tar.gz`，将最后一个参数指向尚未存在的路径。
+
+```sh
+node scripts/stage-release.mjs docs/v1/v1.0.0.json artifacts/v1-auto-rc2 artifacts/releases/v1.0.0-copy
+```
+
+| 发布文件 | 用途 |
+| --- | --- |
+| `RA3-Agent.zip` | Windows x64 便携版，保留原始 `revision.txt`、许可和构建时的 CI 说明 |
+| `allied-baseline.tar.gz` | 可离线安装、构建、模拟与回放的独立项目 |
+| `RELEASE.md` | 面向使用者的发布正文，含适用范围、迁移步骤、已知限制和两个包的摘要 |
+| `release.json` | 拟用标签、构建提交、API 与依赖版本、原始包摘要 |
+| `SHA256SUMS` | 以上四个文件的 SHA-256，路径相对发布目录。下载完整目录后也可运行 `shasum -a 256 -c SHA256SUMS` |
+
+建议使用 `v1.0.0` 指向构建提交 `b817bbdbc111b7fcce24fefd86a725648e815eaa`。后续文档和整理工具的提交与构建提交分开。对外发布前先核对目标仓库、标签和分发范围。实机录制、重播、结算截图、调试日志和专项宿主均留在本地。Windows 主程序、Launcher、Bridge 当前未签名。如改为签名分发，需重新核对新文件的摘要和适用的验证证据。
 
 ## R01 验收口径
 
@@ -10,7 +38,7 @@
 
 | 项目 | 范围 |
 | --- | --- |
-| 候选版本 | [全自动版 `86cd246`](verification.md#rc-auto)。核对 `artifacts/v1-auto-rc1/` 下的提交、Windows ZIP、独立项目包和 SHA-256。外部 allied-baseline 仅使用公开 SDK |
+| 候选版本 | [修复版 `b817bbd`](verification.md#rc-recovery)。核对 `artifacts/v1-auto-rc2/` 下的提交、Windows ZIP、独立项目包和 SHA-256。外部 allied-baseline 仅使用公开 SDK。[旧版 `86cd246` 的 9 局](verification.md#r03-matrix)单独留存 |
 | 原生环境 | Windows x64，Steam TUC 1.12，游戏构建指纹 `014c-50185c01-00950000-000d3ccd`。盟军，单机遭遇战，起始资金 10000。一名固定升阳帝国电脑对手，难度选择「中」（Medium）。四人地图其余两个位置留空。仅在已授权的对局使用自动指挥 |
 | 通过标准 | 同一候选版本完成三张地图各连续三局，共 9 局。每局从正常出生运行到自然结算，记录开局、收入、生产与小队活动。允许胜或负。Bot 自主完成全部操作，包括首座精炼厂、扩张和补建的选址、生产和放置。保留录制和诊断 |
 | 终局与隔离 | 保存正式结算画面，核对 `match_end`、`onGameEnd`、`onEnd`、名册清空和下一局新实例。断线、进程退出、人工退局和窗口无响应均按异常留档。SDK 原生 `result` 仍为 `unknown` |
@@ -23,7 +51,7 @@
 | 官方地图 | 尺寸和出生位 | 第 1 局 | 第 2 局 | 第 3 局 | 覆盖重点 |
 | --- | --- | --- | --- | --- | --- |
 | Infinity Isle · `map_mp_2_rao1` | 5300 × 3800。1 ≈ (1390, 1588)，2 ≈ (3981, 2188) | 2 → 1 | 1 → 2 | 2 → 1 | 二号位双矿返厂复现、坡道与战斗中的小队推进 |
-| Pool Party · `map_mp_4_feasel6` | 5600 × 5600。1 ≈ (1297, 1222)，2 ≈ (4433, 1375)，3 ≈ (4278, 4393)，4 ≈ (1193, 4282) | 1 → 3 | 2 → 4 | 3 → 1 | 四出生位地图的不同开局与隔水陆路 |
+| Pool Party · `map_mp_4_feasel6` | 5600 × 5600。1 左下 ≈ (1297, 1222)，2 右下 ≈ (4433, 1375)，3 右上 ≈ (4278, 4393)，4 左上 ≈ (1193, 4282) | 1 → 3 | 2 → 4 | 3 → 1 | 四出生位地图的不同开局与隔水陆路 |
 | Canals of Carnage · `map_mp_2_feasel2` | 4000 × 6000。1 ≈ (604, 629)，2 ≈ (3404, 5371) | 1 → 2 | 2 → 1 | 1 → 2 | 狭长地图、陆地推进和较长行军距离 |
 
 Battlebase Octopon（`map_mp_4_feasel5`）保留为手动采矿对照。现有自动选址在四个出生位只各找到一个合格矿位。Pool Party 的四个出生位均通过双矿开局和地形路线预检。预检只读取安装版地图数据，最终以游戏实际接受的放置和移动为准。
@@ -43,7 +71,7 @@ R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿�
 | 版本不符 | 将项目声明改成 `apiVersion: 99`，检查桌面提示。让独立 Runner 加载同样声明 API 99 的 Bot，检查 worker 提示 |
 | 独立运行与新 API | 解压候选包后按[离线指南](../../benchmarks/README.md)从空缓存执行 `npm ci --offline`、构建、模拟、批量测试和回放。验证默认 Manager、坐标移动与到达、旧版方向步进、调试绘图和耗时标注 |
 
-[候选 `86cd246`](verification.md#rc-auto) 在仓库外完成以上复测。旧脚本加载新 SDK 时，历史录制的第 409 帧因等待精炼厂队列清除而改变决策。逐帧复现历史行为需配套旧 SDK。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。详见[历史兼容记录](verification.md#r02-candidate)。
+[修复版 `b817bbd`](verification.md#rc-recovery) 在仓库外完成以上复测。旧脚本加载新 SDK 时，历史录制的第 409 帧因等待精炼厂队列清除而改变决策。逐帧复现历史行为需配套旧 SDK。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。详见[历史兼容记录](verification.md#r02-candidate)。
 
 ## R03 自动化
 
@@ -76,4 +104,4 @@ npm start -- --replay results/candidate-recovery-20261213.jsonl
 - [SDK 参考与教程](../../packages/sdk/README.md) · [工作台、迁移与回退](../../apps/README.md#workbench) · [调试、场景与报告](../../benchmarks/README.md) · [架构](../../ARCHITECTURE.md#离线工作台)
 - 如果输出目录已存在，改用新目录并保留旧结果。离线安装缺包时，先核对摘要、vendor 与锁文件。Bot 未达标时按 games.jsonl 的 name 和 seed 单局复现。检查未触发事件、恢复帧、资源和队列。回放报错时按行号检查 JSONL 是否截断。
 - 两种包根目录均包含 `Guide.md` 和 `SDK.md`。用 `node scripts/distribution-docs.mjs --check <解压后的包根目录>` 核对链接与锚点。Windows 包根目录的 `allied-baseline.cjs` 内含 SDK，可以直接选择脚本。
-- [全自动候选 `86cd246`](verification.md#rc-auto) 已按指南复测 D06、包版本、兼容边界和旧包回退。完成九局后按 R05 逐条复核。候选包仅供本地验收，未发布 npm 包或远程 Release。
+- [修复版 `b817bbd`](verification.md#rc-recovery) 已按指南复测 D06、包版本、兼容边界和旧包回退。[R05 复核结论](verification.md#r05-slope)记录同一订单三拒后换址、训练改选出兵和[原生验证范围](verification.md#r05-native-scope)。候选包仅供本地验收，未发布 npm 包或远程 Release。

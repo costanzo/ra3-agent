@@ -6,12 +6,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-17。[R05 工作区修复与离线验证](verification.md#r05-recovery)覆盖工厂和电厂换址、补建中再损失同类建筑、训练拒绝后的改选。217 项测试、126 局模拟通过。九局旧录制有 523 帧预期决策变化 |
-| 当前阶段 | **46/47 项**。仅 [`86cd246` 九局](verification.md#r03-matrix)完成 R03 正式实机 **9/9**，22 座精炼厂自动落地，926 次返厂，盟军九局均负。修复版尚未冻结及实机复验，R05 暂不通过 |
-| 下一项 | [R05](plan.md#release) 固定修复版提交，重新冻结 Windows 和独立项目双包。优先验证 [Pool Party 第三局](r03-86cd246-pool.md#补建阻塞)对应的换址、清队列、补矿和实际入账，再核对 [Canals 训练改选](r03-86cd246-canals.md#训练拒绝与跳过)和连续损失后的补电 |
-| 第一个操作 | 检查工作区与 [R05 记录](verification.md#r05-recovery)，运行 `npm test` 和 `node artifacts/r05-recovery-86cd246/check-recovery.cjs`。确认待冻结源码与提交一致后，在新目录打包并核对摘要。原 `blocked.cjs` 只适用于旧版 SDK |
-| 其他复核项 | [长图 90 秒撤退](r03-86cd246-canals.md#长距离行军) · [四人图重复访问空位](r03-86cd246-pool.md#空置出生位的选择) · [补员与原生操作缺口](plan.md#dock) |
-| 实机恢复 | Canals of Carnage 三局授权已用完，宿主及 Launcher 已退出。第九局之后的隔离使用离线回放。新实机局需单独授权，逐局提示开局。候选变更后重冻双包，按 [R01](release.md#r01-验收口径) 复验受影响项 |
+| 最近更新 | 2026-12-18。**V1.0 本地验收 47/47，发布文件已备齐**。[修复版双包](verification.md#rc-recovery) `b817bbd` 通过[正式实机 9/9](verification.md#r05-b817bbd)、[R05 双项专项](verification.md#r05-slope)和[发布目录复验](verification.md#pub01)。拟用标签 `v1.0.0`，未打标签、推送或发布 |
+| 自动采矿 | 23 座精炼厂全部自动落地。18 座开局矿场各完成至少两轮，5 座补建厂中 3 座观察到返矿和增收，累计返厂 921 次。[Pool Party](r05-b817bbd-pool.md)、[Canals of Carnage](r05-b817bbd-canals.md)、[无限岛](r05-b817bbd-infinity.md)各三局自然结算，盟军九负 |
+| 最后两项 | 同一电厂订单三次被拒后，间隔 1092 ms 换址落地并清队列。训练拒绝后另一座训练营实际入队并出兵。两项均在专项 Bot 上验证，394/394 帧回放一致，未计入九局 |
+| 发布准备 | [PUB01](release.md#pub01) 已完成。仅 `artifacts/releases/v1.0.0/` 下的五个文件供发布审核，详见[说明草案](v1.0.0.md)和[版本清单](v1.0.0.json)。Windows 组件未经代码签名，SDK 和 Runner 仍为 0.1.0 |
+| 下一步 | 正在执行 [PUB02](verification.md#pub02)。`v1.0.0` 指向构建提交 `b817bbd`，发布说明与工具单独提交。恢复时先检查远端标签及是否存在同名 Release 或草稿，按 [PUB01](release.md#pub01) 核对五个附件，避免重复发布 |
+| 其他复核项 | [长图撤退、姿态重复提议与移动超时](r05-b817bbd-canals.md#commands) · [四人图重复访问空位](r05-b817bbd-pool.md#换址与训练复核) · [原生操作缺口](plan.md#dock) · [旧版九局](verification.md#r03-matrix) |
+| 实机恢复 | 两局专项授权均已用完。`artifacts/r05-b817bbd-pool-slope/series-events.jsonl` 末条为 `STOPPED`，宿主、Bot、录制、Launcher 已停止。新实机或专项发令需另获授权 |
 | 验证 | [双矿短测](verification.md#dock02-auto) · [完整局和补建](verification.md#dock03-auto) · [双包摘要及旧录制单帧差异](verification.md#rc-auto) · [接口迁移](../../apps/README.md#指挥和生产接口) |
 
 ## 无上下文时如何接手

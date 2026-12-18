@@ -1,0 +1,11 @@
+{
+  "version": "v1.0.0",
+  "revision": "b817bbdbc111b7fcce24fefd86a725648e815eaa",
+  "botApiVersion": 1,
+  "sdkVersion": "0.1.0",
+  "runnerVersion": "0.1.0",
+  "sha256": {
+    "RA3-Agent.zip": "23b8ea3c1ed462346e28a4f472942a4b788adcc2915205390e5bc4f89e8102c1",
+    "allied-baseline.tar.gz": "4d80d1026c5bfb61dce3b226257fafe1bef6b2a509c654caf88ea4432dfbb315"
+  }
+}
