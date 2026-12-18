@@ -6,11 +6,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-18。**V1.0 本地验收 47/47，发布文件已备齐**。[修复版双包](verification.md#rc-recovery) `b817bbd` 通过[正式实机 9/9](verification.md#r05-b817bbd)、[R05 双项专项](verification.md#r05-slope)和[发布目录复验](verification.md#pub01)。拟用标签 `v1.0.0`，未打标签、推送或发布 |
+| 最近更新 | 2026-12-18。**首个内测版本为 [v0.1.0](https://github.com/costanzo/ra3-agent/tree/v0.1.0)**。开发里程碑 V1.0 本地验收 47/47。[修复版双包](verification.md#rc-recovery) `b817bbd` 通过[正式实机 9/9](verification.md#r05-b817bbd)、[R05 双项专项](verification.md#r05-slope)和[发布目录复验](verification.md#pub01) |
 | 自动采矿 | 23 座精炼厂全部自动落地。18 座开局矿场各完成至少两轮，5 座补建厂中 3 座观察到返矿和增收，累计返厂 921 次。[Pool Party](r05-b817bbd-pool.md)、[Canals of Carnage](r05-b817bbd-canals.md)、[无限岛](r05-b817bbd-infinity.md)各三局自然结算，盟军九负 |
 | 最后两项 | 同一电厂订单三次被拒后，间隔 1092 ms 换址落地并清队列。训练拒绝后另一座训练营实际入队并出兵。两项均在专项 Bot 上验证，394/394 帧回放一致，未计入九局 |
-| 发布准备 | [PUB01](release.md#pub01) 已完成。仅 `artifacts/releases/v1.0.0/` 下的五个文件供发布审核，详见[说明草案](v1.0.0.md)和[版本清单](v1.0.0.json)。Windows 组件未经代码签名，SDK 和 Runner 仍为 0.1.0 |
-| 下一步 | 正在执行 [PUB02](verification.md#pub02)。`v1.0.0` 指向构建提交 `b817bbd`，发布说明与工具单独提交。恢复时先检查远端标签及是否存在同名 Release 或草稿，按 [PUB01](release.md#pub01) 核对五个附件，避免重复发布 |
+| 发布准备 | [PUB01](release.md#pub01) 和 [PUB02](verification.md#pub02) 完成。仅使用 `artifacts/releases/v0.1.0/` 下的五个附件。见[内测说明](v0.1.0.md)和[版本清单](v0.1.0.json)。Windows 组件未经代码签名，SDK 和 Runner 均为 0.1.0 |
+| 下一步 | 用户在 GitHub [手动创建内测 Release](release.md#pub02)，选择已有标签 `v0.1.0` 并勾选 Pre-release。发布说明与工具在 main，标签指向实机验收过的 `b817bbd`。本次没有创建 Release 或草稿 |
 | 其他复核项 | [长图撤退、姿态重复提议与移动超时](r05-b817bbd-canals.md#commands) · [四人图重复访问空位](r05-b817bbd-pool.md#换址与训练复核) · [原生操作缺口](plan.md#dock) · [旧版九局](verification.md#r03-matrix) |
 | 实机恢复 | 两局专项授权均已用完。`artifacts/r05-b817bbd-pool-slope/series-events.jsonl` 末条为 `STOPPED`，宿主、Bot、录制、Launcher 已停止。新实机或专项发令需另获授权 |
 | 验证 | [双矿短测](verification.md#dock02-auto) · [完整局和补建](verification.md#dock03-auto) · [双包摘要及旧录制单帧差异](verification.md#rc-auto) · [接口迁移](../../apps/README.md#指挥和生产接口) |

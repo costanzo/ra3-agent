@@ -1189,24 +1189,28 @@ node apps/bot-runner/dist/cli.cjs "$d/mine.cjs" --replay "$d/native.jsonl"
 <a id="pub01"></a>
 ### PUB01 · 2026-12-18 本地发布目录复验
 
-**结果**。拟用版本 `v1.0.0`，构建提交 `b817bbdbc111b7fcce24fefd86a725648e815eaa`。本机 `artifacts/releases/v1.0.0/` 的五个文件已通过[发布目录检查](release.md#pub01)。保留[双包冻结时的 SHA-256](#rc-recovery)，未改动压缩包、SDK、Runner 或游戏运行代码。没有创建标签、推送、上传或发布 npm 包。
+**结果**。构建提交 `b817bbdbc111b7fcce24fefd86a725648e815eaa` 的原始双包通过[发布目录检查](release.md#pub01)。保留[双包冻结时的 SHA-256](#rc-recovery)，未改动压缩包、SDK、Runner 或游戏运行代码。以下是首次整理时的记录，实际内测附件和最新摘要见 [PUB02](#pub02)。
 
 | 项目 | 结果 |
 | --- | --- |
 | 文件与来源 | 复算 `SHA256SUMS` 中的四个摘要。清单自身 SHA-256 为 `a5ad16192389591023ef6e4f24e3ca769a997db77831664b147ecf9cd5169d21`。复核三图九局的 27 份录制、重播与结算截图及 R05 专项 16 份文件。原始证据均未加入发布目录 |
 | 解压检查 | 在仓库外新目录解压两个包，对照 `revision.txt`、项目声明和锁文件，确认 Bot API 1、SDK 和 Runner 0.1.0。核对 9 个关键文件、两份项目许可和各 11 处包内链接。两包中的 SDK、Runner、TypeScript 依赖归档逐字节相同 |
 | Windows Demo | 解压版启动独立配置，菜单、加载、新鲜快照、过期、退局和新对局通过，旧像素请求被拒绝。仅运行 Demo，没有新实机局 |
-| 独立项目 | Node.js 22.24.0、npm 10.9.2。按[发布说明](v1.0.0.md)从空缓存离线安装和编译，快速测试 3/3，故障恢复 6/6，回放 207/207 帧匹配 |
+| 独立项目 | Node.js 22.24.0、npm 10.9.2。按[发布说明](v0.1.0.md)从空缓存离线安装和编译，快速测试 3/3，故障恢复 6/6，回放 207/207 帧匹配 |
 | 整理工具 | `node --test scripts/stage-release.test.mjs scripts/audit-harvest.test.mjs scripts/audit-dock-save.test.mjs` 共 24/24 通过。新增 9 项覆盖文件范围、禁止覆盖、错误提交、双包替换、元数据或校验文件变化和额外文件 |
 
 **发布前注意**。Windows 主程序、Launcher 和 Bridge 的 Authenticode 状态均为 `NotSigned`。Launcher 和 Bridge 二进制可见编译时的 Cargo、Rustup 工具链目录。Windows 包内 `README.txt` 保留原 CI 构建字样。发布说明已标注未签名和 CI 字样，文件摘要只能核对内容，不能证明发布者身份。若决定重新打包或签名，保留本次原件，另行核对改变的文件与证据。
 
-本机复验记录位于 `artifacts/verify-v1.0.0/`，包括 `proof.json`、`desktop-demo.log`、`install.log`、`build.log`、`smoke.log`、`replay.log` 和 `regression.log`。该目录包含试整理文件，不用于分发。下一步为决定对外发布范围及签名方式。
+首次复验的日志和已撤下的试整理文件保存在本机 `artifacts/verify-v1.0.0/`，不用于分发。
 
 <a id="pub02"></a>
-### PUB02 · GitHub 发布
+### PUB02 · GitHub 内测版前置条件
 
-2026-12-18。发布目标为公开仓库 `costanzo/ra3-agent` 的 `v1.0.0`，使用[版本清单](v1.0.0.json)对应的构建提交与[发布说明](v1.0.0.md)。发布前远端 `main` 在 `86cd246`，没有同名标签或公开版本。复跑 [PUB01](#pub01) 的目录校验和 24 项回归均通过。发布目录只含两个原始压缩包、版本清单、说明和 SHA-256 清单。
+2026-12-18。用户指定首个版本为 `v0.1.0` 内测版，保留 V1.0 作为开发验收里程碑。已移除未推送的旧本地标签，旧发布目录归档至首次复验目录的 `superseded-draft/`。仅保留 `artifacts/releases/v0.1.0/` 作为本次附件目录。用户自行[创建 GitHub Pre-release](release.md#pub02)，本次没有创建 Release 或草稿，没有上传附件。
+
+- **标签**。通过 `git ls-remote` 回读 [costanzo/ra3-agent 的 v0.1.0](https://github.com/costanzo/ra3-agent/tree/v0.1.0)。附注标签对象 `dc51d96480c624ba92be3de711150dd02e6c9e15`，指向已验收的 `b817bbdbc111b7fcce24fefd86a725648e815eaa`。远端没有旧标签。
+- **附件**。[版本清单](v0.1.0.json) 标记 `prerelease: true`，[内测说明](v0.1.0.md) 和清单同步更新。两个压缩包仍与 [PUB01](#pub01) 逐字节一致。新版 `SHA256SUMS` 自身 SHA-256 为 `077522c86629475eac77c388409f9cfac5070803ad517342469b603ec29d77ba`。
+- **复查**。发布目录五个文件校验通过。发布工具、采矿与存档审计共 26/26 通过，含内测标志与标题不一致时拒绝整理、旧清单兼容。复核九局 27 份原始文件及 R05 专项 16 份文件。结果保存在本机 `artifacts/verify-v0.1.0/proof.json`、`regression.log`。未重新打包或开始新对局。
 
 ### 未完成任务交接模板
 

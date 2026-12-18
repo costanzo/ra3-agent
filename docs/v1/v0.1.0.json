@@ -1,5 +1,6 @@
 {
-  "version": "v1.0.0",
+  "version": "v0.1.0",
+  "prerelease": true,
   "revision": "b817bbdbc111b7fcce24fefd86a725648e815eaa",
   "botApiVersion": 1,
   "sdkVersion": "0.1.0",

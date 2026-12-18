@@ -23,12 +23,14 @@ async function descriptor(path) {
   const notes = await read(path.slice(0, -5) + '.md');
   const data = JSON.parse(json);
   assert.match(data.version, /^v\d+\.\d+\.\d+$/);
+  if (data.prerelease !== undefined) assert.equal(typeof data.prerelease, 'boolean', 'prerelease 需要布尔值');
   assert.match(data.revision, /^[a-f0-9]{40}$/);
   assert.ok(Number.isSafeInteger(data.botApiVersion) && data.botApiVersion > 0, '需要 Bot API 版本');
   for (const version of [data.sdkVersion, data.runnerVersion]) assert.match(version, /^\d+\.\d+\.\d+$/);
   assert.deepEqual(Object.keys(data.sha256).sort(), archives.toSorted());
-  assert.ok(notes.startsWith('# RA3 Agent ' + data.version + '\n') && notes.includes(data.revision),
-    '发布说明中的版本或提交不匹配');
+  const title = '# RA3 Agent ' + data.version + (data.prerelease ? ' 内测版' : '');
+  assert.ok(notes.startsWith(title + '\n') && notes.includes(data.revision),
+    '发布说明中的版本、内测标识或提交不匹配');
   const sums = archives.map(name => {
     const digest = data.sha256[name];
     assert.match(digest, /^[a-f0-9]{64}$/);
