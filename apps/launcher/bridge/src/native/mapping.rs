@@ -134,6 +134,16 @@ pub(super) fn unit_telemetry(
     } else {
         None
     };
+    let native_control = unit.native_control.map(|mut control| {
+        control.direct_attack &= local
+            && valid_id
+            && unit.containment.is_none()
+            && unit
+                .object
+                .health
+                .is_some_and(|h| h.current.is_finite() && h.current > 0.);
+        control.into()
+    });
     Unit {
         object: world_object(unit.object),
         weapon_mode: unit.weapon_mode,
@@ -149,7 +159,7 @@ pub(super) fn unit_telemetry(
         native_id: (local && valid_id).then_some(unit.object_id),
         target_id: target_kind.map(|_| unit.object_id),
         target_kind,
-        native_control: unit.native_control.map(Into::into),
+        native_control,
         control: None,
     }
 }
@@ -222,6 +232,7 @@ impl From<ra3_agent_game::NativeCapabilities> for NativeCapabilities {
     fn from(control: ra3_agent_game::NativeCapabilities) -> Self {
         use ra3_agent_game::Stance as GameStance;
         Self {
+            direct_attack: control.direct_attack.then_some(true),
             stance: control.stance.map(|stance| match stance {
                 GameStance::Aggressive => Stance::Aggressive,
                 GameStance::Guard => Stance::Guard,
@@ -248,4 +259,47 @@ impl From<ra3_agent_game::NativeCapabilities> for NativeCapabilities {
                 .collect(),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn attack_capability_requires_a_live_local_unit_and_game_support() {
+    use ra3_agent_game as game;
+    let published = |local, object_id, current, containment, direct_attack| {
+        let unit = game::Unit {
+            object_id,
+            faction: game::Faction::Allies,
+            object: game::WorldObject {
+                template_hash: 0x139CBC97,
+                name: "维和步兵",
+                position: [0.; 3],
+                health: Some(game::Health { current, max: 150. }),
+            },
+            local_visibility: None,
+            weapon_mode: None,
+            native_control: Some(game::NativeCapabilities {
+                direct_attack,
+                stance: None,
+                mode: None,
+                abilities: &[],
+            }),
+            target_kind: None,
+            containment,
+            container_id: None,
+            can_unload: false,
+        };
+        unit_telemetry(unit, local, None)
+            .native_control
+            .unwrap()
+            .direct_attack
+    };
+    assert_eq!(published(true, 1, 100., None, true), Some(true));
+    assert_eq!(published(true, 1, 100., None, false), None);
+    assert_eq!(published(false, 1, 100., None, true), None);
+    assert_eq!(published(true, 0, 100., None, true), None);
+    assert_eq!(published(true, 1, 0., None, true), None);
+    assert_eq!(
+        published(true, 1, 100., Some(game::Containment::Transported), true),
+        None
+    );
 }

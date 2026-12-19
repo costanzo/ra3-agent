@@ -41,7 +41,7 @@ export async function writeDocs(root, windows = false) {
   const intro = windows ? [
     '解压后双击 `RA3-Agent.exe`，在「对局」选择模式并点「准备对战」。保留整个目录。',
     '## 战局参谋',
-    '在「设置」选择「仅本地提醒」，或点「添加模型」填写完整接口地址、模型 ID 和密钥。支持 Chat Completions 和 Anthropic Messages。本地回环服务可免密钥，远程需 HTTPS。启用模型会发送战局摘要，可能产生费用。重启后默认关闭。',
+    '在「设置」选择「仅本地提醒」，或点「添加模型」填写完整接口地址、模型 ID 和密钥。新模型默认使用 OpenAI Responses API，也可选 Chat Completions 和 Anthropic Messages。已有配置保留原协议。更换协议或地址后请重新填写密钥。本地回环服务可免密钥，远程需 HTTPS。启用模型会发送战局摘要，可能产生费用。重启后默认关闭。',
     '进入对局即可查看本地提醒和战局摘要，无需启动机器人。启用模型后可点「立即分析」，或等待定时与矿区受压触发。展开建议查看依据。需要保留结果时，请在退局或切换模型前从「战局摘要」导出本局分析。参谋只提供建议。',
   ].join('\n\n')
     : await readFile(source('benchmarks/README.md'), 'utf8');

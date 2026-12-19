@@ -1,6 +1,6 @@
 import type { CommandUpdate } from '../../command-history';
 import { budget } from '../../../../sdk/src/economy';
-import { demoRange as engagementRange } from '../../../../sdk/src/unit-actions';
+import { demoRange, nativeAttackRange } from '../../../../sdk/src/unit-actions';
 import { controllableUnit, type AgentManager, type CommandFailure, type FrameContext, type Intent, type Position,
   type ReadyFrame, type Soldier, type TaskUnitIntent, type TaskUnits, type TrainableUnitKind, type WorldView } from '../../core/contracts';
 import { planUnitTraining } from '../../core/production-planner';
@@ -125,7 +125,7 @@ export class AssaultManager implements AgentManager {
     if (plan.state === 'ready') return { ...plan.intent, label: '进攻小队补员' };
   }
 
-  private tactics({ frame, observations }: FrameContext, members: readonly Member[]): Intent | undefined {
+  private tactics({ frame, observations, canSubmit }: FrameContext, members: readonly Member[]): Intent | undefined {
     const { world } = frame;
     const mobile = members.filter(unit => !this.blocked.has(unit.id));
     const order = (unit: Member, action: TaskUnitIntent['action'], label: string): TaskUnitIntent =>
@@ -150,16 +150,18 @@ export class AssaultManager implements AgentManager {
     const advances: { intent: TaskUnitIntent; distance: number }[] = [];
     for (const unit of mobile) {
       const target = unit.kind === 'attack_dog' ? infantry : unit.kind === 'javelin' ? armor ?? objective : objective;
-      if (!frame.directAttack && target && unit.stance && unit.stance !== 'aggressive') {
+      const direct = frame.directAttack && (world.source !== 'native' || unit.directAttack);
+      if (!direct && target && unit.stance && unit.stance !== 'aggressive') {
         return order(unit, { type: 'set_stance', stance: 'aggressive' }, '进攻小队进入交战姿态');
       }
       const destination = target?.position ?? support;
       if (!destination) continue;
-      const range = target ? engagementRange[unit.kind] : RALLY_RADIUS;
+      const range = target ? (unit.directAttack ? nativeAttackRange : demoRange)[unit.kind] : RALLY_RADIUS;
       if (withinRadius(unit.position, destination, range)) {
-        if (frame.directAttack && target) attacks.push(order(unit, {
-          type: 'attack', playerId: target.playerId, targetId: target.id,
-        }, '进攻小队交战'));
+        if (direct && target) {
+          const attack = order(unit, { type: 'attack', playerId: target.playerId, targetId: target.id }, '进攻小队交战');
+          if (canSubmit(attack)) attacks.push(attack);
+        }
         continue;
       }
       const step = movementStep(world, unit, destination, () => observations.path.nextStep(unit.position, destination));

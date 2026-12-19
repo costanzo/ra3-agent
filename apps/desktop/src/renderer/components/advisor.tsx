@@ -27,19 +27,37 @@ function useAdvisor() {
   return { state, busy, send, error: error || state?.error };
 }
 
-const presets: Record<string, LlmConfig> = {
-  'DeepSeek': { protocol: 'chat-completions', endpoint: 'https://api.deepseek.com/chat/completions', model: '', output: 'json' },
-  'OpenAI': { protocol: 'chat-completions', endpoint: 'https://api.openai.com/v1/chat/completions', model: '', output: 'json' },
-  'Claude': { protocol: 'anthropic', endpoint: 'https://api.anthropic.com/v1/messages', model: '', output: 'text' },
-  '本地服务': { protocol: 'chat-completions', endpoint: 'http://127.0.0.1:11434/v1/chat/completions', model: '', output: 'text' },
-  '自定义': { protocol: 'chat-completions', endpoint: '', model: '', output: 'text' },
+const paths: Record<LlmConfig['protocol'], string> = {
+  responses: '/v1/responses', 'chat-completions': '/v1/chat/completions', anthropic: '/v1/messages',
 };
+
+const presets: Record<string, LlmConfig> = {
+  'OpenAI': { protocol: 'responses', endpoint: 'https://api.openai.com' + paths.responses, model: '', output: 'json' },
+  'DeepSeek': { protocol: 'chat-completions', endpoint: 'https://api.deepseek.com/chat/completions', model: '', output: 'json' },
+  'Claude': { protocol: 'anthropic', endpoint: 'https://api.anthropic.com' + paths.anthropic, model: '', output: 'text' },
+  '本地服务': { protocol: 'chat-completions', endpoint: 'http://127.0.0.1:11434' + paths['chat-completions'], model: '', output: 'text' },
+  '自定义': { protocol: 'responses', endpoint: '', model: '', output: 'text' },
+};
+
+function switchProtocol(config: LlmConfig, protocol: LlmConfig['protocol']): LlmConfig {
+  let { endpoint, output } = config;
+  const path = paths[config.protocol];
+  // A protocol change must not suggest an incompatible provider as the destination for a new key.
+  if (endpoint === presets.DeepSeek.endpoint || endpoint === presets.Claude.endpoint
+    || (endpoint.startsWith('https://api.openai.com/') && protocol === 'anthropic')) {
+    endpoint = '';
+  } else if (endpoint.endsWith(path)) {
+    endpoint = endpoint.slice(0, -path.length) + paths[protocol];
+  }
+  if (protocol === 'anthropic' && output === 'json') output = 'text';
+  return { ...config, protocol, endpoint, output };
+}
 
 function Editor({ profile, busy, save, cancel }: {
   profile?: ModelProfile; busy: boolean; save: (config: LlmConfig, key?: string) => void; cancel: () => void;
 }) {
-  const [config, edit] = useState(profile?.config ?? presets.DeepSeek);
-  const [preset, choose] = useState(profile ? '自定义' : 'DeepSeek');
+  const [config, edit] = useState(profile?.config ?? presets.OpenAI);
+  const [preset, choose] = useState(profile ? '自定义' : 'OpenAI');
   const retained = profile?.hasKey && profile.config.protocol === config.protocol && profile.config.endpoint === config.endpoint;
   return <form className="advisor-form" onSubmit={event => {
     event.preventDefault();
@@ -55,15 +73,16 @@ function Editor({ profile, busy, save, cancel }: {
     <label>接口协议
       <select value={config.protocol} onChange={e => {
         choose('自定义');
-        edit({ ...config, protocol: e.target.value as LlmConfig['protocol'], output: 'text' });
+        edit(switchProtocol(config, e.target.value as LlmConfig['protocol']));
       }}>
+        <option value="responses">Responses API</option>
         <option value="chat-completions">Chat Completions</option>
         <option value="anthropic">Anthropic Messages</option>
       </select>
     </label>
     <label className="advisor-wide">完整接口地址
       <input name="endpoint" type="url" spellCheck={false} required maxLength={2048} value={config.endpoint}
-        placeholder="https://example.com/v1/chat/completions"
+        placeholder={'https://example.com' + paths[config.protocol]}
         onChange={e => { choose('自定义'); edit({ ...config, endpoint: e.target.value }); }} />
     </label>
     <label>模型 ID

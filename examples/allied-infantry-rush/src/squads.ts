@@ -28,10 +28,8 @@ export class Assault {
 
   feedback(result: CommandResult) {
     this.cleanup.feedback(result);
+    this.weapons.feedback(result);
     const { action, status, retryable } = result;
-    if (action.type === 'set_mode' && (status === 'rejected' || status === 'skipped' && retryable === false)) {
-      this.weapons.refuse(action);
-    }
     if (action.type === 'set_stance' && (status === 'rejected' || status === 'skipped' && retryable === false)) {
       this.refusedStances.add(action.unitId + '/' + action.stance);
     }
@@ -51,7 +49,7 @@ export class Assault {
     const escapes = this.evasion.step(frame, path, live, towers);
     const attackers: typeof live = [];
     squads.reinforce('scout');
-    const dog = scout(frame, path, live.find(u => squads.owner(u.id) === 'scout'), objective);
+    const dog = scout(frame, path, this.weapons, live.find(u => squads.owner(u.id) === 'scout'), objective);
     if (dog) actions.push(dog);
 
     const enemies = frame.enemies.filter(e => (e.health?.current ?? 1) > 0)
@@ -74,7 +72,7 @@ export class Assault {
       const goal = wave.launched ? destination : home;
       if (wave.launched) attackers.push(...members.filter(u => !escapes.has(u.id)));
       if (goal) actions.push(...orders(frame, path, id, members, home, mission, goal,
-        wave.launched && building, wave.launched ? enemies : threats, this.refusedStances, this.weapons, towers));
+        wave.launched ? building : undefined, wave.launched ? enemies : threats, this.refusedStances, this.weapons, towers));
     }
     const gunners = attackers.some(u => u.kind === 'javelin' && cleanup
       && distance(u.position, cleanup.target.position) <= rush.defenseRadius);
@@ -90,12 +88,14 @@ export class Assault {
       const combat = push ? this.cleanup.order(frame, path, u, cleanup, towers, this.weapons, this.refusedStances)
         : guardTowers(frame, path, u, plans.get(u.id), towers, siege, this.weapons, this.refusedStances);
       const plan = this.evasion.guard(frame, path, u, combat, towers);
+      if (plan?.type === 'attack' && this.weapons.firingAt(plan)) continue;
       if (plan && !(plan.type === 'move' && plan.target && this.cleanup.blockedPoint(u.id, plan.target))) guarded.push(plan);
     }
     // Aged routine proposals can tie even a priority-100 move in the shared command lane.
     const urgent = [...escapes.values()].filter((a): a is Action => !!a);
     return urgent.length ? [...urgent, ...guarded.filter(a => a.task?.id === 'tower-retreat' || a.task?.id === 'under-fire'
       || a.task?.id === 'avoid-mine-run'
+      || a.task?.id === 'anti-armor'
       || a.type === 'set_mode' && !a.alternate && live.some(u => u.id === a.unitId && u.kind === 'javelin'))] : guarded;
   }
 }

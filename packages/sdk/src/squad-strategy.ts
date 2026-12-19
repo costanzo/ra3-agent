@@ -2,7 +2,7 @@ import type { Action, Behavior, Point, Snapshot, Unit } from './index';
 import { propose } from './action-manager';
 import type { PathStep } from './navigation';
 import { resourceView, distance } from './resources';
-import { attackReason, demoRange, movementFor } from './unit-actions';
+import { demoRange, movementFor, nativeAttackRange, unitActionReason } from './unit-actions';
 import type { SquadManager } from './squads';
 
 type Enemy = Snapshot['enemies'][number];
@@ -185,15 +185,19 @@ export class AlliedSquads implements Behavior {
 
   private order(frame: Snapshot, unit: Unit, task: Mission, point: Point, target?: Enemy): Action | undefined {
     const unitId = unit.id;
-    if (task === 'defend' && frame.capabilities.directAttack && unit.stance === 'guard'
-      && target && !attackReason(unit, target)) return { type: 'hold_ground', unitId };
-    if (target && frame.capabilities.directAttack && target.id && target.playerId !== undefined && !attackReason(unit, target)) {
-      return { type: 'attack', unitId, playerId: target.playerId, targetId: target.id };
+    const direct = frame.capabilities.directAttack && (frame.source !== 'native' || unit.directAttack);
+    if (direct && target?.id && target.playerId !== undefined) {
+      const attack = { type: 'attack', unitId, playerId: target.playerId, targetId: target.id } as const;
+      if (!unitActionReason(frame, attack)) {
+        if (task === 'defend' && unit.stance === 'guard') return { type: 'hold_ground', unitId };
+        return attack;
+      }
     }
-    if (!frame.capabilities.directAttack && (target || task === 'attack') && unit.stance && unit.stance !== 'aggressive') {
+    if (!direct && (target || task === 'attack') && unit.stance && unit.stance !== 'aggressive') {
       return { type: 'set_stance', unitId, stance: 'aggressive' };
     }
-    if (target && distance(unit.position, target.position) <= demoRange[unit.kind]) return;
+    const range = unit.directAttack ? nativeAttackRange : demoRange;
+    if (target && distance(unit.position, target.position) <= range[unit.kind]) return;
     const destination = target?.position ?? point;
     const hold = task === 'hold' || task === 'rally' || task === 'retreat';
     if (hold && distance(unit.position, destination) <= this.rules.rallyRadius) {

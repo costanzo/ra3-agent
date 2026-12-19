@@ -1,7 +1,7 @@
 import type { ScriptRef } from '../../strategy-script';
 import type { ConstructionKind, WorldPoint } from './construction';
 import type { Soldier } from './world';
-import type { MoveOrder, TrainableKind } from '../../../../sdk/src';
+import type { AttackOrder, MoveOrder, TrainableKind } from '../../../../sdk/src';
 
 export type Action = MoveOrder | { type: 'hold_ground' };
 
@@ -41,7 +41,7 @@ export interface ScoutIntent {
 export interface TaskUnitIntent extends Omit<SquadIntent, 'reason' | 'action'> {
   action: Action | { type: 'set_stance'; stance: NonNullable<Soldier['stance']> }
     | { type: 'set_mode'; alternate: boolean }
-    | { type: 'attack'; playerId: number; targetId: string }
+    | AttackOrder
     | { type: 'deploy'; position: WorldPoint };
   reason: 'task';
   label: string;

@@ -1,6 +1,7 @@
 import type { Action, Snapshot, Unit } from '../../../sdk/src';
 import { validTask } from '../../../sdk/src/action-manager';
-import { attackReason, observedTarget, stances, unitActionReason, validDestination } from '../../../sdk/src/unit-actions';
+import { stances, unitActionReason, validDestination } from '../../../sdk/src/unit-actions';
+import { checkAttack } from '../core/attack';
 import { inspectSite } from '../../../sdk/src/placement';
 import { canAfford } from '../../../sdk/src/economy';
 import { controllableUnit, type FrameContext, type Intent, type ReadyFrame } from '../core/contracts';
@@ -29,7 +30,7 @@ export function snapshotForBot({ frame, mode, units, inFlight, manualUnits }: Pi
   }));
   return {
     matchId: world.matchId, sequence: world.sequence, capturedAt: world.capturedAt, mode, roster: world.roster, source: world.source,
-    capabilities: { canControl, canTrain, canBuild, directAttack,
+    capabilities: { canControl, canTrain, canBuild, directAttack, directBuildingAttack: frame.directBuildingAttack,
       moveTo: supportsDestination(world) },
     deployment: world.deployment && [...world.deployment].map(([id, position]) => ({ id, position, available: available(id) })),
     manualUnits: manualUnits?.size ? [...manualUnits] : undefined,
@@ -82,6 +83,7 @@ export function validAction(action: Action): boolean {
       return 'unitId' in action && typeof action.alternate === 'boolean';
     case 'attack':
       return 'unitId' in action && typeof action.targetId === 'string'
+        && (action.targetType === undefined || action.targetType === 'unit' || action.targetType === 'building')
         && !!action.targetId && Number.isSafeInteger(action.playerId) && action.playerId >= 0 && action.playerId <= 0xffffffff;
     case 'train':
       return !('unitId' in action) && typeof action.buildingId === 'string'
@@ -117,10 +119,10 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     if (!frame.canControl || !before || !unit || (unit.health?.current ?? 1) <= 0
       || before.kind !== unit.kind || before.stance !== unit.stance) return;
     if (action.type === 'attack') {
-      const target = observedTarget({ enemies: world.visibleEnemies }, action.playerId, action.targetId);
-      if (!frame.directAttack || attackReason({ kind: before.kind, position: unit.position }, target)) return;
+      if (source.source !== world.source || unit.alternateMode !== before.alternateMode || checkAttack(frame, unitId, action)) return;
       return { matchId, sequence, unitId, reason: 'task', label,
-        action: { type: 'attack', targetId: action.targetId, playerId: action.playerId } };
+        action: { type: 'attack', targetId: action.targetId, playerId: action.playerId,
+          ...(action.targetType && { targetType: action.targetType }) } };
     }
     const base = { matchId, sequence, unitId, reason: 'task' as const, label };
     if (action.type === 'set_mode') {

@@ -1,35 +1,50 @@
 use super::super::{
     capabilities as unit_orders,
-    layout::{TEMPLATE, TEMPLATE_HASH},
+    layout::{OBJECT_ID, TEMPLATE, TEMPLATE_HASH},
     object_details, unit_modes, units,
 };
 use super::{
     Order,
-    profile::{AI, MOVE_SLOT, Profile},
+    profile::{MOVE_SLOT, Profile},
     protocol::*,
 };
 use crate::{
     catalogs::{allied_abilities, production as production_catalog},
     memory::{read_value, word},
     model::{
-        AbilityDispatch as Dispatch, AbilityTarget, InputError, ProductionOrder, TargetKind,
-        UnitOrder,
+        AbilityDispatch as Dispatch, AbilityTarget, InputError, LocalMatch, ProductionOrder,
+        TargetKind, UnitOrder,
     },
 };
 use std::io;
 
+pub(super) struct Actor<'a> {
+    pub address: u32,
+    pub thing: &'a [u8],
+    pub expected: &'a LocalMatch,
+    pub target: Option<u32>,
+}
+
 pub(super) fn encode(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     base: usize,
-    address: u32,
-    object_id: u32,
-    thing: &[u8],
+    actor: &Actor<'_>,
     profile: &Profile,
     order: Order,
 ) -> Result<(u32, [u32; 6]), InputError> {
+    let (address, thing) = (actor.address, actor.thing);
+    let object_id = word(thing, OBJECT_ID);
     Ok(match order {
+        Order::Unit(UnitOrder::Attack {
+            player_id,
+            target_id,
+            building,
+        }) => (
+            ATTACK,
+            super::attack::arguments(read, base, actor, player_id, target_id, building)?,
+        ),
         Order::Unit(movement @ (UnitOrder::Move(_) | UnitOrder::MoveTo(_))) => {
-            let ai = word(thing, AI) as usize;
+            let ai = word(thing, unit_orders::AI) as usize;
             let vtable = read_value(read, ai, 0).map_err(|_| InputError::CommandRejected)?;
             if read_value(read, vtable as usize, MOVE_SLOT).ok() != Some(profile.move_function) {
                 return Err(InputError::CommandRejected);

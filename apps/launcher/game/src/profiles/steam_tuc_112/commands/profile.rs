@@ -49,8 +49,6 @@ pub(super) const STANCE_ENTRY: &[u8] = &[0x83, 0xec, 0x14, 0x53, 0x8b, 0xd9, 0x8
 pub(super) const CAN_POWER_ENTRY: &[u8] = &[0x8b, 0x44, 0x24, 0x08, 0x85, 0xc0, 0x75, 0x05];
 pub(super) const POWER_ENTRY: &[u8] = &[0x55, 0x56, 0x8b, 0x74, 0x24, 0x0c, 0x57, 0x56];
 pub(super) const GAME_FRAME: usize = 0x50;
-pub(super) const AI: usize = 0x374;
-pub(super) const AI_STATE_MACHINE: usize = 0x3c;
 pub(super) const MOVE_SLOT: usize = 0x5c;
 pub(super) struct Profile {
     pub(super) slot: usize,
@@ -89,6 +87,9 @@ pub(super) struct Profile {
     pub(super) append_integer: u32,
     pub(super) append_position: u32,
     pub(super) append_float: u32,
+    pub(super) attack_function: u32,
+    pub(super) order_attack: u32,
+    pub(super) order_dispatch: u32,
 }
 
 impl Profile {
@@ -191,6 +192,9 @@ impl Profile {
             append_integer: checked_address(base, APPEND_INTEGER)? as u32,
             append_position: checked_address(base, APPEND_POSITION)? as u32,
             append_float: checked_address(base, APPEND_FLOAT)? as u32,
+            attack_function: checked_address(base, unit_orders::ATTACK_FUNCTION)? as u32,
+            order_attack: checked_address(base, unit_orders::ORDER_ATTACK)? as u32,
+            order_dispatch: checked_address(base, unit_orders::ORDER_DISPATCH)? as u32,
         })
     }
 }

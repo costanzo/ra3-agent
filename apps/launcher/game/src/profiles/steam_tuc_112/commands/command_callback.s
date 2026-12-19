@@ -70,6 +70,8 @@
     cmp ecx, -1
     jne 7f
 .Lunit_order:
+    cmp dword ptr [ebx + {action}], {attack_action}
+    je .Lattack
     cmp dword ptr [ebx + {action}], {stance_action}
     je .Lstance
     cmp dword ptr [ebx + {action}], {mode_action}
@@ -190,6 +192,13 @@
     call dword ptr [ebx + {can_power_function}]
     jmp .Lpower_validated
 
+.Lattack:
+    mov esi, eax
+    mov edi, esp
+    and esp, -16
+    sub esp, 512
+    fxsave [esp]
+    // Both kinds of object orders resolve a current Thing by ID.
 .Lpower_object:
     mov eax, dword ptr [ebx + {logic}]
     mov eax, dword ptr [eax + {thing_list}]
@@ -212,6 +221,8 @@
     mov edx, dword ptr [ebx + {thing_vtable}]
     cmp dword ptr [eax], edx
     jne .Lrestore_rejected
+    cmp dword ptr [ebx + {action}], {attack_action}
+    je .Lattack_object
     mov dword ptr [esp + 512], eax
     push 1
     push ebp
@@ -219,6 +230,87 @@
     push esi
     call dword ptr [ebx + {can_power_object}]
     jmp .Lpower_validated
+
+.Lattack_object:
+    // Do not follow a recycled ID, a captured building, a hidden target
+    // or an infantry unit which boarded a transport while waiting.
+    cmp eax, dword ptr [ebx + {args}]
+    jne .Lrestore_rejected
+    mov edx, dword ptr [ebx + {args} + 4]
+    cmp dword ptr [eax + {object_owner}], edx
+    jne .Lrestore_rejected
+    mov edx, dword ptr [ebx + {args} + 12]
+    cmp dword ptr [eax + {object_template}], edx
+    jne .Lrestore_rejected
+    test dword ptr [eax + {garrison_word}], {garrison_mask}
+    jnz .Lrestore_rejected
+    mov edx, dword ptr [eax + {container_id}]
+    test edx, edx
+    jz .Lattack_visible
+    cmp edx, -1
+    jne .Lrestore_rejected
+.Lattack_visible:
+    mov edx, dword ptr [eax + {shroud}]
+    test edx, edx
+    jz .Lrestore_rejected
+    lea ecx, [eax + {shroud_owner}]
+    cmp dword ptr [edx + 4], ecx
+    jne .Lrestore_rejected
+    mov ecx, dword ptr [ebx + {args} + 16]
+    cmp ecx, {max_players}
+    jae .Lrestore_rejected
+    mov ecx, dword ptr [edx + {shroud_states} + ecx * 4]
+    dec ecx
+    cmp ecx, 1                     // Only fully or partially visible.
+    ja .Lrestore_rejected
+    mov ecx, dword ptr [eax + {body}]
+    mov edx, dword ptr [esi + {body}]
+    test ecx, ecx
+    jz .Lrestore_rejected
+    test edx, edx
+    jz .Lrestore_rejected
+    xorps xmm0, xmm0
+    ucomiss xmm0, dword ptr [ecx + 4]
+    jp .Lrestore_rejected
+    jae .Lrestore_rejected
+    ucomiss xmm0, dword ptr [edx + 4]
+    jp .Lrestore_rejected
+    jae .Lrestore_rejected
+    movss xmm0, dword ptr [eax + {position}]
+    movss xmm1, dword ptr [eax + {position} + 4]
+    subss xmm0, dword ptr [esi + {position}]
+    subss xmm1, dword ptr [esi + {position} + 4]
+    mulss xmm0, xmm0
+    mulss xmm1, xmm1
+    addss xmm0, xmm1
+    ucomiss xmm0, dword ptr [ebx + {args} + 20]
+    jp .Lrestore_rejected
+    ja .Lrestore_rejected
+    mov ecx, dword ptr [esi + {ai}]
+    test ecx, ecx
+    jz .Lrestore_rejected
+    cmp dword ptr [ecx + {module_object}], esi
+    jne .Lrestore_rejected
+    cmp dword ptr [ecx + {ai_state}], 0
+    je .Lrestore_rejected
+    mov edx, dword ptr [ecx]
+    mov edx, dword ptr [edx + {attack_slot}]
+    cmp edx, dword ptr [ebx + {attack_function}]
+    jne .Lrestore_rejected
+    add ecx, {order_interface}
+    mov edx, dword ptr [ecx]
+    test edx, edx
+    jz .Lrestore_rejected
+    mov edx, dword ptr [edx]
+    cmp edx, dword ptr [ebx + {order_dispatch}]
+    jne .Lrestore_rejected
+    // Same single-unit AttackObject order as Steam 1.12 RVA 0x35e141.
+    // The engine checks the order. Submission does not imply a hit.
+    push 0
+    push 0x7fffffff
+    push eax
+    call dword ptr [ebx + {order_attack}]
+    jmp .Lrestore
 
 .Lpower_location:
     lea eax, [ebx + {args} + 8]

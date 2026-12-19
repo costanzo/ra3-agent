@@ -111,10 +111,10 @@ export class Intelligence {
     const { target, cleanup } = this.select(frame, ranked, monitor, closing);
     if (target) {
       const likelyBase = starts.find(s => distance(s, target.position) < 500);
-      return { destination: target.position, building: true, towers, cleanup,
+      return { destination: target.position, building: target, towers, cleanup,
         scout: this.base ?? likelyBase ?? unexplored ?? target.position };
     }
-    if (unexplored) return { destination: unexplored, building: false, towers, scout: unexplored };
+    if (unexplored) return { destination: unexplored, towers, scout: unexplored };
 
     // Search the last base perimeter and expansion sites after losing sight of all structures.
     const center = this.base;
@@ -129,7 +129,7 @@ export class Intelligence {
       this.sweep++;
     }
     const destination = this.lastContact ?? (reachable.length ? reachable[this.sweep % reachable.length] : undefined);
-    return { destination, building: false, towers, scout: destination };
+    return { destination, towers, scout: destination };
   }
 
   // Receiving a move confirmation does not mean that the building is actually taking damage.

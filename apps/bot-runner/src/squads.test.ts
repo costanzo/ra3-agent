@@ -186,6 +186,93 @@ test('target visibility, life, owner and range are checked on both frames and ag
   assert.equal(unitActionReason(dog.snapshot, attack), 'target_incompatible');
 });
 
+const shooter = { ...actor, typeId: '0x139CBC97', nativeId: 42, nativeControl: { directAttack: true } };
+const miner = { ...enemy, observationId: '51', targetId: 51, targetKind: 'vehicle' as const, typeId: '0x92CDE50F' };
+const site = { ...yard, instanceId: '52', localVisibility: 'visible' as const };
+const opponent = { ...opponents([miner])[0], buildings: [site], buildingCount: 1 };
+const duel = { units: [shooter], enemies: [opponent] };
+const shot = { ...attack, unitId: '42', targetId: '51' };
+const siege = { ...shot, targetType: 'building' as const, targetId: '52' };
+
+test('native attacks require both actor and target handles and send a typed native order', async () => {
+  const { frame, snapshot, feed } = capture(duel, true);
+  assert.equal(snapshot.capabilities.directAttack, true);
+  assert.equal(snapshot.capabilities.directBuildingAttack, true);
+  assert.equal(unitActionReason({ ...snapshot, manualUnits: ['42'] }, shot), 'unit_unavailable');
+  assert.equal(unitActionReason(capture().snapshot, { ...attack, targetType: 'building' }), 'direct_attack_unsupported');
+  assert.equal(validAction({ ...shot, targetType: 'any' } as unknown as Action), false);
+  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
+  for (const action of [shot, siege]) {
+    const intent = toIntent(action, snapshot, frame, 'test');
+    assert.ok(intent);
+    const result = await sendIntent({ feed, orderProduction: reject, orderUnit: reject, async orderNativeUnit(request) {
+      assert.deepEqual(request, { matchId: 'first', unitId: 42, action: {
+        type: 'attack', playerId: 2, targetId: Number(action.targetId), targetType: action === siege ? 'building' : 'unit',
+      } });
+      return { ok: true };
+    } }, intent, 1000, true);
+    assert.equal(result.kind, 'submitted');
+    for (const changes of [
+      { units: [{ ...shooter, nativeControl: {} }, { ...shooter, nativeId: 43 }] },
+      { units: [{ ...shooter, health: null }] },
+      { units: [{ ...shooter, containment: 'transported' as const }] },
+      { units: [{ ...shooter, typeId: '0xDDFC28DE' }] },
+      { units: [{ ...shooter, position: { ...position, x: 136 } }] },
+      { enemies: [{ ...opponent, playerId: 3 }] },
+      { enemies: [{ ...opponent, units: [{ ...miner, localVisibility: 'hidden' as const }],
+        buildings: [{ ...site, localVisibility: 'hidden' as const }] }] },
+      { enemies: [{ ...opponent, units: [{ ...miner, health: null }], buildings: [{ ...site, health: { ...health, current: 0 } }] }] },
+      { enemies: [{ ...opponent, units: [{ ...miner, targetId: 52 }], buildings: [] }] },
+    ]) {
+      const changed = capture({ ...duel, ...changes }, true);
+      assert.equal(toIntent(action, snapshot, changed.frame, 'test'), undefined);
+      assert.equal(toIntent(action, changed.snapshot, frame, 'test'), undefined);
+      const invalid = await sendIntent({ feed: changed.feed, orderProduction: reject, orderUnit: reject,
+        orderNativeUnit: reject }, intent, 1000, true);
+      assert.notEqual(invalid.kind, 'submitted');
+    }
+  }
+});
+
+test('native id parsing is strict and roles have separate order limits', () => {
+  const { snapshot } = capture(duel, true);
+  for (const id of ['0', '42', '4294967295', '051', '-1', '1e3', '0x33', '51.0', '51 ']) {
+    assert.equal(unitActionReason({ ...snapshot, enemies: [{ ...snapshot.enemies[0], id }] },
+      { ...shot, targetId: id }), 'target_unavailable');
+  }
+  for (const [kind, radius] of [['peacekeeper', 125], ['javelin', 195], ['attack_dog', 90]] as const) {
+    const at = (d: number) => unitActionReason({ ...snapshot, units: [{ ...snapshot.units[0], kind }],
+      enemies: [{ ...snapshot.enemies[0], targetKind: 'infantry', position: { ...position, x: position.x + d } }] }, shot);
+    assert.equal(at(radius), undefined);
+    assert.equal(at(radius + 1), 'target_out_of_range');
+  }
+  assert.equal(unitActionReason(snapshot, { ...shot, targetType: 'building' }), 'target_unavailable');
+  assert.equal(unitActionReason({ ...snapshot, buildings: [{ ...snapshot.buildings.at(-1)!, ownership: 'ally' }] },
+    siege), 'target_unavailable');
+});
+
+test('native attack receipts release the unit lane immediately and throttle only the same target', async () => {
+  for (const kind of ['submitted', 'unknown'] as const) {
+    const { snapshot, frame } = capture(duel, true);
+    const intent = toIntent(shot, snapshot, frame, 'shoot')!;
+    let now = 0;
+    const states: string[] = [];
+    const host = new CommandExecutor(async () => ({ kind }), () => frame.world, () => {}, () => {},
+      () => now, (_, update) => states.push(update.reason ?? update.state));
+    assert.ok(host.dispatch('external-bot', intent, frame));
+    await Promise.resolve();
+    assert.deepEqual(states, kind === 'submitted' ? ['sending', 'submitted', 'confirmed'] : ['sending', 'unknown']);
+    assert.equal(host.externalReservations().size, 0);
+    const next = { ...frame, world: { ...frame.world, sequence: 2 } };
+    const can = (a: Action) => host.available('external-bot', toIntent(a, snapshot, next, 'test')!, next);
+    assert.equal(can({ ...shot, targetType: 'unit' }), false);
+    assert.equal(can(siege), true);
+    assert.equal(can({ type: 'move', unitId: '42', direction: 'up' }), true);
+    now = 1500;
+    assert.equal(can(shot), true);
+  }
+});
+
 const mcv = { name: 'MCV', typeId: '0x28DA574E', nativeId: 17, position, health,
   nativeControl: { abilities: [{ id: 'deploy', label: '展开', target: 'position' as const }] } };
 const spawn = { units: [mcv], buildings: [], buildingCount: 0 };

@@ -14,6 +14,7 @@ mod session;
 
 #[cfg(windows)]
 pub use model::ProductionOption;
+pub use model::{ATTACK_DOG, attack_range};
 pub use model::{AbilityTarget, ProductionOrder, Stance, TargetKind, TargetUnitKind, UnitOrder};
 #[cfg(windows)]
 pub use model::{

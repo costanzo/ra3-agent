@@ -7,10 +7,27 @@ pub enum Stance {
     HoldFire = 3,
 }
 
+pub const ATTACK_DOG: u32 = 0xDDFC_28DE;
+
+/// Conservative order limits in world units. The game decides weapon reach.
+pub fn attack_range(template_hash: u32) -> Option<f64> {
+    match template_hash {
+        0x139C_BC97 => Some(125.0),
+        0x9C5D_3BB8 => Some(195.0),
+        ATTACK_DOG => Some(90.0),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnitOrder {
     Move([i32; 2]),
     MoveTo([f32; 3]),
+    Attack {
+        player_id: u32,
+        target_id: u32,
+        building: bool,
+    },
     SetStance(Stance),
     SetMode {
         alternate: bool,

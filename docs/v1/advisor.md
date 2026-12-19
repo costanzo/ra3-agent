@@ -2,15 +2,17 @@
 
 [当前交接](README.md) · [任务与验收](plan.md#advisor) · [九局调用量测算](verification.md#llm00)
 
-2026-12-19，桌面和评测工具已实现。[离线、演示及待验证范围](verification.md#llm07)。参谋只读，无需运行 Bot。实时分析只使用当前选中的一个端点，录制对照可比较两个模型。V1.2 是功能里程碑，内测发布和 SDK 包版本保持不变。
+2026-12-19，桌面和评测工具已实现，新增 [Responses API 默认协议](verification.md#llm08)。参谋只读，无需运行 Bot。实时分析只使用当前选中的一个端点，录制对照可比较两个模型。V1.2 是功能里程碑，内测发布和 SDK 包版本保持不变。
 
 ## 桌面使用
 
 1. 在「设置 → 战局参谋」选择「仅本地提醒」即可查看战局摘要、供电、训练空闲和区域威胁。每次启动默认关闭。参谋不控制游戏，Bot 与人工操作照常使用。
-2. 要调用模型，点「添加模型」。可选 DeepSeek、OpenAI、Claude、本地服务或自定义。核对完整 POST 地址，填服务商实际提供的模型 ID，按模型能力选文本、JSON 或 JSON Schema。文本模式仍要求模型按提示输出 JSON。兼容服务的地址要包含接口路径，如 `http://127.0.0.1:11434/v1/chat/completions`。
+2. 点「添加模型」，默认选中 **OpenAI → Responses API**，地址为 `https://api.openai.com/v1/responses`。填入模型 ID 和 API 密钥，按模型能力选择文本、JSON 或 JSON Schema。文本模式仍要求模型按提示输出 JSON。自定义服务默认使用 Responses，请填写完整 POST 地址。DeepSeek 与本地服务预设使用 Chat Completions，Claude 使用 Anthropic Messages。
 3. **保存并启用后将向所选端点发送战局摘要，可能产生费用。** 远程端点要求 HTTPS 和密钥，本机回环可用 HTTP 和免鉴权服务。密钥由 Electron 主进程调用系统安全存储加密，保存在应用数据目录的 `advisor.json`。修改协议或地址需要重新填写密钥。选中已有模型后点「启用模型」才会切换。
 4. 在「对局」页查看地图旁的提醒。展开「战局摘要」查看本地观测，点「立即分析」可手动触发。自动分析从首份有效快照起计时，满 60 秒或矿区持续受压时请求。两轮间隔至少 10 秒。每局限制 40 次请求和 100,000 token 预算，缺用量时按估算扣减。每轮限时 8 秒，临时故障最多重试一次，不转投其他端点。模型建议最长展示 30 秒，依据失效时提前移除。
 5. 展开建议可查依据和来源帧。「战局摘要 → 导出本局分析」保存本次连续观察期间的有效模型结果、来源、耗时与版本，文件需使用新名称。若需复核，先导出再切换模型或退出。过期、断线、切局和关闭时清空视图与本段记录。游戏录制格式不变。
+
+**升级已有配置。** 原有模型保留已保存的协议与地址。要改用 Responses，选中模型并点「编辑」，将「接口协议」改为「Responses API」。标准 `/v1/chat/completions` 路径会切换为 `/v1/responses`。核对服务商是否支持该协议，确认完整地址后重新输入密钥并保存。也可添加新模型以便随时切回。
 
 ## 录制评测
 
@@ -23,12 +25,12 @@ npm.cmd run advisor:eval -- --r05 artifacts --mock --report artifacts/advisor-mo
 
 `--file` 可重复，`--at` 为相对首帧的采样秒数。省略则取下文三个时点。`--r05 artifacts` 依赖本机九局原始录制，不包含在仓库和预览包。可加 `--group dev` 或 `--group holdout` 分组运行。默认只计算规则，`--mock` 生成两组模拟回答。
 
-真实对照需显式指定 `--live` 和两个配置文件。示例配置如下，替换地址与模型名后使用。第二份若使用 Claude，将协议改为 `anthropic`，地址改为 `https://api.anthropic.com/v1/messages`，选择 `text` 或已验证的 `schema`。
+真实对照需显式指定 `--live` 和两个配置文件。`protocol` 省略时默认为 `responses`，客户端按配置的完整地址发送请求。下例需替换模型 ID。第二份若使用 DeepSeek，填写 `chat-completions` 和 `https://api.deepseek.com/chat/completions`。使用 Claude 时填写 `anthropic` 和 `https://api.anthropic.com/v1/messages`，选择 `text` 或已验证的 `schema`。
 
 ```json
 {
-  "protocol": "chat-completions",
-  "endpoint": "https://api.deepseek.com/chat/completions",
+  "protocol": "responses",
+  "endpoint": "https://api.openai.com/v1/responses",
   "model": "YOUR_MODEL_ID",
   "output": "json"
 }
@@ -61,6 +63,7 @@ npm.cmd run advisor:eval -- --grade artifacts/advisor-pair
 
 | 目标 | 首期验证内容 |
 | --- | --- |
+| [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) | 默认协议。每次独立发送 `input`、`max_output_tokens` 和 `store: false`，结构化输出通过 `text.format` 指定。仅从最终消息提取文本，忽略推理和进度消息，拒答和未完成结果不展示。未使用 `previous_response_id` |
 | Chat Completions | 首选 DeepSeek 做实连。用第二套兼容端点配置验证只改配置即可切换。OpenAI、通义千问或本地兼容服务可逐个联测 |
 | Anthropic Messages | 首选 Claude 做第二个实连对象。用独立适配器转换系统消息、内容块、停止原因和用量，验证跨协议复用 |
 | 测试替身 | 固定输出、延迟、限流、拒绝、截断、非法 JSON 和迟到响应。仅用于回归 |

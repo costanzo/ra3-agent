@@ -13,6 +13,18 @@ use crate::{
 
 pub(super) const GAME_MODE: usize = 0x148;
 pub(super) const SKIRMISH: u32 = 2;
+pub(super) const AI: usize = 0x374;
+pub(super) const AI_STATE_MACHINE: usize = 0x3c;
+// The ordinary AttackObject case of the unit order dispatcher (RVA
+// 0x3c5bea) enters UnitAIAttackObjectState (10), not ForceAttackObject.
+pub(super) const ATTACK_SLOT: usize = 0xb4;
+pub(super) const ATTACK_FUNCTION: usize = 0x3acb70;
+pub(super) const ORDER_INTERFACE: usize = 0x24;
+pub(super) const ORDER_DISPATCH: usize = 0x3c58a0;
+pub(super) const ORDER_ATTACK: usize = 0x1b3970;
+pub(super) const ATTACK_ENTRY: [u8; 15] = [
+    0x83, 0xec, 0x5c, 0x8b, 0x44, 0x24, 0x68, 0x56, 0x6a, 0x01, 0x50, 0x8b, 0xf1, 0x6a, 0x0b,
+];
 pub(super) const STANCES: usize = 0x380;
 pub(super) const STANCE_VALUE: usize = 0x38;
 pub(super) const STANCES_VTABLE: usize = 0x83f118;
@@ -47,11 +59,46 @@ pub(super) fn read_capabilities(
         })
     });
     let abilities = allied_abilities::for_unit(hash);
-    (stance.is_some() || mode.is_some() || !abilities.is_empty()).then_some(NativeCapabilities {
-        stance,
-        mode,
-        abilities,
-    })
+    let direct_attack = crate::attack_range(hash).is_some()
+        && super::units::containment(thing).is_none()
+        && can_attack(read, base, address, thing);
+    (stance.is_some() || mode.is_some() || !abilities.is_empty() || direct_attack).then_some(
+        NativeCapabilities {
+            direct_attack,
+            stance,
+            mode,
+            abilities,
+        },
+    )
+}
+
+pub(super) fn can_attack(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    address: u32,
+    thing: &[u8],
+) -> bool {
+    let ai = word(thing, AI);
+    if !valid_pointer(ai)
+        || read_value(read, ai as usize, MODULE_OBJECT).ok() != Some(address)
+        || !read_value(read, ai as usize, AI_STATE_MACHINE).is_ok_and(valid_pointer)
+    {
+        return false;
+    }
+    let Ok(table) = read_value(read, ai as usize, 0) else {
+        return false;
+    };
+    let Ok(orders) = read_value(read, ai as usize, ORDER_INTERFACE) else {
+        return false;
+    };
+    let mut entry = [0; ATTACK_ENTRY.len()];
+    valid_pointer(table)
+        && valid_pointer(orders)
+        && read_value(read, table as usize, ATTACK_SLOT)
+            .is_ok_and(|v| v as usize == base + ATTACK_FUNCTION)
+        && read_value(read, orders as usize, 0).is_ok_and(|v| v as usize == base + ORDER_DISPATCH)
+        && read(base + ORDER_ATTACK, &mut entry).is_ok()
+        && entry == ATTACK_ENTRY
 }
 
 pub(super) fn read_stance(

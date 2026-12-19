@@ -98,6 +98,7 @@ pub struct Power {
 
 #[derive(Clone, Copy, Debug)]
 pub struct NativeCapabilities {
+    pub direct_attack: bool,
     pub stance: Option<Stance>,
     pub mode: Option<NativeMode>,
     pub abilities: &'static [Ability],

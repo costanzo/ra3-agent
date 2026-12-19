@@ -61,6 +61,7 @@ test('advisor credentials persist only in safe storage and remain bound to endpo
   assert.equal(reload.resolve(id).key, key);
 
   for (const target of [{ ...first, endpoint: first.endpoint + '/changed' },
+    { ...first, protocol: 'responses' as const },
     { ...first, protocol: 'anthropic' as const, output: 'text' as const }]) {
     await assert.rejects(reload.save(id, target), { code: 'auth' });
     assert.equal(reload.resolve(id).config.model, 'new');
@@ -101,7 +102,7 @@ async function waitFor(condition: () => boolean, description: string) {
   }
 }
 
-async function endpoint(t: TestContext) {
+async function endpoint(t: TestContext, path = '/chat/completions') {
   const calls: { response: ServerResponse; body: string; authorization?: string }[] = [];
   const server = createServer((req, response) => {
     let body = '';
@@ -117,7 +118,7 @@ async function endpoint(t: TestContext) {
   });
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  return { url: 'http://127.0.0.1:' + address.port + '/chat/completions', calls };
+  return { url: 'http://127.0.0.1:' + address.port + path, calls };
 }
 
 function answer(response: ServerResponse) {
@@ -151,10 +152,10 @@ test('saved profiles start disabled, local rules and closed hosts make no model 
   assert.equal(calls.length, 0);
 });
 
-async function pending(t: TestContext) {
+async function pending(t: TestContext, protocol: 'responses' | 'chat-completions' = 'chat-completions') {
   const { host, states } = await fixture(t);
-  const { url, calls } = await endpoint(t);
-  assert.ok((await host.request({ type: 'save', config: config(url), key })).ok);
+  const { url, calls } = await endpoint(t, protocol === 'responses' ? '/v1/responses' : undefined);
+  assert.ok((await host.request({ type: 'save', config: { ...config(url), protocol }, key })).ok);
   host.receive(frame('private-match'));
   await waitFor(() => !!host.state.view, 'worker observation');
   assert.ok(!(await host.request({ type: 'analyze', matchId: 'wrong' })).ok);
@@ -163,6 +164,32 @@ async function pending(t: TestContext) {
   assert.ok(!(await host.request({ type: 'analyze', matchId: 'private-match' })).ok);
   return { host, states, calls, url, response: calls[0].response };
 }
+
+test('Responses worker sends redacted evidence and publishes only the final recommendation with total usage', async t => {
+  const { host, states, response, calls } = await pending(t, 'responses');
+  const payload = JSON.parse(calls[0].body);
+  assert.equal(calls[0].authorization, 'Bearer ' + key);
+  assert.doesNotMatch(calls[0].body, /private-|navigationGrid|previous_response_id/);
+  assert.equal(payload.store, false);
+  assert.deepEqual(payload.text.format, { type: 'json_object' });
+  assert.ok(JSON.parse(payload.input.at(-1).content).some((e: { id: string }) => e.id === 'power'));
+  const recommendations = [{ priority: 'high', title: '电力不足', suggestion: '优先补电。', evidence: ['power'] }];
+  response.end(JSON.stringify({
+    status: 'completed', output: [
+      { type: 'reasoning', summary: [{ type: 'summary_text', text: 'private-summary' }] },
+      { type: 'message', role: 'assistant', status: 'completed',
+        content: [{ type: 'output_text', text: JSON.stringify({ recommendations }) }] },
+    ],
+    usage: { input_tokens: 123, output_tokens: 45, output_tokens_details: { reasoning_tokens: 11 } },
+  }));
+  await waitFor(() => !!host.state.view?.analyzed, 'Responses result');
+  const view = host.state.view!;
+  assert.equal(view.recommendations[0].title, '电力不足');
+  assert.deepEqual(view.recommendations[0].sources, view.alerts[0].sources);
+  assert.equal(view.budget.tokens, 168);
+  assert.equal(view.budget.requests, 1);
+  assert.doesNotMatch(JSON.stringify(states) + host.report('private-match'), /sample-private-key|private-summary/);
+});
 
 test('Chat worker sends only evidence and publishes validated advice, fresh sources and usage', async t => {
   const { host, states, response, calls } = await pending(t);

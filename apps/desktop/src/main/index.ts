@@ -16,6 +16,7 @@ import { feedChannels, type Feed, type HudOrder, type HudOrderResult, type Nativ
 import { BridgeClient } from '@runtime/bridge-client';
 import { readFrame, sendIntent } from '@runtime/adapters/bridge-adapter';
 import { CommandGate } from '@runtime/core/command-executor';
+import { checkAttack } from '@runtime/core/attack';
 import { externalProfile } from '@runtime/bot/manager';
 import { agentProfiles, configureAgent } from '@runtime/index';
 import type { Intent } from '@runtime/core/contracts';
@@ -144,6 +145,15 @@ function parseNativeOrder(order?: NativeUnitRequest): NativeUnitRequest | undefi
   }
   const { unitId, action } = order;
   if (!Number.isInteger(unitId)) return;
+  if (action?.type === 'attack') {
+    const { playerId, targetId, targetType } = action;
+    if (unitId > 0 && unitId < 0xffffffff && Number.isInteger(playerId) && playerId >= 0 && playerId <= 0xffffffff
+      && Number.isInteger(targetId) && targetId > 0 && targetId < 0xffffffff && targetId !== unitId
+      && (targetType === 'unit' || targetType === 'building')) {
+      return { matchId, unitId, action: { type: 'attack', playerId, targetId, targetType } };
+    }
+    return;
+  }
   if (action?.type === 'set_stance' && ['aggressive', 'guard', 'hold_ground', 'hold_fire'].includes(action.stance)) {
     return { matchId, unitId, action: { type: action.type, stance: action.stance } };
   }
@@ -179,6 +189,13 @@ function nativeOrderFailure(feed: Feed, order: NativeUnitRequest, unitId: number
   if ('action' in order) {
     const control = unit.nativeControl;
     const action = order.action;
+    if (action.type === 'attack') {
+      if (!control?.directAttack) return 'command_rejected';
+      const frame = readFrame(feed, Date.now(), nativeAvailable);
+      if (!frame.world) return 'snapshot_unavailable';
+      if (checkAttack(frame, String(unitId), { ...action, targetId: String(action.targetId) })) return 'target_unavailable';
+      return;
+    }
     const supported = action.type === 'set_stance' ? control?.stance
       : action.type === 'set_mode' ? control?.mode
       : control?.abilities?.some(ability => ability.id === action.abilityId);

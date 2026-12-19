@@ -33,7 +33,7 @@ function commandKey(action: Action) {
     case 'hold_ground': return JSON.stringify(['stance', action.unitId, 'hold_ground']);
     case 'set_stance': return JSON.stringify(['stance', action.unitId, action.stance]);
     case 'set_mode': return JSON.stringify(['mode', action.unitId, action.alternate]);
-    case 'attack': return JSON.stringify([action.type, action.unitId, action.playerId, action.targetId]);
+    case 'attack': return JSON.stringify([action.type, action.unitId, action.playerId, action.targetType ?? 'unit', action.targetId]);
     case 'deploy': return JSON.stringify([action.type, action.unitId]);
     case 'train': return JSON.stringify([action.type, action.buildingId, action.kind]);
     case 'build':

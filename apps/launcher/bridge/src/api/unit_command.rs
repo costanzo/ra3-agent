@@ -17,6 +17,11 @@ pub struct NativeOrder {
     deny_unknown_fields
 )]
 pub enum NativeAction {
+    Attack {
+        player_id: u32,
+        target_id: u32,
+        target_type: AttackTarget,
+    },
     SetStance {
         stance: Stance,
     },
@@ -27,6 +32,13 @@ pub enum NativeAction {
         ability_id: String,
         target: AbilityTarget,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttackTarget {
+    Unit,
+    Building,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +58,15 @@ impl NativeOrder {
     pub fn input(self) -> (Uuid, crate::commands::Input) {
         use ra3_agent_game::UnitOrder;
         let order = match self.action {
+            NativeAction::Attack {
+                player_id,
+                target_id,
+                target_type,
+            } => UnitOrder::Attack {
+                player_id,
+                target_id,
+                building: matches!(target_type, AttackTarget::Building),
+            },
             NativeAction::SetStance { stance } => UnitOrder::SetStance(stance.into()),
             NativeAction::SetMode { alternate } => UnitOrder::SetMode { alternate },
             NativeAction::UseAbility { ability_id, target } => UnitOrder::UseAbility {
@@ -151,6 +172,8 @@ impl From<Stance> for ra3_agent_game::Stance {
 #[serde(rename_all = "camelCase")]
 pub struct NativeCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub direct_attack: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub stance: Option<Stance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<NativeMode>,
@@ -188,4 +211,44 @@ pub struct Capabilities {
     pub stance: Stance,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alternate_mode: Option<&'static str>,
+}
+
+#[cfg(test)]
+#[test]
+fn native_attack_requires_typed_enemy_identity() {
+    use crate::commands::Input;
+    use ra3_agent_game::UnitOrder;
+    let parse = |target: &str| {
+        let json = format!(
+            r#"{{"matchId":"00000000-0000-0000-0000-000000000000","unitId":42,"action":{{"type":"attack",{target}}}}}"#
+        );
+        axum::Json::<NativeOrder>::from_bytes(json.as_bytes())
+    };
+    for (kind, building) in [("unit", false), ("building", true)] {
+        let request = parse(&format!(
+            r#""playerId":2,"targetId":261,"targetType":"{kind}""#
+        ))
+        .unwrap()
+        .0;
+        assert_eq!(
+            request.input().1,
+            Input::Unit {
+                unit_id: 42,
+                order: UnitOrder::Attack {
+                    player_id: 2,
+                    target_id: 261,
+                    building
+                },
+            }
+        );
+    }
+    for invalid in [
+        r#""playerId":2,"targetId":261"#,
+        r#""targetId":261,"targetType":"unit""#,
+        r#""playerId":2,"targetId":"261","targetType":"unit""#,
+        r#""playerId":2,"targetId":261,"targetType":"position""#,
+        r#""playerId":2,"targetId":261,"targetType":"unit","x":10"#,
+    ] {
+        assert!(parse(invalid).is_err());
+    }
 }

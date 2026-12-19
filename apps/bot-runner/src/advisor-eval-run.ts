@@ -13,7 +13,8 @@ export const usage = [
   'advisor-eval --file 录制.jsonl [--file 另一局.jsonl] [--at 采样秒数] --report 新目录',
   'advisor-eval --grade 已填写盲评分的目录',
   '默认只评估规则。--mock 使用两个离线替身。--live --model A.json --model B.json 向选定端点发送战局摘要。',
-  '模型文件含 protocol、endpoint、model、output 和可选 price。HTTPS 凭据按顺序读取 RA3_ADVISOR_KEY_1 和 RA3_ADVISOR_KEY_2。',
+  '模型文件含 endpoint、model、output 和可选 price。protocol 默认 responses，也可填 chat-completions 或 anthropic。',
+  'HTTPS 凭据按顺序读取 RA3_ADVISOR_KEY_1 和 RA3_ADVISOR_KEY_2。',
 ].join('\n');
 
 class EvaluationError extends Error {

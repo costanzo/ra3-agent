@@ -303,6 +303,112 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
+        use crate::api::telemetry::{EnemyTelemetry, Unit};
+        use crate::commands::{Reason, validation::validate_unit};
+        use ra3_agent_game::UnitOrder;
+
+        let state = GameState::new(Source::Native);
+        state.begin_match(1, 2, None);
+        let id = state.match_id().unwrap();
+        let attack = |player_id, target_id, building| {
+            validate_unit(
+                &state,
+                id,
+                40,
+                &mut UnitOrder::Attack {
+                    player_id,
+                    target_id,
+                    building,
+                },
+            )
+        };
+        let mut sample = capture::demo_sample(5000);
+        let attacker = &mut sample.local.units[0];
+        attacker.native_id = Some(40);
+        attacker.native_control = Some(unit_command::NativeCapabilities {
+            direct_attack: Some(true),
+            stance: None,
+            mode: None,
+            abilities: vec![],
+        });
+        attacker.object.type_id = "0x9C5D3BB8".into();
+        let owner = &mut sample.enemies.as_mut().unwrap()[0];
+        let enemy = &mut owner.units[0];
+        enemy.target_id = Some(261);
+        enemy.observation_id = Some("261".into());
+        enemy.object.position = attacker.object.position.clone();
+        enemy.object.position.x += 195.;
+        let building = &mut owner.buildings[0];
+        building.instance_id = Some("262".into());
+        building.object.position = enemy.object.position.clone();
+        state.publish(1, sample.clone());
+        attack(5, 261, false).unwrap();
+        attack(5, 262, true).unwrap();
+        for (player_id, target_id, building) in [
+            (2, 261, false),
+            (3, 262, true),
+            (5, 261, true),
+            (5, 262, false),
+            (5, 0, false),
+            (5, u32::MAX, true),
+            (5, 40, false),
+        ] {
+            assert!(matches!(
+                attack(player_id, target_id, building),
+                Err(Reason::TargetUnavailable)
+            ));
+        }
+        let change = |edit: fn(&mut Unit, &mut EnemyTelemetry)| {
+            let mut next = sample.clone();
+            edit(
+                &mut next.local.units[0],
+                &mut next.enemies.as_mut().unwrap()[0],
+            );
+            state.publish(1, next);
+        };
+        let tank = || attack(5, 261, false);
+        let yard = || attack(5, 262, true);
+        change(|_, e| e.units[0].local_visibility = Some(Visibility::Unknown));
+        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+        change(|_, e| e.buildings[0].local_visibility = Some(Visibility::Hidden));
+        assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+        change(|_, e| e.units[0].containment = Some("transported"));
+        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+        change(|_, e| e.units[0].target_kind = None);
+        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+        change(|_, e| e.units[0].observation_id = Some("27".into()));
+        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+        change(|_, e| e.buildings[0].object.health.as_mut().unwrap().current = 0.);
+        assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+        change(|u, _| u.object.health = None);
+        assert!(matches!(tank(), Err(Reason::UnitUnavailable)));
+        change(|u, _| u.native_control = None);
+        assert!(matches!(tank(), Err(Reason::CommandUnavailable)));
+        change(|u, _| u.containment = Some("garrisoned"));
+        assert!(matches!(tank(), Err(Reason::UnitContained)));
+        change(|u, _| u.object.type_id = "0x139CBC97".into());
+        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+        let mut dog = sample;
+        dog.local.units[0].object.type_id = "0xDDFC28DE".into();
+        dog.local.units[0].object.position.x += 105.;
+        state.publish(1, dog.clone());
+        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+        assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+        dog.enemies.as_mut().unwrap()[0].units[0].target_kind = Some(TargetUnitKind::Infantry);
+        state.publish(1, dog);
+        attack(5, 261, false).unwrap();
+        state.invalidate_snapshot();
+        assert!(matches!(
+            attack(5, 261, false),
+            Err(Reason::SnapshotUnavailable)
+        ));
+        state.begin_match(2, 2, None);
+        assert!(matches!(attack(5, 261, false), Err(Reason::MatchChanged)));
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn native_ability_requires_the_selected_unit_to_still_offer_it() {
         use crate::commands::{Reason, validation::validate_unit};
         use ra3_agent_game::{AbilityTarget, UnitOrder};
@@ -314,6 +420,7 @@ mod tests {
         let mut sample = capture::demo_sample(5000);
         sample.local.units[0].native_id = Some(40);
         sample.local.units[0].native_control = Some(NativeCapabilities {
+            direct_attack: None,
             stance: None,
             mode: None,
             abilities: vec![NativeAbility {

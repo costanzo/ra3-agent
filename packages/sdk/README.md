@@ -201,7 +201,7 @@ export default class MonitorBot extends Bot {
 | `observedUnits`、`enemies`、`buildings` | 观测对象、可见敌军和建筑。敌方对象经过本地可见性过滤 |
 | `economy` | 资金、电力、现存与在训步兵、排队费用。资金未知为 `null`，生产决策应检查 `complete` |
 | `producers`、`yards`、`structures` | 生产者、建造场和已识别的盟军建筑。生产队列为 `null` 表示未知 |
-| `capabilities` | `canControl`、`canTrain`、`canBuild` 和可选 `moveTo`、`directAttack` 表示本帧能力。展开另查 `deployment` |
+| `capabilities` | `canControl`、`canTrain`、`canBuild` 和可选 `moveTo`、`directAttack`、`directBuildingAttack` 表示本帧能力。原生指定攻击还需检查 `unit.directAttack`。展开另查 `deployment` |
 | `deployment`、`manualUnits` | 可选的盟军基地车及其位置、可用性，以及宿主已接管的单位 ID。基地车与普通步兵控制集合分开 |
 | `navigationGrid` | 可选的地面通行网格。缺失时 `nextStep` 使用直接方向。地面单位可用 `nextGroundStep` 根据地形估算路线 |
 
@@ -213,7 +213,7 @@ export default class MonitorBot extends Bot {
 { type: 'train', buildingId: producer.id, kind: 'peacekeeper' }
 ```
 
-训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已观测到效果 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。训练确认表示对应项目已入队。
+训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已确认 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。训练确认表示对应项目已入队。各类动作的确认证据见下表。
 
 ### 坐标移动
 
@@ -249,14 +249,32 @@ export default class RallyBot extends Bot {
 | `move` + `direction` | 支持 | 支持 | 沿指定方向前进至少 40 |
 | `hold_ground`、`set_stance` | 支持 | 有姿态读数时支持 | 后续快照姿态与请求一致 |
 | `set_mode` | 不支持 | 有 `alternateMode` 读数的单位 | 后续快照中同一单位的模式与 `alternate` 一致 |
-| `attack` | 仅可见、存活、在范围内的单位 | 不支持指定目标，示例使用侵略姿态和移动 | 同玩家同 ID 的可见目标生命降低，无法归因最后一击 |
+| `attack` | 仅可见、存活、在范围内的单位 | 支持在范围内指定可见敌军或敌方建筑，待实机验证 | 演示观察同玩家同 ID 目标生命降低。原生仅确认游戏接令，无法据此判断命中 |
 | `deploy` | 不支持 | 仅有 `deploy/position` 能力的盟军陆地基地车，己方建筑明细完整且没有建造场 | 完整快照中，原位置 100 范围内出现建造场 |
 | `train` | 按生产目录 | 按生产目录 | 对应生产者队列出现该项 |
 | `build`、`place` | 不支持 | 有建造场和对应选项时支持 | 分别确认入队与目标位置建筑落地 |
 
-`set_stance` 接受 `guard`、`aggressive`、`hold_ground`、`hold_fire`。`attack` 需要 `unitId`、`playerId` 和 `targetId`，从当帧 `enemies` 取后两项。演示中维和、标枪、警犬的距离上限分别为 160、225、90，警犬只接受步兵。`deploy` 只传 `unitId`，位置由宿主绑定。SDK 没有任意技能、出售或通用目标点击接口。
+`set_stance` 接受 `guard`、`aggressive`、`hold_ground`、`hold_fire`。`deploy` 只传 `unitId`，位置由宿主绑定。SDK 没有任意技能、出售或通用目标点击接口。
 
-原生快照中，`unit.alternateMode === false` 表示主模式，`true` 表示副模式，缺省表示无法切换。用 `{ type: 'set_mode', unitId: unit.id, alternate: true }` 让维和举盾或让标枪切到激光锁定，传 `false` 恢复常规武器。宿主会拒绝无能力或已处于目标模式的请求。模式确认仅表示武器切换成功，实际选敌、锁定与开火仍由游戏执行。
+原生快照中，`unit.alternateMode === false` 表示主模式，`true` 表示副模式，缺省表示无法切换。用 `{ type: 'set_mode', unitId: unit.id, alternate: true }` 让维和举盾或让标枪切到激光锁定，传 `false` 恢复常规武器。模式确认仅表示武器切换成功。实际锁定与开火仍由游戏执行。
+
+### 指定目标攻击
+
+`attack` 指定一名己方单位和一个目标。`unitId` 使用己方控制 ID，`playerId` 为敌方玩家编号，`targetId` 为当帧目标的字符串 ID。`targetType` 默认为 `unit`，从 `enemies` 取目标，跳过 `targetable === false` 的对象。指定建筑时传 `building`，从 `buildings` 中选择 `ownership === 'enemy'` 的对象，并检查 `directBuildingAttack`。
+
+```ts
+// 在 onStep(frame) 中为标枪选择一个允许攻击的敌方载具
+const unit = frame.units.find(u => u.kind === 'javelin' && u.available);
+if (unit && frame.capabilities.directAttack) {
+  for (const enemy of frame.enemies) {
+    if (enemy.targetKind !== 'vehicle' || !enemy.id || enemy.playerId === undefined) continue;
+    const action = { type: 'attack', unitId: unit.id, playerId: enemy.playerId, targetId: enemy.id } as const;
+    if (!unitActionReason(frame, action)) return action;
+  }
+}
+```
+
+维和、标枪、警犬的原生下令距离上限分别为 125、195、90，演示为 160、225、90。警犬只能攻击步兵。原生模式还需要该单位的 `directAttack` 为真。缺少能力时可使用移动和姿态让游戏自动选敌。原生 `confirmed` 只表示接令，判断实际效果还需观察后续快照。对同一单位和目标的重复攻击限频 1.5 秒，允许期间撤离或改换目标。
 
 提案前可调用 `unitActionReason(snapshot, action)`。返回 `undefined` 表示通过本帧预检。常见原因有 `stance_already_set`、`direct_attack_unsupported`、`target_unavailable`、`target_incompatible`、`target_out_of_range`、`deployment_unavailable` 和 `yard_exists`。宿主仍会在最新帧复核，历史观测不能授权攻击。
 

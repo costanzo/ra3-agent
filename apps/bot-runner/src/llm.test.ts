@@ -48,11 +48,77 @@ test('model profiles normalize full URLs, reject unsafe settings and require cre
     assert.throws(() => validateConfig(config(url)), { code: 'invalid_request' });
   }
   for (const value of [undefined, {}, { ...remote, apiKey: 'secret' }, { ...remote, model: '' },
-    { ...remote, output: 'stream' }, { ...remote, protocol: 'other' }]) {
+    { ...remote, output: 'stream' }, { ...remote, protocol: 'other' }, { ...remote, protocol: null }]) {
     assert.throws(() => validateConfig(value), { code: 'invalid_request' });
   }
   for (const key of [undefined, '', 'bad\r\nkey']) assert.throws(() => createLlmClient(remote, key), { code: 'auth' });
   assert.throws(() => validateConfig({ ...remote, protocol: 'anthropic', output: 'json' }), { code: 'unsupported' });
+});
+
+test('Responses is the default and uses stateless typed input, output formats and final answer blocks', async t => {
+  const { url, calls } = await serve(t, res => res.end(JSON.stringify({
+    model: 'actual', status: 'completed', error: null, incomplete_details: null,
+    output: [
+      { type: 'reasoning', summary: [{ type: 'summary_text', text: 'private' }] },
+      { type: 'message', role: 'assistant', phase: 'commentary', content: [{ type: 'output_text', text: 'pending' }] },
+      { type: 'message', role: 'assistant', status: 'completed', phase: 'final_answer',
+        content: [{ type: 'output_text', text: '{"greeting":' }, { type: 'output_text', text: '"你好"}' }] },
+    ],
+    usage: { input_tokens: 14, output_tokens: 11, output_tokens_details: { reasoning_tokens: 6 } },
+  })));
+  const endpoint = url + '/v1/responses', model = 'example';
+  const profile = { endpoint, model, output: 'json' } as const;
+  assert.deepEqual(validateConfig(profile), { ...profile, protocol: 'responses' });
+  const client = createLlmClient(profile, 'mock-responses-key');
+  assert.deepEqual(client.outputs, ['json', 'text']);
+  const dialog = [...messages, { role: 'assistant', text: 'Hello' }, { role: 'user', text: 'In Chinese' }] as const;
+  for (const kind of ['json', 'text'] as const) {
+    const result = await client.generate({ ...request({ kind }), messages: dialog }, signal);
+    assert.deepEqual(result, { text: '{"greeting":"你好"}', model: 'actual', finish: 'stop',
+      usage: { inputTokens: 14, outputTokens: 11 } });
+  }
+  const schema = { type: 'object', properties: {}, additionalProperties: false };
+  const strict = createLlmClient({ endpoint, model, protocol: 'responses', output: 'schema' });
+  await assert.rejects(strict.generate(request({ kind: 'json' }), signal), { code: 'unsupported' });
+  await strict.generate({ ...request({ kind: 'schema', schema }), messages: dialog }, signal);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(c => c.url === '/v1/responses' && c.method === 'POST'));
+  assert.equal(calls[0].headers.authorization, 'Bearer mock-responses-key');
+  assert.equal(calls[2].headers.authorization, undefined);
+  const body = { model, input: dialog.map(m => ({ role: m.role, content: m.text })), max_output_tokens: 100, store: false };
+  assert.deepEqual(calls[0].body, { ...body, text: { format: { type: 'json_object' } } });
+  assert.deepEqual(calls[1].body, body);
+  assert.deepEqual(calls[2].body, { ...body, text: { format: { type: 'json_schema', name: 'response', strict: true, schema } } });
+});
+
+test('Responses separates refusals, partial text and tool calls and rejects invalid or unfinished envelopes', async t => {
+  const message = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'partial' }] };
+  const refused = { ...message, content: [{ type: 'refusal', refusal: 'private' }] };
+  const completed = { status: 'completed', output: [message] };
+  const incomplete = { status: 'incomplete', output: [{ ...message, status: 'incomplete' }] };
+  const replies = [
+    { ...incomplete, incomplete_details: { reason: 'max_output_tokens' }, usage: { output_tokens: 100 } },
+    { ...incomplete, incomplete_details: { reason: 'content_filter' } },
+    { ...completed, output: [message, refused] },
+    { ...completed, output: [{ type: 'function_call', arguments: 'private' }] },
+  ];
+  const invalid = [
+    { ...completed, status: 'failed', error: { message: 'private' } },
+    { ...completed, status: 'in_progress' }, { ...completed, status: 'cancelled' }, { output: [message] },
+    { ...completed, output: [], output_text: 'misleading' }, { ...completed, output: [{ type: 'reasoning' }] },
+    { ...completed, output: [{ ...message, role: 'user' }] }, { ...completed, output: incomplete.output },
+    { ...completed, output: [{ ...message, content: [{ type: 'output_text', text: 1 }] }] },
+  ];
+  const { url } = await serve(t, (res, i) => res.end(JSON.stringify([...replies, ...invalid][i])));
+  const client = createLlmClient({ endpoint: url, model: 'example', output: 'text' });
+  assert.deepEqual(await client.generate(request(), signal),
+    { text: 'partial', model: 'example', finish: 'length', usage: { outputTokens: 100 } });
+  for (const finish of ['refused', 'refused', 'other']) {
+    assert.deepEqual(await client.generate(request(), signal), { text: '', model: 'example', finish });
+  }
+  for (const _ of invalid) {
+    await assert.rejects(client.generate(request(), signal), { code: 'invalid_response', message: 'invalid_response' });
+  }
 });
 
 test('one caller can switch compatible endpoints or Messages and retain normalized text and usage', async t => {

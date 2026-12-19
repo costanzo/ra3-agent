@@ -1,4 +1,4 @@
-import type { Action, Movement, Point, Snapshot, Stance, Unit } from './index';
+import type { Action, AttackOrder, Movement, Point, Snapshot, Stance, Unit } from './index';
 import { elevationAt, worldToCell } from './terrain';
 import { nextStep, type PathStep } from './navigation';
 
@@ -40,18 +40,54 @@ export function movementFor(frame: Snapshot, unit: Unit, target: Point,
 export const stances: readonly Stance[] = ['guard', 'aggressive', 'hold_ground', 'hold_fire'];
 export type UnitAction = Extract<Action, { unitId: string }>;
 export const demoRange = { peacekeeper: 160, javelin: 225, attack_dog: 90 } as const;
+/** Conservative order limits to avoid chasing an out-of-range enemy. */
+export const nativeAttackRange = { peacekeeper: 125, javelin: 195, attack_dog: 90 } as const;
 
-export function attackReason(unit: Pick<Unit, 'position' | 'kind'>, enemy?: Snapshot['enemies'][number]) {
-  if (!enemy || (enemy.health?.current ?? 0) <= 0) return 'target_unavailable';
+function alive(target: Pick<Unit, 'health'>) {
+  const hp = target.health?.current ?? 0;
+  return Number.isFinite(hp) && hp > 0;
+}
+
+export function attackReason(unit: Pick<Unit, 'position' | 'kind' | 'directAttack'>, enemy?: Snapshot['enemies'][number]) {
+  if (!enemy || enemy.targetable === false || !alive(enemy)) return 'target_unavailable';
   if (unit.kind === 'attack_dog' && enemy.targetKind !== 'infantry') return 'target_incompatible';
-  if (Math.hypot(unit.position.x - enemy.position.x, unit.position.y - enemy.position.y) > demoRange[unit.kind]) {
-    return 'target_out_of_range';
-  }
+  const range = unit.directAttack ? nativeAttackRange : demoRange;
+  const distance = Math.hypot(unit.position.x - enemy.position.x, unit.position.y - enemy.position.y);
+  if (!Number.isFinite(distance) || distance > range[unit.kind]) return 'target_out_of_range';
 }
 
 export function observedTarget(snapshot: Pick<Snapshot, 'enemies'>, playerId: number, targetId: string) {
-  return snapshot.enemies.find(enemy => enemy.playerId === playerId && enemy.id === targetId
-    && (enemy.health?.current ?? 0) > 0);
+  return snapshot.enemies.find(enemy => enemy.playerId === playerId && enemy.id === targetId && alive(enemy));
+}
+
+function nativeId(id: string) {
+  return /^[1-9]\d{0,9}$/.test(id) && Number(id) < 0xffffffff;
+}
+
+/** Shared validation for the strategy snapshot, host recheck and Bridge submission. */
+export function attackOrderReason(snapshot: Pick<Snapshot, 'source' | 'roster' | 'capabilities' | 'enemies' | 'buildings'>,
+  unit: Omit<Unit, 'available'> | undefined, order: AttackOrder) {
+  const { playerId, targetId, targetType = 'unit' } = order;
+  const native = snapshot.source === 'native';
+  if (!snapshot.capabilities.directAttack || (targetType === 'building' && (!native || !snapshot.capabilities.directBuildingAttack))) {
+    return 'direct_attack_unsupported';
+  }
+  if (!snapshot.capabilities.canControl || !unit || (unit.health?.current ?? 1) <= 0) return 'unit_unavailable';
+  if (native) {
+    if (!unit.directAttack) return 'direct_attack_unsupported';
+    if (!nativeId(unit.id) || !alive(unit)) return 'unit_unavailable';
+    if (!nativeId(targetId) || targetId === unit.id || !Number.isSafeInteger(playerId) || playerId < 0 || playerId > 0xffffffff
+      || snapshot.roster?.self.id === playerId || snapshot.roster?.allies?.some(p => p.id === playerId)) return 'target_unavailable';
+  }
+  if (targetType === 'building') {
+    const site = snapshot.buildings.find(b => b.ownership === 'enemy' && b.id === targetId && b.playerId === playerId);
+    return attackReason(unit, site);
+  }
+  const target = observedTarget(snapshot, playerId, targetId);
+  if (targetType !== 'unit' || (native && target?.targetKind !== 'infantry' && target?.targetKind !== 'vehicle')) {
+    return 'target_unavailable';
+  }
+  return attackReason(unit, target);
 }
 
 /** The host repeats these checks using the latest frame. */
@@ -63,8 +99,10 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
     if (snapshot.yards.length || snapshot.buildings.some(building => building.ownership === 'local' && building.constructionYard)) return 'yard_exists';
     return;
   }
-  if (action.type === 'attack' && !snapshot.capabilities.directAttack) return 'direct_attack_unsupported';
   const unit = snapshot.units.find(item => item.id === action.unitId);
+  if (action.type === 'attack') {
+    return attackOrderReason(snapshot, unit?.available && !snapshot.manualUnits?.includes(unit.id) ? unit : undefined, action);
+  }
   if (!snapshot.capabilities.canControl || !unit?.available || (unit.health?.current ?? 1) <= 0) return 'unit_unavailable';
   if (action.type === 'set_mode') {
     if (snapshot.source !== 'native' || typeof unit.alternateMode !== 'boolean') return 'mode_unavailable';
@@ -75,7 +113,6 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
     if (!validDestination(snapshot, action.target)) return 'invalid_point';
     return destinationReason(unit.position, action.target, unit.movement);
   }
-  if (action.type === 'attack') return attackReason(unit, observedTarget(snapshot, action.playerId, action.targetId));
   if (action.type === 'set_stance' || action.type === 'hold_ground') {
     if (!unit.stance) return 'stance_unavailable';
     if (unit.stance === (action.type === 'hold_ground' ? 'hold_ground' : action.stance)) return 'stance_already_set';

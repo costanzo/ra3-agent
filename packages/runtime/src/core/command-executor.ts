@@ -1,5 +1,6 @@
 import type { CommandUpdate } from '../command-history';
-import type { Commitment } from '../../../sdk/src';
+import type { AttackOrder, Commitment } from '../../../sdk/src';
+import { checkAttack } from './attack';
 import { arrivalRadius, validDestination } from '../../../sdk/src/unit-actions';
 import { MoveTracker, stallMs, startDistance } from './move-tracker';
 import { buildingPlaced } from './managers/building-manager';
@@ -10,8 +11,10 @@ export type AgentCommandObserver = (intent: Intent, update: CommandUpdate) => vo
 
 const MINIMUM_PROGRESS = 40;
 const OBSERVATION_TIMEOUT_MS = 3500;
+const ATTACK_REPEAT_MS = 1500;
 
 interface PendingCommand {
+  nativeAttack?: boolean;
   commitment?: Commitment;
   intent: Intent;
   confirms: (world: WorldView) => boolean;
@@ -60,6 +63,9 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
     } };
   }
   if (action.type === 'attack') {
+    // Native acknowledgement only proves the order reached the game. A target's
+    // health can change because of an entirely different attacker.
+    if (world.source === 'native') return { intent, nativeAttack: true, confirms: () => false };
     const target = (sample: WorldView) => sample.visibleEnemies.find(enemy => enemy.id === action.targetId && enemy.playerId === action.playerId);
     const health = target(world)?.health?.current;
     if (health === undefined || health <= 0) return;
@@ -110,6 +116,7 @@ function tookEffect(action: Action | Extract<TaskUnitIntent['action'], { type: '
 export class CommandExecutor {
   readonly moves = new MoveTracker();
   private readonly pending = new Map<string, PendingCommand & { owner: string }>();
+  private readonly lastAttacks = new Map<string, { action: AttackOrder; until: number }>();
   private submittedSequence?: number;
   private readonly uncertainExternalTargets = new Set<string>();
   squadCommand: AgentStatus['command'] = null;
@@ -167,7 +174,12 @@ export class CommandExecutor {
         && this.moves.canStart(intent.unitId, intent.action.target, frame.world);
     }
     if (intent.action.type === 'deploy') return frame.world.deployment?.has(intent.unitId) === true;
-    return frame.canControl && (intent.action.type !== 'attack' || frame.directAttack === true);
+    if (intent.action.type !== 'attack') return frame.canControl;
+    if (checkAttack(frame, intent.unitId, intent.action)) return false;
+    const previous = this.lastAttacks.get(intent.unitId);
+    const { targetType = 'unit', targetId, playerId } = intent.action;
+    return !previous || previous.until <= this.now() || previous.action.playerId !== playerId
+      || previous.action.targetId !== targetId || (previous.action.targetType ?? 'unit') !== targetType;
   }
 
   private target(intent: Intent): string {
@@ -208,6 +220,7 @@ export class CommandExecutor {
 
   reset(): void {
     this.moves.clear();
+    this.lastAttacks.clear();
     this.pending.clear();
     this.uncertainExternalTargets.clear();
     this.submittedSequence = undefined;
@@ -221,6 +234,24 @@ export class CommandExecutor {
       outcome = { kind: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent };
     }
     pending.receipt = { result: outcome, receivedAt: this.now() };
+    const { intent } = pending;
+    if ('unitId' in intent && pending.nativeAttack && intent.action.type === 'attack'
+      && (outcome.kind === 'submitted' || outcome.kind === 'unknown')) {
+      // Do not hold the shared lane while waiting for damage or let a lost
+      // receipt permanently prevent a later dodge. Only throttle this exact order.
+      this.pending.delete(lane);
+      this.lastAttacks.set(intent.unitId, { action: intent.action, until: pending.receipt.receivedAt + ATTACK_REPEAT_MS });
+      if (outcome.kind === 'submitted') {
+        this.moves.interrupt(intent.unitId);
+        this.onCommand?.(intent, { state: 'submitted' }, pending.owner);
+        this.onCommand?.(intent, { state: 'confirmed' }, pending.owner);
+      } else {
+        this.onCommand?.(intent, { state: 'unknown', reason: outcome.reason }, pending.owner);
+      }
+      this.onChange();
+      return;
+    }
+    if ('unitId' in intent && outcome.kind === 'submitted') this.lastAttacks.delete(intent.unitId);
     if (outcome.kind === 'busy') {
       this.moves.finish(pending.intent, 'not_sent');
       this.pending.delete(lane);

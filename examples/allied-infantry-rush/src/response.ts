@@ -1,4 +1,4 @@
-import { arrivalRadius, attackReason, type PathManager, type Point, type Snapshot, type Unit, type UnitAction } from '@ra3-agent/sdk';
+import { arrivalRadius, type PathManager, type Point, type Snapshot, type Unit, type UnitAction } from '@ra3-agent/sdk';
 import { distance, rush } from './config';
 import { clearRetreat, maneuver, moveEnd, polar, underway } from './movement';
 import { safeRoute, type Tower } from './towers';
@@ -7,21 +7,22 @@ import type { UnderFire, Weapons } from './weapons';
 type Enemy = Snapshot['enemies'][number];
 
 // Native snapshots identify neither the shooter nor our current attack target.
-// Break the building order with a real move, then let the game reacquire nearby infantry.
+// Prefer a visible infantry threat. Fall back to moving out of the siege position.
 export function respond(frame: Snapshot, path: PathManager, u: Unit, fight: UnderFire, enemies: readonly Enemy[],
   towers: Tower[], weapons: Weapons, refused: ReadonlySet<string>): UnitAction | undefined {
   const from = u.position, range = rush.firingDistance.peacekeeper + 15;
   const contacts = enemies.filter(e => distance(from, e.position) <= rush.contactRadius)
     .sort((a, b) => distance(from, a.position) - distance(from, b.position));
   const nearest = contacts[0];
-  const infantry = contacts.find(e => e.targetKind === 'infantry');
+  const infantry = contacts.find(e => e.targetKind === 'infantry' && weapons.attack(frame, u, e))
+    ?? contacts.find(e => e.targetKind === 'infantry');
   const healthy = !u.health || u.health.current >= rush.underFire.minHealth * u.health.max;
   const pressed = fight.lastHit - fight.since >= rush.underFire.returnFireMs;
   const fightBack = healthy && !pressed && infantry && !contacts.some(e =>
     e.targetKind === 'vehicle' && distance(from, e.position) <= rush.firingDistance.javelin);
-  if (fightBack && frame.capabilities.directAttack && infantry.id && infantry.playerId !== undefined
-    && !attackReason(u, infantry)) {
-    if (!u.alternateMode) return { type: 'attack', unitId: u.id, playerId: infantry.playerId, targetId: infantry.id };
+  const shot = fightBack && weapons.attack(frame, u, infantry);
+  if (shot) {
+    if (!u.alternateMode) return shot;
     const lower = weapons.order(frame, u, false, true);
     if (lower) return lower;
   }

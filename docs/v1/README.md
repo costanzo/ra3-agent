@@ -6,11 +6,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-19。[V1.2 多模型战局参谋](advisor.md)已实现公共适配、双模型录制评测、本地提醒和桌面实时建议。[框架、桌面与隔离演示通过](verification.md#llm07)。预览包位于 `artifacts/advisor-v1.2/RA3-Agent.zip`，原内测附件未变 |
-| 参谋下一步 | [LLM04](plan.md#advisor) 待用已授权的模型端点做真实对照和盲评。[LLM07](verification.md#llm07) 待用户 Windows 实机验证。先在「设置 → 战局参谋」选「仅本地提醒」，需要模型时添加配置。记录版本、时延、证据时效和切局表现，保留 RUSH07、UI02 与内测发布恢复位置 |
-| 快攻进度 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)在 [RUSH06 残局清理](verification.md#rush06)基础上增加 [RUSH07 矿车避让](verification.md#rush07)。离线验证了分散侧移、停车折返和行军改道，尚无新版实机结果 |
+| 最近更新 | 2026-12-19。[V1.2 多模型战局参谋](advisor.md)新建配置默认使用 Responses API，保留已有 Chat Completions 与 Anthropic Messages 配置。[LLM08 回环、桌面和隔离演示通过](verification.md#llm08)。更新包位于 `artifacts/advisor-v1.2-responses/RA3-Agent.zip`，原预览包和内测附件未变 |
+| 参谋下一步 | [LLM04](plan.md#advisor) 待用已授权的模型端点做真实对照和盲评。[LLM07](verification.md#llm07) 待用户 Windows 实机验证。在「设置 → 战局参谋 → 添加模型」核对 Responses 地址并填写模型 ID 和密钥，也可先选「仅本地提醒」。记录版本、时延、证据时效和切局表现，保留 RUSH07、UI02 与内测发布恢复位置 |
+| 快攻进度 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)在 [RUSH07 矿车避让](verification.md#rush07)基础上增加 [RUSH08 原生指定目标攻击](verification.md#rush08)。离线回归和隔离演示通过。使用独立预览包 `artifacts/rush-08/RA3-Agent/` 的内置快攻，原生开火待实机核对 |
 | 桌面入口 | 2026-12-19 [UI01](verification.md#ui01) 桌面与演示通过。Windows 预览包已移除默认菜单栏。在「对局」点「准备对战」，进入观察后再启用自动指挥。[UI02](plan.md#battle-ui) 待下一次获授权的实机对局核对，v0.1.0 附件未变 |
-| 快攻下一步 | 按[运行说明](../../apps/README.md#双兵营快攻)在无限岛验证 RUSH07 矿车折返时的避让时机、移动确认和战损，继续检查 RUSH04 攻塔、RUSH05 受击反应、RUSH06 清理电站和自然结算。记录版本摘要、出生点和升阳指挥官。[RUSH02](plan.md#rush) 初版负，[RUSH03](verification.md#rush03) 射程版 1 胜 0 负，同版十局还差 9 局。恢复时用该版归档，复查移动超时和延迟收盾 |
+| 快攻下一步 | 用户自行按[运行说明](../../apps/README.md#双兵营快攻)在无限岛核对 RUSH08 接令后实际开火、目标掉血与改派。继续检查 RUSH04 攻塔、RUSH05 受击反应、RUSH06 清理电站和自然结算、RUSH07 矿车折返时的避让时机、移动确认和战损。记录版本摘要、出生点和升阳指挥官。[RUSH02](plan.md#rush) 初版负，[RUSH03](verification.md#rush03) 射程版 1 胜 0 负，同版十局还差 9 局。恢复时用该版归档，复查移动超时和延迟收盾 |
 | 内测基线 | 2026-12-18。**首个内测版本为 [v0.1.0](https://github.com/costanzo/ra3-agent/tree/v0.1.0)**。开发里程碑 V1.0 本地验收 47/47。[修复版双包](verification.md#rc-recovery) `b817bbd` 通过[正式实机 9/9](verification.md#r05-b817bbd)、[R05 双项专项](verification.md#r05-slope)和[发布目录复验](verification.md#pub01) |
 | 自动采矿 | 23 座精炼厂全部自动落地。18 座开局矿场各完成至少两轮，5 座补建厂中 3 座观察到返矿和增收，累计返厂 921 次。[Pool Party](r05-b817bbd-pool.md)、[Canals of Carnage](r05-b817bbd-canals.md)、[无限岛](r05-b817bbd-infinity.md)各三局自然结算，盟军九负 |
 | 最后两项 | 同一电厂订单三次被拒后，间隔 1092 ms 换址落地并清队列。训练拒绝后另一座训练营实际入队并出兵。两项均在专项 Bot 上验证，394/394 帧回放一致，未计入九局 |

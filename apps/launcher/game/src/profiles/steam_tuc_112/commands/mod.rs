@@ -1,3 +1,4 @@
+mod attack;
 mod callback;
 mod encoding;
 mod profile;
@@ -51,9 +52,18 @@ pub(crate) fn dispatch(
     };
     check_match(&mut read)?;
     let mut object = None;
+    let target_id = match &order {
+        Order::Unit(UnitOrder::Attack { target_id, .. }) => Some(*target_id),
+        _ => None,
+    };
+    let mut target = None;
     units::visit_things(&mut read, base, expected.game_logic, |_, address, thing| {
-        if word(thing, OBJECT_ID) == object_id && word(thing, OWNER) as usize == expected.player {
+        let id = word(thing, OBJECT_ID);
+        if id == object_id && word(thing, OWNER) as usize == expected.player {
             object = Some(address);
+        }
+        if Some(id) == target_id {
+            target = Some(address);
         }
         Ok(())
     })
@@ -76,8 +86,13 @@ pub(crate) fn dispatch(
     if matches!(&order, Order::Unit(_)) && units::containment(&thing).is_some() {
         return Err(InputError::CommandRejected);
     }
-    let (action, args) =
-        encoding::encode(&mut read, base, address, object_id, &thing, &profile, order)?;
+    let actor = encoding::Actor {
+        address,
+        thing: &thing,
+        expected,
+        target,
+    };
+    let (action, args) = encoding::encode(&mut read, base, &actor, &profile, order)?;
     check_match(&mut read)?;
     let frame = read_value(&mut read, expected.game_logic, GAME_FRAME)
         .map_err(|_| InputError::CommandUnavailable)?;

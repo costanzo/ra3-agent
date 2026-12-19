@@ -1,8 +1,8 @@
 import { adapters } from './adapters';
-import { LlmError, record, type LlmClient, type LlmConfig, type LlmRequest, type LlmResponse } from './contracts';
+import { LlmError, record, type LlmClient, type LlmConfig, type LlmConfigInput, type LlmRequest, type LlmResponse } from './contracts';
 
 export { LlmError, type LlmErrorCode, type LlmClient, type LlmConfig, type LlmRequest, type LlmResponse,
-  type Message, type Output } from './contracts';
+  type LlmConfigInput, type Message, type Output } from './contracts';
 
 const MAX_BYTES = 1024 * 1024;
 const TIMEOUT_MS = 8000;
@@ -20,10 +20,10 @@ export function validateConfig(config: unknown): LlmConfig {
   if (!record(config) || Object.keys(config).some(k => !['protocol', 'endpoint', 'model', 'output'].includes(k))) {
     throw new LlmError('invalid_request');
   }
-  const { protocol, output } = config;
+  const { protocol = 'responses', output } = config;
   const endpoint = typeof config.endpoint === 'string' ? config.endpoint.trim() : '';
   const model = typeof config.model === 'string' ? config.model.trim() : '';
-  if ((protocol !== 'chat-completions' && protocol !== 'anthropic')
+  if ((protocol !== 'responses' && protocol !== 'chat-completions' && protocol !== 'anthropic')
     || (output !== 'text' && output !== 'json' && output !== 'schema') || !modelName(model)
     || endpoint.length > 2048 || !/^https?:\/\/[^/]/i.test(endpoint) || /[\\?#@\s\x00-\x1f\x7f]/.test(endpoint)) {
     throw new LlmError('invalid_request');
@@ -99,7 +99,7 @@ async function decode(config: LlmConfig, response: Response): Promise<LlmRespons
 }
 
 /** Each call sends one request. Retry and model selection belong to the caller. */
-export function createLlmClient(input: LlmConfig, apiKey?: string): LlmClient {
+export function createLlmClient(input: LlmConfigInput, apiKey?: string): LlmClient {
   const config = validateConfig(input);
   if ((!apiKey && !loopback(new URL(config.endpoint))) || (apiKey !== undefined
     && (typeof apiKey !== 'string' || !/^[\x21-\x7e]{1,8192}$/.test(apiKey)))) throw new LlmError('auth');

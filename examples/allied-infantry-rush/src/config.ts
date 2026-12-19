@@ -9,6 +9,8 @@ export const rush = {
   contactRadius: 420,
   // World-space approach distances, tuned independently of the demo attack limits.
   firingDistance: { peacekeeper: 110, javelin: 180 },
+  // Reissue an acknowledged order only if the target stops taking damage.
+  retargetMs: { unit: 2400, building: 6000 },
   // Estimates in world units, not engine readings of crush level or weapon range.
   dodge: { lookAheadMs: 1600, maxSampleMs: 650, maxDistance: 240, halfWidth: 65, step: 125, holdMs: 950 },
   harvester: { lookAheadMs: 3400, maxDistance: 350, trailMs: 2600, halfWidth: 85, buffer: 125, holdMs: 3200 },

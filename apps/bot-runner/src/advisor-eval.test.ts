@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -108,7 +110,7 @@ test('advisor evaluation keeps later observations local, excludes stale answers,
   assert.equal(summarize([valid, stale], price).cost, 0.0004);
 });
 
-test('paired CLI passes identical evidence through both protocol adapters using in-memory HTTP responses', async t => {
+test('paired CLI passes identical evidence through Chat Completions and Messages using in-memory HTTP responses', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-advisor-'));
   t.after(() => rm(dir, { recursive: true }));
   const file = join(dir, 'private-input.jsonl'), report = join(dir, 'pair');
@@ -138,4 +140,56 @@ test('paired CLI passes identical evidence through both protocol adapters using 
   assert.equal(payloads[0], payloads[1]);
   assert.doesNotMatch(payloads[0], /private-|9999/);
   assert.doesNotMatch(await readFile(join(report, 'report.json'), 'utf8'), /private-|127\.0\.0\.1/);
+});
+
+test('paired CLI defaults to Responses and counts usage for incomplete replies without accepting their advice', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-advisor-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const file = join(dir, 'private-input.jsonl'), report = join(dir, 'pair');
+  await writeFile(file, [100, 101, 102].map(i => JSON.stringify({ snapshot: snapshot(i), results: [] })).join('\n'));
+  const bodies: string[] = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      bodies.push(body);
+      const incomplete = req.url === '/second/v1/responses';
+      const status = incomplete ? 'incomplete' : 'completed';
+      res.end(JSON.stringify({
+        status, incomplete_details: incomplete ? { reason: 'max_output_tokens' } : null,
+        output: [{ type: 'message', role: 'assistant', status,
+          content: [{ type: 'output_text', text: '{"recommendations":[]}' }] }],
+        usage: { input_tokens: 50, output_tokens: 10 },
+      }));
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const args = ['--file', file, '--at', '0', '--report', report, '--live'];
+  for (const model of ['first', 'second']) {
+    const config = join(dir, model + '.json');
+    await writeFile(config, JSON.stringify({
+      model, protocol: model === 'first' ? undefined : 'responses', output: 'schema',
+      endpoint: 'http://127.0.0.1:' + address.port + '/' + model + '/v1/responses',
+      price: { currency: 'CNY', inputPerMillion: 2, outputPerMillion: 10 },
+    }));
+    args.push('--model', config);
+  }
+  const result = await evaluate(args);
+  assert.deepEqual(result?.metrics.map(m => m.protocol), ['responses', 'responses']);
+  assert.deepEqual(result?.metrics.map(m => m.valid), [1, 0]);
+  assert.deepEqual(result?.metrics[1].failures, { invalid_response: 1 });
+  assert.deepEqual(result?.metrics.map(m => m.cost), [0.0002, 0.0002]);
+  assert.equal(bodies.length, 2);
+  assert.doesNotMatch(bodies.join(''), /private-|9999/);
+  const [first, second] = bodies.map(body => JSON.parse(body));
+  assert.ok(first.input);
+  assert.deepEqual(first.input, second.input);
+  assert.equal(first.store, false);
+  assert.equal(first.text.format.type, 'json_schema');
+  assert.deepEqual(first.text.format.schema.required, ['recommendations']);
 });

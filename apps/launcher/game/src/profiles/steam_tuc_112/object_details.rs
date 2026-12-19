@@ -13,9 +13,9 @@ const PRODUCTION_VTABLE: usize = 0x846c38;
 pub(super) const MODULE_LIMIT: usize = 96;
 const QUEUE_LIMIT: usize = 50;
 const PLACED_STRUCTURE: usize = 0x110;
-const SHROUD_RECORD: usize = 0x9c;
-const SHROUD_OWNER_INTERFACE: u32 = 0x64;
-const SHROUD_STATES: usize = 0x24;
+pub(super) const SHROUD_RECORD: usize = 0x9c;
+pub(super) const SHROUD_OWNER_INTERFACE: u32 = 0x64;
+pub(super) const SHROUD_STATES: usize = 0x24;
 
 pub(super) fn read_local_visibility(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,

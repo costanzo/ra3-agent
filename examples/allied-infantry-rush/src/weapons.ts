@@ -1,7 +1,10 @@
-import type { Action, Point, Snapshot, Unit } from '@ra3-agent/sdk';
+import { attackOrderReason, unitActionReason, type Action, type CommandResult, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
 import { distance, rush } from './config';
 
 type Mode = Extract<Action, { type: 'set_mode' }>;
+type Attack = Extract<Action, { type: 'attack' }>;
+type Target = Snapshot['enemies'][number] | Snapshot['buildings'][number];
+const key = (a: Attack) => [a.unitId, a.targetType ?? 'unit', a.playerId, a.targetId].join('/');
 export type UnderFire = {
   site: Point;
   since: number;
@@ -14,8 +17,25 @@ export class Weapons {
   private readonly firefights = new Map<string, UnderFire>();
   private readonly shieldUntil = new Map<string, number>();
   private readonly refused = new Set<string>();
+  private readonly refusedTargets = new Set<string>();
+  private readonly firing = new Map<string, { order: Attack; at: number; hp?: number }>();
+  private now?: number;
 
   observe(frame: Snapshot, units: Unit[], objective?: Point) {
+    this.now = frame.source === 'native' ? frame.capturedAt : undefined;
+    for (const [id, shot] of this.firing) {
+      const u = units.find(u => u.id === id);
+      if (!u || attackOrderReason(frame, u, shot.order)) {
+        this.firing.delete(id);
+        continue;
+      }
+      const { targetType = 'unit', playerId, targetId } = shot.order;
+      const targets = targetType === 'building' ? frame.buildings : frame.enemies;
+      const hp = targets.find(t => t.playerId === playerId && t.id === targetId)?.health?.current;
+      if (hp !== undefined && shot.hp !== undefined && hp < shot.hp) shot.at = frame.capturedAt;
+      shot.hp = hp;
+      if (frame.capturedAt - shot.at >= rush.retargetMs[targetType]) this.firing.delete(id);
+    }
     const sites = frame.buildings.filter(b => b.ownership === 'enemy' && (b.health?.current ?? 1) > 0)
       .map(b => b.position);
     if (objective) sites.push(objective);
@@ -49,8 +69,30 @@ export class Weapons {
 
   underFire(unit: Unit) { return this.firefights.get(unit.id); }
 
-  refuse(action: Mode) {
-    this.refused.add(action.unitId + '/' + action.alternate);
+  // Proposals that lost arbitration have not been sent. Start the firing window
+  // only on real feedback, and release it on an intervening move or mode change.
+  feedback({ action, status, retryable }: CommandResult) {
+    if (!('unitId' in action)) return;
+    const rejected = status === 'rejected' || status === 'skipped' && retryable === false;
+    if (action.type === 'set_mode' && rejected) this.refused.add(action.unitId + '/' + action.alternate);
+    if (this.now === undefined) return;
+    if (action.type === 'attack' && rejected) this.refusedTargets.add(key(action));
+    if (status === 'skipped' && !rejected) return;
+    if (action.type === 'attack' && !rejected) {
+      this.firing.set(action.unitId, { order: action, at: this.now });
+    } else this.firing.delete(action.unitId);
+  }
+
+  firingAt(action: Attack) {
+    const shot = this.firing.get(action.unitId);
+    return shot && key(shot.order) === key(action);
+  }
+
+  attack(frame: Snapshot, u: Unit, target?: Target): Attack | undefined {
+    if (!frame.capabilities.directAttack || !target?.id || target.playerId === undefined) return;
+    const action: Attack = { type: 'attack', unitId: u.id, playerId: target.playerId, targetId: target.id,
+      ...('ownership' in target && { targetType: 'building' as const }) };
+    if (!this.refusedTargets.has(key(action)) && !unitActionReason(frame, action)) return action;
   }
 
   order(frame: Snapshot, unit: Unit, lock: boolean, returnFire = false): Mode | undefined {

@@ -110,7 +110,9 @@ npm --prefix apps/desktop run build
 
 建议从无限岛、盟军对简单升阳、初始资金 10000 开始。自动指挥会花完可用预算。只建两座兵营，优先派一条警犬搜出生点，战损不重置累计生产目标。四支小队各编入 5 名维和与 4 名标枪。集结中的部队就近协防，已出发的部队持续推进。没钱或失去所有兵营时，剩余人员也出击。参数见 [config.ts](../examples/allied-infantry-rush/src/config.ts)。
 
-接敌后，维和和标枪分别尝试停在目标外围 110 和 180 个世界坐标单位处。维和拆建筑时掉血会暂停进攻。附近有步兵且血量足够时尝试换位、收盾并固守还击。看不见威胁、对方超出射程、附近有载具或持续受伤时优先撤开，连续 2.6 秒未掉血后恢复常规决策。标枪到位后对可见建筑尝试激光锁定。失去目标或射程内出现敌车时恢复常规导弹。原生模式下实际射程、选敌和开火由游戏决定。
+接敌后，维和和标枪分别尝试停在目标外围 110 和 180 个世界坐标单位处。维和拆建筑时掉血会暂停进攻，血量足够时优先收盾并反击射程内的敌方步兵。看不见威胁、对方超出射程、附近有载具或持续受伤时优先撤开，连续 2.6 秒未掉血后恢复常规决策。标枪对可见建筑尝试激光锁定，射程内出现敌车时恢复常规导弹，优先集火矿车。
+
+指定目标攻击需要配套的桌面端、Launcher、Bridge 和脚本。选择「盟军双兵营快攻」即可使用随包版本。支持时按当前可见的敌方玩家和对象 ID 发令，建筑与单位分别校验。缺少能力时仍通过站位和姿态让游戏自动选敌。命令历史中的确认只说明游戏收到攻击指令，实际能否开火及目标是否掉血需要观察对局。[RUSH08](../docs/v1/verification.md#rush08) 已完成离线验证，实机表现待核对。
 
 脚本会根据可见载具的移动方向预判碾压风险，优先让受威胁的单位分散侧移。对持续可见的矿车，最多向前预测 3.4 秒，停车时仍参考最近 2.6 秒的来路，防止折返。新命令和已在执行的移动都会检查附近的矿车路线。单位共用指令通道，紧急避让仍需逐个执行。见 [RUSH07 离线对照](../docs/v1/verification.md#rush07)。
 
@@ -130,7 +132,7 @@ npm --prefix apps/desktop start -- --agent-strategy=allied-assault
 
 策略编成 3 名维和步兵、2 名标枪导弹兵和 2 条警犬，缺员时使用已有的训练营补齐。满编后先集结，再向可见敌军推进。警犬攻击步兵，遇到装甲目标时跟随步兵。队员和指令可在小队名册与命令历史中查看。
 
-`--demo` 提供完整七单位编制，可直接验证攻击命令与敌军掉血。Windows Steam TUC 1.12 单机遭遇战使用现有的侵略姿态和单位移动。进入交战范围后由游戏选择攻击对象并开火。
+`--demo` 提供完整七单位编制，可直接验证攻击命令与敌军掉血。Windows Steam TUC 1.12 单机遭遇战按单位公布的能力提交攻击指令，能力缺失时使用侵略姿态和单位移动。
 
 ### 盟军开局
 
@@ -184,6 +186,7 @@ npm --prefix apps/desktop run test:agent
 | --- | --- |
 | `POST /v1/move` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitMove":{"unitId":123,"target":{"x":1800,"y":2100}}}`，`unitId` 取自新鲜快照中己方单位的 `nativeId`。微调时将 `target` 替换为 `"direction":"right"` |
 | `POST /v1/native-unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":123,"action":{"type":"set_stance","stance":"hold_ground"}}`。技能用 `use_ability`，按公布的能力提供目标 |
+| `POST /v1/native-unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":260,"action":{"type":"attack","playerId":4,"targetType":"unit","targetId":261}}`。攻方需有 `nativeControl.directAttack`。敌方单位使用当前可见的 `targetId`，建筑传 `"targetType":"building"` 和转换为数字的 `instanceId` |
 | `POST /v1/production` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","buildingId":"237","action":{"type":"place","typeId":"0x8ECE261C","position":{"x":3541.1865,"y":2292.4441,"z":210}}}`。示例仅适用于当前生产者已完成该建筑的情况 |
 | `POST /v1/hud-action` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","action":{"type":"evacuate","unitId":"123"}}`。传入乘员 ID，由 Bridge 查找本方容器 |
 
@@ -191,6 +194,6 @@ npm --prefix apps/desktop run test:agent
 
 **旧脚本迁移**。项目不再模拟鼠标或键盘。请同步更新 Launcher、Bridge 和 Electron。
 
-- `/v1/command` 仅保留 `/v1/move` 的 `unitMove` 请求。技能迁到 `/v1/native-unit-command`。按目标发出普通攻击尚未接入。
+- `/v1/command` 仅保留 `/v1/move` 的 `unitMove` 请求。技能和按目标 ID 的普通攻击使用 `/v1/native-unit-command`。
 - `/v1/build` 使用 `/v1/production` 的请求与回执。旧的 `producer`、`button` 和屏幕选点请求返回 `400 invalid_request`。研究升级暂未接入。
 - `/v1/hud-action` 拒绝 `button` 和 `selection`。原生主动协议返回 `unsupported_source`，缺少可用卸载容器时返回 `command_unavailable`。旧错误响应中的 `clicksSent` 保留为 0，以便读取历史诊断。

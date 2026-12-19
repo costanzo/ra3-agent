@@ -39,6 +39,13 @@ const DIRECT_PLACE_CALLBACK_SHA256: [u8; 32] = [
     0x50, 0xe7, 0x42, 0xcd, 0x37, 0x5b, 0x00, 0x07, 0xd0, 0x81, 0x16, 0x2b, 0x1f, 0xd2, 0x7a, 0x23,
 ];
 
+// Previous release with player-message placement, before targeted attacks.
+const PLACEMENT_CALLBACK_SIZE: usize = 1661;
+const PLACEMENT_CALLBACK_SHA256: [u8; 32] = [
+    0xfd, 0x26, 0x98, 0x0e, 0xc6, 0xb7, 0x4b, 0x68, 0xe0, 0xf9, 0x7b, 0xe2, 0xf0, 0xf0, 0x2e, 0x69,
+    0xd2, 0x20, 0xd2, 0x78, 0x56, 0x90, 0xde, 0xbc, 0x39, 0xcc, 0xb5, 0xee, 0xdd, 0x94, 0x21, 0x8e,
+];
+
 // The code and record have separate page protections. Addresses after the
 // payload are fixed when the callback is installed.
 #[repr(C)]
@@ -86,6 +93,9 @@ struct Record {
     append_integer: u32,
     append_position: u32,
     append_float: u32,
+    attack_function: u32,
+    order_attack: u32,
+    order_dispatch: u32,
 }
 
 unsafe extern "C" {
@@ -159,8 +169,20 @@ global_asm!(
     object_owner = const OWNER,
     object_template = const TEMPLATE,
     template_hash = const TEMPLATE_HASH,
-    ai = const AI,
-    ai_state = const AI_STATE_MACHINE,
+    ai = const unit_orders::AI,
+    ai_state = const unit_orders::AI_STATE_MACHINE,
+    attack_action = const ATTACK,
+    attack_slot = const unit_orders::ATTACK_SLOT,
+    attack_function = const offset_of!(Record, attack_function),
+    order_attack = const offset_of!(Record, order_attack),
+    order_dispatch = const offset_of!(Record, order_dispatch),
+    order_interface = const unit_orders::ORDER_INTERFACE,
+    position = const layout::POSITION,
+    body = const layout::BODY,
+    shroud = const object_details::SHROUD_RECORD,
+    shroud_owner = const object_details::SHROUD_OWNER_INTERFACE,
+    shroud_states = const object_details::SHROUD_STATES,
+    max_players = const super::super::players::MAX_PLAYERS,
     move_slot = const MOVE_SLOT,
     move_action = const MOVE,
     stance_action = const SET_STANCE,
@@ -212,7 +234,7 @@ impl Profile {
         // A Launcher restart can reuse this game's already installed callback.
         let record = checked_address(callback as usize, PAGE)?;
         let expected = callback_image(callback, record as u32, self.original_tick);
-        let mut actual = vec![0; expected.len().max(DIRECT_PLACE_CALLBACK_SIZE)];
+        let mut actual = vec![0; expected.len().max(PLACEMENT_CALLBACK_SIZE)];
         read(callback as usize, &mut actual)?;
         let expected_constants = self.constants();
         let mut constants = vec![0; expected_constants.len()];
@@ -236,6 +258,11 @@ impl Profile {
                 DIRECT_PLACE_CALLBACK_SIZE,
                 DIRECT_PLACE_CALLBACK_SHA256,
                 offset_of!(Record, player_messages),
+            ),
+            (
+                PLACEMENT_CALLBACK_SIZE,
+                PLACEMENT_CALLBACK_SHA256,
+                offset_of!(Record, attack_function),
             ),
         ] {
             let len = end - offset_of!(Record, thing_vtable);
@@ -292,6 +319,9 @@ impl Profile {
             self.append_integer,
             self.append_position,
             self.append_float,
+            self.attack_function,
+            self.order_attack,
+            self.order_dispatch,
         ])
     }
 

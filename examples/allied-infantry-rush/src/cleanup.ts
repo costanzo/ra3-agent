@@ -89,6 +89,7 @@ export class Cleanup {
     } else if (near) {
       const visible = frame.buildings.includes(target);
       action = weapons.order(frame, u, visible && u.kind === 'javelin');
+      if (!action && visible && (u.kind === 'javelin' || !u.alternateMode)) action = weapons.attack(frame, u, target);
       if (!action && u.stance && u.stance !== 'aggressive' && !refused.has(u.id + '/aggressive')) {
         action = { type: 'set_stance', unitId: u.id, stance: 'aggressive' };
       }

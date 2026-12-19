@@ -46,8 +46,8 @@ function snapshot(sequence: number, changes: Partial<Snapshot> = {}): Snapshot {
 function battle(t: TestContext) {
   const bot = new BotProcess(entry);
   t.after(() => bot.end());
-  return async (n: number, changes: Partial<Snapshot>) =>
-    (await bot.step({ snapshot: snapshot(n, changes), results: [] })).actions.filter(a => 'unitId' in a);
+  return async (n: number, changes: Partial<Snapshot>, results: Step['results'] = []) =>
+    (await bot.step({ snapshot: snapshot(n, changes), results })).actions.filter(a => 'unitId' in a);
 }
 
 const tower = { ...base, id: 'vx', typeId: '0x89AE48EA', constructionYard: false };
@@ -210,7 +210,7 @@ test('native building fire is interrupted even in hold ground, lower the shield 
 
 test('with direct attack, return fire immediately instead of raising a shield or attacking a building', async t => {
   const step = await siegeBattle(t);
-  const view = { enemies: [gunman], capabilities: { ...snapshot(1).capabilities, directAttack: true } };
+  const view = { source: 'demo' as const, enemies: [gunman], capabilities: { ...snapshot(1).capabilities, directAttack: true } };
   const [shot] = await step(3, 80, { alternateMode: false }, view);
   assert.ok(shot.type === 'attack' && shot.targetId === gunman.id && shot.task?.priority === 94);
   const [escape] = await step(4, 35, {}, view);
@@ -669,7 +669,7 @@ test('attack preferences respect infantry and armor, native without weapon modes
   }));
   await bot.step({ snapshot: snapshot(1, { units: wave }), results: [] });
   const units = wave.map(u => ({ ...u, position: { x: 1450, y: 1200 } }));
-  const direct = await bot.step({ snapshot: snapshot(2, { units, enemies,
+  const direct = await bot.step({ snapshot: snapshot(2, { source: 'demo', units, enemies,
     capabilities: { ...snapshot(1).capabilities, directAttack: true } }), results: [] });
   const attacks = direct.actions.filter(a => a.type === 'attack');
   assert.equal(attacks.length, 9);
@@ -686,6 +686,129 @@ test('attack preferences respect infantry and armor, native without weapon modes
   const retry = await bot.step({ snapshot: snapshot(5, { units: wave.map(u => ({ ...u, stance: 'guard' })) }),
     results: [{ id: 'next', action: aggressive, status: 'rejected' }] });
   assert.ok(retry.actions.some(a => a.type === 'move' && a.unitId === stance.unitId));
+});
+
+const direct = { ...snapshot(1).capabilities, directAttack: true, directBuildingAttack: true };
+const full = { current: 100, max: 100 };
+const nativeWave = wave.map((u, i) => ({ ...u, id: String(100 + i), health: full, directAttack: true, alternateMode: false }));
+const enemyYard = { ...base, id: '210', health: full };
+const enemyRifle = { ...gunman, id: '220' };
+const truck = { ...vehicle(1650), id: '230', health: full };
+const directView = { capabilities: direct, buildings: [yard, enemyYard] };
+const report = (action: Action, status: Step['results'][number]['status']) => ({ id: 'command', action, status });
+
+test('native gunners switch off lasers and focus the same harvester, then reacquire a live target', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const gunners = nativeWave.slice(5).map((u, i) => ({ ...u, position: { x: 1500, y: 1170 + i * 20 } }));
+  const other = { ...truck, id: '231', position: { x: 1650, y: 1170 } };
+  const tank = { ...vehicle(1600), id: '232', typeId: 'tank', health: full };
+  const view = { ...directView, units: gunners, enemies: [other, tank, truck, enemyRifle] };
+  const unlock = await step(2, { ...view, units: gunners.map(u => ({ ...u, alternateMode: true })) });
+  assert.equal(unlock.length, 4);
+  assert.ok(unlock.every(a => a.type === 'set_mode' && !a.alternate));
+  const shots = await step(3, view);
+  assert.equal(shots.length, 4);
+  assert.ok(shots.every(a => a.type === 'attack' && a.targetId === truck.id && a.playerId === 2
+    && !a.targetType && a.task?.id === 'anti-armor'));
+  const repeat = await step(4, view, [report(shots[0], 'submitted'), report(shots[0], 'confirmed'), report(shots[1], 'skipped')]);
+  assert.deepEqual(repeat.map(a => a.unitId), gunners.slice(1).map(u => u.id));
+  const lost = await step(5, { ...view, enemies: [other, { ...truck, health: { ...full, current: 0 } }] });
+  assert.equal(lost.length, 4);
+  assert.ok(lost.every(a => a.type === 'attack' && a.targetId === other.id));
+  const distant = await step(6, { ...view, enemies: [{ ...other, position: { x: 1750, y: 1170 } }] });
+  assert.equal(distant.length, 4);
+  assert.ok(distant.every(a => a.type === 'set_mode' && a.alternate));
+});
+
+test('native laser attacks use the selected visible structure, preserve progress, and release on fog or refusal', async t => {
+  const step = battle(t);
+  const dojo = { ...enemyYard, id: '211', constructionYard: false, typeId: '0x04F32965', position: { x: 1675, y: 1200 } };
+  const view = { ...directView, buildings: [yard, enemyYard, dojo] };
+  await step(1, { ...view, units: nativeWave });
+  const j = { ...nativeWave[5], position: { x: 1495, y: 1200 }, stance: 'hold_ground' as const };
+  const [lock] = await step(2, { ...view, units: [j] });
+  assert.ok(lock.type === 'set_mode' && lock.alternate);
+  const units = [{ ...j, alternateMode: true }];
+  const [shot] = await step(3, { ...view, units });
+  assert.ok(shot.type === 'attack' && shot.targetType === 'building' && shot.targetId === dojo.id && shot.playerId === 2);
+  assert.deepEqual(await step(4, { ...view, units }, [report(shot, 'confirmed')]), []);
+  const damaged = { ...dojo, health: { ...full, current: 80 } };
+  assert.deepEqual(await step(18, { ...view, units, buildings: [yard, enemyYard, damaged] }), []);
+  const [retry] = await step(31, { ...view, units, buildings: [yard, enemyYard, damaged] });
+  assert.ok(retry.type === 'attack' && retry.targetId === dojo.id);
+  const [fallback] = await step(32, { ...view, units }, [report(retry, 'rejected')]);
+  assert.ok(fallback.type === 'set_stance' && fallback.stance === 'aggressive');
+  const [release] = await step(33, { ...directView, units, buildings: [yard] });
+  assert.ok(release.type === 'set_mode' && !release.alternate);
+  const [next] = await step(34, { ...directView, units, buildings: [yard, enemyYard, { ...dojo, health: { ...full, current: 0 } }] });
+  assert.ok(next.type === 'attack' && next.targetType === 'building' && next.targetId === enemyYard.id);
+});
+
+test('native peacekeepers break a building order for infantry and withdraw when critically hit', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const pk = { ...nativeWave[0], position: breacher.position };
+  const [breach] = await step(2, { ...directView, units: [pk] });
+  assert.ok(breach.type === 'attack' && breach.targetType === 'building');
+  const hit = { ...pk, health: { ...full, current: 88 } };
+  const view = { ...directView, enemies: [
+    { ...enemyRifle, id: '221', targetable: false, position: { x: 1570, y: 1290 } }, enemyRifle,
+  ] };
+  const [lower] = await step(3, { ...view, units: [{ ...hit, alternateMode: true }] }, [report(breach, 'confirmed')]);
+  assert.ok(lower.type === 'set_mode' && !lower.alternate);
+  const [shot] = await step(4, { ...view, units: [hit] });
+  assert.ok(shot.type === 'attack' && shot.targetId === enemyRifle.id && shot.task?.id === 'under-fire');
+  const [escape] = await step(5, { ...view, units: [{ ...pk, health: { ...full, current: 30 } }] }, [report(shot, 'confirmed')]);
+  assert.ok(escape.type === 'move' && escape.target && distance(escape.target, enemyRifle.position) > 100);
+});
+
+test('native attack availability is per actor and target, dog only bites nearby infantry, manual control wins', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const position = { x: 1570, y: 1210 };
+  const pk = { ...nativeWave[0], position };
+  const dog = { ...pk, kind: 'attack_dog' as const, id: '109' };
+  const units = [pk, { ...pk, id: '101', directAttack: false }, { ...pk, id: '102' }, dog];
+  const view = { ...directView, units, manualUnits: ['102'], enemies: [enemyRifle] };
+  const shot = await step(2, view);
+  assert.deepEqual(shot.filter(a => a.type === 'attack').map(a => a.unitId), [pk.id, dog.id]);
+  assert.ok(shot.some(a => a.unitId === '101' && a.type === 'set_stance'));
+  assert.ok(!shot.some(a => a.unitId === '102'));
+  const blocked = await step(3, { ...view, enemies: [], capabilities: { ...direct, directBuildingAttack: false } });
+  assert.ok(!blocked.some(a => a.type === 'attack'));
+  const untrusted = await step(4, { ...view, enemies: [{ ...enemyRifle, targetKind: undefined }], buildings: [yard] });
+  assert.ok(!untrusted.some(a => a.type === 'attack'));
+});
+
+test('native dodge and tower retreat preempt targeted attacks, safe rear gunners can still shoot', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const pk = { ...nativeWave[0], position: { x: 1500, y: 1200 } };
+  const gunner = { ...nativeWave[5], position: { x: 1500, y: 1320 } };
+  const [dodge, cover] = await step(2, { ...directView, units: [pk, gunner], enemies: [{ ...truck, position: { x: 1550, y: 1200 } }] });
+  assert.ok(dodge.type === 'move' && dodge.unitId === pk.id && dodge.task?.id === 'dodge');
+  assert.ok(cover.type === 'attack' && cover.unitId === gunner.id && cover.targetId === truck.id);
+  const [leave] = await step(3, { ...directView, units: [gunner], buildings: [yard, { ...tower, id: '212', health: full,
+    position: { x: 1680, y: 1320 } }] });
+  assert.ok(leave.type === 'move' && leave.task?.id === 'tower-retreat');
+});
+
+test('native cleanup attacks a power plant inside tower coverage after the final approach', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const units = [{ ...nativeWave[5], position: survivors[0].position }];
+  const power = { ...plant, id: '213' };
+  const view = { ...directView, units, buildings: [yard, { ...tower, id: '212', health: full }, power,
+    { ...enemyYard, health: { ...full, current: 0 } }] };
+  await step(2, view);
+  const [approach] = await step(16, view);
+  assert.ok(approach.type === 'move' && approach.target && approach.task?.id === 'cleanup');
+  const j = { ...units[0], position: approach.target };
+  const [lock] = await step(17, { ...view, units: [j] });
+  assert.ok(lock.type === 'set_mode' && lock.alternate);
+  const [fire] = await step(18, { ...view, units: [{ ...j, alternateMode: true }] });
+  assert.ok(fire.type === 'attack' && fire.targetType === 'building' && fire.targetId === power.id && fire.task?.id === 'cleanup');
 });
 
 test('approach firing arcs, redirect deep moves and stop chasing once in range', async t => {

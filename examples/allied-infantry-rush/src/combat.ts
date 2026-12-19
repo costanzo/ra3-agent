@@ -1,6 +1,6 @@
-import { arrivalRadius, attackReason, propose, unitActionReason,
+import { arrivalRadius, propose, unitActionReason,
   type Action, type PathManager, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
-import { distance, rush } from './config';
+import { distance, harvester, rush } from './config';
 import { advance, ground, obstructed, occupied, underway } from './movement';
 import { nearTower, type Tower } from './towers';
 import { respond } from './response';
@@ -9,12 +9,23 @@ import type { Weapons } from './weapons';
 type Enemy = Snapshot['enemies'][number];
 type Mission = 'defend' | 'rally' | 'attack';
 
-function contact(unit: Unit, enemies: readonly Enemy[], range: number) {
+function contact(frame: Snapshot, unit: Unit, enemies: readonly Enemy[], range: number, weapons: Weapons) {
   const preferred = unit.kind === 'peacekeeper' ? 'infantry' : 'vehicle';
   const score = (e: Enemy) => {
     const d = distance(unit.position, e.position);
     return d + (e.targetKind === preferred ? 0 : rush.contactRadius) + (d > range ? 2 * rush.contactRadius : 0);
   };
+  if (frame.source === 'native' && unit.directAttack && frame.capabilities.directAttack) {
+    const legal = enemies.filter(e => weapons.attack(frame, unit, e));
+    // Give gunners a common ordering independent of their individual positions.
+    // Finish one harvester before splitting fire across equally reachable armor.
+    if (unit.kind === 'javelin') {
+      const armor = legal.filter(e => e.targetKind === 'vehicle').sort((a, b) =>
+        Number(harvester(b)) - Number(harvester(a)) || a.health!.current - b.health!.current || Number(a.id) - Number(b.id));
+      if (armor.length) return armor[0];
+    }
+    if (legal.length) return legal.sort((a, b) => score(a) - score(b))[0];
+  }
   return enemies.slice().sort((a, b) => score(a) - score(b))[0];
 }
 
@@ -55,13 +66,13 @@ function approachingArc(frame: Snapshot, u: Unit, center: Point, radius: number)
 }
 
 export function orders(frame: Snapshot, path: PathManager, id: string, members: Unit[], home: Point,
-  mission: Mission, goal: Point, building: boolean, enemies: readonly Enemy[], refusedStances: ReadonlySet<string>,
+  mission: Mission, goal: Point, building: Snapshot['buildings'][number] | undefined,
+  enemies: readonly Enemy[], refusedStances: ReadonlySet<string>,
   weapons: Weapons, towers: Tower[]) {
   const actions: Action[] = [];
   const rear = members.filter(u => u.kind === 'javelin');
   const gap = rear.length ? Math.min(...rear.map(u => distance(u.position, goal))) : 0;
-  const visibleBuilding = building && frame.buildings.some(b => b.ownership === 'enemy'
-    && (b.health?.current ?? 1) > 0 && distance(b.position, goal) < 1);
+  const visibleBuilding = building && frame.buildings.includes(building) ? building : undefined;
   const slots = { peacekeeper: 0, javelin: 0, attack_dog: 0 };
   for (const u of members) {
     const index = slots[u.kind]++;
@@ -75,13 +86,16 @@ export function orders(frame: Snapshot, path: PathManager, id: string, members: 
       continue;
     }
     const radius = rush.firingDistance[u.kind], range = radius + 15;
-    const direct = frame.capabilities.directAttack;
+    const native = frame.source === 'native' && frame.capabilities.directAttack && u.directAttack;
+    const demo = frame.source !== 'native' && frame.capabilities.directAttack;
     const armor = enemies.some(e => e.targetKind === 'vehicle' && distance(e.position, u.position) <= range);
-    const siege = !direct && u.kind === 'javelin' && visibleBuilding && !armor
+    const siege = !demo && u.kind === 'javelin' && visibleBuilding && !armor
       && distance(u.position, goal) <= rush.contactRadius;
-    const target = mission === 'rally' || siege ? undefined : contact(u, mission === 'defend' ? enemies
-      : enemies.filter(e => distance(e.position, u.position) <=
-        (u.kind === 'peacekeeper' && e.targetKind === 'vehicle' ? range : rush.contactRadius)), range);
+    const target = mission === 'rally' || siege ? undefined : contact(frame, u, enemies.filter(e => {
+      const d = distance(e.position, u.position);
+      if (native && e.targetKind === 'vehicle') return d <= range;
+      return mission === 'defend' || d <= (u.kind === 'peacekeeper' && e.targetKind === 'vehicle' ? range : rush.contactRadius);
+    }), range, weapons);
     const center = target?.position ?? (building ? goal : undefined);
     const inRange = center && distance(u.position, center) <= range;
     const separated = !inRange && !target && mission === 'attack' && u.kind === 'peacekeeper'
@@ -90,15 +104,18 @@ export function orders(frame: Snapshot, path: PathManager, id: string, members: 
     const onCourse = moving && center && approachingArc(frame, u, center, radius);
     const screen = towers.some(t => nearTower(u.position, t)) && !(siege && inRange);
     const stance = target && inRange || screen ? 'hold_ground' : 'aggressive';
-    const mode = weapons.order(frame, u, !!(siege && inRange && (!moving || u.alternateMode)));
+    const shot = weapons.attack(frame, u, target ?? visibleBuilding);
+    const mode = weapons.order(frame, u, !!(siege && inRange && (!moving || u.alternateMode || shot)));
     let action: Action | undefined;
-    if (direct && target?.id && target.playerId !== undefined && !attackReason(u, target)) {
-      action = { type: 'attack', unitId: u.id, playerId: target.playerId, targetId: target.id };
+    if (shot && mode) {
+      action = mode;
+    } else if (shot && (demo || !u.alternateMode || siege)) {
+      action = shot;
     } else if (!separated && center && moving && !onCourse && distance(u.position, center) <= rush.contactRadius) {
       action = firingMove(frame, path, u, u.position, center, radius, index, towers);
     } else if (mode) {
       action = mode;
-    } else if (mission !== 'rally' && !direct && u.stance && u.stance !== stance && !refusedStances.has(u.id + '/' + stance)
+    } else if (mission !== 'rally' && !demo && u.stance && u.stance !== stance && !refusedStances.has(u.id + '/' + stance)
       && !onCourse) {
       action = { type: 'set_stance', unitId: u.id, stance };
     } else {
@@ -120,8 +137,10 @@ export function orders(frame: Snapshot, path: PathManager, id: string, members: 
       }
     }
     if (action && !unitActionReason(frame, action)) {
-      const priority = action.type === 'set_mode' ? 85 : mission === 'defend' ? 80 : 60;
-      actions.push(propose(frame, id, action, { source: id + '/' + mission, priority }));
+      const counter = native && u.kind === 'javelin' && target?.targetKind === 'vehicle' && action.type === 'attack';
+      const priority = counter ? 91 : action.type === 'set_mode' ? 85 : mission === 'defend' ? 80
+        : native && action.type === 'attack' ? 78 : 60;
+      actions.push(propose(frame, counter ? 'anti-armor' : id, action, { source: id + '/' + mission, priority }));
     }
   }
   return actions;

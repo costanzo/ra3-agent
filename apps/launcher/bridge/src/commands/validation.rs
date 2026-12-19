@@ -3,7 +3,9 @@ use crate::{
     api::{
         hud,
         production::{self, Action, QueueState},
-        telemetry::{Building, OreNode, Snapshot, TargetUnitKind, Terrain},
+        telemetry::{
+            Building, OreNode, Snapshot, TargetUnitKind, Terrain, Unit, Visibility, WorldObject,
+        },
     },
     state::GameState,
 };
@@ -435,6 +437,14 @@ fn unit_order(
     if unit.containment.is_some() {
         return Err(Reason::UnitContained);
     }
+    if let ra3_agent_game::UnitOrder::Attack {
+        player_id,
+        target_id,
+        building,
+    } = *order
+    {
+        return validate_attack(sample, unit, player_id, target_id, building);
+    }
     if let ra3_agent_game::UnitOrder::UseAbility { id, target } = order {
         use crate::api::unit_command::AbilityTargetKind;
         let ability = unit
@@ -477,4 +487,77 @@ fn unit_order(
         }
     }
     Ok(())
+}
+
+fn alive(object: &WorldObject) -> bool {
+    object
+        .health
+        .as_ref()
+        .is_some_and(|h| h.current.is_finite() && h.current > 0.)
+}
+
+fn validate_attack(
+    sample: &Snapshot,
+    unit: &Unit,
+    player_id: u32,
+    target_id: u32,
+    building: bool,
+) -> Result<(), Reason> {
+    if matches!(unit.native_id, None | Some(0 | u32::MAX)) || !alive(&unit.object) {
+        return Err(Reason::UnitUnavailable);
+    }
+    if unit.native_control.as_ref().and_then(|c| c.direct_attack) != Some(true) {
+        return Err(Reason::CommandUnavailable);
+    }
+    let hash = unit
+        .object
+        .type_id
+        .strip_prefix("0x")
+        .and_then(|id| u32::from_str_radix(id, 16).ok())
+        .ok_or(Reason::CommandUnavailable)?;
+    let range = ra3_agent_game::attack_range(hash).ok_or(Reason::CommandUnavailable)?;
+    if matches!(target_id, 0 | u32::MAX) || unit.native_id == Some(target_id) {
+        return Err(Reason::TargetUnavailable);
+    }
+    let enemy = sample
+        .telemetry
+        .enemies
+        .iter()
+        .flatten()
+        .find(|enemy| enemy.player_id == player_id)
+        .ok_or(Reason::TargetUnavailable)?;
+    let id = target_id.to_string();
+    let dog = hash == ra3_agent_game::ATTACK_DOG;
+    let target = if building {
+        enemy
+            .buildings
+            .iter()
+            .find(|b| {
+                !dog && b.instance_id.as_deref() == Some(id.as_str())
+                    && matches!(b.local_visibility, Some(Visibility::Visible))
+            })
+            .map(|b| &b.object)
+    } else {
+        enemy
+            .units
+            .iter()
+            .find(|u| {
+                u.target_id == Some(target_id)
+                    && u.observation_id.as_deref() == Some(id.as_str())
+                    && u.containment.is_none()
+                    && matches!(u.local_visibility, Some(Visibility::Visible))
+                    && u.target_kind.is_some()
+                    && (!dog || u.target_kind == Some(TargetUnitKind::Infantry))
+            })
+            .map(|u| &u.object)
+    }
+    .filter(|object| alive(object))
+    .ok_or(Reason::TargetUnavailable)?;
+    let from = &unit.object.position;
+    let to = &target.position;
+    if (to.x - from.x).hypot(to.y - from.y) <= range {
+        Ok(())
+    } else {
+        Err(Reason::TargetUnavailable)
+    }
 }

@@ -36,6 +36,7 @@ export interface VisibleEnemy {
   readonly position: Position;
   readonly health?: Health;
   readonly targetKind?: 'infantry' | 'vehicle';
+  readonly targetable?: boolean;
 }
 
 export interface ObservedBuilding {
@@ -62,6 +63,7 @@ export interface Soldier {
   readonly health?: Health;
   readonly stance?: 'aggressive' | 'guard' | 'hold_ground' | 'hold_fire';
   readonly alternateMode?: boolean;
+  readonly directAttack?: boolean;
   readonly kind?: TrainableUnitKind;
 }
 
@@ -123,7 +125,8 @@ export interface ConstructionView {
 export type MatchInterruption = 'waiting_for_game' | 'unknown' | 'missing_match_id';
 
 export type Frame =
-  | { matchId: string; world: WorldView; canControl: boolean; canTrain: boolean; canBuild: boolean; directAttack?: boolean }
+  | { matchId: string; world: WorldView; canControl: boolean; canTrain: boolean; canBuild: boolean;
+      directAttack?: boolean; directBuildingAttack?: boolean }
   | {
       matchId: string | null;
       world: null;

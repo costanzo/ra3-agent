@@ -2,12 +2,15 @@ export type Message = { role: 'system' | 'user' | 'assistant'; text: string };
 export type Output = { kind: 'text' } | { kind: 'json' } | { kind: 'schema'; schema: object };
 
 export interface LlmConfig {
-  protocol: 'chat-completions' | 'anthropic';
+  protocol: 'responses' | 'chat-completions' | 'anthropic';
   /** Full POST URL. A credential is bound to this URL when constructing the client. */
   endpoint: string;
   model: string;
   output: Output['kind'];
 }
+
+/** An omitted protocol selects Responses. Stored profiles always contain the resolved protocol. */
+export type LlmConfigInput = Omit<LlmConfig, 'protocol'> & { protocol?: LlmConfig['protocol'] };
 
 export interface LlmRequest {
   messages: readonly Message[];

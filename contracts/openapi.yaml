@@ -222,8 +222,8 @@ paths:
   /v1/native-unit-command:
     post:
       operationId: orderNativeUnit
-      summary: Set the stance or weapon mode of one local unit, or use its ability.
-      description: Requires a fresh snapshot of a Steam 1.12 offline skirmish. Read the resulting stance or weapon mode from the next snapshots.
+      summary: Order a local unit to attack, change stance or weapon mode, or use an ability.
+      description: Requires a fresh snapshot of a Steam 1.12 offline skirmish. A direct attack requires nativeControl.directAttack on the attacker and a visible, living enemy in range. Acknowledgement does not establish that the unit fired or damaged its target.
       requestBody:
         required: true
         content:
@@ -492,6 +492,24 @@ components:
           oneOf:
             - type: object
               additionalProperties: false
+              required: [type, playerId, targetId, targetType]
+              properties:
+                type: { type: string, const: attack }
+                playerId:
+                  type: integer
+                  minimum: 0
+                  maximum: 4294967295
+                  description: Enemy owner in the current snapshot.
+                targetId:
+                  type: integer
+                  minimum: 1
+                  maximum: 4294967294
+                  description: The enemy unit's targetId or the numeric value of the enemy building's instanceId.
+                targetType:
+                  type: string
+                  enum: [unit, building]
+            - type: object
+              additionalProperties: false
               required: [type, stance]
               properties:
                 type:
@@ -558,6 +576,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        directAttack:
+          type: boolean
+          description: True enables direct attack orders. Maximum distances in world units are 125 for Peacekeepers, 195 for Javelin Soldiers, and 90 for Attack Dogs. Dogs can target infantry only.
         stance:
           $ref: '#/components/schemas/UnitStance'
         mode:
@@ -1074,7 +1095,7 @@ components:
           type: integer
           minimum: 1
           maximum: 4294967294
-          description: Identifier for selecting an observed unit as the target of an ability.
+          description: Identifier for selecting an observed unit as the target of an ability or a direct attack.
         targetKind:
           type: string
           enum: [infantry, vehicle]

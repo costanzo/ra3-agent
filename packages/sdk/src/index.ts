@@ -31,6 +31,8 @@ export interface Unit {
   readonly stance?: Stance;
   /** Native weapon toggle. Absent if the unit does not advertise a switchable mode. */
   readonly alternateMode?: boolean;
+  /** Native attack orders require support from this specific actor. */
+  readonly directAttack?: boolean;
   /** False while manually controlled or waiting for command confirmation. */
   readonly available: boolean;
 }
@@ -85,7 +87,8 @@ export interface Snapshot {
   readonly capturedAt: number;
   readonly mode: 'observe' | 'control';
   readonly roster?: Roster;
-  readonly capabilities: Readonly<{ canControl: boolean; canTrain: boolean; canBuild: boolean; directAttack?: boolean; moveTo?: boolean }>;
+  readonly capabilities: Readonly<{ canControl: boolean; canTrain: boolean; canBuild: boolean;
+    directAttack?: boolean; directBuildingAttack?: boolean; moveTo?: boolean }>;
   /** Local Allied MCVs advertising the deploy ability in this snapshot. */
   readonly deployment?: readonly { readonly id: string; readonly position: Location; readonly available: boolean }[];
   /** Explicit manual takeovers, separate from temporarily unavailable units. */
@@ -100,7 +103,7 @@ export interface Snapshot {
     /** Set only when the source identifies this object as a completed training job. */
     readonly produced?: true;
   })[];
-  readonly enemies: readonly (Contact & { readonly targetKind?: 'infantry' | 'vehicle' })[];
+  readonly enemies: readonly (Contact & { readonly targetKind?: 'infantry' | 'vehicle'; readonly targetable?: boolean })[];
   readonly buildings: readonly (Contact & { ownership: 'local' | 'ally' | 'enemy' | 'neutral'; constructionYard: boolean })[];
   readonly producers: readonly Producer[];
   readonly yards: readonly Yard[];
@@ -113,12 +116,15 @@ export interface Snapshot {
   readonly navigationGrid?: { readonly originX: number; readonly originY: number; readonly rows: readonly string[] };
 }
 
+/** Omit targetType for unit targets. Use the visible enemy's id and playerId. */
+export type AttackOrder = { type: 'attack'; playerId: number; targetId: string; targetType?: 'unit' | 'building' };
+
 export type Action = { readonly task?: Task } & (
   | (MoveOrder & { unitId: string })
   | { type: 'hold_ground'; unitId: string }
   | { type: 'set_stance'; unitId: string; stance: Stance }
   | { type: 'set_mode'; unitId: string; alternate: boolean }
-  | { type: 'attack'; unitId: string; playerId: number; targetId: string }
+  | (AttackOrder & { unitId: string })
   | { type: 'deploy'; unitId: string }
   | { type: 'train'; buildingId: string; kind: TrainableKind }
   | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean });
@@ -128,6 +134,7 @@ export interface CommandResult {
   readonly sequence?: number;
   readonly retryable?: boolean;
   readonly action: Action;
+  /** For a native attack, confirmed acknowledges the order alone. Damage is unobserved. */
   readonly status: 'skipped' | 'submitted' | 'confirmed' | 'rejected' | 'unknown';
   readonly reason?: string;
 }
