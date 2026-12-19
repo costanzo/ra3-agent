@@ -1,10 +1,29 @@
 export type * from '@runtime/feed';
-import type { Feed, DesktopMatchMap, SoundFailure, SoundSettings, ProductionOrder, ProductionResult, HudOrder,
-  HudOrderResult, UnitOrder, UnitOrderResult, NativeUnitRequest, NativeUnitResult } from '@runtime/feed';
+import type {
+  Feed,
+  DesktopMatchMap,
+  SoundFailure,
+  SoundSettings,
+  ProductionOrder,
+  ProductionResult,
+  HudOrder,
+  HudOrderResult,
+  UnitOrder,
+  UnitOrderResult,
+  NativeUnitRequest,
+  NativeUnitResult,
+} from '@runtime/feed';
 import type { AgentMode, AgentStatus } from './agent-api';
 import type { CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery } from './command-history';
-import type { ScriptActivation, ScriptActivationResult, ScriptDraft, ScriptLibrarySnapshot, ScriptPreview,
-  ScriptSaveResult, ScriptValidation } from './strategy-script';
+import type {
+  ScriptActivation,
+  ScriptActivationResult,
+  ScriptDraft,
+  ScriptLibrarySnapshot,
+  ScriptPreview,
+  ScriptSaveResult,
+  ScriptValidation,
+} from './strategy-script';
 import type { OpeningPlan } from './opening-plan';
 import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 

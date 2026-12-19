@@ -1,17 +1,41 @@
-import type { CommandDraft, CommandEntry, CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery,
-  CommandUpdate } from '../command-history';
+import type {
+  CommandDraft,
+  CommandEntry,
+  CommandHistoryChange,
+  CommandHistoryPage,
+  CommandHistoryQuery,
+  CommandUpdate,
+} from '../command-history';
 
 const PAGE_SIZE = 50;
 const blockedReasons = new Set([
-  'invalid_host', 'invalid_request', 'invalid_point', 'input_busy', 'input_failed', 'input_unavailable',
-  'unsupported_source', 'match_changed', 'snapshot_unavailable', 'game_not_foreground',
-  'unit_unavailable', 'unit_contained', 'target_unavailable', 'building_unavailable', 'queue_changed',
-  'queue_full', 'tech_locked', 'mode_unavailable', 'protocol_unavailable', 'not_contained',
-  'command_unavailable', 'command_unsupported_match',
+  'invalid_host',
+  'invalid_request',
+  'invalid_point',
+  'input_busy',
+  'input_failed',
+  'input_unavailable',
+  'unsupported_source',
+  'match_changed',
+  'snapshot_unavailable',
+  'game_not_foreground',
+  'unit_unavailable',
+  'unit_contained',
+  'target_unavailable',
+  'building_unavailable',
+  'queue_changed',
+  'queue_full',
+  'tech_locked',
+  'mode_unavailable',
+  'protocol_unavailable',
+  'not_contained',
+  'command_unavailable',
+  'command_unsupported_match',
 ]);
 
 export function manualCommandResult(
-  result: { ok: true } | { ok: false; reason: string; clicksSent?: number }, started: boolean,
+  result: { ok: true } | { ok: false; reason: string; clicksSent?: number },
+  started: boolean,
 ): CommandUpdate {
   if (result.ok) return { state: 'submitted' };
   const { reason, clicksSent } = result;
@@ -75,7 +99,8 @@ export class CommandJournal {
       const firstId = this.nextId - this.entries.size + 1;
       for (let id = Math.min(this.nextId, (query.beforeId ?? this.nextId + 1) - 1); id >= firstId; id--) {
         const entry = this.entries.get(id);
-        if (!entry || (query.source && query.source !== entry.source) || (query.state && query.state !== entry.state)) continue;
+        if (!entry || (query.source && query.source !== entry.source) || (query.state && query.state !== entry.state))
+          continue;
         if (entries.length === PAGE_SIZE) {
           nextBeforeId = entries[PAGE_SIZE - 1].id;
           break;

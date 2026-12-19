@@ -13,7 +13,12 @@ import { AdvisorProfiles } from './advisor-profiles';
 
 const workerFile = resolve('dist/main/advisor-worker.cjs');
 const key = 'sample-private-key';
-const config = (endpoint: string): LlmConfig => ({ protocol: 'chat-completions', model: 'sample', endpoint, output: 'json' });
+const config = (endpoint: string): LlmConfig => ({
+  protocol: 'chat-completions',
+  model: 'sample',
+  endpoint,
+  output: 'json',
+});
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-advisor-'));
@@ -60,9 +65,11 @@ test('advisor credentials persist only in safe storage and remain bound to endpo
   await reload.save(id, { ...first, endpoint: 'https://EXAMPLE.org:443/v1/chat/completions', model: 'new' });
   assert.equal(reload.resolve(id).key, key);
 
-  for (const target of [{ ...first, endpoint: first.endpoint + '/changed' },
+  for (const target of [
+    { ...first, endpoint: first.endpoint + '/changed' },
     { ...first, protocol: 'responses' as const },
-    { ...first, protocol: 'anthropic' as const, output: 'text' as const }]) {
+    { ...first, protocol: 'anthropic' as const, output: 'text' as const },
+  ]) {
     await assert.rejects(reload.save(id, target), { code: 'auth' });
     assert.equal(reload.resolve(id).config.model, 'new');
     // Even an edited profile cannot send an unchanged encrypted credential to another destination.
@@ -85,10 +92,18 @@ test('advisor credentials persist only in safe storage and remain bound to endpo
 
 function frame(matchId: string, sequence = 1): ReadyFrame {
   return {
-    matchId, canControl: false, canTrain: false, canBuild: false,
+    matchId,
+    canControl: false,
+    canTrain: false,
+    canBuild: false,
     world: {
-      matchId, source: 'demo', sequence, capturedAt: Date.now(), visibleEnemies: [],
-      power: { generated: 50, consumed: 100 }, navigationGrid: { originX: 0, originY: 0, rows: ['.'] },
+      matchId,
+      source: 'demo',
+      sequence,
+      capturedAt: Date.now(),
+      visibleEnemies: [],
+      power: { generated: 50, consumed: 100 },
+      navigationGrid: { originX: 0, originY: 0, rows: ['.'] },
       soldiers: new Map([['private-unit', { id: 'private-unit', name: 'private-name', position: { x: 1, y: 2 } }]]),
     },
   };
@@ -107,7 +122,9 @@ async function endpoint(t: TestContext, path = '/chat/completions') {
   const server = createServer((req, response) => {
     let body = '';
     req.setEncoding('utf8');
-    req.on('data', chunk => { body += chunk; });
+    req.on('data', chunk => {
+      body += chunk;
+    });
     req.on('end', () => calls.push({ body, response, authorization: req.headers.authorization }));
   });
   server.listen(0, '127.0.0.1');
@@ -123,10 +140,14 @@ async function endpoint(t: TestContext, path = '/chat/completions') {
 
 function answer(response: ServerResponse) {
   const recommendations = [{ priority: 'high', title: '电力不足', suggestion: '优先补电。', evidence: ['power'] }];
-  response.end(JSON.stringify({
-    choices: [{ message: { role: 'assistant', content: JSON.stringify({ recommendations }) }, finish_reason: 'stop' }],
-    usage: { prompt_tokens: 123, completion_tokens: 45 },
-  }));
+  response.end(
+    JSON.stringify({
+      choices: [
+        { message: { role: 'assistant', content: JSON.stringify({ recommendations }) }, finish_reason: 'stop' },
+      ],
+      usage: { prompt_tokens: 123, completion_tokens: 45 },
+    }),
+  );
 }
 
 test('saved profiles start disabled, local rules and closed hosts make no model requests', async t => {
@@ -174,14 +195,21 @@ test('Responses worker sends redacted evidence and publishes only the final reco
   assert.deepEqual(payload.text.format, { type: 'json_object' });
   assert.ok(JSON.parse(payload.input.at(-1).content).some((e: { id: string }) => e.id === 'power'));
   const recommendations = [{ priority: 'high', title: '电力不足', suggestion: '优先补电。', evidence: ['power'] }];
-  response.end(JSON.stringify({
-    status: 'completed', output: [
-      { type: 'reasoning', summary: [{ type: 'summary_text', text: 'private-summary' }] },
-      { type: 'message', role: 'assistant', status: 'completed',
-        content: [{ type: 'output_text', text: JSON.stringify({ recommendations }) }] },
-    ],
-    usage: { input_tokens: 123, output_tokens: 45, output_tokens_details: { reasoning_tokens: 11 } },
-  }));
+  response.end(
+    JSON.stringify({
+      status: 'completed',
+      output: [
+        { type: 'reasoning', summary: [{ type: 'summary_text', text: 'private-summary' }] },
+        {
+          type: 'message',
+          role: 'assistant',
+          status: 'completed',
+          content: [{ type: 'output_text', text: JSON.stringify({ recommendations }) }],
+        },
+      ],
+      usage: { input_tokens: 123, output_tokens: 45, output_tokens_details: { reasoning_tokens: 11 } },
+    }),
+  );
   await waitFor(() => !!host.state.view?.analyzed, 'Responses result');
   const view = host.state.view!;
   assert.equal(view.recommendations[0].title, '电力不足');

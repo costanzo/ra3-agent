@@ -5,11 +5,16 @@ import type { BridgeLauncher } from './bridge-launcher';
 import { readBenchmarkReport } from './benchmark-report';
 import { join } from 'node:path';
 
-export function registerBotHandlers(library: LocalBotLibrary, launcher: BridgeLauncher,
-  currentWindow: () => BrowserWindow | null) {
+export function registerBotHandlers(
+  library: LocalBotLibrary,
+  launcher: BridgeLauncher,
+  currentWindow: () => BrowserWindow | null,
+) {
   const authorize = (event: IpcMainInvokeEvent) => {
     const window = currentWindow();
-    return window && event.sender === window.webContents && event.senderFrame === event.sender.mainFrame ? window : null;
+    return window && event.sender === window.webContents && event.senderFrame === event.sender.mainFrame
+      ? window
+      : null;
   };
   ipcMain.handle(botChannels.get, event => {
     if (!authorize(event)) throw new Error('Invalid Bot library request');
@@ -25,7 +30,8 @@ export function registerBotHandlers(library: LocalBotLibrary, launcher: BridgeLa
         return await launcher.stop(() => library.run({ type: 'stop' }));
       }
       if (request.type === 'launcher' || request.type === 'prepare') {
-        if (request.mode === 'native' && !library.state.nativeAvailable) return { ok: false, reason: '原生模式需要 Windows。' };
+        if (request.mode === 'native' && !library.state.nativeAvailable)
+          return { ok: false, reason: '原生模式需要 Windows。' };
         const connection = await launcher.start(window, request.mode);
         if (!connection.ok || request.type === 'launcher') return connection;
         if (window.isDestroyed() || library.state.selectedId !== request.id || library.state.activeId) {
@@ -41,27 +47,36 @@ export function registerBotHandlers(library: LocalBotLibrary, launcher: BridgeLa
           filters: project ? undefined : [{ name: 'JSONL', extensions: ['jsonl'] }],
         });
         if (save.canceled || !save.filePath || window.isDestroyed()) return { ok: true };
-        return request.type === 'create' ? await library.create(save.filePath, request.template)
+        return request.type === 'create'
+          ? await library.create(save.filePath, request.template)
           : await library.run(request, save.filePath);
       }
       if (request.type === 'benchmark') {
-        if (library.state.busy || library.state.activeId) return { ok: false, reason: '请先停止当前 Bot 或等待其他操作。' };
+        if (library.state.busy || library.state.activeId)
+          return { ok: false, reason: '请先停止当前 Bot 或等待其他操作。' };
         const answer = await dialog.showOpenDialog(window, {
-          title: '选择测试报告的保存位置', properties: ['openDirectory', 'createDirectory'],
+          title: '选择测试报告的保存位置',
+          properties: ['openDirectory', 'createDirectory'],
         });
         if (answer.canceled || !answer.filePaths[0] || window.isDestroyed()) return { ok: true };
         return await library.run(request, join(answer.filePaths[0], 'ra3-' + request.preset + '-' + Date.now()));
       }
       if (request.type === 'open-benchmark') {
-        const answer = await dialog.showOpenDialog(window, { title: '打开批量测试报告', properties: ['openFile'],
-          filters: [{ name: 'JSON', extensions: ['json'] }] });
+        const answer = await dialog.showOpenDialog(window, {
+          title: '打开批量测试报告',
+          properties: ['openFile'],
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        });
         const file = answer.filePaths[0];
         if (answer.canceled || !file || window.isDestroyed()) return { ok: true };
         return { ok: true, file, report: await readBenchmarkReport(file) };
       }
       if (request.type === 'replay') {
-        const open = await dialog.showOpenDialog(window, { title: '打开录制', properties: ['openFile'],
-          filters: [{ name: 'JSONL', extensions: ['jsonl'] }] });
+        const open = await dialog.showOpenDialog(window, {
+          title: '打开录制',
+          properties: ['openFile'],
+          filters: [{ name: 'JSONL', extensions: ['jsonl'] }],
+        });
         if (open.canceled || !open.filePaths[0] || window.isDestroyed()) return { ok: true };
         return await library.run(request, open.filePaths[0]);
       }
@@ -73,7 +88,8 @@ export function registerBotHandlers(library: LocalBotLibrary, launcher: BridgeLa
         filters: project ? undefined : [{ name: 'JavaScript', extensions: ['js', 'cjs', 'mjs'] }],
       });
       return answer.canceled || window.isDestroyed() || !answer.filePaths[0]
-        ? { ok: true } : await library.add(request.kind, answer.filePaths[0]);
+        ? { ok: true }
+        : await library.add(request.kind, answer.filePaths[0]);
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : String(error) };
     }
@@ -98,8 +114,12 @@ function parseRequest(value: unknown): BotRequest | undefined {
       if (request.mode === 'demo' || request.mode === 'native') return { type: 'launcher', mode: request.mode };
       return;
     case 'benchmark':
-      if (typeof request.id === 'string' && request.preset && benchmarkPresets.includes(request.preset)
-        && (request.baseline === undefined || typeof request.baseline === 'string')) {
+      if (
+        typeof request.id === 'string' &&
+        request.preset &&
+        benchmarkPresets.includes(request.preset) &&
+        (request.baseline === undefined || typeof request.baseline === 'string')
+      ) {
         return { type: request.type, id: request.id, preset: request.preset, baseline: request.baseline };
       }
       return;

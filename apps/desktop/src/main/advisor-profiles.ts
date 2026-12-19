@@ -8,7 +8,11 @@ interface Secrets {
   encryptString(value: string): Buffer;
   decryptString(value: Buffer): string;
 }
-interface Stored { id: string; config: LlmConfig; encrypted?: string }
+interface Stored {
+  id: string;
+  config: LlmConfig;
+  encrypted?: string;
+}
 
 function binding(config: LlmConfig) {
   return config.protocol + '\n' + config.endpoint + '\n';
@@ -17,7 +21,10 @@ function binding(config: LlmConfig) {
 // The encrypted payload binds the key to its exact destination even if the surrounding JSON is edited.
 export class AdvisorProfiles {
   private items: Stored[] = [];
-  constructor(private readonly path: string, private readonly secrets: Secrets) {}
+  constructor(
+    private readonly path: string,
+    private readonly secrets: Secrets,
+  ) {}
 
   get list(): ModelProfile[] {
     return this.items.map(({ id, config, encrypted }) => ({ id, config, hasKey: !!encrypted }));
@@ -31,8 +38,12 @@ export class AdvisorProfiles {
     const rows: Stored[] = JSON.parse(text);
     if (!Array.isArray(rows) || rows.length > 32 || new Set(rows.map(r => r.id)).size !== rows.length) throw Error();
     this.items = rows.map(({ id, config, encrypted }) => {
-      if (typeof id !== 'string' || !/^[\da-f-]{36}$/.test(id)
-        || encrypted !== undefined && typeof encrypted !== 'string') throw Error();
+      if (
+        typeof id !== 'string' ||
+        !/^[\da-f-]{36}$/.test(id) ||
+        (encrypted !== undefined && typeof encrypted !== 'string')
+      )
+        throw Error();
       return { id, config: validateConfig(config), encrypted };
     });
   }
@@ -66,14 +77,17 @@ export class AdvisorProfiles {
   async save(id: string | undefined, input: unknown, key?: string) {
     const config = validateConfig(input);
     const prev = this.items.find(item => item.id === id);
-    if (id !== undefined && !prev || !prev && this.items.length >= 32) throw Error();
+    if ((id !== undefined && !prev) || (!prev && this.items.length >= 32)) throw Error();
     const reuse = prev && binding(prev.config) === binding(config) && key === undefined;
     if (reuse) key = this.resolve(prev.id).key;
     createLlmClient(config, key);
     if (key && !this.secrets.isEncryptionAvailable()) throw Error();
-    const row = { config, id: prev?.id ?? randomUUID(),
-      encrypted: key ? this.secrets.encryptString(binding(config) + key).toString('base64') : undefined };
-    await this.commit(prev ? this.items.map(item => item === prev ? row : item) : [...this.items, row]);
+    const row = {
+      config,
+      id: prev?.id ?? randomUUID(),
+      encrypted: key ? this.secrets.encryptString(binding(config) + key).toString('base64') : undefined,
+    };
+    await this.commit(prev ? this.items.map(item => (item === prev ? row : item)) : [...this.items, row]);
     return row.id;
   }
 }

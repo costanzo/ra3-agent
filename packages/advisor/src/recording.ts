@@ -14,13 +14,24 @@ export interface RecordedObservation {
 class RecordingError extends Error {}
 
 function checkSnapshot(s: Snapshot) {
-  if (!s || typeof s !== 'object' || 'world' in s || typeof s.matchId !== 'string' || !s.matchId || !Number.isSafeInteger(s.sequence)
-    || !Number.isFinite(s.capturedAt) || !s.economy || !s.capabilities
-    || ![s.observedUnits, s.units, s.enemies, s.buildings, s.producers, s.yards, s.structures].every(Array.isArray)
-    || !s.producers.every(item => item?.queue === null || Array.isArray(item?.queue))
-    || !s.yards.every(item => Array.isArray(item?.queue) && item.queue.every(q => q && typeof q === 'object'))
-    || ![...s.observedUnits, ...s.units, ...s.enemies, ...s.buildings].every(item =>
-      Number.isFinite(item?.position?.x) && Number.isFinite(item.position.y))) throw new RecordingError('无效的战局快照');
+  if (
+    !s ||
+    typeof s !== 'object' ||
+    'world' in s ||
+    typeof s.matchId !== 'string' ||
+    !s.matchId ||
+    !Number.isSafeInteger(s.sequence) ||
+    !Number.isFinite(s.capturedAt) ||
+    !s.economy ||
+    !s.capabilities ||
+    ![s.observedUnits, s.units, s.enemies, s.buildings, s.producers, s.yards, s.structures].every(Array.isArray) ||
+    !s.producers.every(item => item?.queue === null || Array.isArray(item?.queue)) ||
+    !s.yards.every(item => Array.isArray(item?.queue) && item.queue.every(q => q && typeof q === 'object')) ||
+    ![...s.observedUnits, ...s.units, ...s.enemies, ...s.buildings].every(
+      item => Number.isFinite(item?.position?.x) && Number.isFinite(item.position.y),
+    )
+  )
+    throw new RecordingError('无效的战局快照');
 }
 
 /** Only a decision's disposition is read ahead. No Bot, arbitration data or later feedback enters the observation. */

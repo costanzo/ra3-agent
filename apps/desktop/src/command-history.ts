@@ -31,7 +31,7 @@ export interface CommandHistoryPage {
 }
 
 export type CommandHistoryChange =
-  | Pick<CommandHistoryPage, 'matchId' | 'active' | 'revision'> & { type: 'match' }
+  | (Pick<CommandHistoryPage, 'matchId' | 'active' | 'revision'> & { type: 'match' })
   | { type: 'entry'; revision: number; entry: CommandEntry };
 
 export const commandHistoryChannels = {

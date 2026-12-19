@@ -3,11 +3,11 @@ import type { Terrain } from '../../../sdk/src';
 const layouts = ['plain', 'coast', 'ridge'] as const;
 const disruptions = ['cash', 'power', 'units', 'refinery', 'gap', 'timeout'] as const;
 
-export type Disruption = typeof disruptions[number];
+export type Disruption = (typeof disruptions)[number];
 export interface ScenarioConfig {
   name: string;
   objective?: 'infantry_rush';
-  map: typeof layouts[number];
+  map: (typeof layouts)[number];
   spawn: 1 | 2;
   credits: number;
   income: number;
@@ -44,7 +44,8 @@ export function parseSuite(input: unknown): Suite {
   fields(input, ['seed', 'repeat', 'cases', 'recordFirst'], 'suite');
   const seed = integer(input.seed, 0, 0xffffffff, 'seed');
   const repeat = integer(input.repeat, 1, 1000, 'repeat');
-  if (input.recordFirst !== undefined && typeof input.recordFirst !== 'boolean') throw new Error('recordFirst 需要布尔值');
+  if (input.recordFirst !== undefined && typeof input.recordFirst !== 'boolean')
+    throw new Error('recordFirst 需要布尔值');
   if (!Array.isArray(input.cases) || !input.cases.length || input.cases.length * repeat > 1000) {
     throw new Error('cases 不能为空，单个 Bot 最多 1000 局');
   }
@@ -61,8 +62,12 @@ export function parseSuite(input: unknown): Suite {
     if (!Array.isArray(events) || events.length > 128) throw new Error(path + '.events 最多 128 项');
     let last = 0;
     return {
-      ...(item.objective === undefined ? {} : { objective: choice(item.objective, ['infantry_rush'] as const, path + '.objective') }),
-      name, frames, map: choice(item.map, layouts, path + '.map'),
+      ...(item.objective === undefined
+        ? {}
+        : { objective: choice(item.objective, ['infantry_rush'] as const, path + '.objective') }),
+      name,
+      frames,
+      map: choice(item.map, layouts, path + '.map'),
       spawn: integer(item.spawn, 1, 2, path + '.spawn') as 1 | 2,
       credits: integer(item.credits, 0, 1e8, path + '.credits'),
       income: integer(income, 0, 1e5, path + '.income'),
@@ -88,23 +93,38 @@ export function layout(config: ScenarioConfig, seed: number) {
     x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   }
-  const starts = [{ x: 720, y: 1200, slot: 1 }, { x: 1680, y: 1200, slot: 2 }];
+  const starts = [
+    { x: 720, y: 1200, slot: 1 },
+    { x: 1680, y: 1200, slot: 2 },
+  ];
   const origin = { ...starts[config.spawn - 1], z: 210 };
-  const oreNodes = starts.flatMap(({ x, y, slot }) => [-1, 1].map(sign => {
-    // For ridge keep refinery footprints outside the slope interpolation band.
-    // The farthest center is 420 from spawn. 420*cos(1.12) + 85 < 280 clear units.
-    const minAngle = config.map === 'ridge' ? 1.12 : 0.92;
-    const angle = (slot === 1 ? 0 : Math.PI) + sign * (minAngle + random() * (1.34 - minAngle));
-    const distance = 530 + random() * 70;
-    return { x: x + Math.cos(angle) * distance, y: y + Math.sin(angle) * distance, angle: angle + Math.PI };
-  }));
+  const oreNodes = starts.flatMap(({ x, y, slot }) =>
+    [-1, 1].map(sign => {
+      // For ridge keep refinery footprints outside the slope interpolation band.
+      // The farthest center is 420 from spawn. 420*cos(1.12) + 85 < 280 clear units.
+      const minAngle = config.map === 'ridge' ? 1.12 : 0.92;
+      const angle = (slot === 1 ? 0 : Math.PI) + sign * (minAngle + random() * (1.34 - minAngle));
+      const distance = 530 + random() * 70;
+      return { x: x + Math.cos(angle) * distance, y: y + Math.sin(angle) * distance, angle: angle + Math.PI };
+    }),
+  );
   const elevations = Array.from({ length: 61 * 61 }, (_, index) => {
-    const x = index % 61 * 40, y = Math.floor(index / 61) * 40;
+    const x = (index % 61) * 40,
+      y = Math.floor(index / 61) * 40;
     if (config.map === 'coast' && (x < 480 || x > 1920)) return 185;
     if (config.map === 'ridge' && Math.abs(x - 1200) < 200 && Math.abs(y - 1200) < 220) return 275;
     return 210;
   });
-  const terrain: Terrain = { name: config.map, width: 2400, height: 2400, columns: 61, rows: 61, step: 40,
-    waterHeight: 200, elevations, landmarks: { starts, oreNodes } };
+  const terrain: Terrain = {
+    name: config.map,
+    width: 2400,
+    height: 2400,
+    columns: 61,
+    rows: 61,
+    step: 40,
+    waterHeight: 200,
+    elevations,
+    landmarks: { starts, oreNodes },
+  };
   return { origin, terrain };
 }

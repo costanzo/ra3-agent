@@ -4,8 +4,17 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { AlliedSquads, ContactMemory, createWorld, moveTo, scout, SquadManager, unitActionReason,
-  type Action, type Snapshot } from '@ra3-agent/sdk';
+import {
+  AlliedSquads,
+  ContactMemory,
+  createWorld,
+  moveTo,
+  scout,
+  SquadManager,
+  unitActionReason,
+  type Action,
+  type Snapshot,
+} from '@ra3-agent/sdk';
 import { readFrame, sendIntent } from '../../../packages/runtime/src/adapters/bridge-adapter';
 import { snapshotForBot, toIntent, validAction } from '../../../packages/runtime/src/bot/actions';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
@@ -15,30 +24,72 @@ import type { Feed, Snapshot as BridgeSnapshot } from '../../../packages/runtime
 
 const position = { x: 10, y: 10, z: 12 };
 const health = { current: 80, max: 100 };
-const actor = { typeId: 'Peacekeeper', name: 'PK', position, health,
-  control: { instanceId: 'one', stance: 'guard' } } as const;
-const enemy = { typeId: 'Peacekeeper', name: 'PK', position, health, observationId: 'seen',
-  localVisibility: 'visible', targetKind: 'infantry' } as const;
+const actor = {
+  typeId: 'Peacekeeper',
+  name: 'PK',
+  position,
+  health,
+  control: { instanceId: 'one', stance: 'guard' },
+} as const;
+const enemy = {
+  typeId: 'Peacekeeper',
+  name: 'PK',
+  position,
+  health,
+  observationId: 'seen',
+  localVisibility: 'visible',
+  targetKind: 'infantry',
+} as const;
 const attack = { type: 'attack', unitId: 'one', playerId: 2, targetId: 'seen' } as const;
-const opponents = (units: NonNullable<BridgeSnapshot['enemies']>[number]['units']) =>
-  [{ playerId: 2, units, unitCount: units.length, buildings: [], buildingCount: 0 }];
+const opponents = (units: NonNullable<BridgeSnapshot['enemies']>[number]['units']) => [
+  { playerId: 2, units, unitCount: units.length, buildings: [], buildingCount: 0 },
+];
 const yard = { name: 'Base', typeId: 'AlliedConstructionYard', position, health, production: null };
 const navigationGrid = { originX: 0, originY: 0, rows: ['.#....', '......', '......'] };
 const goal = { x: 475.5, y: 195 };
 function capture(overrides: Partial<BridgeSnapshot> = {}, native = false) {
   const input: BridgeSnapshot = {
-    capturedAt: new Date(1000).toISOString(), matchId: 'first', sequence: 1, freshness: 'fresh',
-    player: { id: 0, credits: 5000, faction: 'allies' }, units: [actor], unitCount: 1,
-    enemies: opponents([enemy]), buildings: [yard], buildingCount: 1, ...overrides,
+    capturedAt: new Date(1000).toISOString(),
+    matchId: 'first',
+    sequence: 1,
+    freshness: 'fresh',
+    player: { id: 0, credits: 5000, faction: 'allies' },
+    units: [actor],
+    unitCount: 1,
+    enemies: opponents([enemy]),
+    buildings: [yard],
+    buildingCount: 1,
+    ...overrides,
   };
-  const feed: Feed = { connection: 'connected', status: { matchId: input.matchId, gamePhase: 'in_match',
-    source: native ? 'native' : 'demo', gameBuild: null, buildSupport: 'supported', snapshotState: 'fresh' },
-    sound: null, snapshot: input, snapshotReason: null };
+  const feed: Feed = {
+    connection: 'connected',
+    status: {
+      matchId: input.matchId,
+      gamePhase: 'in_match',
+      source: native ? 'native' : 'demo',
+      gameBuild: null,
+      buildSupport: 'supported',
+      snapshotState: 'fresh',
+    },
+    sound: null,
+    snapshot: input,
+    snapshotReason: null,
+  };
   const frame = readFrame(feed, 1000, native);
   assert.ok(frame.world);
-  const snapshot = snapshotForBot({ frame, mode: 'control', units: {
-    reserved: () => new Set(), claim: () => false, release() {},
-  } }, new Set(), new Set());
+  const snapshot = snapshotForBot(
+    {
+      frame,
+      mode: 'control',
+      units: {
+        reserved: () => new Set(),
+        claim: () => false,
+        release() {},
+      },
+    },
+    new Set(),
+    new Set(),
+  );
   return { frame, snapshot, feed };
 }
 
@@ -57,23 +108,40 @@ test('world unit and squad orders use real destinations, discard Z and reject il
   for (const x of [-1, 600, 150]) {
     assert.equal(toIntent(moveTo('one', { x, y: 10 }), snapshot, frame, 'invalid'), undefined);
   }
-  assert.equal(toIntent(order, snapshot, capture({ navigationGrid: { ...navigationGrid, rows: ['.'] } }).frame, 'changed'), undefined);
+  assert.equal(
+    toIntent(order, snapshot, capture({ navigationGrid: { ...navigationGrid, rows: ['.'] } }).frame, 'changed'),
+    undefined,
+  );
   const manager = new SquadManager().create('team', [{ id: 'lead', kind: 'peacekeeper', count: 1 }]);
   manager.onFrame(world);
   manager.reinforce('team');
   const [{ task, ...member }] = manager.moveTo('team', target, snapshot);
   assert.equal(task?.priority, 52);
   assert.deepEqual(member, order);
-  assert.deepEqual(manager.movement('team', snapshot, () => ({ state: 'unreachable' })), []);
+  assert.deepEqual(
+    manager.movement('team', snapshot, () => ({ state: 'unreachable' })),
+    [],
+  );
   const native = capture({ units: [{ ...actor, nativeControl: { stance: 'guard' }, nativeId: 42 }] }, true);
-  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
+  const reject = async (): Promise<never> => {
+    throw Error('unexpected send');
+  };
   const intent = toIntent(order, snapshot, frame, 'test')!;
   assert.ok('unitId' in intent);
-  const result = await sendIntent({ feed: native.feed, orderUnit: reject, orderProduction: reject,
-    async orderNativeUnit(request) {
-      assert.deepEqual(request, { matchId: 'first', unitMove: { unitId: 42, target: goal } });
-      return { ok: true } as const;
-    } }, { ...intent, unitId: '42' }, 1000, true);
+  const result = await sendIntent(
+    {
+      feed: native.feed,
+      orderUnit: reject,
+      orderProduction: reject,
+      async orderNativeUnit(request) {
+        assert.deepEqual(request, { matchId: 'first', unitMove: { unitId: 42, target: goal } });
+        return { ok: true } as const;
+      },
+    },
+    { ...intent, unitId: '42' },
+    1000,
+    true,
+  );
   assert.equal(result.kind, 'submitted');
 });
 
@@ -87,7 +155,10 @@ test('a moving scout keeps its waypoint until arrival and skips a failed destina
     assert.deepEqual(step(dog), moveTo(dog, goal));
     assert.equal(step({ ...dog, movement: { target: goal, state: 'moving' } }), undefined);
     assert.deepEqual(step({ ...dog, movement: { target: goal, state: 'stuck' } }), moveTo(dog, goal));
-    assert.equal(step({ ...dog, position: state === 'arrived' ? goal : position, movement: { target: goal, state } }), undefined);
+    assert.equal(
+      step({ ...dog, position: state === 'arrived' ? goal : position, movement: { target: goal, state } }),
+      undefined,
+    );
     assert.deepEqual(step(dog), moveTo(dog, next));
   }
 });
@@ -96,17 +167,33 @@ function journey(outcome: 'submitted' | 'unknown' = 'submitted') {
   const { frame } = capture({ navigationGrid });
   let world = frame.world;
   const states: string[] = [];
-  const host = new CommandExecutor(async () => ({ kind: outcome }), () => world, () => {}, () => {},
-    () => world.capturedAt, (_, update) => states.push(update.state));
+  const host = new CommandExecutor(
+    async () => ({ kind: outcome }),
+    () => world,
+    () => {},
+    () => {},
+    () => world.capturedAt,
+    (_, update) => states.push(update.state),
+  );
   const advance = (ms: number, x = 10, y = 10) => {
     const soldier = world.soldiers.get('one')!;
-    world = { ...world, sequence: world.sequence + 1, capturedAt: world.capturedAt + ms,
-      soldiers: new Map([['one', { ...soldier, position: { x, y } }], ['two', { ...soldier, id: 'two', position }]]) };
+    world = {
+      ...world,
+      sequence: world.sequence + 1,
+      capturedAt: world.capturedAt + ms,
+      soldiers: new Map([
+        ['one', { ...soldier, position: { x, y } }],
+        ['two', { ...soldier, id: 'two', position }],
+      ]),
+    };
     host.reconcile();
   };
   const send = async (unitId = 'one', target = goal) => {
-    const sent = host.dispatch('external-bot', { matchId: world.matchId, sequence: world.sequence, reason: 'rally',
-      unitId, action: { type: 'move', target } }, { ...frame, world });
+    const sent = host.dispatch(
+      'external-bot',
+      { matchId: world.matchId, sequence: world.sequence, reason: 'rally', unitId, action: { type: 'move', target } },
+      { ...frame, world },
+    );
     await Promise.resolve();
     return sent;
   };
@@ -171,18 +258,29 @@ test('target visibility, life, owner and range are checked on both frames and ag
   assert.equal(validAction({ type: 'move', unitId: 'one', direction: ['up'] } as unknown as Action), false);
   assert.equal(toIntent({ ...attack, playerId: 3 }, snapshot, frame, 'test'), undefined);
   assert.equal(unitActionReason(capture({}, true).snapshot, attack), 'direct_attack_unsupported');
-  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
-  for (const target of [{ ...enemy, localVisibility: 'hidden' as const },
-    { ...enemy, health: { ...health, current: 0 } }, { ...enemy, position: { ...position, x: 300 } }]) {
+  const reject = async (): Promise<never> => {
+    throw Error('unexpected send');
+  };
+  for (const target of [
+    { ...enemy, localVisibility: 'hidden' as const },
+    { ...enemy, health: { ...health, current: 0 } },
+    { ...enemy, position: { ...position, x: 300 } },
+  ]) {
     const changed = capture({ enemies: opponents([target]) });
     assert.equal(toIntent(attack, snapshot, changed.frame, 'test'), undefined);
     assert.equal(toIntent(attack, changed.snapshot, frame, 'test'), undefined);
-    const result = await sendIntent({ feed: changed.feed, orderUnit: reject, orderNativeUnit: reject,
-      orderProduction: reject }, intent, 1000, false);
+    const result = await sendIntent(
+      { feed: changed.feed, orderUnit: reject, orderNativeUnit: reject, orderProduction: reject },
+      intent,
+      1000,
+      false,
+    );
     assert.equal(result.kind, 'busy');
   }
-  const dog = capture({ units: [{ ...actor, typeId: 'AttackDog' }],
-    enemies: opponents([{ ...enemy, targetKind: 'vehicle' }]) });
+  const dog = capture({
+    units: [{ ...actor, typeId: 'AttackDog' }],
+    enemies: opponents([{ ...enemy, targetKind: 'vehicle' }]),
+  });
   assert.equal(unitActionReason(dog.snapshot, attack), 'target_incompatible');
 });
 
@@ -199,36 +297,82 @@ test('native attacks require both actor and target handles and send a typed nati
   assert.equal(snapshot.capabilities.directAttack, true);
   assert.equal(snapshot.capabilities.directBuildingAttack, true);
   assert.equal(unitActionReason({ ...snapshot, manualUnits: ['42'] }, shot), 'unit_unavailable');
-  assert.equal(unitActionReason(capture().snapshot, { ...attack, targetType: 'building' }), 'direct_attack_unsupported');
+  assert.equal(
+    unitActionReason(capture().snapshot, { ...attack, targetType: 'building' }),
+    'direct_attack_unsupported',
+  );
   assert.equal(validAction({ ...shot, targetType: 'any' } as unknown as Action), false);
-  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
+  const reject = async (): Promise<never> => {
+    throw Error('unexpected send');
+  };
   for (const action of [shot, siege]) {
     const intent = toIntent(action, snapshot, frame, 'test');
     assert.ok(intent);
-    const result = await sendIntent({ feed, orderProduction: reject, orderUnit: reject, async orderNativeUnit(request) {
-      assert.deepEqual(request, { matchId: 'first', unitId: 42, action: {
-        type: 'attack', playerId: 2, targetId: Number(action.targetId), targetType: action === siege ? 'building' : 'unit',
-      } });
-      return { ok: true };
-    } }, intent, 1000, true);
+    const result = await sendIntent(
+      {
+        feed,
+        orderProduction: reject,
+        orderUnit: reject,
+        async orderNativeUnit(request) {
+          assert.deepEqual(request, {
+            matchId: 'first',
+            unitId: 42,
+            action: {
+              type: 'attack',
+              playerId: 2,
+              targetId: Number(action.targetId),
+              targetType: action === siege ? 'building' : 'unit',
+            },
+          });
+          return { ok: true };
+        },
+      },
+      intent,
+      1000,
+      true,
+    );
     assert.equal(result.kind, 'submitted');
     for (const changes of [
-      { units: [{ ...shooter, nativeControl: {} }, { ...shooter, nativeId: 43 }] },
+      {
+        units: [
+          { ...shooter, nativeControl: {} },
+          { ...shooter, nativeId: 43 },
+        ],
+      },
       { units: [{ ...shooter, health: null }] },
       { units: [{ ...shooter, containment: 'transported' as const }] },
       { units: [{ ...shooter, typeId: '0xDDFC28DE' }] },
       { units: [{ ...shooter, position: { ...position, x: 136 } }] },
       { enemies: [{ ...opponent, playerId: 3 }] },
-      { enemies: [{ ...opponent, units: [{ ...miner, localVisibility: 'hidden' as const }],
-        buildings: [{ ...site, localVisibility: 'hidden' as const }] }] },
-      { enemies: [{ ...opponent, units: [{ ...miner, health: null }], buildings: [{ ...site, health: { ...health, current: 0 } }] }] },
+      {
+        enemies: [
+          {
+            ...opponent,
+            units: [{ ...miner, localVisibility: 'hidden' as const }],
+            buildings: [{ ...site, localVisibility: 'hidden' as const }],
+          },
+        ],
+      },
+      {
+        enemies: [
+          {
+            ...opponent,
+            units: [{ ...miner, health: null }],
+            buildings: [{ ...site, health: { ...health, current: 0 } }],
+          },
+        ],
+      },
       { enemies: [{ ...opponent, units: [{ ...miner, targetId: 52 }], buildings: [] }] },
     ]) {
       const changed = capture({ ...duel, ...changes }, true);
       assert.equal(toIntent(action, snapshot, changed.frame, 'test'), undefined);
       assert.equal(toIntent(action, changed.snapshot, frame, 'test'), undefined);
-      const invalid = await sendIntent({ feed: changed.feed, orderProduction: reject, orderUnit: reject,
-        orderNativeUnit: reject }, intent, 1000, true);
+      const invalid = await sendIntent(
+        { feed: changed.feed, orderProduction: reject, orderUnit: reject, orderNativeUnit: reject },
+        intent,
+        1000,
+        true,
+      );
       assert.notEqual(invalid.kind, 'submitted');
     }
   }
@@ -237,18 +381,33 @@ test('native attacks require both actor and target handles and send a typed nati
 test('native id parsing is strict and roles have separate order limits', () => {
   const { snapshot } = capture(duel, true);
   for (const id of ['0', '42', '4294967295', '051', '-1', '1e3', '0x33', '51.0', '51 ']) {
-    assert.equal(unitActionReason({ ...snapshot, enemies: [{ ...snapshot.enemies[0], id }] },
-      { ...shot, targetId: id }), 'target_unavailable');
+    assert.equal(
+      unitActionReason({ ...snapshot, enemies: [{ ...snapshot.enemies[0], id }] }, { ...shot, targetId: id }),
+      'target_unavailable',
+    );
   }
-  for (const [kind, radius] of [['peacekeeper', 125], ['javelin', 195], ['attack_dog', 90]] as const) {
-    const at = (d: number) => unitActionReason({ ...snapshot, units: [{ ...snapshot.units[0], kind }],
-      enemies: [{ ...snapshot.enemies[0], targetKind: 'infantry', position: { ...position, x: position.x + d } }] }, shot);
+  for (const [kind, radius] of [
+    ['peacekeeper', 125],
+    ['javelin', 195],
+    ['attack_dog', 90],
+  ] as const) {
+    const at = (d: number) =>
+      unitActionReason(
+        {
+          ...snapshot,
+          units: [{ ...snapshot.units[0], kind }],
+          enemies: [{ ...snapshot.enemies[0], targetKind: 'infantry', position: { ...position, x: position.x + d } }],
+        },
+        shot,
+      );
     assert.equal(at(radius), undefined);
     assert.equal(at(radius + 1), 'target_out_of_range');
   }
   assert.equal(unitActionReason(snapshot, { ...shot, targetType: 'building' }), 'target_unavailable');
-  assert.equal(unitActionReason({ ...snapshot, buildings: [{ ...snapshot.buildings.at(-1)!, ownership: 'ally' }] },
-    siege), 'target_unavailable');
+  assert.equal(
+    unitActionReason({ ...snapshot, buildings: [{ ...snapshot.buildings.at(-1)!, ownership: 'ally' }] }, siege),
+    'target_unavailable',
+  );
 });
 
 test('native attack receipts release the unit lane immediately and throttle only the same target', async () => {
@@ -257,8 +416,14 @@ test('native attack receipts release the unit lane immediately and throttle only
     const intent = toIntent(shot, snapshot, frame, 'shoot')!;
     let now = 0;
     const states: string[] = [];
-    const host = new CommandExecutor(async () => ({ kind }), () => frame.world, () => {}, () => {},
-      () => now, (_, update) => states.push(update.reason ?? update.state));
+    const host = new CommandExecutor(
+      async () => ({ kind }),
+      () => frame.world,
+      () => {},
+      () => {},
+      () => now,
+      (_, update) => states.push(update.reason ?? update.state),
+    );
     assert.ok(host.dispatch('external-bot', intent, frame));
     await Promise.resolve();
     assert.deepEqual(states, kind === 'submitted' ? ['sending', 'submitted', 'confirmed'] : ['sending', 'unknown']);
@@ -273,19 +438,37 @@ test('native attack receipts release the unit lane immediately and throttle only
   }
 });
 
-const mcv = { name: 'MCV', typeId: '0x28DA574E', nativeId: 17, position, health,
-  nativeControl: { abilities: [{ id: 'deploy', label: '展开', target: 'position' as const }] } };
+const mcv = {
+  name: 'MCV',
+  typeId: '0x28DA574E',
+  nativeId: 17,
+  position,
+  health,
+  nativeControl: { abilities: [{ id: 'deploy', label: '展开', target: 'position' as const }] },
+};
 const spawn = { units: [mcv], buildings: [], buildingCount: 0 };
 const deploy = { type: 'deploy', unitId: '17' } as const;
 
 function switchable(alternate: boolean) {
-  return capture({ units: [{ ...actor, typeId: '0x139CBC97', nativeId: 42,
-    nativeControl: { stance: 'guard', mode: { alternate, nextLabel: alternate ? '霰弹枪' : '盾牌' } } }] }, true);
+  return capture(
+    {
+      units: [
+        {
+          ...actor,
+          typeId: '0x139CBC97',
+          nativeId: 42,
+          nativeControl: { stance: 'guard', mode: { alternate, nextLabel: alternate ? '霰弹枪' : '盾牌' } },
+        },
+      ],
+    },
+    true,
+  );
 }
 const shield = { type: 'set_mode', unitId: '42', alternate: true } as const;
 
 test('weapon mode requires native support, an unchanged switch and a boolean destination', async () => {
-  const start = switchable(false), changed = switchable(true);
+  const start = switchable(false),
+    changed = switchable(true);
   const missing = capture({ units: [{ ...actor, nativeId: 42, nativeControl: { stance: 'guard' } }] }, true);
   assert.equal(validAction(shield), true);
   assert.equal(validAction({ ...shield, alternate: 1 } as unknown as Action), false);
@@ -296,15 +479,26 @@ test('weapon mode requires native support, an unchanged switch and a boolean des
   assert.equal(toIntent(shield, start.snapshot, changed.frame, 'shield'), undefined);
   const intent = toIntent(shield, start.snapshot, start.frame, 'shield');
   assert.ok(intent);
-  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
+  const reject = async (): Promise<never> => {
+    throw Error('unexpected send');
+  };
   const client = { orderProduction: reject, orderUnit: reject, orderNativeUnit: reject };
   for (const { feed } of [missing, changed]) {
     assert.notEqual((await sendIntent({ feed, ...client }, intent, 1000, true)).kind, 'submitted');
   }
-  const sent = await sendIntent({ ...client, feed: start.feed, async orderNativeUnit(request) {
-    assert.deepEqual(request, { matchId: 'first', unitId: 42, action: { type: 'set_mode', alternate: true } });
-    return { ok: true } as const;
-  } }, intent, 1000, true);
+  const sent = await sendIntent(
+    {
+      ...client,
+      feed: start.feed,
+      async orderNativeUnit(request) {
+        assert.deepEqual(request, { matchId: 'first', unitId: 42, action: { type: 'set_mode', alternate: true } });
+        return { ok: true } as const;
+      },
+    },
+    intent,
+    1000,
+    true,
+  );
   assert.equal(sent.kind, 'submitted');
 });
 
@@ -313,37 +507,77 @@ test('only an eligible MCV can deploy and the host binds the position', async ()
   const intent = toIntent(deploy, snapshot, frame, 'deploy');
   assert.ok(intent);
   assert.deepEqual(intent.action, { type: 'deploy', position });
-  for (const unit of [{ ...mcv, typeId: '0xE1E9179B' }, { ...mcv, nativeControl: {} },
-    { ...mcv, position: { ...position, y: 100 } }]) {
+  for (const unit of [
+    { ...mcv, typeId: '0xE1E9179B' },
+    { ...mcv, nativeControl: {} },
+    { ...mcv, position: { ...position, y: 100 } },
+  ]) {
     assert.equal(toIntent(deploy, snapshot, capture({ ...spawn, units: [unit] }, true).frame, 'test'), undefined);
   }
   assert.equal(unitActionReason(capture({ units: [mcv] }, true).snapshot, deploy), 'yard_exists');
-  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
-  const result = await sendIntent({ feed, orderUnit: reject, orderProduction: reject, async orderNativeUnit(request) {
-    assert.ok('action' in request);
-    assert.deepEqual(request.action, { type: 'use_ability', abilityId: 'deploy', target: { type: 'position', ...position } });
-    return { ok: true } as const;
-  } }, intent, 1000, true);
+  const reject = async (): Promise<never> => {
+    throw Error('unexpected send');
+  };
+  const result = await sendIntent(
+    {
+      feed,
+      orderUnit: reject,
+      orderProduction: reject,
+      async orderNativeUnit(request) {
+        assert.ok('action' in request);
+        assert.deepEqual(request.action, {
+          type: 'use_ability',
+          abilityId: 'deploy',
+          target: { type: 'position', ...position },
+        });
+        return { ok: true } as const;
+      },
+    },
+    intent,
+    1000,
+    true,
+  );
   assert.equal(result.kind, 'submitted');
 });
 
 test('stance, mode, attack and deployment need a subsequent effect, with an extended deployment timeout', async () => {
   const base = capture();
-  const deployed = capture({ buildings: [{ ...yard, typeId: '0x61A093F6', instanceId: 'yard', production: [],
-    trainable: [{ typeId: '0x8ECE261C', name: 'ore', structure: true, cost: 2000 }] }] }, true);
+  const deployed = capture(
+    {
+      buildings: [
+        {
+          ...yard,
+          typeId: '0x61A093F6',
+          instanceId: 'yard',
+          production: [],
+          trainable: [{ typeId: '0x8ECE261C', name: 'ore', structure: true, cost: 2000 }],
+        },
+      ],
+    },
+    true,
+  );
   const start = capture(spawn, true);
   const stance = { type: 'set_stance', unitId: 'one', stance: 'aggressive' } as const;
   for (const [from, action, to] of [
     [base, stance, capture({ units: [{ ...actor, control: { ...actor.control, stance: 'aggressive' } }] })],
-    [switchable(false), shield, switchable(true)], [switchable(false), shield, undefined],
+    [switchable(false), shield, switchable(true)],
+    [switchable(false), shield, undefined],
     [switchable(true), { ...shield, alternate: false }, switchable(false)],
     [base, attack, capture({ enemies: opponents([{ ...enemy, health: { ...health, current: 5 } }]) })],
-    [start, deploy, deployed], [start, deploy, undefined],
+    [start, deploy, deployed],
+    [start, deploy, undefined],
   ] as const) {
-    let now = 0, world = from.frame.world;
+    let now = 0,
+      world = from.frame.world;
     const states: string[] = [];
-    const commands = new CommandExecutor(async () => ({ kind: 'submitted' }), () => world, () => {}, () => {},
-      () => now, (_, update) => states.push(update.state));
+    const commands = new CommandExecutor(
+      async () => ({ kind: 'submitted' }),
+      () => world,
+      () => {},
+      () => {},
+      () => now,
+      (_, update) => states.push(update.state),
+    );
     const intent = toIntent(action, from.snapshot, from.frame, 'test');
     assert.ok(intent && commands.dispatch('external-bot', intent, from.frame));
     await Promise.resolve();
@@ -359,9 +593,15 @@ test('stance, mode, attack and deployment need a subsequent effect, with an exte
 });
 
 function team(size: number, sequence = 1): Snapshot {
-  return capture({ sequence, unitCount: size, enemies: [],
-    units: Array.from({ length: size }, (_, i) => ({ ...actor,
-      control: { instanceId: String(i), stance: 'hold_ground' } })) }).snapshot;
+  return capture({
+    sequence,
+    unitCount: size,
+    enemies: [],
+    units: Array.from({ length: size }, (_, i) => ({
+      ...actor,
+      control: { instanceId: String(i), stance: 'hold_ground' },
+    })),
+  }).snapshot;
 }
 
 test('squad ownership distinguishes busy, missing, manual, released and lost members', () => {
@@ -418,14 +658,18 @@ test('contact memory expires, never authorizes hidden targets and clears on disc
 
 test('policy replans on new contacts, loss of vision, blocked routes, retreat and stop', () => {
   const manager = new SquadManager();
-  let blocked = false, stop = false;
+  let blocked = false,
+    stop = false;
   const orders = new AlliedSquads(manager, {
     objective: () => ({ x: 1200, y: 10 }),
-    route: () => blocked ? { state: 'unreachable' } : { state: 'move', direction: 'right' },
+    route: () => (blocked ? { state: 'unreachable' } : { state: 'move', direction: 'right' }),
     selectTarget: (_, visible) => visible[0] && { ...visible[0] },
     stopWhen: () => stop,
   });
-  const run = (s: Snapshot) => { manager.onFrame(createWorld(s)); return orders.onStep(s); };
+  const run = (s: Snapshot) => {
+    manager.onFrame(createWorld(s));
+    return orders.onStep(s);
+  };
   const first = team(6);
   assert.equal(run(first).filter(a => a.task?.source === 'assault/attack').length, 4);
   const contact = capture().snapshot.enemies[0];
@@ -437,8 +681,10 @@ test('policy replans on new contacts, loss of vision, blocked routes, retreat an
   assert.deepEqual(run(first), []);
   blocked = false;
   const remaining = team(3);
-  const retreat = run({ ...remaining, units: remaining.units.map(u => u.id === '2'
-    ? { ...u, position: { x: 900, y: 0 } } : u) });
+  const retreat = run({
+    ...remaining,
+    units: remaining.units.map(u => (u.id === '2' ? { ...u, position: { x: 900, y: 0 } } : u)),
+  });
   assert.equal(retreat[0].task?.source, 'assault/retreat');
   stop = true;
   assert.deepEqual(run(first), []);
@@ -456,21 +702,41 @@ test('CLI replay never attacks a lost contact or moves through a blocked route',
     const frames = [
       { enemies: [contact] },
       { enemies: [] },
-      { enemies: [{ ...contact, id: 'new', position: { x: 400, y: 10 } }],
-        navigationGrid: { originX: 0, originY: 0, rows: ['.###.'] } },
+      {
+        enemies: [{ ...contact, id: 'new', position: { x: 400, y: 10 } }],
+        navigationGrid: { originX: 0, originY: 0, rows: ['.###.'] },
+      },
       { enemies: [{ ...contact, id: 'new' }] },
       { matchId: 'second', sequence: 1, enemies: [] },
     ];
-    writeFileSync(file, frames.map((changes, index) => JSON.stringify({
-      snapshot: { ...initial, sequence: index + 1, capturedAt: 1000 + index * 100, ...changes }, results: [],
-    })).join('\n'));
-    const output = execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'),
-      resolve('examples/allied-baseline/dist/bot.cjs'), '--replay', file], { encoding: 'utf8' });
-    const rows: Decision[] = output.trim().split('\n').map(line => JSON.parse(line));
-    assert.deepEqual(rows.map(r => r.actions.map(a => a.type === 'attack' ? a.targetId : a.type)),
-      [['seen', 'seen', 'seen'], [], [], ['new', 'new', 'new'], []]);
+    writeFileSync(
+      file,
+      frames
+        .map((changes, index) =>
+          JSON.stringify({
+            snapshot: { ...initial, sequence: index + 1, capturedAt: 1000 + index * 100, ...changes },
+            results: [],
+          }),
+        )
+        .join('\n'),
+    );
+    const output = execFileSync(
+      process.execPath,
+      [resolve('apps/bot-runner/dist/cli.cjs'), resolve('examples/allied-baseline/dist/bot.cjs'), '--replay', file],
+      { encoding: 'utf8' },
+    );
+    const rows: Decision[] = output
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
+    assert.deepEqual(
+      rows.map(r => r.actions.map(a => (a.type === 'attack' ? a.targetId : a.type))),
+      [['seen', 'seen', 'seen'], [], [], ['new', 'new', 'new'], []],
+    );
     assert.ok(rows[4].logs.some(line => line.includes('defense/hold')));
-  } finally { rmSync(directory, { recursive: true }); }
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });
 
 test('external worker runs production alongside independent teams and resets for a new match', async () => {
@@ -478,17 +744,36 @@ test('external worker runs production alongside independent teams and resets for
   for (const matchId of ['a', 'b']) {
     const worker = new BotProcess('examples/allied-baseline/dist/bot.cjs');
     try {
-      const snapshot = { ...s, matchId, capabilities: { ...s.capabilities, canTrain: true },
+      const snapshot = {
+        ...s,
+        matchId,
+        capabilities: { ...s.capabilities, canTrain: true },
         producers: [{ id: 'p', costs: { peacekeeper: 200 }, queue: [], available: true }],
-        enemies: capture().snapshot.enemies };
+        enemies: capture().snapshot.enemies,
+      };
       const result = await worker.step({ snapshot, results: [] });
-      assert.deepEqual(result.squads?.map(group => group.memberIds), [['0', '1'], ['2', '3'], []]);
+      assert.deepEqual(
+        result.squads?.map(group => group.memberIds),
+        [['0', '1'], ['2', '3'], []],
+      );
       assert.equal(result.actions.filter(a => a.type === 'train').length, 1);
       assert.equal(result.actions.filter(a => a.type === 'attack').length, 4);
-      const change = await worker.step({ snapshot: { ...snapshot, sequence: 2, manualUnits: ['2'],
-        units: snapshot.units.map(u => ({ ...u, available: u.id !== '2' })) }, results: [] });
+      const change = await worker.step({
+        snapshot: {
+          ...snapshot,
+          sequence: 2,
+          manualUnits: ['2'],
+          units: snapshot.units.map(u => ({ ...u, available: u.id !== '2' })),
+        },
+        results: [],
+      });
       assert.deepEqual(change.squads?.[1].memberIds, ['3']);
-      assert.equal(change.actions.some(a => 'unitId' in a && a.unitId === '2'), false);
-    } finally { worker.end([], true, 'left_match'); }
+      assert.equal(
+        change.actions.some(a => 'unitId' in a && a.unitId === '2'),
+        false,
+      );
+    } finally {
+      worker.end([], true, 'left_match');
+    }
   }
 });

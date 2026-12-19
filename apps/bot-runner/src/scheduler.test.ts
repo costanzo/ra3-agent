@@ -19,31 +19,73 @@ const hold: Action = { type: 'hold_ground', unitId: 'one' };
 const train: Action = { type: 'train', kind: 'peacekeeper', buildingId: 'p' };
 
 function frame(sequence: number, credits = 1000): ReadyFrame {
-  return { matchId: 'm', canControl: true, canTrain: true, canBuild: false, world: {
-    matchId: 'm', sequence, capturedAt: sequence * 100, visibleEnemies: [],
-    soldiers: new Map([['one', { id: 'one', kind: 'peacekeeper', position: { x: 0, y: 0 }, stance: 'guard' }]]),
-    production: { credits, complete: true, remainingQueueCost: 100, infantry: { peacekeeper: 1, javelin: 0 },
-      producers: new Map([['p', { id: 'p', queue: [], options: new Map([['peacekeeper', 200], ['attack_dog', 200]]) }]]) },
-  } };
+  return {
+    matchId: 'm',
+    canControl: true,
+    canTrain: true,
+    canBuild: false,
+    world: {
+      matchId: 'm',
+      sequence,
+      capturedAt: sequence * 100,
+      visibleEnemies: [],
+      soldiers: new Map([['one', { id: 'one', kind: 'peacekeeper', position: { x: 0, y: 0 }, stance: 'guard' }]]),
+      production: {
+        credits,
+        complete: true,
+        remainingQueueCost: 100,
+        infantry: { peacekeeper: 1, javelin: 0 },
+        producers: new Map([
+          [
+            'p',
+            {
+              id: 'p',
+              queue: [],
+              options: new Map([
+                ['peacekeeper', 200],
+                ['attack_dog', 200],
+              ]),
+            },
+          ],
+        ]),
+      },
+    },
+  };
 }
 
-const sample = snapshotForBot({ frame: frame(1), mode: 'control',
-  units: { reserved: () => new Set(), claim: () => true, release() {} } }, new Set(), new Set());
+const sample = snapshotForBot(
+  { frame: frame(1), mode: 'control', units: { reserved: () => new Set(), claim: () => true, release() {} } },
+  new Set(),
+  new Set(),
+);
 
 function rank(scheduler: Scheduler, actions: Action[], time = sample.capturedAt) {
-  return scheduler.choose(actions, actions.map((_, i) => 'candidate-' + i), [], time);
+  return scheduler.choose(
+    actions,
+    actions.map((_, i) => 'candidate-' + i),
+    [],
+    time,
+  );
 }
 
 test('slow unit confirmations preserve turns across busy samples without delaying production', () => {
   const scheduler = new Scheduler();
-  const actions = ['a', 'b', 'c'].map(unitId => propose(sample, 'team',
-    { type: 'move', direction: 'left', unitId }, { priority: 80 }));
+  const actions = ['a', 'b', 'c'].map(unitId =>
+    propose(sample, 'team', { type: 'move', direction: 'left', unitId }, { priority: 80 }),
+  );
   for (const next of [0, 1, 2, 0]) {
     const round = rank(scheduler, actions);
-    assert.equal(round.findIndex(c => c.selected), next);
+    assert.equal(
+      round.findIndex(c => c.selected),
+      next,
+    );
     for (let i = 0; i < 8; i++) {
-      const rows = scheduler.choose([...actions, train], ['a', 'b', 'c', 'p'],
-        [unitLaneBusy, unitLaneBusy, unitLaneBusy], sample.capturedAt);
+      const rows = scheduler.choose(
+        [...actions, train],
+        ['a', 'b', 'c', 'p'],
+        [unitLaneBusy, unitLaneBusy, unitLaneBusy],
+        sample.capturedAt,
+      );
       assert.equal(rows[3].selected, true);
       const other = (next + 1) % 3;
       assert.equal(rows[other].waited, round[other].waited + 1);
@@ -72,11 +114,15 @@ test('equal tasks rotate, persistent priorities 100/70/0 all run within 13 eligi
   const scheduler = new Scheduler();
   const tasks = [move, { ...move, unitId: 'two' }, train].map((action, i) => propose(sample, String(i), action));
   const select = (items: Action[]) => rank(scheduler, items).find(c => c.selected)!.action.task!.id;
-  assert.deepEqual(Array.from({ length: 6 }, () => select(tasks)), ['0', '1', '2', '0', '1', '2']);
+  assert.deepEqual(
+    Array.from({ length: 6 }, () => select(tasks)),
+    ['0', '1', '2', '0', '1', '2'],
+  );
   scheduler.resetTurns();
   const priorities = [100, 70, 0];
-  const competition = tasks.map((action, i) => propose(sample, ['defense', 'scout', 'reinforce'][i], action,
-    { priority: priorities[i] }));
+  const competition = tasks.map((action, i) =>
+    propose(sample, ['defense', 'scout', 'reinforce'][i], action, { priority: priorities[i] }),
+  );
   const history = Array.from({ length: 100 }, () => select(competition));
   assert.equal(history[0], 'defense');
   for (let i = 0; i <= history.length - 13; i++) assert.equal(new Set(history.slice(i, i + 13)).size, 3);
@@ -94,7 +140,12 @@ test('reservations exclude their owner, recheck the latest balance, cancellation
   assert.equal(toIntent(other, sample, frame(2, 899), 'test'), undefined);
   tasks.cancel('opening');
   assert.equal((await tasks.onStep(sample))[0].task?.reserveCredits, 0);
-  const slow = new ActionManager().add('slow', { async onStep() { await setImmediate(); return move; } });
+  const slow = new ActionManager().add('slow', {
+    async onStep() {
+      await setImmediate();
+      return move;
+    },
+  });
   const pending = slow.onStep(sample);
   slow.cancel('slow');
   assert.deepEqual(await pending, []);
@@ -105,31 +156,59 @@ test('scout acquires one dog only with a complete roster and no existing or queu
   const input: Snapshot = { ...sample, roster: { self: { id: 1, unitsComplete: true }, allies: [], enemies: [] } };
   assert.equal(await behavior.onStep(sample), undefined);
   assert.deepEqual(await behavior.onStep(input), { ...train, kind: 'attack_dog' });
-  assert.equal(await behavior.onStep({ ...input, producers: [{ ...input.producers[0], queue: ['attack_dog'] }] }), undefined);
-  assert.equal(await behavior.onStep({ ...input, units: [{ ...input.units[0], kind: 'attack_dog', available: false }] }), undefined);
+  assert.equal(
+    await behavior.onStep({ ...input, producers: [{ ...input.producers[0], queue: ['attack_dog'] }] }),
+    undefined,
+  );
+  assert.equal(
+    await behavior.onStep({ ...input, units: [{ ...input.units[0], kind: 'attack_dog', available: false }] }),
+    undefined,
+  );
   assert.deepEqual(await behavior.onStep({ ...input, units: [{ ...input.units[0], kind: 'attack_dog' }] }), move);
 });
 
 function setup(outcome: Submission, action: Action = train) {
   let now = 0;
-  const sent: Intent[] = [], steps: Step[] = [];
+  const sent: Intent[] = [],
+    steps: Step[] = [];
   let manager!: BotManager;
   const profile: StrategyProfile = {
-    id: 'external-bot', version: 1,
+    id: 'external-bot',
+    version: 1,
     create() {
-      manager = new BotManager('test', { async step(input) {
-        steps.push(input);
-        return { type: 'decision', elapsedMs: 0, logs: [], actions: [propose(input.snapshot, 'task', action)] };
-      }, end() {} });
+      manager = new BotManager('test', {
+        async step(input) {
+          steps.push(input);
+          return { type: 'decision', elapsedMs: 0, logs: [], actions: [propose(input.snapshot, 'task', action)] };
+        },
+        end() {},
+      });
       return { managers: [manager], bot: manager.status };
     },
   };
-  const agent = configureAgent([profile], profile.id)(async intent => { sent.push(intent); return outcome; }, () => {}, () => now);
+  const agent = configureAgent([profile], profile.id)(
+    async intent => {
+      sent.push(intent);
+      return outcome;
+    },
+    () => {},
+    () => now,
+  );
   async function advance(sequence: number) {
     agent.receive(frame(sequence));
     await setImmediate();
   }
-  return { agent, profile, sent, steps, advance, manager: () => manager, clock: (time: number) => { now = time; } };
+  return {
+    agent,
+    profile,
+    sent,
+    steps,
+    advance,
+    manager: () => manager,
+    clock: (time: number) => {
+      now = time;
+    },
+  };
 }
 
 test('only proven temporary non-delivery permits two fresh retries, never observation or permanent failure', async () => {
@@ -163,12 +242,18 @@ test('unknown receipt and duplicate updates never unlock a unit, delayed confirm
   assert.equal(steps.at(-1)?.snapshot.units[0].available, false);
   assert.equal(sent.length, 1);
   const next = frame(4);
-  next.world = { ...next.world, soldiers: new Map([['one', { ...next.world.soldiers.get('one')!, position: { x: 80, y: 0 } }]]) };
+  next.world = {
+    ...next.world,
+    soldiers: new Map([['one', { ...next.world.soldiers.get('one')!, position: { x: 80, y: 0 } }]]),
+  };
   agent.receive(next);
   await setImmediate();
   manager().onCommand(sent[0], { state: 'confirmed' });
   const results = agent.status.bot!.feedback!.filter(row => row.id === steps[2].results[0].id);
-  assert.deepEqual(results.map(r => r.status), ['unknown', 'confirmed']);
+  assert.deepEqual(
+    results.map(r => r.status),
+    ['unknown', 'confirmed'],
+  );
   assert.equal(steps.at(-1)?.snapshot.units[0].available, true);
   agent.close();
 });
@@ -207,30 +292,55 @@ test('timeout is terminal and stays protected even if an obsolete confirmation a
   await advance(4);
   assert.equal(sent.length, 1);
   assert.equal(steps.at(-1)?.snapshot.producers[0].available, false);
-  assert.deepEqual(agent.status.bot?.feedback?.map(r => r.reason), ['request_failed', 'observation_timeout']);
+  assert.deepEqual(
+    agent.status.bot?.feedback?.map(r => r.reason),
+    ['request_failed', 'observation_timeout'],
+  );
   agent.close();
 });
 
 test('placement hints require a current ready yard in control mode and clear on pause', async () => {
-  const profile: StrategyProfile = { id: 'external-bot', version: 1, create() {
-    const manager = new BotManager('handoff', {
-      async step() {
-        return { type: 'decision', actions: [], logs: [], elapsedMs: 0,
-          manualPlacement: { buildingId: 'yard', kind: 'refinery' } };
-      },
-      end() {},
-    });
-    return { managers: [manager], bot: manager.status };
-  } };
-  const agent = configureAgent([profile], profile.id)(async () => assert.fail('unexpected order'), () => {});
+  const profile: StrategyProfile = {
+    id: 'external-bot',
+    version: 1,
+    create() {
+      const manager = new BotManager('handoff', {
+        async step() {
+          return {
+            type: 'decision',
+            actions: [],
+            logs: [],
+            elapsedMs: 0,
+            manualPlacement: { buildingId: 'yard', kind: 'refinery' },
+          };
+        },
+        end() {},
+      });
+      return { managers: [manager], bot: manager.status };
+    },
+  };
+  const agent = configureAgent([profile], profile.id)(
+    async () => assert.fail('unexpected order'),
+    () => {},
+  );
   async function advance(sequence: number, ready: boolean) {
     const next = frame(sequence);
     next.canBuild = true;
     const position = { x: 100, y: 200, z: 0 };
-    next.world = { ...next.world, source: 'native', construction: { complete: true,
-      owned: [{ kind: 'refinery', position }],
-      yards: new Map([['yard', { id: 'yard', position, costs: new Map([['refinery', 2000]]),
-        queue: [{ kind: 'refinery', ready }] }]]) } };
+    next.world = {
+      ...next.world,
+      source: 'native',
+      construction: {
+        complete: true,
+        owned: [{ kind: 'refinery', position }],
+        yards: new Map([
+          [
+            'yard',
+            { id: 'yard', position, costs: new Map([['refinery', 2000]]), queue: [{ kind: 'refinery', ready }] },
+          ],
+        ]),
+      },
+    };
     agent.receive(next);
     await setImmediate();
     return agent.status.bot?.manualPlacement;
@@ -243,22 +353,35 @@ test('placement hints require a current ready yard in control mode and clear on 
     assert.deepEqual(await advance(4, true), { kind: 'refinery', number: 2 });
     agent.setMode('paused', 'm');
     assert.equal(agent.status.bot?.manualPlacement, undefined);
-  } finally { agent.close(); }
+  } finally {
+    agent.close();
+  }
 });
 
 test('a cancelled pending decision is recorded as discarded and cannot issue a command', async () => {
   const records: Recording[] = [];
-  const profile: StrategyProfile = { id: 'external-bot', version: 1, create() {
-    const manager = new BotManager('slow', {
-      async step() {
-        await setImmediate();
-        return { type: 'decision', actions: [move], logs: [], elapsedMs: 1 };
-      },
-      end() {},
-    }, row => records.push(row));
-    return { managers: [manager], bot: manager.status };
-  } };
-  const agent = configureAgent([profile], profile.id)(() => assert.fail('cancelled command'), () => {});
+  const profile: StrategyProfile = {
+    id: 'external-bot',
+    version: 1,
+    create() {
+      const manager = new BotManager(
+        'slow',
+        {
+          async step() {
+            await setImmediate();
+            return { type: 'decision', actions: [move], logs: [], elapsedMs: 1 };
+          },
+          end() {},
+        },
+        row => records.push(row),
+      );
+      return { managers: [manager], bot: manager.status };
+    },
+  };
+  const agent = configureAgent([profile], profile.id)(
+    () => assert.fail('cancelled command'),
+    () => {},
+  );
   agent.receive(frame(1));
   await setImmediate();
   agent.setMode('paused', 'm');
@@ -269,22 +392,36 @@ test('a cancelled pending decision is recorded as discarded and cannot issue a c
   await setImmediate();
   await setImmediate();
   agent.close();
-  assert.deepEqual(records.map(r => 'type' in r ? r.type === 'discarded' ? r.reason : r.type : 'step'),
-    ['step', '已暂停', 'step', '单位已接管']);
+  assert.deepEqual(
+    records.map(r => ('type' in r ? (r.type === 'discarded' ? r.reason : r.type) : 'step')),
+    ['step', '已暂停', 'step', '单位已接管'],
+  );
 });
 
 test('record and replay compare scheduling independently of elapsed time and detect a strategy change', async () => {
   const entry = resolve('examples/hello-bot/dist/bot.cjs');
   const recordings: Recording[] = [];
-  const profile: StrategyProfile = { id: 'external-bot', version: 1, create() {
-    const manager = new BotManager('hello', new BotProcess(entry), row => recordings.push(row));
-    return { managers: [manager], bot: manager.status };
-  } };
+  const profile: StrategyProfile = {
+    id: 'external-bot',
+    version: 1,
+    create() {
+      const manager = new BotManager('hello', new BotProcess(entry), row => recordings.push(row));
+      return { managers: [manager], bot: manager.status };
+    },
+  };
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-trace-'));
   let ready!: () => void;
-  const accepted = new Promise<void>(resolve => { ready = resolve; });
-  const agent = configureAgent([profile], profile.id)(async () => { throw Error('observation submitted'); },
-    status => { if (status.bot?.trace || status.bot?.error) ready(); });
+  const accepted = new Promise<void>(resolve => {
+    ready = resolve;
+  });
+  const agent = configureAgent([profile], profile.id)(
+    async () => {
+      throw Error('observation submitted');
+    },
+    status => {
+      if (status.bot?.trace || status.bot?.error) ready();
+    },
+  );
   try {
     agent.receive(frame(1));
     await accepted;
@@ -294,8 +431,13 @@ test('record and replay compare scheduling independently of elapsed time and det
     record.trace.elapsedMs = 999;
     const file = resolve(dir, 'replay.jsonl');
     writeFileSync(file, recordings.map(row => JSON.stringify(row)).join('\n'));
-    for (const [bot, expected] of [[entry, true], [resolve('examples/production-bot/dist/bot.cjs'), false]] as const) {
-      const replay = execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'), bot, '--replay', file], { encoding: 'utf8' });
+    for (const [bot, expected] of [
+      [entry, true],
+      [resolve('examples/production-bot/dist/bot.cjs'), false],
+    ] as const) {
+      const replay = execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'), bot, '--replay', file], {
+        encoding: 'utf8',
+      });
       assert.equal(JSON.parse(replay).matchesRecording, expected);
     }
   } finally {

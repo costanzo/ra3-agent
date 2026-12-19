@@ -12,7 +12,9 @@ export function autoReinforcement(targets: { peacekeeper: number; javelin: numbe
       if (available === null) return;
       for (const kind of ['peacekeeper', 'javelin'] as const) {
         if (economy.owned[kind] + economy.queued[kind] >= targets[kind]) continue;
-        const producer = producers.find(p => p.available && p.queue?.length === 0 && (p.costs[kind] ?? Infinity) <= available);
+        const producer = producers.find(
+          p => p.available && p.queue?.length === 0 && (p.costs[kind] ?? Infinity) <= available,
+        );
         if (producer) return { type: 'train', kind, buildingId: producer.id };
       }
     },
@@ -21,9 +23,10 @@ export function autoReinforcement(targets: { peacekeeper: number; javelin: numbe
 
 export function sentry(): Behavior {
   return {
-    onStep: world => world.units
-      .filter(unit => unit.available && unit.kind !== 'attack_dog' && unit.stance && unit.stance !== 'hold_ground')
-      .map(unit => ({ type: 'hold_ground' as const, unitId: unit.id })),
+    onStep: world =>
+      world.units
+        .filter(unit => unit.available && unit.kind !== 'attack_dog' && unit.stance && unit.stance !== 'hold_ground')
+        .map(unit => ({ type: 'hold_ground' as const, unitId: unit.id })),
   };
 }
 
@@ -44,8 +47,15 @@ export function rally(point: Point, select: (unit: Unit) => boolean = () => true
 export function baseDefense(radius = 350): Behavior {
   return {
     onStep(world) {
-      const base = world.buildings.find(building => building.ownership === 'local' && building.constructionYard
-        && world.enemies.some(enemy => Math.hypot(enemy.position.x - building.position.x, enemy.position.y - building.position.y) <= radius));
+      const base = world.buildings.find(
+        building =>
+          building.ownership === 'local' &&
+          building.constructionYard &&
+          world.enemies.some(
+            enemy =>
+              Math.hypot(enemy.position.x - building.position.x, enemy.position.y - building.position.y) <= radius,
+          ),
+      );
       if (base) return rally(base.position, unit => unit.kind !== 'attack_dog').onStep(world);
     },
   };
@@ -58,17 +68,35 @@ export function scout(route: readonly Point[], options: { trainIfMissing?: boole
     onStep(world) {
       if (index >= route.length) return;
       const dogs = world.units.filter(item => item.kind === 'attack_dog');
-      const observed = world.observedUnits.filter(item => item.ownership === 'local' && queryType(item.typeId) === 'attack_dog');
-      if (scoutId && options.trainIfMissing && world.roster?.self.unitsComplete && world.mode === 'control'
-        && !dogs.some(dog => dog.id === scoutId) && !observed.some(dog => (dog.controlId ?? dog.id) === scoutId)) {
+      const observed = world.observedUnits.filter(
+        item => item.ownership === 'local' && queryType(item.typeId) === 'attack_dog',
+      );
+      if (
+        scoutId &&
+        options.trainIfMissing &&
+        world.roster?.self.unitsComplete &&
+        world.mode === 'control' &&
+        !dogs.some(dog => dog.id === scoutId) &&
+        !observed.some(dog => (dog.controlId ?? dog.id) === scoutId)
+      ) {
         scoutId = undefined;
       }
-      if (options.trainIfMissing && !dogs.length && !observed.length && world.capabilities.canTrain && !world.economy.inFlight
-        && world.roster?.self.unitsComplete && world.economy.complete && world.economy.credits !== null
-        && world.producers.every(p => p.queue && !p.queue.includes('attack_dog') && !p.queue.includes(null))) {
+      if (
+        options.trainIfMissing &&
+        !dogs.length &&
+        !observed.length &&
+        world.capabilities.canTrain &&
+        !world.economy.inFlight &&
+        world.roster?.self.unitsComplete &&
+        world.economy.complete &&
+        world.economy.credits !== null &&
+        world.producers.every(p => p.queue && !p.queue.includes('attack_dog') && !p.queue.includes(null))
+      ) {
         const available = budget(world.economy).available;
         if (available === null) return;
-        const producer = world.producers.find(p => p.available && !p.queue?.length && (p.costs.attack_dog ?? Infinity) <= available);
+        const producer = world.producers.find(
+          p => p.available && !p.queue?.length && (p.costs.attack_dog ?? Infinity) <= available,
+        );
         if (producer) return { type: 'train', buildingId: producer.id, kind: 'attack_dog' };
       }
       const unit = dogs.find(item => item.available && (!scoutId || item.id === scoutId));
@@ -78,12 +106,21 @@ export function scout(route: readonly Point[], options: { trainIfMissing?: boole
       const action = movementFor(world, unit, target);
       if (action) return action;
       if (world.mode !== 'control') return;
-      if (world.capabilities.moveTo && validDestination(world, target)
-        && destinationReason(unit.position, target, unit.movement) === 'already_moving') return;
+      if (
+        world.capabilities.moveTo &&
+        validDestination(world, target) &&
+        destinationReason(unit.position, target, unit.movement) === 'already_moving'
+      )
+        return;
       index++;
     },
     onCommandResult({ action, status }: CommandResult) {
-      if (action.type === 'move' && action.unitId === scoutId && (status === 'rejected' || (status === 'unknown' && !action.target))) index = route.length;
+      if (
+        action.type === 'move' &&
+        action.unitId === scoutId &&
+        (status === 'rejected' || (status === 'unknown' && !action.target))
+      )
+        index = route.length;
     },
   };
 }

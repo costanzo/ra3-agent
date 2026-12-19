@@ -16,11 +16,5 @@ export function Card({ className, ...props }: ComponentProps<'div'>) {
 }
 
 export function CardHeader({ className, ...props }: ComponentProps<'div'>) {
-  return (
-    <div
-      data-slot="card-header"
-      className={cn('grid gap-2 px-6', className)}
-      {...props}
-    />
-  );
+  return <div data-slot="card-header" className={cn('grid gap-2 px-6', className)} {...props} />;
 }

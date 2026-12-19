@@ -31,11 +31,19 @@ export interface PathLimit {
 }
 
 const directions: Readonly<Record<Direction, readonly [number, number]>> = {
-  right: [1, 0], left: [-1, 0], up: [0, 1], down: [0, -1],
+  right: [1, 0],
+  left: [-1, 0],
+  up: [0, 1],
+  down: [0, -1],
 };
 const directionOrder: readonly Direction[] = ['right', 'left', 'up', 'down'];
 
-export function nextStep(from: Position, target: Position, grid?: Snapshot['navigationGrid'], limit?: PathLimit): PathStep {
+export function nextStep(
+  from: Position,
+  target: Position,
+  grid?: Snapshot['navigationGrid'],
+  limit?: PathLimit,
+): PathStep {
   const direct = directPathStep(from, target);
   if (!grid || direct.state !== 'move') return direct;
 

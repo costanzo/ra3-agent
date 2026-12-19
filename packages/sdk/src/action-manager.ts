@@ -26,15 +26,28 @@ interface Entry {
 
 export function validTask(task: Task) {
   const name = (value: string) => typeof value === 'string' && value.length <= 100 && value.trim().length > 0;
-  return !!task && name(task.id) && name(task.source)
-    && Number.isInteger(task.priority) && task.priority >= 0 && task.priority <= 100
-    && Number.isSafeInteger(task.expiresAt) && Number.isSafeInteger(task.reserveCredits) && task.reserveCredits >= 0;
+  return (
+    !!task &&
+    name(task.id) &&
+    name(task.source) &&
+    Number.isInteger(task.priority) &&
+    task.priority >= 0 &&
+    task.priority <= 100 &&
+    Number.isSafeInteger(task.expiresAt) &&
+    Number.isSafeInteger(task.reserveCredits) &&
+    task.reserveCredits >= 0
+  );
 }
 
 export function propose(snapshot: Snapshot, id: string, action: Action, options: TaskOptions = {}): Action {
   const ttl = options.ttlMs ?? 1000;
-  const task = { id, source: options.source ?? id, priority: options.priority ?? 50,
-    expiresAt: snapshot.capturedAt + ttl, reserveCredits: options.reserveCredits ?? 0 };
+  const task = {
+    id,
+    source: options.source ?? id,
+    priority: options.priority ?? 50,
+    expiresAt: snapshot.capturedAt + ttl,
+    reserveCredits: options.reserveCredits ?? 0,
+  };
   if (!validTask(task) || !Number.isInteger(ttl) || ttl <= 0 || ttl > 1000) throw new Error('无效的任务参数 ' + id);
   return { ...action, task };
 }
@@ -78,10 +91,17 @@ export class ActionManager implements Behavior {
       if (output) for (const action of 'type' in output ? [output] : output) proposals.push({ id, entry, action });
     }
     const total = [...this.reservations.values()].reduce((sum, cost) => sum + cost, 0);
-    return proposals.filter(({ id, entry }) => this.entries.get(id) === entry).map(({ id, entry, action }) =>
-      propose(snapshot, id, action, { ...entry.options,
-        reserveCredits: total - (this.reservations.get(id) ?? 0)
-          + Math.max(entry.options.reserveCredits ?? 0, action.task?.reserveCredits ?? 0) }));
+    return proposals
+      .filter(({ id, entry }) => this.entries.get(id) === entry)
+      .map(({ id, entry, action }) =>
+        propose(snapshot, id, action, {
+          ...entry.options,
+          reserveCredits:
+            total -
+            (this.reservations.get(id) ?? 0) +
+            Math.max(entry.options.reserveCredits ?? 0, action.task?.reserveCredits ?? 0),
+        }),
+      );
   }
 
   async onCommandResult(result: CommandResult) {

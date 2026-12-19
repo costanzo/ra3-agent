@@ -27,6 +27,13 @@ export const rush = {
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // Land and amphibious variants from the Steam 1.12 unit catalog.
-const harvesters = new Set(['0x2A196E71', '0x75288D70', '0x92CDE50F', '0xE27A88A0',
-  '0xF6DAC2A4', '0x951764B9', 'Prospector']);
+const harvesters = new Set([
+  '0x2A196E71',
+  '0x75288D70',
+  '0x92CDE50F',
+  '0xE27A88A0',
+  '0xF6DAC2A4',
+  '0x951764B9',
+  'Prospector',
+]);
 export const harvester = (e: { readonly typeId?: string }) => harvesters.has(e.typeId ?? '');

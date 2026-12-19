@@ -16,10 +16,11 @@ export class UnitManager implements AgentManager {
   }
 
   query({ ownership, typeId, near }: UnitQuery = {}): readonly ObservedUnit[] {
-    return this.units.filter(unit => (
-      (ownership === undefined || unit.ownership === ownership)
-      && (typeId === undefined || unit.typeId === typeId)
-      && (!near || withinRadius(unit.position, near.position, near.radius))
-    ));
+    return this.units.filter(
+      unit =>
+        (ownership === undefined || unit.ownership === ownership) &&
+        (typeId === undefined || unit.typeId === typeId) &&
+        (!near || withinRadius(unit.position, near.position, near.radius)),
+    );
   }
 }

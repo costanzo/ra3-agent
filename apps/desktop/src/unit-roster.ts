@@ -32,10 +32,26 @@ export type UnitControlIdentity = { readonly nativeId: number } | { readonly ins
 
 export type NamedOrderTarget =
   | { ok: true; matchId: string; sequence: number; kind: 'unit'; unit: NamedUnit; control: UnitControlIdentity }
-  | { ok: true; matchId: string; sequence: number; kind: 'squad'; squad: NamedSquad;
-    members: readonly { unit: NamedUnit; control: UnitControlIdentity }[]; skipped: readonly string[] }
-  | { ok: false; reason: 'match_changed' | 'snapshot_unavailable' | 'unknown_name'
-    | 'unit_unavailable' | 'unit_contained' | 'not_controllable' | 'no_available_members' };
+  | {
+      ok: true;
+      matchId: string;
+      sequence: number;
+      kind: 'squad';
+      squad: NamedSquad;
+      members: readonly { unit: NamedUnit; control: UnitControlIdentity }[];
+      skipped: readonly string[];
+    }
+  | {
+      ok: false;
+      reason:
+        | 'match_changed'
+        | 'snapshot_unavailable'
+        | 'unknown_name'
+        | 'unit_unavailable'
+        | 'unit_contained'
+        | 'not_controllable'
+        | 'no_available_members';
+    };
 
 export function unitObservationId(unit: Snapshot['units'][number]): string | undefined {
   return unit.observationId ?? unit.nativeId?.toString() ?? unit.control?.instanceId;

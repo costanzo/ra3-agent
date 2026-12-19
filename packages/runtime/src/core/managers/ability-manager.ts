@@ -10,7 +10,9 @@ export class AbilityManager implements AgentManager {
     this.points = world.protocolPoints;
   }
 
-  get protocolPoints(): number | undefined { return this.points; }
+  get protocolPoints(): number | undefined {
+    return this.points;
+  }
 
   protocol(id: number): ObservedProtocol | undefined {
     return this.protocols?.get(id);

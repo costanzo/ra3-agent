@@ -23,7 +23,10 @@ export function spokenNumber(number: number): string {
 }
 
 export function normalizeCallsign(name: string): string {
-  return name.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu, '')
+  return name
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\p{P}]/gu, '')
     .replace(/([零〇一幺二两三四五六七八九十百千]+)(队|号)$/u, (_, suffix: string, kind: string) => {
       const digits = [...suffix].map(character => variants[character] ?? character);
       if (!digits.some(character => character in units)) {

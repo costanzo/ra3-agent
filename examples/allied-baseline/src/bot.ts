@@ -1,5 +1,19 @@
-import { measure, AlliedEconomy, AlliedHarvestMonitor, AlliedSquads, Bot, ProductionPlan, opening, propose, unitActionReason,
-  type Action, type BotContext, type Snapshot, type CommandResult, type ManagerRegistry } from '@ra3-agent/sdk';
+import {
+  measure,
+  AlliedEconomy,
+  AlliedHarvestMonitor,
+  AlliedSquads,
+  Bot,
+  ProductionPlan,
+  opening,
+  propose,
+  unitActionReason,
+  type Action,
+  type BotContext,
+  type Snapshot,
+  type CommandResult,
+  type ManagerRegistry,
+} from '@ra3-agent/sdk';
 
 const reserveCredits = 3000;
 
@@ -10,7 +24,11 @@ function constructionPlans() {
     { id: 'ore', kind: 'refinery', requires: ['infantry'] },
   ]);
   const economy = new AlliedEconomy({
-    minimumPower: 85, maxPowerPlants: 2, refineries: 2, warFactory: true, reserveCredits,
+    minimumPower: 85,
+    maxPowerPlants: 2,
+    refineries: 2,
+    warFactory: true,
+    reserveCredits,
     units: [
       { kind: 'peacekeeper', count: 6, priority: 65 },
       { kind: 'javelin', count: 4, priority: 60 },
@@ -22,31 +40,50 @@ function constructionPlans() {
 export default class AlliedBot extends Bot {
   private readonly harvest = new AlliedHarvestMonitor();
   private squads!: AlliedSquads;
-  private readonly demoProduction = new ProductionPlan([
-    { kind: 'peacekeeper', count: 6, priority: 60 }, { kind: 'javelin', count: 4, priority: 60 },
-    { kind: 'attack_dog', count: 1, priority: 55 },
-  ], 500);
+  private readonly demoProduction = new ProductionPlan(
+    [
+      { kind: 'peacekeeper', count: 6, priority: 60 },
+      { kind: 'javelin', count: 4, priority: 60 },
+      { kind: 'attack_dog', count: 1, priority: 55 },
+    ],
+    500,
+  );
   private readonly scoutProduction = new ProductionPlan([{ kind: 'attack_dog', count: 1 }], reserveCredits);
   private context?: BotContext;
   private lastProgress?: string;
   private lastEconomy?: string;
   private readonly plans = constructionPlans();
 
-  onStart(context: BotContext) { this.context = context; }
+  onStart(context: BotContext) {
+    this.context = context;
+  }
 
   configureManagers(managers: ManagerRegistry) {
     const path = managers.get('path');
-    this.squads = new AlliedSquads(managers.get('squad'), {
-      defenseRadius: 700, launchSize: 4, retreatSize: 1, rallyRadius: 350,
-      // Keep the old terrain route for recordings without destination orders.
-      route: (unit, target, frame) => frame.capabilities.moveTo ? undefined
-        : path.nextGroundStep?.(unit.position, target) ?? path.nextStep(unit.position, target),
-    }, line => this.context?.log(line));
+    this.squads = new AlliedSquads(
+      managers.get('squad'),
+      {
+        defenseRadius: 700,
+        launchSize: 4,
+        retreatSize: 1,
+        rallyRadius: 350,
+        // Keep the old terrain route for recordings without destination orders.
+        route: (unit, target, frame) =>
+          frame.capabilities.moveTo
+            ? undefined
+            : (path.nextGroundStep?.(unit.position, target) ?? path.nextStep(unit.position, target)),
+      },
+      line => this.context?.log(line),
+    );
   }
 
   onStep(snapshot: Snapshot) {
     for (const { truckId, refineryId, reason } of this.harvest.observe(snapshot)) {
-      const message = { center_entry: '返厂时进入厂中心', center_hold: '连续采样 5 秒仍在厂中心', outside_map: '位置已超出地图' };
+      const message = {
+        center_entry: '返厂时进入厂中心',
+        center_hold: '连续采样 5 秒仍在厂中心',
+        outside_map: '位置已超出地图',
+      };
       this.context?.log(`精炼厂 ${refineryId} · 矿车 ${truckId} · ${message[reason]}`);
     }
     const actions: Action[] = [];
@@ -74,8 +111,11 @@ export default class AlliedBot extends Bot {
         this.context?.log('economy · ' + this.lastEconomy);
       }
       if (next) actions.push(next);
-      else if (economy.status === 'target_met' && snapshot.roster?.self.unitsComplete
-        && snapshot.producers.every(p => p.queue && !p.queue.includes(null))) {
+      else if (
+        economy.status === 'target_met' &&
+        snapshot.roster?.self.unitsComplete &&
+        snapshot.producers.every(p => p.queue && !p.queue.includes(null))
+      ) {
         const scout = measure(snapshot, 'scoutProduction', () => this.scoutProduction.onStep(snapshot));
         if (scout) actions.push(scout);
       }
@@ -97,5 +137,7 @@ export default class AlliedBot extends Bot {
     }
   }
 
-  onEnd() { this.squads?.stop(); }
+  onEnd() {
+    this.squads?.stop();
+  }
 }

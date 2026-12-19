@@ -2,33 +2,87 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
-import { ActionManager, AlliedEconomy, budget, createWorld, placementCandidates, ProductionManager, ProductionPlan,
-  productionCount, type CommandResult, type Location, type Snapshot } from '@ra3-agent/sdk';
+import {
+  ActionManager,
+  AlliedEconomy,
+  budget,
+  createWorld,
+  placementCandidates,
+  ProductionManager,
+  ProductionPlan,
+  productionCount,
+  type CommandResult,
+  type Location,
+  type Snapshot,
+} from '@ra3-agent/sdk';
 import { CommandExecutor } from '../../../packages/runtime/src/core/command-executor';
 import type { ReadyFrame } from '../../../packages/runtime/src/core/contracts';
 
 const totals = { peacekeeper: 0, javelin: 0 };
 const cash = { complete: true, credits: 1000, owned: totals, queued: totals, remainingQueueCost: 0 };
 const producer = { id: 'east', available: true, costs: { peacekeeper: 200, javelin: 300 }, queue: [] };
-const input: Snapshot = { matchId: 'm', sequence: 1, mode: 'control', capturedAt: 100,
+const input: Snapshot = {
+  matchId: 'm',
+  sequence: 1,
+  mode: 'control',
+  capturedAt: 100,
   capabilities: { canTrain: true, canBuild: true, canControl: false },
-  units: [], observedUnits: [], buildings: [], enemies: [], structures: [], constructionComplete: true,
-  producers: [producer], yards: [], economy: cash };
+  units: [],
+  observedUnits: [],
+  buildings: [],
+  enemies: [],
+  structures: [],
+  constructionComplete: true,
+  producers: [producer],
+  yards: [],
+  economy: cash,
+};
 
 test('committed costs move from pending to queue once, even before the HTTP receipt', () => {
-  const executor = new CommandExecutor(() => new Promise(() => {}), () => null, () => {}, () => {}, () => 0);
-  const frame: ReadyFrame = { canBuild: false, canTrain: true, canControl: false, matchId: 'm', world: {
-    matchId: 'm', sequence: 1, capturedAt: 100, soldiers: new Map(), visibleEnemies: [], production: {
-      ...cash, infantry: totals, producers: new Map([['east', { id: 'east', options: new Map([['peacekeeper',200]]), queue: [] }]]),
+  const executor = new CommandExecutor(
+    () => new Promise(() => {}),
+    () => null,
+    () => {},
+    () => {},
+    () => 0,
+  );
+  const frame: ReadyFrame = {
+    canBuild: false,
+    canTrain: true,
+    canControl: false,
+    matchId: 'm',
+    world: {
+      matchId: 'm',
+      sequence: 1,
+      capturedAt: 100,
+      soldiers: new Map(),
+      visibleEnemies: [],
+      production: {
+        ...cash,
+        infantry: totals,
+        producers: new Map([['east', { id: 'east', options: new Map([['peacekeeper', 200]]), queue: [] }]]),
+      },
     },
-  } };
-  assert.ok(executor.dispatch('external-bot', { matchId: 'm', sequence: 1, buildingId: 'east',
-    action: { type: 'train', kind: 'peacekeeper' } }, frame));
+  };
+  assert.ok(
+    executor.dispatch(
+      'external-bot',
+      { matchId: 'm', sequence: 1, buildingId: 'east', action: { type: 'train', kind: 'peacekeeper' } },
+      frame,
+    ),
+  );
   const economy = { ...cash, inFlight: executor.pendingProduction(frame.world) };
   assert.equal(budget(economy).available, 800);
   assert.equal(productionCount({ ...input, economy }, 'peacekeeper').submitted, 1);
-  const observed = { ...frame.world, production: { ...frame.world.production!, credits: 950, remainingQueueCost: 150,
-    producers: new Map([['east', { id: 'east', options: new Map(), queue: ['peacekeeper' as const] }]]) } };
+  const observed = {
+    ...frame.world,
+    production: {
+      ...frame.world.production!,
+      credits: 950,
+      remainingQueueCost: 150,
+      producers: new Map([['east', { id: 'east', options: new Map(), queue: ['peacekeeper' as const] }]]),
+    },
+  };
   assert.equal(executor.pendingProduction(observed), undefined);
   assert.equal(budget(observed.production).available, 800);
   executor.reset();
@@ -36,7 +90,9 @@ test('committed costs move from pending to queue once, even before the HTTP rece
 });
 
 test('training and construction share reservations and incomplete data never implies available funds', () => {
-  const actions = new ActionManager().add('build', { onStep() {} }).add('train', { onStep() {} }, { reserveCredits: 50 });
+  const actions = new ActionManager()
+    .add('build', { onStep() {} })
+    .add('train', { onStep() {} }, { reserveCredits: 50 });
   actions.reserve('build', 500).reserve('train', 100);
   assert.equal(actions.budget(input, 'train').available, 450);
   assert.equal(actions.budget(input, 'build').available, 900);
@@ -48,7 +104,13 @@ test('training and construction share reservations and incomplete data never imp
 });
 
 test('production prioritizes goals, checks all queues and picks the cheapest idle producer', () => {
-  const plan = new ProductionPlan([{ kind: 'peacekeeper', count: 1 }, { kind: 'javelin', count: 1, priority: 80 }], 500);
+  const plan = new ProductionPlan(
+    [
+      { kind: 'peacekeeper', count: 1 },
+      { kind: 'javelin', count: 1, priority: 80 },
+    ],
+    500,
+  );
   const producers = [producer, { ...producer, id: 'west', costs: { javelin: 250 } }];
   const step = (sequence: number, credits = 750) =>
     plan.onStep({ ...input, producers, sequence, economy: { ...cash, credits } });
@@ -62,10 +124,17 @@ test('production prioritizes goals, checks all queues and picks the cheapest idl
   assert.ok(next?.type === 'train' && next.kind === 'javelin' && next.buildingId === 'west');
   assert.equal(next.task?.reserveCredits, 500);
   assert.equal(step(3), undefined);
-  assert.equal(plan.onStep({ ...input, sequence: 4, producers: [producer, { ...producers[1], queue: null }] }), undefined);
+  assert.equal(
+    plan.onStep({ ...input, sequence: 4, producers: [producer, { ...producers[1], queue: null }] }),
+    undefined,
+  );
   assert.equal(plan.status, 'data_unavailable');
-  const busy = plan.onStep({ ...input, sequence: 5, producers: [producer, { ...producers[1], queue: ['javelin'] }],
-    economy: { ...cash, queued: { ...totals, javelin: 1 } } });
+  const busy = plan.onStep({
+    ...input,
+    sequence: 5,
+    producers: [producer, { ...producers[1], queue: ['javelin'] }],
+    economy: { ...cash, queued: { ...totals, javelin: 1 } },
+  });
   assert.ok(busy?.type === 'train' && busy.buildingId === 'east' && busy.kind === 'peacekeeper');
 });
 
@@ -73,8 +142,16 @@ test('pending, cancellation, delayed arrival and losses are reconciled from fres
   const plan = new ProductionPlan([{ kind: 'peacekeeper', count: 1 }]);
   let sequence = 0;
   const step = (owned: number, queued: number, inFlight?: Snapshot['economy']['inFlight']) =>
-    plan.onStep({ ...input, sequence: ++sequence, economy: { ...cash, inFlight,
-      owned: { ...totals, peacekeeper: owned }, queued: { ...totals, peacekeeper: queued } } });
+    plan.onStep({
+      ...input,
+      sequence: ++sequence,
+      economy: {
+        ...cash,
+        inFlight,
+        owned: { ...totals, peacekeeper: owned },
+        queued: { ...totals, peacekeeper: queued },
+      },
+    });
   assert.equal(step(0, 0, { type: 'train', kind: 'peacekeeper', cost: 200, buildingId: 'east' }), undefined);
   assert.equal(step(0, 1), undefined);
   assert.equal(step(0, 0), undefined);
@@ -86,21 +163,51 @@ test('pending, cancellation, delayed arrival and losses are reconciled from fres
 });
 
 test('production-only products count local observations and remain outside infantry control', () => {
-  const snapshot: Snapshot = { ...input, observedUnits: (['local','ally'] as const).map(ownership =>
-    ({ typeId: '0xE1E9179B', position: { x: 4, y: 8 }, contained: false, ownership })),
-    producers: [{ ...producer, queue: ['engineer'] }] };
+  const snapshot: Snapshot = {
+    ...input,
+    observedUnits: (['local', 'ally'] as const).map(ownership => ({
+      typeId: '0xE1E9179B',
+      position: { x: 4, y: 8 },
+      contained: false,
+      ownership,
+    })),
+    producers: [{ ...producer, queue: ['engineer'] }],
+  };
   const manager = new ProductionManager();
   manager.onFrame(createWorld(snapshot));
   assert.deepEqual(manager.count('engineer'), { owned: 1, submitted: 0, queued: 1, total: 2, complete: true });
   assert.deepEqual(manager.count('engineer'), productionCount(snapshot, 'engineer'));
 });
 
-const yard = { id: '237', available: true, position: { x: 800, y: 800, z: 210 },
-  costs: { power_plant: 800, war_factory: 2000 }, queue: [] };
-const powered: Snapshot = { ...input, yards: [yard], terrain: { name: 'flat', step: 40, width: 1600,
-  height: 1600, columns: 41, rows: 41, waterHeight: 200, elevations: Array(41 * 41).fill(210) } };
-const policy = { minimumPower: 25, maxPowerPlants: 1, refineries: 0, warFactory: true, reserveCredits: 500,
-  units: [{ kind: 'peacekeeper', count: 1 }] } as const;
+const yard = {
+  id: '237',
+  available: true,
+  position: { x: 800, y: 800, z: 210 },
+  costs: { power_plant: 800, war_factory: 2000 },
+  queue: [],
+};
+const powered: Snapshot = {
+  ...input,
+  yards: [yard],
+  terrain: {
+    name: 'flat',
+    step: 40,
+    width: 1600,
+    height: 1600,
+    columns: 41,
+    rows: 41,
+    waterHeight: 200,
+    elevations: Array(41 * 41).fill(210),
+  },
+};
+const policy = {
+  minimumPower: 25,
+  maxPowerPlants: 1,
+  refineries: 0,
+  warFactory: true,
+  reserveCredits: 500,
+  units: [{ kind: 'peacekeeper', count: 1 }],
+} as const;
 
 function rejectedExpansion(kind: 'power_plant' | 'war_factory') {
   const strategy = new AlliedEconomy({ ...policy, refineries: 1, units: [] });
@@ -108,9 +215,13 @@ function rejectedExpansion(kind: 'power_plant' | 'war_factory') {
   const ready = { ...base, queue: [{ kind, ready: true }] };
   const mine = { x: 200, y: 800, angle: 0 };
   const refinery = { kind: 'refinery', position: { x: 380, y: 800, z: 210 } } as const;
-  const frame: Snapshot = { ...powered, yards: [ready], structures: [refinery],
+  const frame: Snapshot = {
+    ...powered,
+    yards: [ready],
+    structures: [refinery],
     terrain: { ...powered.terrain!, landmarks: { starts: [], oreNodes: [mine] } },
-    economy: { ...cash, credits: 6000, power: { generated: 150, consumed: 50 } } };
+    economy: { ...cash, credits: 6000, power: { generated: 150, consumed: 50 } },
+  };
   let sequence = 0;
   const step = (capturedAt: number, changes: Partial<Snapshot> = {}) =>
     strategy.onStep({ ...frame, capturedAt, sequence: ++sequence, ...changes });
@@ -139,10 +250,21 @@ test('a ready factory waits for a clear alternate, then releases the yard for a 
   assert.equal(step(1600, { yards: [{ ...frame.yards[0], id: 'other' }] }), undefined);
   assert.equal(step(1700, { yards: [{ ...base, queue: [{ kind: 'war_factory', ready: false }] }] }), undefined);
   assert.equal(step(1750, { capabilities: { ...input.capabilities, canBuild: false } }), undefined);
-  assert.equal(step(1800, { economy: { ...frame.economy,
-    inFlight: { type: 'train', kind: 'peacekeeper', buildingId: producer.id, cost: 200 } } }), undefined);
-  const place = step(1900, { ...loss, observedUnits: [occupied[0]], enemies: [occupied[1]],
-    units: [{ id: 'local', available: false, kind: 'peacekeeper', position: sites[2].position }] });
+  assert.equal(
+    step(1800, {
+      economy: {
+        ...frame.economy,
+        inFlight: { type: 'train', kind: 'peacekeeper', buildingId: producer.id, cost: 200 },
+      },
+    }),
+    undefined,
+  );
+  const place = step(1900, {
+    ...loss,
+    observedUnits: [occupied[0]],
+    enemies: [occupied[1]],
+    units: [{ id: 'local', available: false, kind: 'peacekeeper', position: sites[2].position }],
+  });
   assert.ok(place?.type === 'place' && place.kind === 'war_factory' && place.autoSite);
   assert.equal(place.task?.id, 'expand-war_factory');
   const distance = (p: Location) => Math.hypot(place.position.x - p.x, place.position.y - p.y);
@@ -171,8 +293,14 @@ test('a recovered plant counts even if another is lost, and the next plan rememb
   const old = { kind, position: { x: 410, y: 800, z: 210 } } as const;
   const ready = { ...yard, queue: [{ kind, ready: true }] } as const;
   function step(sequence: number, structures: Snapshot['structures'], queued = true) {
-    return strategy.onStep({ ...powered, sequence, capturedAt: sequence * 1000, structures,
-      yards: [queued ? ready : yard], economy: { ...cash, power: { generated: 150, consumed: 125 } } });
+    return strategy.onStep({
+      ...powered,
+      sequence,
+      capturedAt: sequence * 1000,
+      structures,
+      yards: [queued ? ready : yard],
+      economy: { ...cash, power: { generated: 150, consumed: 125 } },
+    });
   }
   const refused: Location[] = [];
   for (const sequence of [1, 2, 3]) {
@@ -228,16 +356,25 @@ test('a vanished queue cannot be repurposed for power while a factory placement 
 });
 
 test('only terminal training failures exclude a producer and product, including through ActionManager', async () => {
-  const plan = new ProductionPlan([{ kind: 'peacekeeper', count: 1, priority: 60 }, { kind: 'javelin', count: 1 }]);
+  const plan = new ProductionPlan([
+    { kind: 'peacekeeper', count: 1, priority: 60 },
+    { kind: 'javelin', count: 1 },
+  ]);
   const manager = new ActionManager().add('reinforce', plan);
   const producers = [producer, { ...producer, id: 'west', costs: { peacekeeper: 250 } }];
-  const step = async (sequence: number, matchId = 'm') => (await manager.onStep({ ...input, producers, sequence, matchId }))[0];
+  const step = async (sequence: number, matchId = 'm') =>
+    (await manager.onStep({ ...input, producers, sequence, matchId }))[0];
   for (const sequence of [1, 2, 3]) {
     const action = await step(sequence);
     assert.ok(action?.type === 'train' && action.buildingId === 'east' && action.kind === 'peacekeeper');
     await manager.onCommandResult({ id: 'unrelated', action, sequence: sequence - 1, status: 'rejected' });
-    await manager.onCommandResult({ id: String(sequence), sequence, action, status: 'skipped',
-      retryable: sequence === 1 ? undefined : sequence === 2 });
+    await manager.onCommandResult({
+      id: String(sequence),
+      sequence,
+      action,
+      status: 'skipped',
+      retryable: sequence === 1 ? undefined : sequence === 2,
+    });
   }
   const west = await step(4);
   assert.ok(west?.type === 'train' && west.buildingId === 'west' && west.kind === 'peacekeeper');
@@ -257,7 +394,12 @@ test('expansion saves funds, prioritizes power, protects pending costs and resum
   const strategy = new AlliedEconomy(policy);
   let sequence = 0;
   const step = (credits: number, generated: number, changes: Partial<Snapshot> = {}) =>
-    strategy.onStep({ ...powered, sequence: ++sequence, economy: { ...cash, credits, power: { generated, consumed: 50 } }, ...changes });
+    strategy.onStep({
+      ...powered,
+      sequence: ++sequence,
+      economy: { ...cash, credits, power: { generated, consumed: 50 } },
+      ...changes,
+    });
   assert.equal(step(2499, 100), undefined);
   assert.equal(strategy.status, 'war_factory:waiting_for_reserve');
   assert.equal(step(799, 40), undefined);
@@ -273,19 +415,36 @@ test('expansion saves funds, prioritizes power, protects pending costs and resum
   assert.equal(step(2500, 40, { structures }), undefined);
   const factory = step(2500, 150, { structures });
   assert.ok(factory?.type === 'build' && factory.kind === 'war_factory');
-  assert.equal(step(2500, 150, { structures, economy: { ...cash, power: { generated: 150, consumed: 50 },
-    inFlight: { type: 'build', kind: 'war_factory', buildingId: yard.id, cost: 2000 } } }), undefined);
-  assert.equal(step(700, 150, { structures: [...structures, { kind: factory.kind, position: factory.position }] })?.type, 'train');
+  assert.equal(
+    step(2500, 150, {
+      structures,
+      economy: {
+        ...cash,
+        power: { generated: 150, consumed: 50 },
+        inFlight: { type: 'build', kind: 'war_factory', buildingId: yard.id, cost: 2000 },
+      },
+    }),
+    undefined,
+  );
+  assert.equal(
+    step(700, 150, { structures: [...structures, { kind: factory.kind, position: factory.position }] })?.type,
+    'train',
+  );
 });
 
 test('losing the last yard does not block reinforcement once actual power recovers', () => {
   const strategy = new AlliedEconomy({ ...policy, maxPowerPlants: 2, minimumPower: 85 });
   let sequence = 0;
-  const step = (consumed: number, changes: Partial<Snapshot> = {}) => strategy.onStep({
-    ...powered, sequence: ++sequence, yards: [], capabilities: { ...input.capabilities, canBuild: false },
-    structures: [{ kind: 'power_plant', position: { x: 500, y: 500, z: 210 } }],
-    economy: { ...cash, power: { generated: 100, consumed } }, ...changes,
-  });
+  const step = (consumed: number, changes: Partial<Snapshot> = {}) =>
+    strategy.onStep({
+      ...powered,
+      sequence: ++sequence,
+      yards: [],
+      capabilities: { ...input.capabilities, canBuild: false },
+      structures: [{ kind: 'power_plant', position: { x: 500, y: 500, z: 210 } }],
+      economy: { ...cash, power: { generated: 100, consumed } },
+      ...changes,
+    });
   assert.equal(step(175), undefined);
   assert.equal(step(125), undefined);
   assert.equal(step(75, { constructionComplete: false }), undefined);
@@ -302,12 +461,28 @@ test('losing the last yard does not block reinforcement once actual power recove
 
 test('external baseline ignores a lingering first refinery queue, expands, saves and replaces a loss', async () => {
   const bot = new BotProcess(resolve('examples/allied-baseline/dist/bot.cjs'));
-  const base = { ...yard, position: { x: 3976.057, y: 2175.771, z: 210 },
-    costs: { ...yard.costs, refinery: 2000, barracks: 500 } };
-  const terrain = { name: 'flat', step: 40, width: 4800, height: 3200, columns: 121, rows: 81,
-    waterHeight: 200, elevations: Array(121 * 81).fill(210), landmarks: { starts: [], oreNodes: [
-      { x: 4156.369, y: 1634.835, angle: 2.3561945 }, { x: 3413.9072, y: 2419.7234, angle: -0.7853982 },
-    ] } };
+  const base = {
+    ...yard,
+    position: { x: 3976.057, y: 2175.771, z: 210 },
+    costs: { ...yard.costs, refinery: 2000, barracks: 500 },
+  };
+  const terrain = {
+    name: 'flat',
+    step: 40,
+    width: 4800,
+    height: 3200,
+    columns: 121,
+    rows: 81,
+    waterHeight: 200,
+    elevations: Array(121 * 81).fill(210),
+    landmarks: {
+      starts: [],
+      oreNodes: [
+        { x: 4156.369, y: 1634.835, angle: 2.3561945 },
+        { x: 3413.9072, y: 2419.7234, angle: -0.7853982 },
+      ],
+    },
+  };
   const structures: Snapshot['structures'][number][] = [
     { kind: 'power_plant', position: { x: 4216, y: 2176, z: 210 } },
     { kind: 'barracks', position: { x: 4146, y: 2346, z: 210 } },
@@ -315,14 +490,33 @@ test('external baseline ignores a lingering first refinery queue, expands, saves
   ];
   let sequence = 0;
   const owned = { peacekeeper: 6, javelin: 4 };
-  const step = async (credits: number, queue: Snapshot['yards'][number]['queue'] = [], queued = totals,
-    results: CommandResult[] = []) => {
-    const { actions } = await bot.step({ snapshot: { ...input, source: 'native', sequence: ++sequence, terrain,
-      buildings: [{ id: base.id, ownership: 'local', position: base.position, constructionYard: true }],
-      roster: { self: { id: 2, unitsComplete: true }, allies: [], enemies: [] },
-      producers: [{ ...producer, costs: { ...producer.costs, attack_dog: 200 } }],
-      structures, yards: [{ ...base, queue }], economy: { ...cash, credits, owned, queued,
-        power: { generated: structures.length >= 5 ? 250 : 150, consumed: structures.length >= 4 ? 125 : 25 } } }, results });
+  const step = async (
+    credits: number,
+    queue: Snapshot['yards'][number]['queue'] = [],
+    queued = totals,
+    results: CommandResult[] = [],
+  ) => {
+    const { actions } = await bot.step({
+      snapshot: {
+        ...input,
+        source: 'native',
+        sequence: ++sequence,
+        terrain,
+        buildings: [{ id: base.id, ownership: 'local', position: base.position, constructionYard: true }],
+        roster: { self: { id: 2, unitsComplete: true }, allies: [], enemies: [] },
+        producers: [{ ...producer, costs: { ...producer.costs, attack_dog: 200 } }],
+        structures,
+        yards: [{ ...base, queue }],
+        economy: {
+          ...cash,
+          credits,
+          owned,
+          queued,
+          power: { generated: structures.length >= 5 ? 250 : 150, consumed: structures.length >= 4 ? 125 : 25 },
+        },
+      },
+      results,
+    });
     return actions[0];
   };
   try {
@@ -350,9 +544,14 @@ test('external baseline ignores a lingering first refinery queue, expands, saves
     owned.peacekeeper--;
     const refused = await step(6000);
     assert.ok(refused?.type === 'train' && refused.kind === 'peacekeeper');
-    assert.equal(await step(6000, [], totals, [{ id: 'pk', sequence, action: refused, status: 'rejected' }]), undefined);
+    assert.equal(
+      await step(6000, [], totals, [{ id: 'pk', sequence, action: refused, status: 'rejected' }]),
+      undefined,
+    );
     owned.javelin--;
     const alternate = await step(6000);
     assert.ok(alternate?.type === 'train' && alternate.kind === 'javelin');
-  } finally { bot.end(); }
+  } finally {
+    bot.end();
+  }
 });

@@ -32,24 +32,47 @@ export function resourceView(input: ResourceInput) {
   const starts = terrain?.landmarks?.starts;
   const unassigned = starts?.filter(s => ![...self, ...allies].some(b => distance(s, b.position) < 250));
   const enemyStarts = unassigned?.map(start => ({
-    start, evidence: visibleEnemies.some(b => distance(start, b.position) < 250) ? 'visible_base' as const : 'possible' as const,
+    start,
+    evidence: visibleEnemies.some(b => distance(start, b.position) < 250)
+      ? ('visible_base' as const)
+      : ('possible' as const),
   }));
   const oreNodes = terrain?.landmarks?.oreNodes;
   function expansions(from: Point) {
     const threats = [...input.enemies, ...buildings.filter(b => b.ownership === 'enemy')];
-    return oreNodes?.map(node => {
-      const position = refinerySite(node);
-      const { surface, passability } = terrainAt(input, position);
-      const blocked = passability === 'blocked' || surface === 'water';
-      const reachability = blocked ? 'unreachable' : !navigationGrid || passability === 'unknown'
-        || terrainAt(input, from).passability !== 'passable' ? 'unknown'
-        : nextStep(from, position, navigationGrid).state === 'unreachable' ? 'unreachable' : 'reachable';
-      const occupied = buildings.find(b => distance(b.position, position) <= 90 ||
-        queryType(b.typeId) === 'refinery' && distance(b.position, node) <= 210);
-      return { node, position, occupied, reachability, threats: threats.filter(t => distance(t.position, position) <= 500).length,
-        distance: distance(from, position) } as const;
-    }).sort((a, b) => Number(!!a.occupied) - Number(!!b.occupied)
-      || reachRank[a.reachability] - reachRank[b.reachability] || a.threats - b.threats || a.distance - b.distance);
+    return oreNodes
+      ?.map(node => {
+        const position = refinerySite(node);
+        const { surface, passability } = terrainAt(input, position);
+        const blocked = passability === 'blocked' || surface === 'water';
+        const reachability = blocked
+          ? 'unreachable'
+          : !navigationGrid || passability === 'unknown' || terrainAt(input, from).passability !== 'passable'
+            ? 'unknown'
+            : nextStep(from, position, navigationGrid).state === 'unreachable'
+              ? 'unreachable'
+              : 'reachable';
+        const occupied = buildings.find(
+          b =>
+            distance(b.position, position) <= 90 ||
+            (queryType(b.typeId) === 'refinery' && distance(b.position, node) <= 210),
+        );
+        return {
+          node,
+          position,
+          occupied,
+          reachability,
+          threats: threats.filter(t => distance(t.position, position) <= 500).length,
+          distance: distance(from, position),
+        } as const;
+      })
+      .sort(
+        (a, b) =>
+          Number(!!a.occupied) - Number(!!b.occupied) ||
+          reachRank[a.reachability] - reachRank[b.reachability] ||
+          a.threats - b.threats ||
+          a.distance - b.distance,
+      );
   }
   return { self, allies, visibleEnemies, starts, enemyStarts, oreNodes, expansions };
 }

@@ -17,12 +17,30 @@ const suite = { seed: 123, repeat: 1, cases: [{ name: 'case', map: 'plain', spaw
 const config = parseSuite(suite).cases[0];
 
 test('rejects impossible event schedules, unknown settings and unbounded workloads', () => {
-  for (const override of [{ repeat: 0 }, { seed: 0.5 }, { cases: [] }, { extras: true },
-    { cases: [...suite.cases, ...suite.cases] }, { repeat: 1000, cases: [{ ...config, frames: 100000 }] }]) {
+  for (const override of [
+    { repeat: 0 },
+    { seed: 0.5 },
+    { cases: [] },
+    { extras: true },
+    { cases: [...suite.cases, ...suite.cases] },
+    { repeat: 1000, cases: [{ ...config, frames: 100000 }] },
+  ]) {
     assert.throws(() => parseSuite({ ...suite, ...override }));
   }
-  for (const bad of [{ income: -1 }, { map: 'other' }, { spawn: 0 }, { frames: 2.5 }, { events: [{ at: 1, kind: 'gap' }] },
-    { events: [{ at: 2, kind: 'gap' }, { at: 3, kind: 'units' }] }, { events: [{ at: 149, kind: 'gap' }] }]) {
+  for (const bad of [
+    { income: -1 },
+    { map: 'other' },
+    { spawn: 0 },
+    { frames: 2.5 },
+    { events: [{ at: 1, kind: 'gap' }] },
+    {
+      events: [
+        { at: 2, kind: 'gap' },
+        { at: 3, kind: 'units' },
+      ],
+    },
+    { events: [{ at: 149, kind: 'gap' }] },
+  ]) {
     assert.throws(() => parseSuite({ ...suite, cases: [{ ...config, ...bad }] }));
   }
 });
@@ -47,11 +65,18 @@ test('seeded shocks exercise the Bot, preserve identity and replay with late con
   t.after(() => rm(dir, { recursive: true }));
   const rows: Recording[] = [];
   const events = [
-    { at: 2, kind: 'timeout' }, { at: 50, kind: 'gap' }, { at: 120, kind: 'power' },
-    { at: 170, kind: 'units' }, { at: 200, kind: 'cash' }, { at: 215, kind: 'refinery' },
+    { at: 2, kind: 'timeout' },
+    { at: 50, kind: 'gap' },
+    { at: 120, kind: 'power' },
+    { at: 170, kind: 'units' },
+    { at: 200, kind: 'cash' },
+    { at: 215, kind: 'refinery' },
   ] as const;
-  const result = await runMatch(entry, 'smoke', { seed: 20261216,
-    config: { ...config, map: 'ridge', frames: 310, events: [...events] }, write: row => rows.push(row) });
+  const result = await runMatch(entry, 'smoke', {
+    seed: 20261216,
+    config: { ...config, map: 'ridge', frames: 310, events: [...events] },
+    write: row => rows.push(row),
+  });
   assert.equal(result.outcome, 'goal_met');
   assert.equal(result.events.length, 6);
   assert.ok(result.events.every(e => e.recoveredAt && e.recoveredAt > e.at));
@@ -70,7 +95,9 @@ test('seeded shocks exercise the Bot, preserve identity and replay with late con
   const file = join(dir, 'record.jsonl');
   await writeFile(file, rows.map(r => JSON.stringify(r)).join('\n'));
   let matches = 0;
-  await replay(entry, file, frame => { if (frame.matchesRecording) matches++; });
+  await replay(entry, file, frame => {
+    if (frame.matchesRecording) matches++;
+  });
   assert.equal(matches, steps.length);
 });
 
@@ -87,8 +114,14 @@ test('comparison is paired and deterministic, records progress and never overwri
   assert.ok(result.candidate.workerPeakBytes > 0);
   const report = JSON.parse(await readFile(join(output, 'report.json'), 'utf8'));
   assert.equal(report.comparison.changed, 0);
-  const lines = (await readFile(join(output, 'games.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(lines.map(row => row.seed), [123, 123, 124, 124]);
+  const lines = (await readFile(join(output, 'games.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .map(line => JSON.parse(line));
+  assert.deepEqual(
+    lines.map(row => row.seed),
+    [123, 123, 124, 124],
+  );
   assert.equal(lines.filter(row => row.recording).length, 2);
   await assert.rejects(benchmark(entry, configPath, output), /EEXIST/);
 });
@@ -101,7 +134,9 @@ test('stopping a batch preserves the completed games and marks the report cancel
   const controller = new AbortController();
   const result = await benchmark(entry, configPath, join(dir, 'result'), undefined, {
     signal: controller.signal,
-    progress: completed => { if (completed === 1) controller.abort(); },
+    progress: completed => {
+      if (completed === 1) controller.abort();
+    },
   });
   assert.equal(result.report.cancelled, true);
   assert.equal(result.passed, false);
@@ -112,16 +147,29 @@ test('stopping a batch preserves the completed games and marks the report cancel
 test('a failing cleanup is recorded, the next Bot starts fresh, CLI fails without touching live mode', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-failure-'));
   t.after(() => rm(dir, { recursive: true }));
-  const configPath = join(dir, 'suite.json'), broken = join(dir, 'bot.cjs'), output = join(dir, 'result');
+  const configPath = join(dir, 'suite.json'),
+    broken = join(dir, 'bot.cjs'),
+    output = join(dir, 'result');
   await writeFile(configPath, JSON.stringify({ ...suite, repeat: 2 }));
-  await writeFile(broken, `module.exports = class {
+  await writeFile(
+    broken,
+    `module.exports = class {
     static apiVersion = 1
     onStart({matchId}) { this.id = matchId }
     onStep() {}
     onEnd() { if (this.id === 'case-123') throw new Error('cleanup-failed') }
-  }`);
-  const command = (...flags: string[]) => promisify(execFile)(process.execPath, [join(__dirname, 'cli.cjs'),
-    broken, '--benchmark', configPath, '--report', output, ...flags]);
+  }`,
+  );
+  const command = (...flags: string[]) =>
+    promisify(execFile)(process.execPath, [
+      join(__dirname, 'cli.cjs'),
+      broken,
+      '--benchmark',
+      configPath,
+      '--report',
+      output,
+      ...flags,
+    ]);
   await assert.rejects(command('--control'), /仅支持离线/);
   await assert.rejects(command('--compare', entry), { code: 1 });
   const report = JSON.parse(await readFile(join(output, 'report.json'), 'utf8'));

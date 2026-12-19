@@ -12,10 +12,14 @@ export function battleStatus(feed: Feed, agent?: AgentStatus) {
   if (feed.connection !== 'connected') return '等待启动器';
   if (feed.status.buildSupport === 'unsupported') return '游戏版本不支持';
   switch (feed.status.gamePhase) {
-    case 'waiting_for_game': return '等待游戏启动';
-    case 'unknown': return '等待识别游戏';
-    case 'menu': return '等待进入对局';
-    case 'loading': return '正在载入对局';
+    case 'waiting_for_game':
+      return '等待游戏启动';
+    case 'unknown':
+      return '等待识别游戏';
+    case 'menu':
+      return '等待进入对局';
+    case 'loading':
+      return '正在载入对局';
   }
   if (agent?.bot?.error) return '运行失败';
   if (!feed.snapshot || feed.status.matchId !== agent?.matchId) return '等待战场数据';
@@ -28,10 +32,17 @@ export function battleStatus(feed: Feed, agent?: AgentStatus) {
 }
 
 export function canTakeControl(feed: Feed, agent?: AgentStatus) {
-  return feed.connection === 'connected' && feed.status.gamePhase === 'in_match'
-    && feed.status.buildSupport === 'supported' && feed.snapshot?.freshness === 'fresh'
-    && !!agent?.canControl && agent.canObserve && agent.matchId === feed.status.matchId
-    && agent.matchId === feed.snapshot.matchId && (!agent.bot || agent.bot.sequence !== undefined);
+  return (
+    feed.connection === 'connected' &&
+    feed.status.gamePhase === 'in_match' &&
+    feed.status.buildSupport === 'supported' &&
+    feed.snapshot?.freshness === 'fresh' &&
+    !!agent?.canControl &&
+    agent.canObserve &&
+    agent.matchId === feed.status.matchId &&
+    agent.matchId === feed.snapshot.matchId &&
+    (!agent.bot || agent.bot.sequence !== undefined)
+  );
 }
 
 export function useBattle() {
@@ -54,12 +65,22 @@ export function useBattle() {
       agentUpdated = true;
       setAgent(value);
     });
-    void api.getBotLibrary().then(value => {
-      if (active && !libraryUpdated) setLibrary(value);
-    }, () => { if (active) setError('无法读取机器人列表。'); });
-    void api.getAgentStatus().then(value => {
-      if (active && !agentUpdated) setAgent(value);
-    }, () => { if (active) setError('无法读取机器人状态。'); });
+    void api.getBotLibrary().then(
+      value => {
+        if (active && !libraryUpdated) setLibrary(value);
+      },
+      () => {
+        if (active) setError('无法读取机器人列表。');
+      },
+    );
+    void api.getAgentStatus().then(
+      value => {
+        if (active && !agentUpdated) setAgent(value);
+      },
+      () => {
+        if (active) setError('无法读取机器人状态。');
+      },
+    );
     return () => {
       active = false;
       unsubscribeLibrary();
@@ -101,9 +122,17 @@ export function useBattle() {
   const selected = library?.items.find(item => item.id === library.selectedId);
   const active = library?.items.find(item => item.id === library.activeId);
   return {
-    agent, library, active, selected, pending, request, changeMode, changingMode,
+    agent,
+    library,
+    active,
+    selected,
+    pending,
+    request,
+    changeMode,
+    changingMode,
     busy: !!pending || !!library?.busy || changingMode,
-    error, clearError: () => setError(''),
+    error,
+    clearError: () => setError(''),
   };
 }
 

@@ -1,4 +1,12 @@
-import { attackOrderReason, unitActionReason, type Action, type CommandResult, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
+import {
+  attackOrderReason,
+  unitActionReason,
+  type Action,
+  type CommandResult,
+  type Point,
+  type Snapshot,
+  type Unit,
+} from '@ra3-agent/sdk';
 import { distance, rush } from './config';
 
 type Mode = Extract<Action, { type: 'set_mode' }>;
@@ -36,7 +44,8 @@ export class Weapons {
       shot.hp = hp;
       if (frame.capturedAt - shot.at >= rush.retargetMs[targetType]) this.firing.delete(id);
     }
-    const sites = frame.buildings.filter(b => b.ownership === 'enemy' && (b.health?.current ?? 1) > 0)
+    const sites = frame.buildings
+      .filter(b => b.ownership === 'enemy' && (b.health?.current ?? 1) > 0)
       .map(b => b.position);
     if (objective) sites.push(objective);
     for (const [id, fight] of this.firefights) {
@@ -53,27 +62,29 @@ export class Weapons {
       const fight = this.firefights.get(u.id);
       if (fight) fight.lastHit = frame.capturedAt;
       else {
-        const site = sites.filter(p => distance(u.position, p) <= rush.underFire.siteRadius)
+        const site = sites
+          .filter(p => distance(u.position, p) <= rush.underFire.siteRadius)
           .sort((a, b) => distance(u.position, a) - distance(u.position, b))[0];
         if (site) this.firefights.set(u.id, { site, since: frame.capturedAt, lastHit: frame.capturedAt });
       }
       // Damage, not low health alone, starts a short shield window. Sustained fire
       // cannot indefinitely extend it and prevent the squad firing back.
       const until = this.shieldUntil.get(u.id);
-      if (u.alternateMode === false
-        && (until === undefined || frame.capturedAt >= until + rush.shieldRecoveryMs)) {
+      if (u.alternateMode === false && (until === undefined || frame.capturedAt >= until + rush.shieldRecoveryMs)) {
         this.shieldUntil.set(u.id, frame.capturedAt + rush.shieldMs);
       }
     }
   }
 
-  underFire(unit: Unit) { return this.firefights.get(unit.id); }
+  underFire(unit: Unit) {
+    return this.firefights.get(unit.id);
+  }
 
   // Proposals that lost arbitration have not been sent. Start the firing window
   // only on real feedback, and release it on an intervening move or mode change.
   feedback({ action, status, retryable }: CommandResult) {
     if (!('unitId' in action)) return;
-    const rejected = status === 'rejected' || status === 'skipped' && retryable === false;
+    const rejected = status === 'rejected' || (status === 'skipped' && retryable === false);
     if (action.type === 'set_mode' && rejected) this.refused.add(action.unitId + '/' + action.alternate);
     if (this.now === undefined) return;
     if (action.type === 'attack' && rejected) this.refusedTargets.add(key(action));
@@ -90,14 +101,20 @@ export class Weapons {
 
   attack(frame: Snapshot, u: Unit, target?: Target): Attack | undefined {
     if (!frame.capabilities.directAttack || !target?.id || target.playerId === undefined) return;
-    const action: Attack = { type: 'attack', unitId: u.id, playerId: target.playerId, targetId: target.id,
-      ...('ownership' in target && { targetType: 'building' as const }) };
+    const action: Attack = {
+      type: 'attack',
+      unitId: u.id,
+      playerId: target.playerId,
+      targetId: target.id,
+      ...('ownership' in target && { targetType: 'building' as const }),
+    };
     if (!this.refusedTargets.has(key(action)) && !unitActionReason(frame, action)) return action;
   }
 
   order(frame: Snapshot, unit: Unit, lock: boolean, returnFire = false): Mode | undefined {
     if (frame.source !== 'native' || unit.alternateMode === undefined || unit.kind === 'attack_dog') return;
-    const alternate = unit.kind === 'javelin' ? lock : !returnFire && frame.capturedAt < (this.shieldUntil.get(unit.id) ?? 0);
+    const alternate =
+      unit.kind === 'javelin' ? lock : !returnFire && frame.capturedAt < (this.shieldUntil.get(unit.id) ?? 0);
     if (unit.alternateMode === alternate || this.refused.has(unit.id + '/' + alternate)) return;
     return { type: 'set_mode', unitId: unit.id, alternate };
   }

@@ -30,12 +30,27 @@ export async function replay(entry: string, file: string, output: (frame: Replay
     if (trace) {
       // Use the recorded host gates. Offline replay cannot submit or re-read the live world.
       const expected = trace.candidates;
-      const rows = scheduler.choose(expected.map(c => c.action), expected.map(c => c.id),
-        expected.map(c => c.blocked), trace.validatedAt);
-      matchesRecording = isDeepStrictEqual(result.actions, expected.map(c => c.action)) && isDeepStrictEqual(rows, expected);
+      const rows = scheduler.choose(
+        expected.map(c => c.action),
+        expected.map(c => c.id),
+        expected.map(c => c.blocked),
+        trace.validatedAt,
+      );
+      matchesRecording =
+        isDeepStrictEqual(
+          result.actions,
+          expected.map(c => c.action),
+        ) && isDeepStrictEqual(rows, expected);
     }
-    output({ matchId, sequence, ...result, feedback: input.results, matchesRecording, discarded,
-      recordedCandidates: trace?.candidates });
+    output({
+      matchId,
+      sequence,
+      ...result,
+      feedback: input.results,
+      matchesRecording,
+      discarded,
+      recordedCandidates: trace?.candidates,
+    });
     pending = undefined;
   }
   let lineNumber = 0;
@@ -46,28 +61,55 @@ export async function replay(entry: string, file: string, output: (frame: Replay
       const step = JSON.parse(line) as Recording;
       if (!step || typeof step !== 'object') throw new Error('无效的回放记录');
       if ('type' in step && step.type === 'discarded') {
-        if (typeof step.reason !== 'string' || !pending || step.matchId !== match || step.sequence !== pending.input.snapshot.sequence) {
+        if (
+          typeof step.reason !== 'string' ||
+          !pending ||
+          step.matchId !== match ||
+          step.sequence !== pending.input.snapshot.sequence
+        ) {
           throw new Error('失效记录与决策帧不匹配');
         }
         emit(undefined, step.reason);
         continue;
       }
       if ('type' in step && step.type === 'arbitration') {
-        if (!pending || step.trace?.matchId !== match || step.trace.sequence !== pending.input.snapshot.sequence
-          || !Array.isArray(step.trace.candidates) || step.trace.candidates.length > 128
-          || step.trace.candidates.some(c => !c || typeof c.id !== 'string' || typeof c.reason !== 'string'
-            || typeof c.selected !== 'boolean' || !Number.isFinite(c.priority) || !validAction(c.action)
-            || c.blocked !== undefined && typeof c.blocked !== 'string')) throw new Error('无效的调度记录');
+        if (
+          !pending ||
+          step.trace?.matchId !== match ||
+          step.trace.sequence !== pending.input.snapshot.sequence ||
+          !Array.isArray(step.trace.candidates) ||
+          step.trace.candidates.length > 128 ||
+          step.trace.candidates.some(
+            c =>
+              !c ||
+              typeof c.id !== 'string' ||
+              typeof c.reason !== 'string' ||
+              typeof c.selected !== 'boolean' ||
+              !Number.isFinite(c.priority) ||
+              !validAction(c.action) ||
+              (c.blocked !== undefined && typeof c.blocked !== 'string'),
+          )
+        )
+          throw new Error('无效的调度记录');
         emit(step.trace);
         continue;
       }
       emit();
-      if (!Array.isArray(step.results) || step.results.some(r => !r || typeof r.id !== 'string'
-        || !validAction(r.action) || typeof r.status !== 'string' || r.reason !== undefined && typeof r.reason !== 'string'
-        || r.sequence !== undefined && !Number.isSafeInteger(r.sequence))) throw new Error('无效的历史回执');
+      if (
+        !Array.isArray(step.results) ||
+        step.results.some(
+          r =>
+            !r ||
+            typeof r.id !== 'string' ||
+            !validAction(r.action) ||
+            typeof r.status !== 'string' ||
+            (r.reason !== undefined && typeof r.reason !== 'string') ||
+            (r.sequence !== undefined && !Number.isSafeInteger(r.sequence)),
+        )
+      )
+        throw new Error('无效的历史回执');
       if ('type' in step) {
-        if ((step.type !== 'match_end' && step.type !== 'match_interrupted')
-          || !worker || match !== step.matchId) {
+        if ((step.type !== 'match_end' && step.type !== 'match_interrupted') || !worker || match !== step.matchId) {
           throw new Error('无效的退局记录');
         }
         if (step.type === 'match_end') worker.end(step.results, true, step.reason);
@@ -75,8 +117,12 @@ export async function replay(entry: string, file: string, output: (frame: Replay
         worker = undefined;
         continue;
       }
-      if (!step.snapshot?.matchId || typeof step.snapshot.matchId !== 'string'
-        || !Number.isSafeInteger(step.snapshot.sequence)) throw new Error('无效的快照记录');
+      if (
+        !step.snapshot?.matchId ||
+        typeof step.snapshot.matchId !== 'string' ||
+        !Number.isSafeInteger(step.snapshot.sequence)
+      )
+        throw new Error('无效的快照记录');
       if (!worker || match !== step.snapshot.matchId) {
         worker?.end([], true, 'match_changed');
         match = step.snapshot.matchId;

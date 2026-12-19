@@ -14,7 +14,9 @@ export class StrategyManager {
     this.selected = selected;
   }
 
-  has(id: string): boolean { return this.profiles.has(id); }
+  has(id: string): boolean {
+    return this.profiles.has(id);
+  }
 
   startMatch(matchId: string, strategyId = this.selected.id) {
     const profile = this.profiles.get(strategyId);

@@ -8,18 +8,32 @@ type Enemy = Snapshot['enemies'][number];
 
 // Native snapshots identify neither the shooter nor our current attack target.
 // Prefer a visible infantry threat. Fall back to moving out of the siege position.
-export function respond(frame: Snapshot, path: PathManager, u: Unit, fight: UnderFire, enemies: readonly Enemy[],
-  towers: Tower[], weapons: Weapons, refused: ReadonlySet<string>): UnitAction | undefined {
-  const from = u.position, range = rush.firingDistance.peacekeeper + 15;
-  const contacts = enemies.filter(e => distance(from, e.position) <= rush.contactRadius)
+export function respond(
+  frame: Snapshot,
+  path: PathManager,
+  u: Unit,
+  fight: UnderFire,
+  enemies: readonly Enemy[],
+  towers: Tower[],
+  weapons: Weapons,
+  refused: ReadonlySet<string>,
+): UnitAction | undefined {
+  const from = u.position,
+    range = rush.firingDistance.peacekeeper + 15;
+  const contacts = enemies
+    .filter(e => distance(from, e.position) <= rush.contactRadius)
     .sort((a, b) => distance(from, a.position) - distance(from, b.position));
   const nearest = contacts[0];
-  const infantry = contacts.find(e => e.targetKind === 'infantry' && weapons.attack(frame, u, e))
-    ?? contacts.find(e => e.targetKind === 'infantry');
+  const infantry =
+    contacts.find(e => e.targetKind === 'infantry' && weapons.attack(frame, u, e)) ??
+    contacts.find(e => e.targetKind === 'infantry');
   const healthy = !u.health || u.health.current >= rush.underFire.minHealth * u.health.max;
   const pressed = fight.lastHit - fight.since >= rush.underFire.returnFireMs;
-  const fightBack = healthy && !pressed && infantry && !contacts.some(e =>
-    e.targetKind === 'vehicle' && distance(from, e.position) <= rush.firingDistance.javelin);
+  const fightBack =
+    healthy &&
+    !pressed &&
+    infantry &&
+    !contacts.some(e => e.targetKind === 'vehicle' && distance(from, e.position) <= rush.firingDistance.javelin);
   const shot = fightBack && weapons.attack(frame, u, infantry);
   if (shot) {
     if (!u.alternateMode) return shot;
@@ -28,16 +42,22 @@ export function respond(frame: Snapshot, path: PathManager, u: Unit, fight: Unde
   }
 
   const counter = !!fightBack && distance(from, infantry.position) <= range;
-  const prior = fight.move, old = underway(u);
-  const moving = prior && old && distance(old, prior.target) <= arrivalRadius
-    && safeRoute(from, old, towers) && clearRetreat(contacts, from, old);
+  const prior = fight.move,
+    old = underway(u);
+  const moving =
+    prior &&
+    old &&
+    distance(old, prior.target) <= arrivalRadius &&
+    safeRoute(from, old, towers) &&
+    clearRetreat(contacts, from, old);
   const arrived = prior && distance(from, prior.target) <= arrivalRadius;
   // Do not replace a retreat every frame or immediately walk back to the building.
   // Renew it on a fresh hit after arrival, or break off a counterattack under sustained fire.
-  const protectedMove = prior && (!prior.counter || counter) && (moving || arrived && (prior.counter || fight.lastHit <= prior.at));
+  const protectedMove =
+    prior && (!prior.counter || counter) && (moving || (arrived && (prior.counter || fight.lastHit <= prior.at)));
   if (!protectedMove) {
     for (const firing of counter ? [true, false] : [false]) {
-      const danger = firing ? fight.site : nearest?.position ?? fight.site;
+      const danger = firing ? fight.site : (nearest?.position ?? fight.site);
       const angle = Math.atan2(from.y - danger.y, from.x - danger.x);
       const safe = (p: Point) => {
         if (!safeRoute(from, p, towers) || distance(p, fight.site) <= distance(from, fight.site)) return false;

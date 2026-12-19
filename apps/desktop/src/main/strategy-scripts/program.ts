@@ -2,7 +2,9 @@ import type { InfantryTotals, ProductionInputV1, ReinforcementGoalV1 } from '../
 
 export type Scalar = number | boolean | null;
 type Value = Scalar | ValueObject;
-interface ValueObject { readonly [key: string]: Value }
+interface ValueObject {
+  readonly [key: string]: Value;
+}
 
 export type Operator = '+' | '-' | '*' | '/' | '%' | '<' | '<=' | '>' | '>=' | '===' | '!==' | '&&' | '||';
 export type Expression =
@@ -33,19 +35,34 @@ function whole(value: unknown, max: number): value is number {
 }
 
 function counts(value: unknown, max: number): InfantryTotals | undefined {
-  if (!isRecord(value) || Object.keys(value).length !== 2
-    || !whole(value.peacekeeper, max) || !whole(value.javelin, max)) return;
+  if (
+    !isRecord(value) ||
+    Object.keys(value).length !== 2 ||
+    !whole(value.peacekeeper, max) ||
+    !whole(value.javelin, max)
+  )
+    return;
   return { peacekeeper: value.peacekeeper, javelin: value.javelin };
 }
 
 export function readInput(value: unknown): ProductionInputV1 | undefined {
-  if (!isRecord(value) || typeof value.complete !== 'boolean'
-    || !(value.credits === null || whole(value.credits, Number.MAX_SAFE_INTEGER))
-    || !whole(value.remainingQueueCost, Number.MAX_SAFE_INTEGER)) return;
+  if (
+    !isRecord(value) ||
+    typeof value.complete !== 'boolean' ||
+    !(value.credits === null || whole(value.credits, Number.MAX_SAFE_INTEGER)) ||
+    !whole(value.remainingQueueCost, Number.MAX_SAFE_INTEGER)
+  )
+    return;
   const owned = counts(value.owned, Number.MAX_SAFE_INTEGER);
   const queued = counts(value.queued, Number.MAX_SAFE_INTEGER);
-  if (owned && queued) return { credits: value.credits, complete: value.complete, owned, queued,
-    remainingQueueCost: value.remainingQueueCost };
+  if (owned && queued)
+    return {
+      credits: value.credits,
+      complete: value.complete,
+      owned,
+      queued,
+      remainingQueueCost: value.remainingQueueCost,
+    };
 }
 
 export function readGoal(value: unknown): ReinforcementGoalV1 | null {
@@ -64,17 +81,28 @@ function numeric(value: Value): number {
 
 function binary(operator: Exclude<Operator, '&&' | '||'>, left: Value, right: Value): Scalar {
   switch (operator) {
-    case '===': return left === right;
-    case '!==': return left !== right;
-    case '+': return numeric(left) + numeric(right);
-    case '-': return numeric(left) - numeric(right);
-    case '*': return numeric(left) * numeric(right);
-    case '/': return numeric(left) / numeric(right);
-    case '%': return numeric(left) % numeric(right);
-    case '<': return numeric(left) < numeric(right);
-    case '<=': return numeric(left) <= numeric(right);
-    case '>': return numeric(left) > numeric(right);
-    case '>=': return numeric(left) >= numeric(right);
+    case '===':
+      return left === right;
+    case '!==':
+      return left !== right;
+    case '+':
+      return numeric(left) + numeric(right);
+    case '-':
+      return numeric(left) - numeric(right);
+    case '*':
+      return numeric(left) * numeric(right);
+    case '/':
+      return numeric(left) / numeric(right);
+    case '%':
+      return numeric(left) % numeric(right);
+    case '<':
+      return numeric(left) < numeric(right);
+    case '<=':
+      return numeric(left) <= numeric(right);
+    case '>':
+      return numeric(left) > numeric(right);
+    case '>=':
+      return numeric(left) >= numeric(right);
   }
 }
 
@@ -89,7 +117,8 @@ export function evaluate(program: RuleProgram, input: ProductionInputV1): Reinfo
   function expression(node: Expression, scope: Scope): Value {
     step();
     switch (node.kind) {
-      case 'literal': return node.value;
+      case 'literal':
+        return node.value;
       case 'name': {
         const value = scope.get(node.name);
         if (value === undefined) throw new Error(`变量 ${node.name} 不在当前作用域`);
@@ -113,8 +142,10 @@ export function evaluate(program: RuleProgram, input: ProductionInputV1): Reinfo
         if (node.op === '||') return left || expression(node.right, scope);
         return binary(node.op, left, expression(node.right, scope));
       }
-      case 'conditional': return expression(expression(node.test, scope) ? node.yes : node.no, scope);
-      case 'object': return Object.fromEntries(node.fields.map(field => [field.key, expression(field.value, scope)]));
+      case 'conditional':
+        return expression(expression(node.test, scope) ? node.yes : node.no, scope);
+      case 'object':
+        return Object.fromEntries(node.fields.map(field => [field.key, expression(field.value, scope)]));
     }
   }
 
@@ -132,6 +163,8 @@ export function evaluate(program: RuleProgram, input: ProductionInputV1): Reinfo
     }
   }
 
-  const scope = new Map<string, Value>([[program.parameter, { ...input, owned: { ...input.owned }, queued: { ...input.queued } }]]);
+  const scope = new Map<string, Value>([
+    [program.parameter, { ...input, owned: { ...input.owned }, queued: { ...input.queued } }],
+  ]);
   return readGoal(block(program.body, scope));
 }

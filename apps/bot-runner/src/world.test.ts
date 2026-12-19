@@ -11,34 +11,91 @@ import type { Snapshot as BridgeSnapshot } from '../../../packages/runtime/src/f
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
 
 const position = { x: 0, y: 0, z: 12 };
-const unit = { typeId: 'Peacekeeper', name: 'PK', observationId: 'seen', position,
-  health: { current: 40, max: 80 }, control: { instanceId: 'command', stance: 'guard' } } as const;
-const yard = { typeId: 'AlliedConstructionYard', instanceId: 'yard', name: 'Base', position,
-  production: null, health: { current: 150, max: 200 } };
+const unit = {
+  typeId: 'Peacekeeper',
+  name: 'PK',
+  observationId: 'seen',
+  position,
+  health: { current: 40, max: 80 },
+  control: { instanceId: 'command', stance: 'guard' },
+} as const;
+const yard = {
+  typeId: 'AlliedConstructionYard',
+  instanceId: 'yard',
+  name: 'Base',
+  position,
+  production: null,
+  health: { current: 150, max: 200 },
+};
 const sample: BridgeSnapshot = {
-  matchId: 'one', sequence: 1, capturedAt: new Date(1000).toISOString(), freshness: 'fresh',
-  player: { id: 0, credits: null }, unitCount: 2, units: [unit, { ...unit, observationId: 'other', control: undefined }],
-  buildingCount: 1, buildings: [yard], mapBuildingCount: 1, mapBuildings: [{ ...yard, typeId: 'OilDerrick' }],
+  matchId: 'one',
+  sequence: 1,
+  capturedAt: new Date(1000).toISOString(),
+  freshness: 'fresh',
+  player: { id: 0, credits: null },
+  unitCount: 2,
+  units: [unit, { ...unit, observationId: 'other', control: undefined }],
+  buildingCount: 1,
+  buildings: [yard],
+  mapBuildingCount: 1,
+  mapBuildings: [{ ...yard, typeId: 'OilDerrick' }],
   allies: [
     { player: { id: 1, credits: null }, units: [unit], unitCount: 1, buildings: [yard], buildingCount: 1 },
     { player: { id: 2, credits: null }, units: [], unitCount: 0, buildings: [], buildingCount: 0 },
   ],
-  enemies: [{ playerId: 3, unitCount: 100, buildingCount: 18, units: [
-    { ...unit, localVisibility: 'visible' }, { ...unit, localVisibility: 'hidden' },
-    { ...unit, localVisibility: 'unknown' }, { ...unit, localVisibility: 'visible', containment: 'transported' },
-  ], buildings: [{ ...yard, localVisibility: 'visible' }, { ...yard, localVisibility: 'hidden' }] }],
+  enemies: [
+    {
+      playerId: 3,
+      unitCount: 100,
+      buildingCount: 18,
+      units: [
+        { ...unit, localVisibility: 'visible' },
+        { ...unit, localVisibility: 'hidden' },
+        { ...unit, localVisibility: 'unknown' },
+        { ...unit, localVisibility: 'visible', containment: 'transported' },
+      ],
+      buildings: [
+        { ...yard, localVisibility: 'visible' },
+        { ...yard, localVisibility: 'hidden' },
+      ],
+    },
+  ],
 };
 
 function capture(overrides: Partial<BridgeSnapshot> = {}, native = false, reserved: string[] = []): Snapshot {
   const snapshot = { ...sample, ...overrides };
-  const frame = readFrame({ connection: 'connected', snapshot, sound: null, snapshotReason: null, status: {
-    matchId: snapshot.matchId, gamePhase: 'in_match', snapshotState: 'fresh',
-    source: native ? 'native' : 'demo', gameBuild: null, buildSupport: 'supported',
-  } }, 1000, native);
+  const frame = readFrame(
+    {
+      connection: 'connected',
+      snapshot,
+      sound: null,
+      snapshotReason: null,
+      status: {
+        matchId: snapshot.matchId,
+        gamePhase: 'in_match',
+        snapshotState: 'fresh',
+        source: native ? 'native' : 'demo',
+        gameBuild: null,
+        buildSupport: 'supported',
+      },
+    },
+    1000,
+    native,
+  );
   assert.ok(frame.world);
-  return snapshotForBot({ frame, mode: 'observe', units: {
-    reserved: () => new Set(reserved), claim: () => false, release() {},
-  } }, new Set(), new Set());
+  return snapshotForBot(
+    {
+      frame,
+      mode: 'observe',
+      units: {
+        reserved: () => new Set(reserved),
+        claim: () => false,
+        release() {},
+      },
+    },
+    new Set(),
+    new Set(),
+  );
 }
 
 test('the native roster can briefly retain a dead unit after a loss', () => {
@@ -48,17 +105,33 @@ test('the native roster can briefly retain a dead unit after a loss', () => {
 });
 
 test('native production reads factory unlocks, unfinished costs and non-controllable products', () => {
-  const factory = { ...yard, typeId: '0x8209C058', instanceId: 'factory', production: [],
-    trainable: [{ typeId: '0x4068B3D7', name: 'ACV', cost: 750 }] };
-  const locked = { ...yard, typeId: '0x61A093F6', production: [
-    { typeId: '0x8ECE261C', state: 'producing' as const, name: 'ore', progress: 30 },
-  ], trainable: [
-    { typeId: '0x8209C058', name: 'factory', cost: 2000, structure: true, disabledReason: 'needs refinery' },
-    { typeId: '0x8ECE261C', name: 'ore', cost: 2000, structure: true },
-  ] };
-  const s = capture({ buildings: [locked, factory], buildingCount: 2, units: [
-    { ...unit, typeId: '0x4068B3D7', nativeId: 8 }, { ...unit, typeId: '0xE1E9179B', nativeId: 9 },
-  ] }, true);
+  const factory = {
+    ...yard,
+    typeId: '0x8209C058',
+    instanceId: 'factory',
+    production: [],
+    trainable: [{ typeId: '0x4068B3D7', name: 'ACV', cost: 750 }],
+  };
+  const locked = {
+    ...yard,
+    typeId: '0x61A093F6',
+    production: [{ typeId: '0x8ECE261C', state: 'producing' as const, name: 'ore', progress: 30 }],
+    trainable: [
+      { typeId: '0x8209C058', name: 'factory', cost: 2000, structure: true, disabledReason: 'needs refinery' },
+      { typeId: '0x8ECE261C', name: 'ore', cost: 2000, structure: true },
+    ],
+  };
+  const s = capture(
+    {
+      buildings: [locked, factory],
+      buildingCount: 2,
+      units: [
+        { ...unit, typeId: '0x4068B3D7', nativeId: 8 },
+        { ...unit, typeId: '0xE1E9179B', nativeId: 9 },
+      ],
+    },
+    true,
+  );
   assert.equal(s.economy.complete, true);
   assert.equal(s.economy.remainingQueueCost, 1400);
   assert.deepEqual(s.yards[0].disabled, ['war_factory']);
@@ -69,9 +142,15 @@ test('native production reads factory unlocks, unfinished costs and non-controll
   assert.equal(s.observedUnits.filter(u => u.ownership === 'local').length, 2);
   assert.equal(capture({ buildings: [{ ...factory, production: null }] }, true).economy.complete, false);
   assert.equal(capture({ buildings: [{ ...locked, trainable: [] }] }, true).economy.complete, false);
-  assert.equal(capture({ buildings: [{ ...locked, production: [
-    { ...locked.production[0], state: 'ready_to_place', progress: null },
-  ] }] }, true).economy.remainingQueueCost, 0);
+  assert.equal(
+    capture(
+      {
+        buildings: [{ ...locked, production: [{ ...locked.production[0], state: 'ready_to_place', progress: null }] }],
+      },
+      true,
+    ).economy.remainingQueueCost,
+    0,
+  );
 });
 
 test('World keeps zero-unit players, separates visibility from ownership and never reveals enemy totals', () => {
@@ -117,9 +196,14 @@ test('missing and empty rosters differ, truncated details are not complete, matc
 
 test('native control IDs are independent of observation IDs, containment and takeover prevent use', () => {
   const actor = { ...unit, nativeId: 42, nativeControl: { stance: 'guard' as const }, typeId: '0x139CBC97' };
-  const input = { units: [actor, { ...actor, nativeId: 17, observationId: 'garrison', containment: 'garrisoned' as const }] };
+  const input = {
+    units: [actor, { ...actor, nativeId: 17, observationId: 'garrison', containment: 'garrisoned' as const }],
+  };
   const world = createWorld(capture(input, true));
-  assert.deepEqual(world.self.units.ofType('peacekeeper').available.map(u => u.control.id), ['42']);
+  assert.deepEqual(
+    world.self.units.ofType('peacekeeper').available.map(u => u.control.id),
+    ['42'],
+  );
   assert.equal(world.self.units.items[1].control, undefined);
   assert.equal(createWorld(capture(input, true, ['42'])).self.units.available.exists, false);
 });
@@ -130,23 +214,37 @@ test('only a newly observed completed demo job proves creation and production', 
   const trained = { ...unit, observationId: 'trained-1', control: { ...unit.control, instanceId: 'trained-1' } };
   const next = { sequence: 2, units: [...sample.units, trained], unitCount: 3 };
   const changes = differ.update(createWorld(capture(next)));
-  assert.deepEqual(changes.events.map(e => e.type), ['unit_appeared', 'unit_created', 'production_completed']);
+  assert.deepEqual(
+    changes.events.map(e => e.type),
+    ['unit_appeared', 'unit_created', 'production_completed'],
+  );
   assert.equal(capture(next, true).observedUnits[2].produced, undefined);
 });
 
 test('legacy SDK input supports unknown identity, health, queue and absent player lists', () => {
   const old: Snapshot = {
-    matchId: 'legacy', capturedAt: 0, sequence: 1, mode: 'observe',
+    matchId: 'legacy',
+    capturedAt: 0,
+    sequence: 1,
+    mode: 'observe',
     capabilities: { canControl: true, canTrain: false, canBuild: false },
     units: [{ id: 'old', position, available: true, kind: 'peacekeeper' }],
     observedUnits: [
       { id: 'old', typeId: 'Peacekeeper', position, ownership: 'local', contained: false },
       { position, ownership: 'ally', contained: false, playerId: 6 },
     ],
-    buildings: [], enemies: [{ position }], yards: [], structures: [],
+    buildings: [],
+    enemies: [{ position }],
+    yards: [],
+    structures: [],
     producers: [{ id: 'p', queue: null, available: false, costs: {} }],
-    economy: { credits: null, complete: false, remainingQueueCost: 0,
-      owned: { peacekeeper: 0, javelin: 0 }, queued: { peacekeeper: 0, javelin: 0 } },
+    economy: {
+      credits: null,
+      complete: false,
+      remainingQueueCost: 0,
+      owned: { peacekeeper: 0, javelin: 0 },
+      queued: { peacekeeper: 0, javelin: 0 },
+    },
   };
   const world = createWorld(old);
   assert.equal(world.self.units.available.first?.control.id, 'old');
@@ -162,8 +260,11 @@ test('legacy SDK input supports unknown identity, health, queue and absent playe
 test('chainable unit and building queries preserve snapshot values, health and type aliases', () => {
   const snapshot = capture();
   const copy = structuredClone(snapshot);
-  const world = createWorld({ ...snapshot, producers: [{ id: 'yard', queue: [], costs: {}, available: true }],
-    capabilities: { ...snapshot.capabilities, canTrain: true } });
+  const world = createWorld({
+    ...snapshot,
+    producers: [{ id: 'yard', queue: [], costs: {}, available: true }],
+    capabilities: { ...snapshot.capabilities, canTrain: true },
+  });
   assert.equal(world.self.units.ofType('0x139CBC97').damaged.take(1).first?.healthPercentage, 0.5);
   assert.equal(world.self.units.excludeType('peacekeeper').exists, false);
   assert.equal(world.self.buildings.ofType('construction_yard').available.damaged.first?.healthPercentage, 0.75);
@@ -176,14 +277,28 @@ test('chainable unit and building queries preserve snapshot values, health and t
 });
 
 test('spatial queries ignore invalid coordinates, include the boundary and preserve ties', () => {
-  const rows = [[3, 4], [0, 0], [-3, 4], [NaN, 2]].map(([x, y], i) => ({
-    ownership: 'local' as const, position: { x, y }, id: String(i), contained: false,
+  const rows = [
+    [3, 4],
+    [0, 0],
+    [-3, 4],
+    [NaN, 2],
+  ].map(([x, y], i) => ({
+    ownership: 'local' as const,
+    position: { x, y },
+    id: String(i),
+    contained: false,
   }));
   const units = createWorld({ ...capture(), observedUnits: rows }).self.units;
   assert.equal(units.closestTo(position)?.id, '1');
   assert.equal(units.furthestFrom({ position })?.id, '0');
-  assert.deepEqual(units.sortedByDistance(position).map(u => u.id), ['1', '0', '2']);
-  assert.deepEqual(units.withinDistance(position, 5).map(u => u.id), ['0', '1', '2']);
+  assert.deepEqual(
+    units.sortedByDistance(position).map(u => u.id),
+    ['1', '0', '2'],
+  );
+  assert.deepEqual(
+    units.withinDistance(position, 5).map(u => u.id),
+    ['0', '1', '2'],
+  );
   assert.equal(units.withinDistance(position, 0).count, 1);
   assert.equal(units.withinDistance(position, -1).center, undefined);
   assert.equal(units.closestTo({ x: Infinity, y: 0 }), undefined);
@@ -193,11 +308,18 @@ test('spatial queries ignore invalid coordinates, include the boundary and prese
 });
 
 test('old and World examples load in the worker and return action handles, not observation IDs', async () => {
-  for (const [name, type] of [['hello-bot', 'move'], ['custom-manager', 'hold_ground'], ['allied-baseline', 'hold_ground']]) {
+  for (const [name, type] of [
+    ['hello-bot', 'move'],
+    ['custom-manager', 'hold_ground'],
+    ['allied-baseline', 'hold_ground'],
+  ]) {
     const worker = new BotProcess(resolve('examples', name, 'dist/bot.cjs'));
     try {
       const result = await worker.step({ snapshot: capture(), results: [] });
-      assert.ok(result.actions.some(action => action.type === type && 'unitId' in action && action.unitId === 'command'), name);
+      assert.ok(
+        result.actions.some(action => action.type === type && 'unitId' in action && action.unitId === 'command'),
+        name,
+      );
     } finally {
       worker.end();
     }
@@ -209,21 +331,45 @@ test('CLI replay uses the replacement enemy manager and supports pre-roster inpu
   try {
     const snapshot = capture();
     const legacy: Snapshot = {
-      ...snapshot, matchId: 'legacy', roster: undefined,
+      ...snapshot,
+      matchId: 'legacy',
+      roster: undefined,
       observedUnits: snapshot.observedUnits.map(({ controlId, ...row }) => ({ ...row, id: controlId ?? row.id })),
     };
     const file = resolve(dir, 'steps.jsonl');
-    const defeated = capture({ sequence: 2, enemies: [{ playerId: 3, unitCount: 1, units: [
-      { ...unit, localVisibility: 'visible', health: { current: 0, max: 80 } },
-    ] }] });
+    const defeated = capture({
+      sequence: 2,
+      enemies: [
+        {
+          playerId: 3,
+          unitCount: 1,
+          units: [{ ...unit, localVisibility: 'visible', health: { current: 0, max: 80 } }],
+        },
+      ],
+    });
     assert.equal(createWorld(defeated).enemies.units.withinDistance(position, 250).count, 1);
-    writeFileSync(file, [snapshot, defeated, legacy].map(snapshot => JSON.stringify({ snapshot, results: [] })).join('\n'));
-    const output = execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'),
-      resolve('examples/custom-manager/dist/bot.cjs'), '--replay', file], { encoding: 'utf8' });
-    const results = output.trim().split('\n').map(line => JSON.parse(line));
-    assert.deepEqual(results.map(row => row.matchId), ['one', 'one', 'legacy']);
+    writeFileSync(
+      file,
+      [snapshot, defeated, legacy].map(snapshot => JSON.stringify({ snapshot, results: [] })).join('\n'),
+    );
+    const output = execFileSync(
+      process.execPath,
+      [resolve('apps/bot-runner/dist/cli.cjs'), resolve('examples/custom-manager/dist/bot.cjs'), '--replay', file],
+      { encoding: 'utf8' },
+    );
+    const results = output
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
+    assert.deepEqual(
+      results.map(row => row.matchId),
+      ['one', 'one', 'legacy'],
+    );
     const hold = [{ type: 'hold_ground', unitId: 'command' }];
-    assert.deepEqual(results.map(row => row.actions), [hold, [], hold]);
+    assert.deepEqual(
+      results.map(row => row.actions),
+      [hold, [], hold],
+    );
   } finally {
     rmSync(dir, { recursive: true });
   }

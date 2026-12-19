@@ -37,8 +37,17 @@ export class TerrainPathfinder {
 
   private search(from: Point, target: Point, preferred: Direction, limit?: PathLimit): PathStep {
     const { terrain } = this;
-    if (from.x < 0 || from.x > terrain.width || from.y < 0 || from.y > terrain.height
-      || target.x < 0 || target.x > terrain.width || target.y < 0 || target.y > terrain.height) return unreachable;
+    if (
+      from.x < 0 ||
+      from.x > terrain.width ||
+      from.y < 0 ||
+      from.y > terrain.height ||
+      target.x < 0 ||
+      target.x > terrain.width ||
+      target.y < 0 ||
+      target.y > terrain.height
+    )
+      return unreachable;
 
     // Anchor nodes to the current unit position. Each edge can be issued as
     // one movement command, including turns near a ramp.
@@ -91,10 +100,15 @@ export class TerrainPathfinder {
     if (previous === undefined) return false;
     for (let i = 1; i <= this.segments; i++) {
       const elevation = elevationAt(terrain, {
-        x: from.x + dx * spacing * i, y: from.y + dy * spacing * i,
+        x: from.x + dx * spacing * i,
+        y: from.y + dy * spacing * i,
       });
-      if (elevation === undefined || terrain.waterHeight !== null && elevation <= terrain.waterHeight
-        || Math.abs(elevation - previous) > maximumGrade * spacing) return false;
+      if (
+        elevation === undefined ||
+        (terrain.waterHeight !== null && elevation <= terrain.waterHeight) ||
+        Math.abs(elevation - previous) > maximumGrade * spacing
+      )
+        return false;
       previous = elevation;
     }
     return true;

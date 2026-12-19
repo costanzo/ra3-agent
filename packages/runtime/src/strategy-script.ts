@@ -70,8 +70,14 @@ export interface ReinforcementScriptStatus {
   fault: { version: ScriptRef; reason: string } | null;
 }
 
-export type ScriptPlanState = 'ready' | 'target_met' | 'insufficient_funds' | 'waiting_for_queue'
-  | 'no_producer' | 'data_unavailable' | 'script_waiting';
+export type ScriptPlanState =
+  | 'ready'
+  | 'target_met'
+  | 'insufficient_funds'
+  | 'waiting_for_queue'
+  | 'no_producer'
+  | 'data_unavailable'
+  | 'script_waiting';
 
 export interface ScriptPreviewDecision {
   goal: ReinforcementGoalV1 | null;
@@ -81,7 +87,13 @@ export interface ScriptPreviewDecision {
 }
 
 export type ScriptPreview =
-  | { ok: true; sequence: number; active: ScriptRef | null; current: ScriptPreviewDecision; draft: ScriptPreviewDecision }
+  | {
+      ok: true;
+      sequence: number;
+      active: ScriptRef | null;
+      current: ScriptPreviewDecision;
+      draft: ScriptPreviewDecision;
+    }
   | { ok: false; reason: string; validation?: ScriptValidation };
 
 export type ScriptSaveResult =

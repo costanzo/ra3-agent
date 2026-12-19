@@ -1,4 +1,12 @@
-import { Bot, measure, type Action, type BotContext, type CommandResult, type ManagerRegistry, type Snapshot } from '@ra3-agent/sdk';
+import {
+  Bot,
+  measure,
+  type Action,
+  type BotContext,
+  type CommandResult,
+  type ManagerRegistry,
+  type Snapshot,
+} from '@ra3-agent/sdk';
 import { Barracks } from './construction';
 import { Training } from './production';
 import { Assault } from './squads';
@@ -13,7 +21,9 @@ export default class InfantryRush extends Bot {
     this.assault = new Assault(managers, line => this.context?.log(line));
   }
 
-  onStart(context: BotContext) { this.context = context; }
+  onStart(context: BotContext) {
+    this.context = context;
+  }
 
   onStep(frame: Snapshot) {
     const actions: Action[] = [];

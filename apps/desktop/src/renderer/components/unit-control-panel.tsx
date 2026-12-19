@@ -51,7 +51,14 @@ const nativeErrors: Record<NativeUnitFailure, string> = {
   request_failed: '指令结果未确认，请查看游戏中的单位。',
 };
 
-export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: {
+export function UnitControlPanel({
+  id,
+  name,
+  unit,
+  native,
+  snapshot,
+  onClose,
+}: {
   id: string;
   name: string;
   unit: Snapshot['units'][number];
@@ -66,8 +73,10 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
   const [nativeFeedback, setNativeFeedback] = useState('');
   const [destination, setDestination] = useState({ x: '', y: '' });
   const target = { x: Number(destination.x), y: Number(destination.y) };
-  const validTarget = destination.x !== '' && destination.y !== ''
-    && [target.x, target.y].every(value => Number.isFinite(value) && value >= 0 && value <= 65536);
+  const validTarget =
+    destination.x !== '' &&
+    destination.y !== '' &&
+    [target.x, target.y].every(value => Number.isFinite(value) && value >= 0 && value <= 65536);
   const stale = snapshot.freshness === 'stale';
   const control = native ? undefined : unit.control;
   const nativeControl = native ? unit.nativeControl : undefined;
@@ -95,10 +104,16 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
     setNativeFeedback('');
     try {
       const matchId = snapshot.matchId;
-      const result = await window.ra3.orderNativeUnit(action.type === 'move'
-        ? { matchId, unitMove: 'target' in action ? { unitId, target: action.target } : { unitId, direction: action.direction } }
-        : { matchId, unitId, action });
-      setNativeFeedback(result.ok ? '游戏已收到指令。' : nativeErrors[result.reason] ?? nativeErrors.request_failed);
+      const result = await window.ra3.orderNativeUnit(
+        action.type === 'move'
+          ? {
+              matchId,
+              unitMove:
+                'target' in action ? { unitId, target: action.target } : { unitId, direction: action.direction },
+            }
+          : { matchId, unitId, action },
+      );
+      setNativeFeedback(result.ok ? '游戏已收到指令。' : (nativeErrors[result.reason] ?? nativeErrors.request_failed));
     } catch {
       setNativeFeedback(nativeErrors.request_failed);
     } finally {
@@ -127,79 +142,130 @@ export function UnitControlPanel({ id, name, unit, native, snapshot, onClose }: 
   }
 
   return (
-    <div ref={panel} id={id} className="unit-control" role="region" aria-label={`${name}操作面板`}
+    <div
+      ref={panel}
+      id={id}
+      className="unit-control"
+      role="region"
+      aria-label={`${name}操作面板`}
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.stopPropagation();
           onClose();
         }
-      }}>
+      }}
+    >
       <div className="unit-control-heading">
         <strong>{name}</strong>
-        {identifier !== undefined && <details className="unit-identifier">
-          <summary>单位编号</summary>
-          <code>{identifier}</code>
-        </details>}
+        {identifier !== undefined && (
+          <details className="unit-identifier">
+            <summary>单位编号</summary>
+            <code>{identifier}</code>
+          </details>
+        )}
       </div>
       {contained ? (
-        identifier === undefined || (native && unit.unloadContainerId === undefined)
-          ? <span className="hud-action-feedback">当前容器不支持直接撤出</span>
-          : <HudActionControl snapshot={snapshot} label={unit.containment === 'garrisoned' ? '撤出驻军' : '离开载具'}
-            action={{ type: 'evacuate', unitId: String(identifier) }} />
-      ) : <div className="unit-control-groups">
-        <fieldset disabled={disabled}>
-          <legend>目标坐标</legend>
-          <form className="unit-destination" onSubmit={event => {
-            event.preventDefault();
-            if (!disabled && validTarget) move({ type: 'move', target });
-          }}>
-            {(['x', 'y'] as const).map(axis => (
-              <label key={axis}>{axis.toUpperCase()}
-                <input type="number" step="any" min="0" max="65536" required
-                  value={destination[axis]} onChange={event => {
-                    const value = event.currentTarget.value;
-                    setDestination(current => ({ ...current, [axis]: value }));
-                  }} />
-              </label>
-            ))}
-            <button className="unit-action-button" type="submit" disabled={!validTarget}>移动到</button>
-          </form>
-        </fieldset>
-        <fieldset disabled={disabled}>
-          <legend>微调 100</legend>
-          <div className="unit-control-buttons">
-            {directions.map(({ direction, label, description }) => (
-              <button key={direction} className="unit-action-button" type="button"
-                aria-label={`向${label}移动 100`} title={description}
-                onClick={() => move({ type: 'move', direction })}>{label}</button>
-            ))}
-          </div>
-        </fieldset>
-        {stance && <fieldset disabled={disabled}>
-          <legend>战斗姿态</legend>
-          <div className="unit-control-buttons">
-            {stances.map(({ stance: value, label }) => (
-              <button key={value} className="unit-action-button" type="button" aria-pressed={value === stance}
-                onClick={() => setStance(value)}>{label}</button>
-            ))}
-          </div>
-        </fieldset>}
-        {nextMode && (
+        identifier === undefined || (native && unit.unloadContainerId === undefined) ? (
+          <span className="hud-action-feedback">当前容器不支持直接撤出</span>
+        ) : (
+          <HudActionControl
+            snapshot={snapshot}
+            label={unit.containment === 'garrisoned' ? '撤出驻军' : '离开载具'}
+            action={{ type: 'evacuate', unitId: String(identifier) }}
+          />
+        )
+      ) : (
+        <div className="unit-control-groups">
           <fieldset disabled={disabled}>
-            <legend>单位模式</legend>
-            <button className="unit-action-button" type="button" onClick={switchMode}>
-              切换为{nextMode}
-            </button>
+            <legend>目标坐标</legend>
+            <form
+              className="unit-destination"
+              onSubmit={event => {
+                event.preventDefault();
+                if (!disabled && validTarget) move({ type: 'move', target });
+              }}
+            >
+              {(['x', 'y'] as const).map(axis => (
+                <label key={axis}>
+                  {axis.toUpperCase()}
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    max="65536"
+                    required
+                    value={destination[axis]}
+                    onChange={event => {
+                      const value = event.currentTarget.value;
+                      setDestination(current => ({ ...current, [axis]: value }));
+                    }}
+                  />
+                </label>
+              ))}
+              <button className="unit-action-button" type="submit" disabled={!validTarget}>
+                移动到
+              </button>
+            </form>
           </fieldset>
-        )}
-        {!!nativeControl?.abilities?.length && (
-          <UnitAbilityControls abilities={nativeControl.abilities} unit={unit} snapshot={snapshot} disabled={disabled}
-            onUse={(abilityId, target) => void orderNative({ type: 'use_ability', abilityId, target })} />
-        )}
-      </div>}
-      {!contained && <div className="unit-control-feedback" role="status">
-        {native ? (sending ? '等待游戏确认…' : stale ? '快照已过期，操作暂不可用。' : nativeFeedback) : feedback}
-      </div>}
+          <fieldset disabled={disabled}>
+            <legend>微调 100</legend>
+            <div className="unit-control-buttons">
+              {directions.map(({ direction, label, description }) => (
+                <button
+                  key={direction}
+                  className="unit-action-button"
+                  type="button"
+                  aria-label={`向${label}移动 100`}
+                  title={description}
+                  onClick={() => move({ type: 'move', direction })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          {stance && (
+            <fieldset disabled={disabled}>
+              <legend>战斗姿态</legend>
+              <div className="unit-control-buttons">
+                {stances.map(({ stance: value, label }) => (
+                  <button
+                    key={value}
+                    className="unit-action-button"
+                    type="button"
+                    aria-pressed={value === stance}
+                    onClick={() => setStance(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {nextMode && (
+            <fieldset disabled={disabled}>
+              <legend>单位模式</legend>
+              <button className="unit-action-button" type="button" onClick={switchMode}>
+                切换为{nextMode}
+              </button>
+            </fieldset>
+          )}
+          {!!nativeControl?.abilities?.length && (
+            <UnitAbilityControls
+              abilities={nativeControl.abilities}
+              unit={unit}
+              snapshot={snapshot}
+              disabled={disabled}
+              onUse={(abilityId, target) => void orderNative({ type: 'use_ability', abilityId, target })}
+            />
+          )}
+        </div>
+      )}
+      {!contained && (
+        <div className="unit-control-feedback" role="status">
+          {native ? (sending ? '等待游戏确认…' : stale ? '快照已过期，操作暂不可用。' : nativeFeedback) : feedback}
+        </div>
+      )}
     </div>
   );
 }

@@ -48,8 +48,12 @@ export class SquadManager implements Manager {
       const unit = local.get(unitId);
       const group = this.require(squad);
       const role = group.roles.find(r => r.id === group.members.get(unitId));
-      if (manual.has(unitId) || (unit?.health?.current ?? 1) <= 0 || unit && unit.kind !== role?.kind
-        || (!unit && world.self.unitsComplete === true)) {
+      if (
+        manual.has(unitId) ||
+        (unit?.health?.current ?? 1) <= 0 ||
+        (unit && unit.kind !== role?.kind) ||
+        (!unit && world.self.unitsComplete === true)
+      ) {
         group.members.delete(unitId);
         this.owners.delete(unitId);
       }
@@ -57,9 +61,14 @@ export class SquadManager implements Manager {
   }
 
   create(id: string, roles: readonly SquadRole[]) {
-    if (!id.trim() || id.length > 90 || this.squads.has(id) || !roles.length
-      || new Set(roles.map(role => role.id)).size !== roles.length || roles.some(role =>
-        !role.id.trim() || !Number.isSafeInteger(role.count) || role.count < 1 || role.count > 128)) {
+    if (
+      !id.trim() ||
+      id.length > 90 ||
+      this.squads.has(id) ||
+      !roles.length ||
+      new Set(roles.map(role => role.id)).size !== roles.length ||
+      roles.some(role => !role.id.trim() || !Number.isSafeInteger(role.count) || role.count < 1 || role.count > 128)
+    ) {
       throw new Error('无效的小队或角色 ' + id);
     }
     this.squads.set(id, { roles: roles.map(role => ({ ...role })), members: new Map(), retreating: false });
@@ -70,7 +79,9 @@ export class SquadManager implements Manager {
     return [...this.require(id).members].map(([unitId, role]) => ({ unitId, role }));
   }
 
-  owner(unitId: string) { return this.owners.get(unitId); }
+  owner(unitId: string) {
+    return this.owners.get(unitId);
+  }
 
   get memberships() {
     return [...this.squads].map(([id, squad]) => ({ id, memberIds: [...squad.members.keys()] }));
@@ -79,8 +90,14 @@ export class SquadManager implements Manager {
   assign(id: string, roleId: string, unitId: string): boolean {
     const squad = this.require(id);
     const role = squad.roles.find(item => item.id === roleId);
-    if (!role || this.owners.has(unitId) || this.released.has(unitId) || this.world?.game.manualUnits?.includes(unitId)
-      || [...squad.members.values()].filter(value => value === roleId).length >= role.count) return false;
+    if (
+      !role ||
+      this.owners.has(unitId) ||
+      this.released.has(unitId) ||
+      this.world?.game.manualUnits?.includes(unitId) ||
+      [...squad.members.values()].filter(value => value === roleId).length >= role.count
+    )
+      return false;
     const unit = this.available.get(unitId);
     if (!unit || unit.kind !== role.kind || (unit.health?.current ?? 1) <= 0) return false;
     squad.members.set(unitId, roleId);
@@ -108,10 +125,16 @@ export class SquadManager implements Manager {
   }
 
   /** Return an explicitly released unit to the recruitment pool. Host takeovers still apply. */
-  allowRecruitment(unitId: string) { this.released.delete(unitId); }
+  allowRecruitment(unitId: string) {
+    this.released.delete(unitId);
+  }
 
-  rally(id: string, point: Point) { this.setDestination(id, point, false); }
-  retreat(id: string, point: Point) { this.setDestination(id, point, true); }
+  rally(id: string, point: Point) {
+    this.setDestination(id, point, false);
+  }
+  retreat(id: string, point: Point) {
+    this.setDestination(id, point, true);
+  }
 
   disband(id: string) {
     const squad = this.require(id);
@@ -134,7 +157,8 @@ export class SquadManager implements Manager {
 
   movement(id: string, frame: Snapshot, route?: SquadRoute): Action[] {
     const squad = this.require(id);
-    if (!squad.destination || this.world?.game.matchId !== frame.matchId || this.world.game.sequence !== frame.sequence) return [];
+    if (!squad.destination || this.world?.game.matchId !== frame.matchId || this.world.game.sequence !== frame.sequence)
+      return [];
     const result: Action[] = [];
     for (const unit of frame.units) {
       if (!squad.members.has(unit.id) || !unit.available || (unit.health?.current ?? 1) <= 0) continue;

@@ -13,10 +13,15 @@ export class BaseManager implements AgentManager {
   readonly id = 'bases';
   private bases: readonly BaseThreat[] = [];
 
-  constructor(private readonly map: MapManager, private readonly intel: IntelManager) {}
+  constructor(
+    private readonly map: MapManager,
+    private readonly intel: IntelManager,
+  ) {}
 
   onSnapshot(): void {
-    this.bases = this.map.structures('local').filter(building => building.constructionYard)
+    this.bases = this.map
+      .structures('local')
+      .filter(building => building.constructionYard)
       .map(yard => ({ yard, enemies: this.intel.visibleNear(yard.position, BASE_THREAT_RADIUS) }));
   }
 

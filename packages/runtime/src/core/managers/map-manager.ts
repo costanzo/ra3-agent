@@ -11,7 +11,9 @@ export class MapManager implements AgentManager {
     this.grid = world.navigationGrid;
   }
 
-  navigationGrid(): NavigationGrid | undefined { return this.grid; }
+  navigationGrid(): NavigationGrid | undefined {
+    return this.grid;
+  }
 
   structures(ownership?: ObservedBuilding['ownership']): readonly ObservedBuilding[] {
     return this.buildings.filter(building => ownership === undefined || building.ownership === ownership);

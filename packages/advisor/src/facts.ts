@@ -34,7 +34,8 @@ export function buildingFor(facts: BattleFacts, zone: string) {
 
 /** Recheck the cited conditions, not exact numbers. The caller separately checks TTL and live feed freshness. */
 export function isCurrent(before: BattleFacts, now: BattleFacts, ids: readonly string[]): boolean {
-  if (before.matchId !== now.matchId || before.sequence > now.sequence || before.capturedAt > now.capturedAt) return false;
+  if (before.matchId !== now.matchId || before.sequence > now.sequence || before.capturedAt > now.capturedAt)
+    return false;
   const a = validation.get(before);
   const b = validation.get(now);
   if (!a || !b || a.generation !== b.generation) return false;
@@ -116,13 +117,23 @@ export class BattleObserver {
     const consumption = known(economy.power?.consumed);
     const margin = generation !== undefined && consumption !== undefined ? generation - consumption : undefined;
     const remaining = economy.complete ? known(economy.remainingQueueCost) : undefined;
-    add('funds', `资金 ${credits ?? '未知'}，队列剩余费用 ${remaining ?? '未知'}。Bot 的任务、预留及回执未知`,
-      credits === undefined ? '?' : credits < 500 ? 'low' : credits >= 3000 ? 'high' : 'mid');
-    add('power', margin === undefined ? '供电未知' : `发电 ${generation}，用电 ${consumption}，余量 ${margin}`,
-      margin === undefined ? '?' : margin < 0 ? 'low' : 'ok');
-    if (margin !== undefined && margin < 0) facts.alerts.push({
-      priority: 'high', title: '供电不足', suggestion: '优先恢复供电，再扩充耗电建筑。', evidence: ['power'],
-    });
+    add(
+      'funds',
+      `资金 ${credits ?? '未知'}，队列剩余费用 ${remaining ?? '未知'}。Bot 的任务、预留及回执未知`,
+      credits === undefined ? '?' : credits < 500 ? 'low' : credits >= 3000 ? 'high' : 'mid',
+    );
+    add(
+      'power',
+      margin === undefined ? '供电未知' : `发电 ${generation}，用电 ${consumption}，余量 ${margin}`,
+      margin === undefined ? '?' : margin < 0 ? 'low' : 'ok',
+    );
+    if (margin !== undefined && margin < 0)
+      facts.alerts.push({
+        priority: 'high',
+        title: '供电不足',
+        suggestion: '优先恢复供电，再扩充耗电建筑。',
+        evidence: ['power'],
+      });
 
     const { producers, yards } = production;
     const training = producers.flatMap(p => p.queue ?? []);
@@ -131,48 +142,84 @@ export class BattleObserver {
     const queued = complete ? training.length : undefined;
     const idle = producers.filter(p => p.queue?.length === 0).length;
     const empty = complete && idle > 0 && idle === producers.length;
-    this.idleSince = empty ? this.idleSince ?? capturedAt : undefined;
+    this.idleSince = empty ? (this.idleSince ?? capturedAt) : undefined;
     const idleWindow = this.idleSince !== undefined && capturedAt - this.idleSince >= HISTORY_MS;
     const trainingText = training.length ? training.slice(0, 5).map(label).join('、') : complete ? '无' : '未知';
     const buildingText = building.length ? building.slice(0, 4).join('、') : yards.length ? '无' : '未知';
-    add('queue', `训练 ${trainingText}${complete ? '' : '（明细不全）'}，已知空训练队列 ${idle}`
-      + (idleWindow ? '（全部空置至少 30 秒）' : '') + '。建造 ' + buildingText,
-      [complete, idle, idleWindow, trainingText, buildingText].join('/'));
-    if (idleWindow && !building.length
-      && credits !== undefined && remaining !== undefined && credits - remaining >= 3000 && margin !== undefined && margin >= 0) {
-      facts.alerts.push({ priority: 'normal', title: '训练队列持续空置',
-        suggestion: '检查预留资金和补员计划，有余力时恢复训练。', evidence: ['queue', 'funds', 'power'] });
+    add(
+      'queue',
+      `训练 ${trainingText}${complete ? '' : '（明细不全）'}，已知空训练队列 ${idle}` +
+        (idleWindow ? '（全部空置至少 30 秒）' : '') +
+        '。建造 ' +
+        buildingText,
+      [complete, idle, idleWindow, trainingText, buildingText].join('/'),
+    );
+    if (
+      idleWindow &&
+      !building.length &&
+      credits !== undefined &&
+      remaining !== undefined &&
+      credits - remaining >= 3000 &&
+      margin !== undefined &&
+      margin >= 0
+    ) {
+      facts.alerts.push({
+        priority: 'normal',
+        title: '训练队列持续空置',
+        suggestion: '检查预留资金和补员计划，有余力时恢复训练。',
+        evidence: ['queue', 'funds', 'power'],
+      });
     }
 
     const own = units.items.filter(alive);
     const enemies = world.enemies.units.items.filter(alive);
     const ownUnknown = units.items.some(u => known(u.health?.current) === undefined) || !world.self.unitsComplete;
     const uncertain = world.enemies.units.items.filter(u => known(u.health?.current) === undefined).length;
-    add('army', `己方可确认存活单位 ${own.length}，${composition(own) || '未见'}${ownUnknown ? '（总数未知）' : ''}`,
-      ownUnknown + presence(own));
-    add('enemy', `当前可见存活敌军 ${enemies.length}，${composition(enemies) || '未见'}${uncertain ? '，另有生命未知 ' + uncertain : ''}`,
-      presence(enemies) + '/' + uncertain);
+    add(
+      'army',
+      `己方可确认存活单位 ${own.length}，${composition(own) || '未见'}${ownUnknown ? '（总数未知）' : ''}`,
+      ownUnknown + presence(own),
+    );
+    add(
+      'enemy',
+      `当前可见存活敌军 ${enemies.length}，${composition(enemies) || '未见'}${uncertain ? '，另有生命未知 ' + uncertain : ''}`,
+      presence(enemies) + '/' + uncertain,
+    );
     if (enemies.length) this.lastSight = { at: capturedAt, units: composition(enemies) };
     else if (this.lastSight && capturedAt - this.lastSight.at <= HISTORY_MS) {
       const age = Math.ceil((capturedAt - this.lastSight.at) / 1000);
       add('seen', `上次确认敌军在 ${age} 秒前，${this.lastSight.units}。现在去向未知`, String(this.lastSight.at));
     }
 
-    const sample: Sample = { at: capturedAt, credits, margin, queued, own: ownUnknown ? undefined : own.length,
-      visible: enemies.length, hp: new Map() };
+    const sample: Sample = {
+      at: capturedAt,
+      credits,
+      margin,
+      queued,
+      own: ownUnknown ? undefined : own.length,
+      visible: enemies.length,
+      hp: new Map(),
+    };
     if (first && capturedAt - first.at >= 1000) {
       const seconds = Math.round((capturedAt - first.at) / 1000);
-      add('trend', `近 ${seconds} 秒净变化，资金 ${change(first.credits, credits)}，电力余量 ${change(first.margin, margin)}，`
-        + `训练单 ${change(first.queued, queued)}，己方单位 ${change(first.own, sample.own)}，可见敌军 ${change(first.visible, sample.visible)}。数量变化不代表战损`,
-        [credits === undefined, margin === undefined, queued === undefined, ownUnknown, enemies.length > 0].join('/'));
+      add(
+        'trend',
+        `近 ${seconds} 秒净变化，资金 ${change(first.credits, credits)}，电力余量 ${change(first.margin, margin)}，` +
+          `训练单 ${change(first.queued, queued)}，己方单位 ${change(first.own, sample.own)}，可见敌军 ${change(first.visible, sample.visible)}。数量变化不代表战损`,
+        [credits === undefined, margin === undefined, queued === undefined, ownUnknown, enemies.length > 0].join('/'),
+      );
     }
 
     const active = new Set<string>();
     let anonymous = 0;
     for (const b of buildings) {
       const kind = b.constructionYard ? 'construction_yard' : queryType(b.typeId);
-      if (!kind || !['construction_yard', 'refinery', 'barracks', 'war_factory'].includes(kind)
-        || (known(b.health?.current) ?? 1) <= 0) continue;
+      if (
+        !kind ||
+        !['construction_yard', 'refinery', 'barracks', 'war_factory'].includes(kind) ||
+        (known(b.health?.current) ?? 1) <= 0
+      )
+        continue;
       // An anonymous building can be described now but it cannot accumulate pressure across frames.
       const key = kind + '/' + b.id;
       let zone = b.id ? this.zones.get(key) : undefined;
@@ -189,7 +236,9 @@ export class BattleObserver {
       }
       const { id } = zone;
       if (b.id) meta.buildings.set(id, b.id);
-      const nearby = enemies.filter(e => Math.hypot(e.position.x - b.position.x, e.position.y - b.position.y) <= RADIUS);
+      const nearby = enemies.filter(
+        e => Math.hypot(e.position.x - b.position.x, e.position.y - b.position.y) <= RADIUS,
+      );
       const threatened = nearby.length >= 3;
       const hp = b.healthPercentage === undefined ? undefined : Math.round(100 * b.healthPercentage);
       if (b.id && hp !== undefined) sample.hp.set(id, hp);
@@ -204,17 +253,32 @@ export class BattleObserver {
       }
       const name = zoneName(kind, zone.ordinal, b.position, world.self.mainBase?.position);
       const health = hp === undefined ? '未知' : (oldHp !== undefined && oldHp !== hp ? oldHp + '%→' : '') + hp + '%';
-      add(id, `${name}，生命 ${health}，${RADIUS} 内可见存活敌军 ${nearby.length}`
-        + (nearby.length ? '，' + composition(nearby) : '') + (facts.pressure.includes(id) ? '，已持续受压' : ''),
-        [b.id ? kind : sequence, threatened, presence(nearby), low, hp === undefined,
-          active.has(id) ? this.underPressure.get(id) : undefined].join('/'));
-      if (threatened || damaged && (low || nearby.length)) facts.alerts.push({
-        priority: (damaged || low || facts.pressure.includes(id)) ? 'critical' : 'high',
-        title: name + (threatened ? '附近敌军集结' : '生命下降'),
-        suggestion: kind === 'refinery' ? '优先保护矿车和返厂路线，敌军撤离后再恢复外出作战。'
-          : kind === 'construction_yard' ? '检查建造场防线，优先调回附近守军。'
-          : '保护生产建筑，将集结点移到安全一侧。', evidence: [id],
-      });
+      add(
+        id,
+        `${name}，生命 ${health}，${RADIUS} 内可见存活敌军 ${nearby.length}` +
+          (nearby.length ? '，' + composition(nearby) : '') +
+          (facts.pressure.includes(id) ? '，已持续受压' : ''),
+        [
+          b.id ? kind : sequence,
+          threatened,
+          presence(nearby),
+          low,
+          hp === undefined,
+          active.has(id) ? this.underPressure.get(id) : undefined,
+        ].join('/'),
+      );
+      if (threatened || (damaged && (low || nearby.length)))
+        facts.alerts.push({
+          priority: damaged || low || facts.pressure.includes(id) ? 'critical' : 'high',
+          title: name + (threatened ? '附近敌军集结' : '生命下降'),
+          suggestion:
+            kind === 'refinery'
+              ? '优先保护矿车和返厂路线，敌军撤离后再恢复外出作战。'
+              : kind === 'construction_yard'
+                ? '检查建造场防线，优先调回附近守军。'
+                : '保护生产建筑，将集结点移到安全一侧。',
+          evidence: [id],
+        });
     }
     for (const id of this.underPressure.keys()) if (!active.has(id)) this.underPressure.delete(id);
     facts.alerts.sort((a, b) => rank[a.priority] - rank[b.priority]);

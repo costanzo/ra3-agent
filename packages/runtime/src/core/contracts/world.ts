@@ -125,8 +125,15 @@ export interface ConstructionView {
 export type MatchInterruption = 'waiting_for_game' | 'unknown' | 'missing_match_id';
 
 export type Frame =
-  | { matchId: string; world: WorldView; canControl: boolean; canTrain: boolean; canBuild: boolean;
-      directAttack?: boolean; directBuildingAttack?: boolean }
+  | {
+      matchId: string;
+      world: WorldView;
+      canControl: boolean;
+      canTrain: boolean;
+      canBuild: boolean;
+      directAttack?: boolean;
+      directBuildingAttack?: boolean;
+    }
   | {
       matchId: string | null;
       world: null;

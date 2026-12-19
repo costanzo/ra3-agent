@@ -9,72 +9,132 @@ import { productionInput } from '../core/production-planner';
 import { validWorldPoint } from '../core/placement';
 import { supportsDestination } from '../core/movement';
 
-export function snapshotForBot({ frame, mode, units, inFlight, manualUnits }: Pick<FrameContext, 'frame' | 'mode' | 'units' | 'inFlight' | 'manualUnits'>,
-  blocked: ReadonlySet<string>, manual: ReadonlySet<string>): Snapshot {
+export function snapshotForBot(
+  {
+    frame,
+    mode,
+    units,
+    inFlight,
+    manualUnits,
+  }: Pick<FrameContext, 'frame' | 'mode' | 'units' | 'inFlight' | 'manualUnits'>,
+  blocked: ReadonlySet<string>,
+  manual: ReadonlySet<string>,
+): Snapshot {
   const { world, canControl, canTrain, canBuild, directAttack } = frame;
   const reserved = units.reserved();
   const available = (id: string) => !reserved.has(id) && !blocked.has('unit:' + id);
   const local: Unit[] = [];
-  for (const unit of [...world.soldiers.values(), ...world.dedicatedScouts?.values() ?? []]) {
-    if (unit.kind) local.push({ ...unit, kind: unit.kind, movement: world.movements?.get(unit.id),
-      available: canControl && available(unit.id) });
+  for (const unit of [...world.soldiers.values(), ...(world.dedicatedScouts?.values() ?? [])]) {
+    if (unit.kind)
+      local.push({
+        ...unit,
+        kind: unit.kind,
+        movement: world.movements?.get(unit.id),
+        available: canControl && available(unit.id),
+      });
   }
-  const producers = [...world.production?.producers.values() ?? []].map(producer => ({
-    id: producer.id, queue: producer.queue, costs: Object.fromEntries(producer.options),
+  const producers = [...(world.production?.producers.values() ?? [])].map(producer => ({
+    id: producer.id,
+    queue: producer.queue,
+    costs: Object.fromEntries(producer.options),
     available: canTrain && !manual.has(producer.id) && !blocked.has('production'),
   }));
-  const yards = [...world.construction?.yards.values() ?? []].map(yard => ({
-    id: yard.id, queue: yard.queue, costs: Object.fromEntries(yard.costs),
-    position: yard.position, disabled: [...yard.disabled ?? []],
+  const yards = [...(world.construction?.yards.values() ?? [])].map(yard => ({
+    id: yard.id,
+    queue: yard.queue,
+    costs: Object.fromEntries(yard.costs),
+    position: yard.position,
+    disabled: [...(yard.disabled ?? [])],
     available: canBuild && !manual.has(yard.id) && !blocked.has('production'),
   }));
   return {
-    matchId: world.matchId, sequence: world.sequence, capturedAt: world.capturedAt, mode, roster: world.roster, source: world.source,
-    capabilities: { canControl, canTrain, canBuild, directAttack, directBuildingAttack: frame.directBuildingAttack,
-      moveTo: supportsDestination(world) },
-    deployment: world.deployment && [...world.deployment].map(([id, position]) => ({ id, position, available: available(id) })),
+    matchId: world.matchId,
+    sequence: world.sequence,
+    capturedAt: world.capturedAt,
+    mode,
+    roster: world.roster,
+    source: world.source,
+    capabilities: {
+      canControl,
+      canTrain,
+      canBuild,
+      directAttack,
+      directBuildingAttack: frame.directBuildingAttack,
+      moveTo: supportsDestination(world),
+    },
+    deployment:
+      world.deployment && [...world.deployment].map(([id, position]) => ({ id, position, available: available(id) })),
     manualUnits: manualUnits?.size ? [...manualUnits] : undefined,
-    units: local, observedUnits: world.observedUnits ?? [],
-    enemies: world.visibleEnemies, buildings: world.buildings ?? [], producers, yards,
-    structures: world.construction?.owned ?? [], constructionComplete: world.construction?.complete,
+    units: local,
+    observedUnits: world.observedUnits ?? [],
+    enemies: world.visibleEnemies,
+    buildings: world.buildings ?? [],
+    producers,
+    yards,
+    structures: world.construction?.owned ?? [],
+    constructionComplete: world.construction?.complete,
     navigationGrid: world.navigationGrid,
     terrain: world.terrain,
     economy: { ...productionInput(world), power: world.power, inFlight },
   };
 }
 
-const names = { peacekeeper: '维和步兵', javelin: '标枪导弹兵', attack_dog: '警犬',
-  engineer: '工程师', riptide: '激流 ACV', power_plant: '发电厂', barracks: '训练营', refinery: '精炼厂', war_factory: '装甲工厂' };
+const names = {
+  peacekeeper: '维和步兵',
+  javelin: '标枪导弹兵',
+  attack_dog: '警犬',
+  engineer: '工程师',
+  riptide: '激流 ACV',
+  power_plant: '发电厂',
+  barracks: '训练营',
+  refinery: '精炼厂',
+  war_factory: '装甲工厂',
+};
 const directions = { up: '上', down: '下', left: '左', right: '右' };
 
 export function describe(action: Action): string {
   switch (action.type) {
-    case 'move': return action.target
-      ? action.unitId + ' 移动至 (' + action.target.x + ', ' + action.target.y + ')'
-      : action.unitId + ' 向' + directions[action.direction] + '移动';
-    case 'hold_ground': return action.unitId + ' 固守';
-    case 'set_stance': return action.unitId + ' 切换姿态 ' + action.stance;
-    case 'set_mode': return action.unitId + (action.alternate ? ' 切换副模式' : ' 恢复主模式');
-    case 'attack': return action.unitId + ' 攻击 ' + action.targetId;
-    case 'deploy': return action.unitId + ' 展开建造场';
-    case 'train': return action.buildingId + ' 训练' + names[action.kind];
-    case 'build': return action.buildingId + ' 建造' + names[action.kind];
-    case 'place': return action.buildingId + ' 放置' + names[action.kind];
+    case 'move':
+      return action.target
+        ? action.unitId + ' 移动至 (' + action.target.x + ', ' + action.target.y + ')'
+        : action.unitId + ' 向' + directions[action.direction] + '移动';
+    case 'hold_ground':
+      return action.unitId + ' 固守';
+    case 'set_stance':
+      return action.unitId + ' 切换姿态 ' + action.stance;
+    case 'set_mode':
+      return action.unitId + (action.alternate ? ' 切换副模式' : ' 恢复主模式');
+    case 'attack':
+      return action.unitId + ' 攻击 ' + action.targetId;
+    case 'deploy':
+      return action.unitId + ' 展开建造场';
+    case 'train':
+      return action.buildingId + ' 训练' + names[action.kind];
+    case 'build':
+      return action.buildingId + ' 建造' + names[action.kind];
+    case 'place':
+      return action.buildingId + ' 放置' + names[action.kind];
   }
 }
 
 export function validAction(action: Action): boolean {
   if (!action || typeof action !== 'object') return false;
   if (action.task !== undefined && !validTask(action.task)) return false;
-  if ('unitId' in action && (typeof action.unitId !== 'string' || !action.unitId || 'buildingId' in action)) return false;
+  if ('unitId' in action && (typeof action.unitId !== 'string' || !action.unitId || 'buildingId' in action))
+    return false;
   switch (action.type) {
     case 'hold_ground':
     case 'deploy':
       return 'unitId' in action;
     case 'move':
       if ('target' in action) {
-        return 'unitId' in action && !('direction' in action) && !!action.target
-          && Number.isFinite(action.target.x) && Number.isFinite(action.target.y);
+        return (
+          'unitId' in action &&
+          !('direction' in action) &&
+          !!action.target &&
+          Number.isFinite(action.target.x) &&
+          Number.isFinite(action.target.y)
+        );
       }
       return 'unitId' in action && typeof action.direction === 'string' && Object.hasOwn(directions, action.direction);
     case 'set_stance':
@@ -82,18 +142,33 @@ export function validAction(action: Action): boolean {
     case 'set_mode':
       return 'unitId' in action && typeof action.alternate === 'boolean';
     case 'attack':
-      return 'unitId' in action && typeof action.targetId === 'string'
-        && (action.targetType === undefined || action.targetType === 'unit' || action.targetType === 'building')
-        && !!action.targetId && Number.isSafeInteger(action.playerId) && action.playerId >= 0 && action.playerId <= 0xffffffff;
+      return (
+        'unitId' in action &&
+        typeof action.targetId === 'string' &&
+        (action.targetType === undefined || action.targetType === 'unit' || action.targetType === 'building') &&
+        !!action.targetId &&
+        Number.isSafeInteger(action.playerId) &&
+        action.playerId >= 0 &&
+        action.playerId <= 0xffffffff
+      );
     case 'train':
-      return !('unitId' in action) && typeof action.buildingId === 'string'
-        && ['peacekeeper', 'javelin', 'attack_dog', 'engineer', 'riptide'].includes(action.kind);
+      return (
+        !('unitId' in action) &&
+        typeof action.buildingId === 'string' &&
+        ['peacekeeper', 'javelin', 'attack_dog', 'engineer', 'riptide'].includes(action.kind)
+      );
     case 'build':
     case 'place':
-      return !('unitId' in action) && typeof action.buildingId === 'string' && ['power_plant', 'barracks', 'refinery', 'war_factory'].includes(action.kind)
-        && (action.autoSite === undefined || typeof action.autoSite === 'boolean')
-        && !!action.position && validWorldPoint(action.position);
-    default: return false;
+      return (
+        !('unitId' in action) &&
+        typeof action.buildingId === 'string' &&
+        ['power_plant', 'barracks', 'refinery', 'war_factory'].includes(action.kind) &&
+        (action.autoSite === undefined || typeof action.autoSite === 'boolean') &&
+        !!action.position &&
+        validWorldPoint(action.position)
+      );
+    default:
+      return false;
   }
 }
 
@@ -108,21 +183,50 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     if (action.type === 'deploy') {
       const before = source.deployment?.find(mcv => mcv.id === unitId);
       const position = world.deployment?.get(unitId);
-      if (!position || !before || !validWorldPoint(position) || world.source !== 'native'
-        || !world.construction?.complete || world.construction.yards.size
-        || world.buildings?.some(b => b.ownership === 'local' && b.constructionYard)
-        || Math.hypot(position.x - before.position.x, position.y - before.position.y) > 10) return;
+      if (
+        !position ||
+        !before ||
+        !validWorldPoint(position) ||
+        world.source !== 'native' ||
+        !world.construction?.complete ||
+        world.construction.yards.size ||
+        world.buildings?.some(b => b.ownership === 'local' && b.constructionYard) ||
+        Math.hypot(position.x - before.position.x, position.y - before.position.y) > 10
+      )
+        return;
       return { matchId, sequence, unitId, reason: 'task', label, action: { type: 'deploy', position } };
     }
     const before = source.units.find(item => item.id === unitId);
     const unit = controllableUnit(world, unitId);
-    if (!frame.canControl || !before || !unit || (unit.health?.current ?? 1) <= 0
-      || before.kind !== unit.kind || before.stance !== unit.stance) return;
+    if (
+      !frame.canControl ||
+      !before ||
+      !unit ||
+      (unit.health?.current ?? 1) <= 0 ||
+      before.kind !== unit.kind ||
+      before.stance !== unit.stance
+    )
+      return;
     if (action.type === 'attack') {
-      if (source.source !== world.source || unit.alternateMode !== before.alternateMode || checkAttack(frame, unitId, action)) return;
-      return { matchId, sequence, unitId, reason: 'task', label,
-        action: { type: 'attack', targetId: action.targetId, playerId: action.playerId,
-          ...(action.targetType && { targetType: action.targetType }) } };
+      if (
+        source.source !== world.source ||
+        unit.alternateMode !== before.alternateMode ||
+        checkAttack(frame, unitId, action)
+      )
+        return;
+      return {
+        matchId,
+        sequence,
+        unitId,
+        reason: 'task',
+        label,
+        action: {
+          type: 'attack',
+          targetId: action.targetId,
+          playerId: action.playerId,
+          ...(action.targetType && { targetType: action.targetType }),
+        },
+      };
     }
     const base = { matchId, sequence, unitId, reason: 'task' as const, label };
     if (action.type === 'set_mode') {
@@ -148,29 +252,71 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     const before = source.producers.find(item => item.id === buildingId);
     const producer = production?.producers.get(buildingId);
     const cost = producer?.options.get(action.kind);
-    if (!before?.available || before.queue?.length !== 0 || before.costs[action.kind] !== cost
-      || !production || cost === undefined || producer?.queue?.length !== 0
-      || !canAfford(production, cost, reserve) || !canAfford(source.economy, cost, reserve)) return;
+    if (
+      !before?.available ||
+      before.queue?.length !== 0 ||
+      before.costs[action.kind] !== cost ||
+      !production ||
+      cost === undefined ||
+      producer?.queue?.length !== 0 ||
+      !canAfford(production, cost, reserve) ||
+      !canAfford(source.economy, cost, reserve)
+    )
+      return;
     return { matchId, sequence, buildingId, label, action: { type: 'train', kind: action.kind } };
   }
   const { kind, position } = action;
   const yard = world.construction?.yards.get(buildingId);
   const cost = yard?.costs.get(kind);
   const previous = source.yards.find(item => item.id === buildingId);
-  if (!world.construction?.complete || source.constructionComplete !== true || !previous?.available || previous.costs[kind] !== cost
-    || !yard || cost === undefined
-    || [...source.structures, ...world.construction.owned].some(item => Math.hypot(item.position.x - position.x, item.position.y - position.y) <= 75)
-    || world.buildings?.some(item => Math.hypot(item.position.x - position.x, item.position.y - position.y) <= 1)) return;
-  if (action.autoSite && (!previous.position || inspectSite(source, previous.position, kind, position)
-    || inspectSite({ terrain: world.terrain, navigationGrid: world.navigationGrid, buildings: world.buildings ?? [],
-      structures: world.construction.owned, enemies: world.visibleEnemies }, yard.position, kind, position))) return;
+  if (
+    !world.construction?.complete ||
+    source.constructionComplete !== true ||
+    !previous?.available ||
+    previous.costs[kind] !== cost ||
+    !yard ||
+    cost === undefined ||
+    [...source.structures, ...world.construction.owned].some(
+      item => Math.hypot(item.position.x - position.x, item.position.y - position.y) <= 75,
+    ) ||
+    world.buildings?.some(item => Math.hypot(item.position.x - position.x, item.position.y - position.y) <= 1)
+  )
+    return;
+  if (
+    action.autoSite &&
+    (!previous.position ||
+      inspectSite(source, previous.position, kind, position) ||
+      inspectSite(
+        {
+          terrain: world.terrain,
+          navigationGrid: world.navigationGrid,
+          buildings: world.buildings ?? [],
+          structures: world.construction.owned,
+          enemies: world.visibleEnemies,
+        },
+        yard.position,
+        kind,
+        position,
+      ))
+  )
+    return;
   if (action.type === 'place') {
-    if (!previous.queue.some(item => item.kind === kind && item.ready)
-      || !yard.queue.some(item => item.kind === kind && item.ready)) return;
+    if (
+      !previous.queue.some(item => item.kind === kind && item.ready) ||
+      !yard.queue.some(item => item.kind === kind && item.ready)
+    )
+      return;
     return { matchId, sequence, buildingId, label, action: { type: 'place', kind, position } };
   }
-  if (previous.queue.length !== 0 || previous.disabled?.includes(kind)
-    || yard.queue.length || yard.disabled?.has(kind) || !production
-    || !canAfford(production, cost, reserve) || !canAfford(source.economy, cost, reserve)) return;
+  if (
+    previous.queue.length !== 0 ||
+    previous.disabled?.includes(kind) ||
+    yard.queue.length ||
+    yard.disabled?.has(kind) ||
+    !production ||
+    !canAfford(production, cost, reserve) ||
+    !canAfford(source.economy, cost, reserve)
+  )
+    return;
   return { matchId, sequence, buildingId, label, action: { type: 'build', kind } };
 }

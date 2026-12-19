@@ -12,8 +12,11 @@ export class BridgeLauncher {
   private path?: string;
   private mode?: 'demo' | 'native';
 
-  constructor(private readonly feed: () => Feed, private readonly desktopPath: string,
-    private readonly changed: () => void) {}
+  constructor(
+    private readonly feed: () => Feed,
+    private readonly desktopPath: string,
+    private readonly changed: () => void,
+  ) {}
 
   withLauncher(state: BotLibrary): BotLibrary {
     return { ...state, ownedLauncher: this.mode, launcherPath: this.path };
@@ -22,7 +25,8 @@ export class BridgeLauncher {
   private connected(mode: 'demo' | 'native'): BotReply | undefined {
     const feed = this.feed();
     if (feed.connection !== 'connected') return;
-    return feed.status.source === mode ? { ok: true }
+    return feed.status.source === mode
+      ? { ok: true }
       : { ok: false, reason: '当前连接模式已变化，请核对实机或演示模式。' };
   }
 
@@ -40,12 +44,13 @@ export class BridgeLauncher {
         join(this.desktopPath, '..', 'launcher', 'target', 'release', binary),
         join(this.desktopPath, '..', 'launcher', 'target', 'debug', binary),
       ]) {
-        if (path && await isFile(path)) break;
+        if (path && (await isFile(path))) break;
         if (await isFile(candidate)) path = candidate;
       }
-      if (!path || !await isFile(path)) {
+      if (!path || !(await isFile(path))) {
         const answer = await dialog.showOpenDialog(window, {
-          title: '选择 RA3 Agent 启动器', properties: ['openFile'],
+          title: '选择 RA3 Agent 启动器',
+          properties: ['openFile'],
           filters: process.platform === 'win32' ? [{ name: '启动器程序', extensions: ['exe'] }] : undefined,
         });
         if (answer.canceled || !answer.filePaths[0]) return { ok: false, reason: '未选择启动器，已取消连接。' };
@@ -55,14 +60,22 @@ export class BridgeLauncher {
       const existing = this.connected(mode);
       if (existing) return existing;
 
-      const child = spawn(path, ['--' + mode], { cwd: dirname(path), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+      const child = spawn(path, ['--' + mode], {
+        cwd: dirname(path),
+        windowsHide: true,
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
       this.process = child;
       this.path = path;
       this.mode = mode;
       let output = '';
       let error: Error | undefined;
-      child.stderr?.setEncoding('utf8').on('data', (data: string) => { output = (output + data).slice(-1000); });
-      child.once('error', failure => { error = failure; });
+      child.stderr?.setEncoding('utf8').on('data', (data: string) => {
+        output = (output + data).slice(-1000);
+      });
+      child.once('error', failure => {
+        error = failure;
+      });
       child.once('close', () => {
         if (this.process !== child) return;
         this.process = undefined;
@@ -80,7 +93,10 @@ export class BridgeLauncher {
         await setTimeout(150);
       }
       if (this.process === child) child.kill();
-      return { ok: false, reason: output.trim() || error?.message || '未能连接启动器，请检查程序及同目录的 Bridge 动态库。' };
+      return {
+        ok: false,
+        reason: output.trim() || error?.message || '未能连接启动器，请检查程序及同目录的 Bridge 动态库。',
+      };
     } finally {
       this.launchPending = false;
     }
@@ -106,5 +122,7 @@ export class BridgeLauncher {
     }
   }
 
-  close() { this.process?.kill(); }
+  close() {
+    this.process?.kill();
+  }
 }

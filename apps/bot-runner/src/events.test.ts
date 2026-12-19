@@ -9,18 +9,44 @@ import { ManagerPipeline } from '../../../packages/sdk/src/manager-pipeline';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
 
 const position = { x: 100, y: 200, z: 0 };
-const enemy = { id: 'a', typeId: 'Peacekeeper', playerId: 2, ownership: 'enemy', position,
-  contained: false, health: { current: 10, max: 10 } } as const;
+const enemy = {
+  id: 'a',
+  typeId: 'Peacekeeper',
+  playerId: 2,
+  ownership: 'enemy',
+  position,
+  contained: false,
+  health: { current: 10, max: 10 },
+} as const;
 const own = { ...enemy, ownership: 'local', playerId: 1 } as const;
 const roster = { self: { id: 1, unitsComplete: true }, allies: [], enemies: [{ id: 2 }] };
-const economy = { credits: 400, complete: true, remainingQueueCost: 0,
-  owned: { peacekeeper: 0, javelin: 0 }, queued: { peacekeeper: 0, javelin: 0 } };
+const economy = {
+  credits: 400,
+  complete: true,
+  remainingQueueCost: 0,
+  owned: { peacekeeper: 0, javelin: 0 },
+  queued: { peacekeeper: 0, javelin: 0 },
+};
 
 function snapshot(sequence: number, fields: Partial<Snapshot> = {}): Snapshot {
-  return { matchId: 'match', mode: 'observe', sequence, capturedAt: sequence * 100, roster,
-    capabilities: { canControl: true, canBuild: false, canTrain: true }, source: 'demo',
-    units: [], observedUnits: [], buildings: [], enemies: [], structures: [], producers: [], yards: [],
-    economy, ...fields };
+  return {
+    matchId: 'match',
+    mode: 'observe',
+    sequence,
+    capturedAt: sequence * 100,
+    roster,
+    capabilities: { canControl: true, canBuild: false, canTrain: true },
+    source: 'demo',
+    units: [],
+    observedUnits: [],
+    buildings: [],
+    enemies: [],
+    structures: [],
+    producers: [],
+    yards: [],
+    economy,
+    ...fields,
+  };
 }
 
 function series() {
@@ -52,7 +78,10 @@ test('loss, reappearance, transfer, containment and ID reuse do not prove death 
   assert.deepEqual(step(4, { observedUnits: [enemy] }), ['enemy_spotted']);
   assert.deepEqual(step(5, { observedUnits: [own] }), ['unit_owner_changed']);
   assert.deepEqual(step(6, { observedUnits: [{ ...own, contained: true }] }), ['unit_containment_changed']);
-  assert.deepEqual(step(7, { observedUnits: [{ ...own, typeId: 'AttackDog' }] }), ['unit_appeared', 'unit_disappeared']);
+  assert.deepEqual(step(7, { observedUnits: [{ ...own, typeId: 'AttackDog' }] }), [
+    'unit_appeared',
+    'unit_disappeared',
+  ]);
   assert.deepEqual(step(8, { roster: { ...roster, self: { id: 1, unitsComplete: false } } }), []);
   assert.deepEqual(step(9, { observedUnits: [own] }), []);
   assert.deepEqual(step(10), ['unit_disappeared']);
@@ -91,8 +120,12 @@ test('power reports edges only, unknown readings break the comparison', () => {
 test('construction needs a newly placed structure and a ready queue, cancellation never completes work', () => {
   const step = series();
   const building = { kind: 'barracks', position } as const;
-  const yard = (ready?: boolean) => ({ constructionComplete: true, yards: [{ id: 'yard', costs: {}, available: true,
-    queue: ready === undefined ? [] : [{ kind: building.kind, ready }] }] });
+  const yard = (ready?: boolean) => ({
+    constructionComplete: true,
+    yards: [
+      { id: 'yard', costs: {}, available: true, queue: ready === undefined ? [] : [{ kind: building.kind, ready }] },
+    ],
+  });
   step(1, yard());
   assert.deepEqual(step(2, yard(false)), ['building_started']);
   assert.deepEqual(step(3, yard(true)), []);
@@ -119,12 +152,41 @@ test('invalid manager graphs are rejected before any manager is started', async 
 
 test('manager failures are isolated to dependents, cleanups run once in reverse order', async () => {
   const graph = new ManagerPipeline();
-  const calls: string[] = [], logs: string[] = [];
-  graph.register({ id: 'child', requires: ['bad'], onStart() { calls.push('child'); },
-    onFrame() { calls.push('stale'); }, onEnd() { calls.push('end child'); throw Error('cleanup'); } });
-  graph.register({ id: 'bad', async onStart() { calls.push('bad'); },
-    async onFrame() { calls.push('failed'); throw Error('broken'); }, onEnd() { calls.push('end bad'); } });
-  graph.register({ id: 'healthy', onFrame() { calls.push('healthy'); } });
+  const calls: string[] = [],
+    logs: string[] = [];
+  graph.register({
+    id: 'child',
+    requires: ['bad'],
+    onStart() {
+      calls.push('child');
+    },
+    onFrame() {
+      calls.push('stale');
+    },
+    onEnd() {
+      calls.push('end child');
+      throw Error('cleanup');
+    },
+  });
+  graph.register({
+    id: 'bad',
+    async onStart() {
+      calls.push('bad');
+    },
+    async onFrame() {
+      calls.push('failed');
+      throw Error('broken');
+    },
+    onEnd() {
+      calls.push('end bad');
+    },
+  });
+  graph.register({
+    id: 'healthy',
+    onFrame() {
+      calls.push('healthy');
+    },
+  });
   await graph.start({ matchId: 'match', log: line => logs.push(line) });
   assert.throws(() => graph.register({ id: 'late' }), /configureManagers/);
   const differ = new WorldDiffer();
@@ -146,8 +208,12 @@ test('manager failures are isolated to dependents, cleanups run once in reverse 
 test('worker awaits feedback, events, updates and strategy, separates match end from stop', () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-hooks-'));
   try {
-    const entry = resolve(dir, 'bot.cjs'), file = resolve(dir, 'steps.jsonl'), trail = resolve(dir, 'order.txt');
-    writeFileSync(entry, `
+    const entry = resolve(dir, 'bot.cjs'),
+      file = resolve(dir, 'steps.jsonl'),
+      trail = resolve(dir, 'order.txt');
+    writeFileSync(
+      entry,
+      `
       const mark = line => require('fs').appendFileSync(${JSON.stringify(trail)}, line + '\\n')
       module.exports = class {
         static apiVersion = 1
@@ -161,7 +227,8 @@ test('worker awaits feedback, events, updates and strategy, separates match end 
         onStep() {mark('step')}
         onGameEnd(e) {mark(e.result); mark(e.reason)}
         onEnd() {mark('end')}
-      }`);
+      }`,
+    );
     const receipt = { id: 'a', action: { type: 'hold_ground', unitId: 'x' }, status: 'confirmed' };
     for (const boundary of ['match_end', 'match_interrupted', 'eof']) {
       writeFileSync(trail, '');
@@ -170,17 +237,35 @@ test('worker awaits feedback, events, updates and strategy, separates match end 
         { snapshot: snapshot(2, { observedUnits: [enemy] }), results: [receipt] },
         { snapshot: snapshot(3), results: [], resetEvents: true },
       ];
-      if (boundary !== 'eof') lines.push({ type: boundary, matchId: 'match',
-        reason: boundary === 'match_end' ? 'left_match' : 'waiting_for_game', results: [receipt] });
+      if (boundary !== 'eof')
+        lines.push({
+          type: boundary,
+          matchId: 'match',
+          reason: boundary === 'match_end' ? 'left_match' : 'waiting_for_game',
+          results: [receipt],
+        });
       writeFileSync(file, lines.map(row => JSON.stringify(row)).join('\n'));
       execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'), entry, '--replay', file]);
       assert.deepEqual(readFileSync(trail, 'utf8').trim().split('\n'), [
-        'managerStart', 'start', 'baseline', 'step', 'confirmed', 'enemy_spotted', 'continuous', 'step',
-        'baseline', 'step', ...(boundary !== 'eof' ? ['confirmed'] : []),
-        ...(boundary === 'match_end' ? ['unknown', 'left_match'] : []), 'end', 'managerEnd',
+        'managerStart',
+        'start',
+        'baseline',
+        'step',
+        'confirmed',
+        'enemy_spotted',
+        'continuous',
+        'step',
+        'baseline',
+        'step',
+        ...(boundary !== 'eof' ? ['confirmed'] : []),
+        ...(boundary === 'match_end' ? ['unknown', 'left_match'] : []),
+        'end',
+        'managerEnd',
       ]);
     }
-  } finally { rmSync(dir, { recursive: true }); }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test('a throwing or stalled event hook cannot reach the next strategy call', async () => {
@@ -192,9 +277,15 @@ test('a throwing or stalled event hook cannot reach the next strategy call', asy
       const worker = new BotProcess(entry, 150);
       try {
         await worker.step({ snapshot: snapshot(1), results: [] });
-        await assert.rejects(worker.step({ snapshot: snapshot(2, { observedUnits: [enemy] }), results: [] }),
-          i ? /超时/ : /event failure/);
-      } finally { worker.end(); }
+        await assert.rejects(
+          worker.step({ snapshot: snapshot(2, { observedUnits: [enemy] }), results: [] }),
+          i ? /超时/ : /event failure/,
+        );
+      } finally {
+        worker.end();
+      }
     }
-  } finally { rmSync(dir, { recursive: true }); }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });

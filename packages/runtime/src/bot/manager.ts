@@ -1,8 +1,16 @@
 import { basename } from 'node:path';
 import { unitActionReason, type Action, type CommandResult, type Snapshot } from '../../../sdk/src';
 import type { CommandUpdate } from '../command-history';
-import { controllableUnit, type AgentManager, type BotStatus, type FrameContext, type Intent, type ReadyFrame,
-  type SessionBoundary, type StrategyProfile } from '../core/contracts';
+import {
+  controllableUnit,
+  type AgentManager,
+  type BotStatus,
+  type FrameContext,
+  type Intent,
+  type ReadyFrame,
+  type SessionBoundary,
+  type StrategyProfile,
+} from '../core/contracts';
 import { describe, snapshotForBot, toIntent, validAction } from './actions';
 import { BotProcess } from './process';
 import { Scheduler, unitLaneBusy } from './scheduler';
@@ -41,15 +49,22 @@ export class BotManager implements AgentManager {
   private ended = false;
   private squads: NonNullable<Decision['squads']> = [];
 
-  squadMemberships() { return this.squads; }
+  squadMemberships() {
+    return this.squads;
+  }
 
-  constructor(name: string, private readonly process: Pick<BotProcess, 'step' | 'end'>,
-    private readonly record?: (step: Recording) => void) {
+  constructor(
+    name: string,
+    private readonly process: Pick<BotProcess, 'step' | 'end'>,
+    private readonly record?: (step: Recording) => void,
+  ) {
     this.status = { name, actions: [], skipped: [], logs: [] };
   }
 
   canControl(frame: ReadyFrame) {
-    return !this.status.error && (frame.canControl || frame.canTrain || frame.canBuild || !!frame.world.deployment?.size);
+    return (
+      !this.status.error && (frame.canControl || frame.canTrain || frame.canBuild || !!frame.world.deployment?.size)
+    );
   }
 
   onInvalidate(reason = '对局或快照失效') {
@@ -89,12 +104,17 @@ export class BotManager implements AgentManager {
     this.invalidateDecision('建筑已接管');
   }
   onTakeOver(unitId: string) {
-    this.squads = this.squads.map(group => ({
-      id: group.id, memberIds: group.memberIds.filter(id => id !== unitId),
-    })).filter(group => group.memberIds.length);
+    this.squads = this.squads
+      .map(group => ({
+        id: group.id,
+        memberIds: group.memberIds.filter(id => id !== unitId),
+      }))
+      .filter(group => group.memberIds.length);
     this.invalidateDecision('单位已接管');
   }
-  candidate() { return this.next; }
+  candidate() {
+    return this.next;
+  }
 
   onFrame(context: FrameContext) {
     if (this.claimed) context.units.release(this.claimed);
@@ -122,15 +142,21 @@ export class BotManager implements AgentManager {
       });
       const evaluation: Evaluation = { source: snapshot, work };
       this.evaluation = evaluation;
-      const clear = () => { if (this.evaluation === evaluation) this.evaluation = undefined; };
+      const clear = () => {
+        if (this.evaluation === evaluation) this.evaluation = undefined;
+      };
       void work.then(clear, clear);
     }
 
     // Every new snapshot supersedes the previous subscriber. Only one worker call runs.
     const evaluation = this.evaluation;
-    context.defer(evaluation.work, decision => {
-      if (!evaluation.invalidReason) this.accept(decision, evaluation.source, context);
-    }, error => this.fault(String(error)));
+    context.defer(
+      evaluation.work,
+      decision => {
+        if (!evaluation.invalidReason) this.accept(decision, evaluation.source, context);
+      },
+      error => this.fault(String(error)),
+    );
   }
 
   private fault(message: string) {
@@ -143,7 +169,8 @@ export class BotManager implements AgentManager {
   }
 
   private accept(decision: Decision, source: Snapshot, context: FrameContext) {
-    if (decision.actions.length > 128 || !decision.actions.every(validAction)) return this.fault('Bot 返回了无效的动作');
+    if (decision.actions.length > 128 || !decision.actions.every(validAction))
+      return this.fault('Bot 返回了无效的动作');
     this.status.elapsedMs = decision.elapsedMs;
     this.status.sequence = source.sequence;
     this.status.actions = [];
@@ -154,9 +181,15 @@ export class BotManager implements AgentManager {
     const handoff = decision.manualPlacement;
     const construction = world.construction;
     this.status.manualPlacement = undefined;
-    if (handoff && construction?.complete && context.mode === 'control' && context.frame.canBuild
-      && world.capturedAt - source.capturedAt <= 1000 && !this.manual.has(handoff.buildingId)
-      && construction.yards.get(handoff.buildingId)?.queue.some(q => q.ready && q.kind && q.kind === handoff.kind)) {
+    if (
+      handoff &&
+      construction?.complete &&
+      context.mode === 'control' &&
+      context.frame.canBuild &&
+      world.capturedAt - source.capturedAt <= 1000 &&
+      !this.manual.has(handoff.buildingId) &&
+      construction.yards.get(handoff.buildingId)?.queue.some(q => q.ready && q.kind && q.kind === handoff.kind)
+    ) {
       const count = construction.owned.filter(b => b.kind === handoff.kind).length;
       if (count === source.structures.filter(b => b.kind === handoff.kind).length) {
         this.status.manualPlacement = { kind: handoff.kind, number: count + 1 };
@@ -168,8 +201,15 @@ export class BotManager implements AgentManager {
     if (Array.isArray(decision.squads) && world.capturedAt - source.capturedAt <= 1000) {
       const ids = new Set<string>();
       for (const squad of decision.squads.slice(0, 128)) {
-        if (!squad || typeof squad.id !== 'string' || !squad.id.trim() || squad.id.length > 90
-          || ids.has(squad.id) || !Array.isArray(squad.memberIds)) continue;
+        if (
+          !squad ||
+          typeof squad.id !== 'string' ||
+          !squad.id.trim() ||
+          squad.id.length > 90 ||
+          ids.has(squad.id) ||
+          !Array.isArray(squad.memberIds)
+        )
+          continue;
         ids.add(squad.id);
         const memberIds = squad.memberIds.filter(id => {
           const unit = controllableUnit(world, id);
@@ -181,7 +221,9 @@ export class BotManager implements AgentManager {
       }
     }
     const ids = decision.actions.map(() => source.matchId + '/' + ++this.counter);
-    const intents = decision.actions.map(action => toIntent(action, source, context.frame, action.task?.source ?? this.status.name));
+    const intents = decision.actions.map(action =>
+      toIntent(action, source, context.frame, action.task?.source ?? this.status.name),
+    );
     const blocked = decision.actions.map((action, i) => {
       const intent = intents[i];
       if (world.capturedAt - source.capturedAt > 1000) return '决策已过期';
@@ -191,15 +233,24 @@ export class BotManager implements AgentManager {
       if (!intent && 'unitId' in action) {
         const before = unitActionReason(source, action);
         if (before) return before;
-        if (action.type === 'attack') return context.frame.directAttack ? 'target_unavailable' : 'direct_attack_unsupported';
+        if (action.type === 'attack')
+          return context.frame.directAttack ? 'target_unavailable' : 'direct_attack_unsupported';
       }
       if (!intent) return '快照、对象或预算不满足条件';
       if (!context.canSubmit(intent)) return 'unitId' in intent ? unitLaneBusy : '通道不可用';
     });
     const candidates = this.scheduler.choose(decision.actions, ids, blocked, world.capturedAt);
-    const trace = { matchId: source.matchId, sequence: source.sequence, mode: context.mode,
-      timings: decision.timings, drawings: decision.drawings,
-      validatedSequence: world.sequence, validatedAt: world.capturedAt, elapsedMs: decision.elapsedMs, candidates };
+    const trace = {
+      matchId: source.matchId,
+      sequence: source.sequence,
+      mode: context.mode,
+      timings: decision.timings,
+      drawings: decision.drawings,
+      validatedSequence: world.sequence,
+      validatedAt: world.capturedAt,
+      elapsedMs: decision.elapsedMs,
+      candidates,
+    };
     this.status.trace = trace;
     this.recording = undefined;
     this.record?.({ type: 'arbitration', trace });
@@ -253,17 +304,26 @@ export class BotManager implements AgentManager {
     if (!timedOut && (proposal.last === status || (proposal.last === 'unknown' && status !== 'confirmed'))) return;
     proposal.last = status;
     if (timedOut || (status !== 'submitted' && status !== 'unknown')) this.proposals.delete(intent);
-    const retryable = update.state === 'not_sent' ? !update.clicksSent && transient.has(update.reason ?? '') : undefined;
+    const retryable =
+      update.state === 'not_sent' ? !update.clicksSent && transient.has(update.reason ?? '') : undefined;
     this.report(proposal, status, update.reason, retryable);
   }
 }
 
-export function externalProfile(entry: string, record?: (step: Recording) => void,
-  options?: { name: string; cwd: string }): StrategyProfile {
+export function externalProfile(
+  entry: string,
+  record?: (step: Recording) => void,
+  options?: { name: string; cwd: string },
+): StrategyProfile {
   return {
-    id: 'external-bot', version: 1,
+    id: 'external-bot',
+    version: 1,
     create() {
-      const manager = new BotManager(options?.name ?? basename(entry), new BotProcess(entry, undefined, options?.cwd), record);
+      const manager = new BotManager(
+        options?.name ?? basename(entry),
+        new BotProcess(entry, undefined, options?.cwd),
+        record,
+      );
       return { managers: [manager], bot: manager.status };
     },
   };

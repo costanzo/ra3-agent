@@ -1,5 +1,14 @@
-import { arrivalRadius, propose, unitActionReason, type CommandResult, type PathManager,
-  type Point, type Snapshot, type Unit, type UnitAction } from '@ra3-agent/sdk';
+import {
+  arrivalRadius,
+  propose,
+  unitActionReason,
+  type CommandResult,
+  type PathManager,
+  type Point,
+  type Snapshot,
+  type Unit,
+  type UnitAction,
+} from '@ra3-agent/sdk';
 import { distance, rush } from './config';
 import { clearance, clearRetreat, ground, maneuver, obstructed, occupied, polar, underway } from './movement';
 import type { Tower } from './towers';
@@ -39,12 +48,20 @@ export class Cleanup {
   // Only the assigned firing approach can enter a guarded area. Keep vehicle clearance
   // and prefer routes crossing fewer defenses, then the shortest stretch under fire.
   private approach(frame: Snapshot, u: Unit, site: Point, radius: number, towers: Tower[], shift: boolean) {
-    const from = u.position, angle = Math.atan2(from.y - site.y, from.x - site.x);
+    const from = u.position,
+      angle = Math.atan2(from.y - site.y, from.x - site.x);
     const options: { p: Point; cost: number }[] = [];
     for (let i = 0; i < 24; i++) {
-      const p = polar(site, angle + i * Math.PI / 12, radius);
-      if (distance(from, p) <= (shift ? 65 : arrivalRadius) || !ground(frame, p) || occupied(frame, p)
-        || obstructed(u, p) || this.blockedPoint(u.id, p) || !clearRetreat(frame.enemies, from, p)) continue;
+      const p = polar(site, angle + (i * Math.PI) / 12, radius);
+      if (
+        distance(from, p) <= (shift ? 65 : arrivalRadius) ||
+        !ground(frame, p) ||
+        occupied(frame, p) ||
+        obstructed(u, p) ||
+        this.blockedPoint(u.id, p) ||
+        !clearRetreat(frame.enemies, from, p)
+      )
+        continue;
       let cost = distance(from, p);
       // Avoid sending the whole formation to exactly the same landing point.
       if (this.assigned.some(q => distance(p, q) <= arrivalRadius)) cost += 400;
@@ -58,16 +75,28 @@ export class Cleanup {
     return options.sort((a, b) => a.cost - b.cost)[0]?.p;
   }
 
-  order(frame: Snapshot, path: PathManager, u: Unit, objective: Objective, towers: Tower[],
-    weapons: Weapons, refused: ReadonlySet<string>) {
+  order(
+    frame: Snapshot,
+    path: PathManager,
+    u: Unit,
+    objective: Objective,
+    towers: Tower[],
+    weapons: Weapons,
+    refused: ReadonlySet<string>,
+  ) {
     if (u.kind === 'attack_dog') return;
     const { target, attempt } = objective;
     const site = target.position;
     const radius = rush.firingDistance[u.kind];
     const near = distance(u.position, site) <= radius + 15;
     let approach = this.approaches.get(u.id);
-    if (approach && (distance(approach.site, site) > 1 || approach.attempt !== attempt
-      || obstructed(u, approach.point) || this.blockedPoint(u.id, approach.point))) {
+    if (
+      approach &&
+      (distance(approach.site, site) > 1 ||
+        approach.attempt !== attempt ||
+        obstructed(u, approach.point) ||
+        this.blockedPoint(u.id, approach.point))
+    ) {
       this.approaches.delete(u.id);
       approach = undefined;
     }

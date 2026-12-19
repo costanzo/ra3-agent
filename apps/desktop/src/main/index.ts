@@ -12,7 +12,22 @@ import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
 import { parseOpeningPlan } from '../opening-plan';
-import { feedChannels, type Feed, type HudOrder, type HudOrderResult, type NativeAbilityTarget, type NativeUnitFailure, type NativeUnitRequest, type NativeUnitResult, type ProductionOrder, type ProductionResult, type SoundFailure, type SoundSettings, type UnitOrder, type UnitOrderResult } from '../feed';
+import {
+  feedChannels,
+  type Feed,
+  type HudOrder,
+  type HudOrderResult,
+  type NativeAbilityTarget,
+  type NativeUnitFailure,
+  type NativeUnitRequest,
+  type NativeUnitResult,
+  type ProductionOrder,
+  type ProductionResult,
+  type SoundFailure,
+  type SoundSettings,
+  type UnitOrder,
+  type UnitOrderResult,
+} from '../feed';
 import { BridgeClient } from '@runtime/bridge-client';
 import { readFrame, sendIntent } from '@runtime/adapters/bridge-adapter';
 import { CommandGate } from '@runtime/core/command-executor';
@@ -48,7 +63,8 @@ const client: BridgeClient = new BridgeClient((feed, pollMs) => {
   diagnostics?.observe(feed, pollMs);
   const frame = readFrame(feed, Date.now(), nativeAvailable, client.matchMap);
   roster.receive(feed, frame.world !== null, nativeAvailable);
-  if (feed.connection === 'connected') journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
+  if (feed.connection === 'connected')
+    journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
   agent.receive(frame);
   advisor?.receive(frame);
   syncAgentSquad();
@@ -56,9 +72,12 @@ const client: BridgeClient = new BridgeClient((feed, pollMs) => {
 });
 const createAgent = configureAgent(agentProfiles, app.commandLine.getSwitchValue('agent-strategy') || undefined);
 const agent = createAgent(
-  intent => commands.agent(() => bots?.offline
-    ? Promise.resolve({ kind: 'busy' as const, notSent: true, reason: 'input_busy' })
-    : sendIntent(client, intent, Date.now(), nativeAvailable)),
+  intent =>
+    commands.agent(() =>
+      bots?.offline
+        ? Promise.resolve({ kind: 'busy' as const, notSent: true, reason: 'input_busy' })
+        : sendIntent(client, intent, Date.now(), nativeAvailable),
+    ),
   status => {
     diagnostics?.agent(status);
     syncAgentSquad();
@@ -76,13 +95,16 @@ const agent = createAgent(
   () => scriptLibrary?.defaultScript() ?? null,
 );
 
-function activeFrame() { return readFrame(client.feed, Date.now(), nativeAvailable, client.matchMap); }
+function activeFrame() {
+  return readFrame(client.feed, Date.now(), nativeAvailable, client.matchMap);
+}
 
 const launcher = new BridgeLauncher(() => client.feed, app.getAppPath(), publishLibrary);
 let bots: LocalBotLibrary | undefined;
 
 function publishLibrary() {
-  if (bots && window && !window.isDestroyed()) window.webContents.send(botChannels.change, launcher.withLauncher(bots.state));
+  if (bots && window && !window.isDestroyed())
+    window.webContents.send(botChannels.change, launcher.withLauncher(bots.state));
 }
 
 function syncAgentSquad(): void {
@@ -103,21 +125,30 @@ type ManualOrder = ProductionOrder | HudOrder | UnitOrder | NativeUnitRequest;
 type ManualResult = ProductionResult | HudOrderResult | UnitOrderResult | NativeUnitResult;
 
 async function recordManual<T extends ManualResult>(
-  order: ManualOrder, run: () => Promise<T>, busy: T, takeOver?: () => void, preflight?: () => T | undefined,
+  order: ManualOrder,
+  run: () => Promise<T>,
+  busy: T,
+  takeOver?: () => void,
+  preflight?: () => T | undefined,
 ): Promise<T> {
   if (bots?.offline) return busy;
   const id = journal.add(describeManual(order, currentSnapshot(), unitLabel), { state: 'queued' });
   let started = false;
   try {
-    const result = await commands.manual(() => {
-      const blocked = preflight?.();
-      if (blocked) return Promise.resolve(blocked);
-      started = true;
-      journal.update(id, { state: 'sending' });
-      return run();
-    }, busy, takeOver);
+    const result = await commands.manual(
+      () => {
+        const blocked = preflight?.();
+        if (blocked) return Promise.resolve(blocked);
+        started = true;
+        journal.update(id, { state: 'sending' });
+        return run();
+      },
+      busy,
+      takeOver,
+    );
     const update = manualCommandResult(result, started);
-    if (update.reason === 'snapshot_unavailable' && currentSnapshot()?.freshness === 'stale') update.reason = 'snapshot_stale';
+    if (update.reason === 'snapshot_unavailable' && currentSnapshot()?.freshness === 'stale')
+      update.reason = 'snapshot_stale';
     journal.update(id, update);
     return result;
   } catch (error) {
@@ -131,7 +162,14 @@ function parseNativeOrder(order?: NativeUnitRequest): NativeUnitRequest | undefi
   const { matchId } = order;
   if ('unitMove' in order) {
     const move = order.unitMove;
-    if (!move || typeof move !== 'object' || !Number.isInteger(move.unitId) || move.unitId <= 0 || move.unitId >= 0xffffffff) return;
+    if (
+      !move ||
+      typeof move !== 'object' ||
+      !Number.isInteger(move.unitId) ||
+      move.unitId <= 0 ||
+      move.unitId >= 0xffffffff
+    )
+      return;
     if ('target' in move) {
       if ('direction' in move || !move.target) return;
       const { x, y } = move.target;
@@ -147,9 +185,18 @@ function parseNativeOrder(order?: NativeUnitRequest): NativeUnitRequest | undefi
   if (!Number.isInteger(unitId)) return;
   if (action?.type === 'attack') {
     const { playerId, targetId, targetType } = action;
-    if (unitId > 0 && unitId < 0xffffffff && Number.isInteger(playerId) && playerId >= 0 && playerId <= 0xffffffff
-      && Number.isInteger(targetId) && targetId > 0 && targetId < 0xffffffff && targetId !== unitId
-      && (targetType === 'unit' || targetType === 'building')) {
+    if (
+      unitId > 0 &&
+      unitId < 0xffffffff &&
+      Number.isInteger(playerId) &&
+      playerId >= 0 &&
+      playerId <= 0xffffffff &&
+      Number.isInteger(targetId) &&
+      targetId > 0 &&
+      targetId < 0xffffffff &&
+      targetId !== unitId &&
+      (targetType === 'unit' || targetType === 'building')
+    ) {
       return { matchId, unitId, action: { type: 'attack', playerId, targetId, targetType } };
     }
     return;
@@ -168,7 +215,12 @@ function parseNativeOrder(order?: NativeUnitRequest): NativeUnitRequest | undefi
 
 function parseAbilityTarget(target?: NativeAbilityTarget): NativeAbilityTarget | undefined {
   if (target?.type === 'none') return { type: 'none' };
-  if (target?.type === 'unit' && Number.isInteger(target.targetId) && target.targetId > 0 && target.targetId < 0xffffffff) {
+  if (
+    target?.type === 'unit' &&
+    Number.isInteger(target.targetId) &&
+    target.targetId > 0 &&
+    target.targetId < 0xffffffff
+  ) {
     return { type: 'unit', targetId: target.targetId };
   }
   if (target?.type === 'position') {
@@ -180,8 +232,13 @@ function parseAbilityTarget(target?: NativeAbilityTarget): NativeAbilityTarget |
 }
 
 function nativeOrderFailure(feed: Feed, order: NativeUnitRequest, unitId: number): NativeUnitFailure | undefined {
-  if (!nativeAvailable || feed.connection !== 'connected' || feed.status.source !== 'native'
-    || feed.status.buildSupport !== 'supported') return 'unsupported_source';
+  if (
+    !nativeAvailable ||
+    feed.connection !== 'connected' ||
+    feed.status.source !== 'native' ||
+    feed.status.buildSupport !== 'supported'
+  )
+    return 'unsupported_source';
   if (feed.status.matchId !== order.matchId) return 'match_changed';
   if (feed.snapshot?.freshness !== 'fresh') return 'snapshot_unavailable';
   const unit = feed.snapshot.units.find(unit => unit.nativeId === unitId);
@@ -193,12 +250,16 @@ function nativeOrderFailure(feed: Feed, order: NativeUnitRequest, unitId: number
       if (!control?.directAttack) return 'command_rejected';
       const frame = readFrame(feed, Date.now(), nativeAvailable);
       if (!frame.world) return 'snapshot_unavailable';
-      if (checkAttack(frame, String(unitId), { ...action, targetId: String(action.targetId) })) return 'target_unavailable';
+      if (checkAttack(frame, String(unitId), { ...action, targetId: String(action.targetId) }))
+        return 'target_unavailable';
       return;
     }
-    const supported = action.type === 'set_stance' ? control?.stance
-      : action.type === 'set_mode' ? control?.mode
-      : control?.abilities?.some(ability => ability.id === action.abilityId);
+    const supported =
+      action.type === 'set_stance'
+        ? control?.stance
+        : action.type === 'set_mode'
+          ? control?.mode
+          : control?.abilities?.some(ability => ability.id === action.abilityId);
     if (!supported) return 'command_rejected';
   }
 }
@@ -220,7 +281,7 @@ function createWindow(): void {
     },
   });
   current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  current.webContents.on('will-navigate', (event) => event.preventDefault());
+  current.webContents.on('will-navigate', event => event.preventDefault());
   current.on('closed', () => {
     if (window === current) {
       window = null;
@@ -239,7 +300,12 @@ void app.whenReady().then(async () => {
   diagnostics = new MatchDiagnostics(incidentDirectory, app.getVersion());
   ipcMain.handle(botChannels.diagnostics, async (event, action: unknown) => {
     const current = window;
-    if (!current || event.sender !== current.webContents || event.senderFrame !== event.sender.mainFrame || !diagnostics) {
+    if (
+      !current ||
+      event.sender !== current.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !diagnostics
+    ) {
       return { ok: false, reason: '诊断请求无效。' };
     }
     try {
@@ -250,7 +316,8 @@ void app.whenReady().then(async () => {
       }
       if (action !== 'export') return { ok: false, reason: '诊断请求无效。' };
       const file = await dialog.showSaveDialog(current, {
-        title: '导出故障报告', defaultPath: 'ra3-diagnostics-' + Date.now() + '.json',
+        title: '导出故障报告',
+        defaultPath: 'ra3-diagnostics-' + Date.now() + '.json',
         filters: [{ name: 'JSON', extensions: ['json'] }],
         properties: ['showOverwriteConfirmation'],
       });
@@ -258,26 +325,45 @@ void app.whenReady().then(async () => {
       await diagnostics.export(file.filePath);
       return { ok: true, file: file.filePath };
     } catch (error) {
-      return { ok: false, reason: (error as NodeJS.ErrnoException).code === 'EEXIST'
-        ? '文件已存在，请选择新文件名。' : String(error) };
+      return {
+        ok: false,
+        reason: (error as NodeJS.ErrnoException).code === 'EEXIST' ? '文件已存在，请选择新文件名。' : String(error),
+      };
     }
   });
-  scriptLibrary = new ScriptLibrary(join(app.getPath('userData'), 'strategy-scripts.json'), join(__dirname, 'strategy-worker.cjs'));
+  scriptLibrary = new ScriptLibrary(
+    join(app.getPath('userData'), 'strategy-scripts.json'),
+    join(__dirname, 'strategy-worker.cjs'),
+  );
   await scriptLibrary.initialize();
-  bots = new LocalBotLibrary(join(app.getPath('userData'), 'robots.json'), __dirname,
-    bot => agent.selectBot(bot ? externalProfile(bot.entry, bots?.recorder.write, bot) : undefined, activeFrame(), bot?.name),
-    () => { agent.setMode('paused', null); },
-    publishLibrary);
+  bots = new LocalBotLibrary(
+    join(app.getPath('userData'), 'robots.json'),
+    __dirname,
+    bot =>
+      agent.selectBot(
+        bot ? externalProfile(bot.entry, bots?.recorder.write, bot) : undefined,
+        activeFrame(),
+        bot?.name,
+      ),
+    () => {
+      agent.setMode('paused', null);
+    },
+    publishLibrary,
+  );
   await bots.load(app.commandLine.getSwitchValue('bot') ? resolve(app.commandLine.getSwitchValue('bot')) : undefined);
   registerBotHandlers(bots, launcher, () => window);
-  advisor = new AdvisorHost(new AdvisorProfiles(join(app.getPath('userData'), 'advisor.json'), {
-    isEncryptionAvailable: () => safeStorage.isEncryptionAvailable()
-      && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
-    encryptString: value => safeStorage.encryptString(value),
-    decryptString: value => safeStorage.decryptString(value),
-  }), state => {
-    if (window && !window.isDestroyed()) window.webContents.send(advisorChannels.changed, state);
-  });
+  advisor = new AdvisorHost(
+    new AdvisorProfiles(join(app.getPath('userData'), 'advisor.json'), {
+      isEncryptionAvailable: () =>
+        safeStorage.isEncryptionAvailable() &&
+        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+      encryptString: value => safeStorage.encryptString(value),
+      decryptString: value => safeStorage.decryptString(value),
+    }),
+    state => {
+      if (window && !window.isDestroyed()) window.webContents.send(advisorChannels.changed, state);
+    },
+  );
   await advisor.load();
   ipcMain.handle(advisorChannels.get, event => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
@@ -289,20 +375,32 @@ void app.whenReady().then(async () => {
       const report = advisor.report(request.matchId);
       if (!report) return { ok: false, reason: '本局尚无分析记录。' };
       try {
-        const file = await dialog.showSaveDialog(window, { title: '导出参谋分析', defaultPath: 'battle-' + Date.now() + '.json',
-          filters: [{ name: 'JSON', extensions: ['json'] }] });
+        const file = await dialog.showSaveDialog(window, {
+          title: '导出参谋分析',
+          defaultPath: 'battle-' + Date.now() + '.json',
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        });
         if (!file.canceled && file.filePath) await writeFile(file.filePath, report, { flag: 'wx' });
         return { ok: true, state: advisor.state };
-      } catch { return { ok: false, reason: '请用新文件名保存分析记录。' }; }
+      } catch {
+        return { ok: false, reason: '请用新文件名保存分析记录。' };
+      }
     }
     return advisor?.request(request);
   });
-  registerScriptHandlers(scriptLibrary, agent,
+  registerScriptHandlers(
+    scriptLibrary,
+    agent,
     event => event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame,
-    activeFrame);
+    activeFrame,
+  );
   ipcMain.handle(feedChannels.get, () => client.feed);
   ipcMain.handle(feedChannels.map, (event, matchId: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame || typeof matchId !== 'string') {
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof matchId !== 'string'
+    ) {
       return null;
     }
     return client.getMatchMap(matchId);
@@ -314,8 +412,14 @@ void app.whenReady().then(async () => {
     return roster.view;
   });
   ipcMain.handle(unitRosterChannels.resolve, (event, matchId: unknown, name: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
-      || typeof matchId !== 'string' || typeof name !== 'string' || !name.trim() || name.length > 80) {
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof matchId !== 'string' ||
+      typeof name !== 'string' ||
+      !name.trim() ||
+      name.length > 80
+    ) {
       return { ok: false, reason: 'unknown_name' };
     }
     const frame = activeFrame();
@@ -336,38 +440,61 @@ void app.whenReady().then(async () => {
   });
   ipcMain.handle(agentChannels.get, () => agent.status);
   ipcMain.handle(agentChannels.mode, (event, mode: unknown, matchId: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
-      || (mode !== 'paused' && mode !== 'observe' && mode !== 'control')
-      || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      (mode !== 'paused' && mode !== 'observe' && mode !== 'control') ||
+      (matchId !== null && typeof matchId !== 'string')
+    )
+      return agent.status;
     if (bots?.offline) return agent.status;
     if (mode !== 'paused') agent.receive(activeFrame());
     if (mode === 'control' && bots?.state.activeId && agent.status.bot?.sequence === undefined) return agent.status;
     return agent.setMode(mode, matchId);
   });
   ipcMain.handle(agentChannels.reinforcement, (event, enabled: unknown, matchId: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
-      || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof enabled !== 'boolean' ||
+      (matchId !== null && typeof matchId !== 'string')
+    )
+      return agent.status;
     if (bots?.offline) return agent.status;
     if (enabled) agent.receive(activeFrame());
     return agent.setReinforcements(enabled, matchId);
   });
   ipcMain.handle(agentChannels.assault, (event, enabled: unknown, matchId: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
-      || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof enabled !== 'boolean' ||
+      (matchId !== null && typeof matchId !== 'string')
+    )
+      return agent.status;
     if (bots?.offline) return agent.status;
     if (enabled) agent.receive(activeFrame());
     return agent.setAssault(enabled, matchId);
   });
   ipcMain.handle(agentChannels.scouting, (event, enabled: unknown, matchId: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
-      || typeof enabled !== 'boolean' || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof enabled !== 'boolean' ||
+      (matchId !== null && typeof matchId !== 'string')
+    )
+      return agent.status;
     if (bots?.offline) return agent.status;
     if (enabled) agent.receive(activeFrame());
     return agent.setScouting(enabled, matchId);
   });
   ipcMain.handle(agentChannels.opening, (event, value: unknown, matchId: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
-      || (matchId !== null && typeof matchId !== 'string')) return agent.status;
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      (matchId !== null && typeof matchId !== 'string')
+    )
+      return agent.status;
     if (bots?.offline) return agent.status;
     if (value === null) return agent.setOpening(null, matchId);
     agent.receive(activeFrame());
@@ -376,30 +503,44 @@ void app.whenReady().then(async () => {
     return agent.setOpening(plan, matchId);
   });
   ipcMain.handle(feedChannels.sound, (event, settings?: SoundSettings): Promise<SoundFailure | null> | SoundFailure => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
-      || typeof settings?.sessionId !== 'string' || typeof settings.backgroundEnabled !== 'boolean') {
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof settings?.sessionId !== 'string' ||
+      typeof settings.backgroundEnabled !== 'boolean'
+    ) {
       return 'invalid_request';
     }
     return client.setBackgroundSound({ sessionId: settings.sessionId, backgroundEnabled: settings.backgroundEnabled });
   });
-  ipcMain.handle(feedChannels.production, (event, order: ProductionOrder): Promise<ProductionResult> | ProductionResult => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
-      || typeof order?.matchId !== 'string' || typeof order.buildingId !== 'string') {
-      return { ok: false, reason: 'invalid_request' };
-    }
-    return recordManual<ProductionResult>(order,
-      () => client.orderProduction(order), { ok: false, reason: 'input_busy' },
-      () => agent.takeOverProduction(order.matchId, order.buildingId),
-    );
-  });
+  ipcMain.handle(
+    feedChannels.production,
+    (event, order: ProductionOrder): Promise<ProductionResult> | ProductionResult => {
+      if (
+        event.sender !== window?.webContents ||
+        event.senderFrame !== event.sender.mainFrame ||
+        typeof order?.matchId !== 'string' ||
+        typeof order.buildingId !== 'string'
+      ) {
+        return { ok: false, reason: 'invalid_request' };
+      }
+      return recordManual<ProductionResult>(
+        order,
+        () => client.orderProduction(order),
+        { ok: false, reason: 'input_busy' },
+        () => agent.takeOverProduction(order.matchId, order.buildingId),
+      );
+    },
+  );
   ipcMain.handle(feedChannels.hud, (event, order?: HudOrder): Promise<HudOrderResult> | HudOrderResult => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame
-      || typeof order?.matchId !== 'string') {
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof order?.matchId !== 'string'
+    ) {
       return { ok: false, reason: 'invalid_request' };
     }
-    return recordManual<HudOrderResult>(order,
-      () => client.orderHud(order), { ok: false, reason: 'input_busy' },
-    );
+    return recordManual<HudOrderResult>(order, () => client.orderHud(order), { ok: false, reason: 'input_busy' });
   });
   ipcMain.handle(feedChannels.unitOrder, (event, order: UnitOrder): Promise<UnitOrderResult> | UnitOrderResult => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
@@ -408,8 +549,10 @@ void app.whenReady().then(async () => {
     if (typeof order?.matchId !== 'string' || typeof order.unitId !== 'string') {
       return { ok: false, reason: 'invalid_request' };
     }
-    return recordManual<UnitOrderResult>(order,
-      () => client.orderUnit(order), { ok: false, reason: 'input_busy' },
+    return recordManual<UnitOrderResult>(
+      order,
+      () => client.orderUnit(order),
+      { ok: false, reason: 'input_busy' },
       () => takeOverUnit(order.matchId, order.unitId),
     );
   });
@@ -425,7 +568,8 @@ void app.whenReady().then(async () => {
     if (reason) {
       journal.add(describeManual(order, currentSnapshot(), unitLabel), {
         state: 'not_sent',
-        reason: reason === 'snapshot_unavailable' && currentSnapshot()?.freshness === 'stale' ? 'snapshot_stale' : reason,
+        reason:
+          reason === 'snapshot_unavailable' && currentSnapshot()?.freshness === 'stale' ? 'snapshot_stale' : reason,
       });
       return { ok: false, reason };
     }
@@ -433,12 +577,17 @@ void app.whenReady().then(async () => {
     const cancelOrder = () => controller.abort();
     current.once('closed', cancelOrder);
     try {
-      return await recordManual<NativeUnitResult>(order, () => client.orderNativeUnit(order, controller.signal),
-        { ok: false, reason: 'input_busy' }, () => takeOverUnit(order.matchId, unitId.toString()), () => {
+      return await recordManual<NativeUnitResult>(
+        order,
+        () => client.orderNativeUnit(order, controller.signal),
+        { ok: false, reason: 'input_busy' },
+        () => takeOverUnit(order.matchId, unitId.toString()),
+        () => {
           if (controller.signal.aborted) return { ok: false, reason: 'request_failed' };
           const reason = nativeOrderFailure(client.feed, order, unitId);
           if (reason) return { ok: false, reason };
-        });
+        },
+      );
     } finally {
       current.removeListener('closed', cancelOrder);
     }

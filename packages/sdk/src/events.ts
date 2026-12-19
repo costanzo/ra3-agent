@@ -9,9 +9,22 @@ export interface GameEnd {
 }
 
 export type WorldEvent =
-  | { readonly type: 'unit_appeared' | 'unit_disappeared' | 'enemy_spotted' | 'enemy_lost'
-      | 'unit_created' | 'unit_destroyed' | 'production_completed'; readonly unit: WorldUnit }
-  | { readonly type: 'unit_owner_changed' | 'unit_containment_changed'; readonly unit: WorldUnit; readonly previous: WorldUnit }
+  | {
+      readonly type:
+        | 'unit_appeared'
+        | 'unit_disappeared'
+        | 'enemy_spotted'
+        | 'enemy_lost'
+        | 'unit_created'
+        | 'unit_destroyed'
+        | 'production_completed';
+      readonly unit: WorldUnit;
+    }
+  | {
+      readonly type: 'unit_owner_changed' | 'unit_containment_changed';
+      readonly unit: WorldUnit;
+      readonly previous: WorldUnit;
+    }
   | { readonly type: 'building_started'; readonly kind: Structure; readonly yardId: string }
   | { readonly type: 'building_completed'; readonly kind: Structure; readonly position: Location }
   | { readonly type: 'power_shortage' | 'power_restored'; readonly generated: number; readonly consumed: number };
@@ -19,9 +32,12 @@ export type WorldEvent =
 export function eventSupport(world: World) {
   const demo = world.game.source === 'demo';
   return {
-    unitCreated: demo, productionCompleted: demo, unitDestroyed: demo,
+    unitCreated: demo,
+    productionCompleted: demo,
+    unitDestroyed: demo,
     construction: world.self.production.constructionComplete === true,
-    power: world.self.economy.power !== undefined, gameResult: false,
+    power: world.self.economy.power !== undefined,
+    gameResult: false,
   } as const;
 }
 
@@ -60,16 +76,30 @@ function unitChanges(before: World, after: World, events: WorldEvent[]) {
       continue;
     }
     const prior = old.unique.get(unit.id!);
-    if (prior && current.unique.get(unit.id!) && prior.typeId && prior.typeId === unit.typeId
-      && prior.playerId !== undefined && unit.playerId !== undefined && prior.playerId !== unit.playerId
-      && known(before, prior) && known(after, prior)) {
+    if (
+      prior &&
+      current.unique.get(unit.id!) &&
+      prior.typeId &&
+      prior.typeId === unit.typeId &&
+      prior.playerId !== undefined &&
+      unit.playerId !== undefined &&
+      prior.playerId !== unit.playerId &&
+      known(before, prior) &&
+      known(after, prior)
+    ) {
       transferred.add(prior);
       events.push({ type: 'unit_owner_changed', previous: prior, unit });
       continue;
     }
     events.push({ type: unit.ownership === 'enemy' ? 'enemy_spotted' : 'unit_appeared', unit });
-    if (demo && unit.ownership === 'local' && unit.produced && before.self.unitsComplete && after.self.unitsComplete
-      && !old.unique.has(unit.id!)) {
+    if (
+      demo &&
+      unit.ownership === 'local' &&
+      unit.produced &&
+      before.self.unitsComplete &&
+      after.self.unitsComplete &&
+      !old.unique.has(unit.id!)
+    ) {
       events.push({ type: 'unit_created', unit }, { type: 'production_completed', unit });
     }
   }
@@ -90,13 +120,17 @@ function buildingChanges(before: World, after: World, events: WorldEvent[]) {
     const kind = yard.queue[0]?.kind;
     if (!previous.queue.length && kind) events.push({ type: 'building_started', kind, yardId: yard.id });
     for (const item of previous.queue) {
-      if (item.kind && item.ready && !yard.queue.some(next => next.kind === item.kind && next.ready)) ready.add(item.kind);
+      if (item.kind && item.ready && !yard.queue.some(next => next.kind === item.kind && next.ready))
+        ready.add(item.kind);
     }
   }
   // A queue disappearing on its own is also consistent with cancellation.
   for (const { kind, position } of current.structures) {
     if (!ready.has(kind)) continue;
-    if (old.structures.some(b => b.kind === kind && Math.hypot(b.position.x - position.x, b.position.y - position.y) <= 1)) continue;
+    if (
+      old.structures.some(b => b.kind === kind && Math.hypot(b.position.x - position.x, b.position.y - position.y) <= 1)
+    )
+      continue;
     events.push({ type: 'building_completed', kind, position });
     ready.delete(kind);
   }
@@ -111,7 +145,9 @@ export interface WorldChanges {
 export class WorldDiffer {
   private previous?: World;
 
-  reset() { this.previous = undefined; }
+  reset() {
+    this.previous = undefined;
+  }
 
   update(world: World): WorldChanges {
     const before = this.previous;
@@ -119,8 +155,13 @@ export class WorldDiffer {
     const sameMatch = before && before.game.matchId === matchId && before.game.source === source;
     if (sameMatch && sequence <= before.game.sequence) return { state: 'ignored', events: [] };
     this.previous = world;
-    if (!sameMatch || !Number.isFinite(capturedAt - before.game.capturedAt) || capturedAt < before.game.capturedAt
-      || capturedAt - before.game.capturedAt >= 2500) return { state: 'baseline', events: [] };
+    if (
+      !sameMatch ||
+      !Number.isFinite(capturedAt - before.game.capturedAt) ||
+      capturedAt < before.game.capturedAt ||
+      capturedAt - before.game.capturedAt >= 2500
+    )
+      return { state: 'baseline', events: [] };
     const state = sequence === before.game.sequence + 1 ? 'continuous' : 'coalesced';
 
     const events: WorldEvent[] = [];
@@ -130,8 +171,12 @@ export class WorldDiffer {
     const power = world.self.economy.power;
     if (previous && power) {
       const low = power.generated < power.consumed;
-      if (low !== (previous.generated < previous.consumed)) {
-        events.push({ type: low ? 'power_shortage' : 'power_restored', generated: power.generated, consumed: power.consumed });
+      if (low !== previous.generated < previous.consumed) {
+        events.push({
+          type: low ? 'power_shortage' : 'power_restored',
+          generated: power.generated,
+          consumed: power.consumed,
+        });
       }
     }
     return { state, events: Object.freeze(events.map(event => Object.freeze(event))) };

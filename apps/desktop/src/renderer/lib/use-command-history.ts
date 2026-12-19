@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CommandEntry, CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery,
-  CommandSource, CommandState } from '../../command-history';
+import type {
+  CommandEntry,
+  CommandHistoryChange,
+  CommandHistoryPage,
+  CommandHistoryQuery,
+  CommandSource,
+  CommandState,
+} from '../../command-history';
 
 type EntryChange = Extract<CommandHistoryChange, { type: 'entry' }>;
 
@@ -49,8 +55,11 @@ export function useCommandHistory(source?: CommandSource, state?: CommandState) 
       buffered = [];
       commit({ ...current, loading: true, error: false });
       try {
-        const page = await api.getCommandHistory(older && before?.matchId
-          ? { ...query, matchId: before.matchId, beforeId: before.nextBeforeId ?? undefined } : query);
+        const page = await api.getCommandHistory(
+          older && before?.matchId
+            ? { ...query, matchId: before.matchId, beforeId: before.nextBeforeId ?? undefined }
+            : query,
+        );
         if (!buffered || requestId !== generation) return;
         if (older && page.matchId !== before?.matchId) {
           void request();
@@ -59,8 +68,11 @@ export function useCommandHistory(source?: CommandSource, state?: CommandState) 
         let merged = page;
         if (older && current.page) {
           const ids = new Set(page.entries.map(entry => entry.id));
-          merged = { ...page, active: current.page.active,
-            entries: [...current.page.entries.filter(entry => !ids.has(entry.id)), ...page.entries] };
+          merged = {
+            ...page,
+            active: current.page.active,
+            entries: [...current.page.entries.filter(entry => !ids.has(entry.id)), ...page.entries],
+          };
         }
         for (const event of buffered) merged = applyEntry(merged, event, query);
         buffered = null;
@@ -87,7 +99,9 @@ export function useCommandHistory(source?: CommandSource, state?: CommandState) 
       const page = applyEntry(current.page, change, query);
       if (page !== current.page) commit({ ...current, page });
     });
-    load.current = older => { void request(older); };
+    load.current = older => {
+      void request(older);
+    };
     commit(initialView);
     void request();
 

@@ -11,24 +11,72 @@ import type { Snapshot, Terrain } from '../../../packages/sdk/src';
 const matchId = 'PRIVATE_MATCH';
 const health = { current: 100, max: 100 };
 const position = { x: 0, y: 0, z: 0 };
-const refinery = { ownership: 'local', id: 'PRIVATE_MINE', typeId: '0x8ECE261C', health, position, constructionYard: false } as const;
+const refinery = {
+  ownership: 'local',
+  id: 'PRIVATE_MINE',
+  typeId: '0x8ECE261C',
+  health,
+  position,
+  constructionYard: false,
+} as const;
 const contacts = [1, 2, 3].map(i => ({
-  position: { x: 300, y: 400 }, id: 'PRIVATE_UNIT' + i, typeId: '0xC3986ED4', health, playerId: 3,
+  position: { x: 300, y: 400 },
+  id: 'PRIVATE_UNIT' + i,
+  typeId: '0xC3986ED4',
+  health,
+  playerId: 3,
 }));
-const own = { position, typeId: 'JavelinSoldier', id: 'PRIVATE_SOLDIER', health, playerId: 1,
-  ownership: 'local', contained: false } as const;
+const own = {
+  position,
+  typeId: 'JavelinSoldier',
+  id: 'PRIVATE_SOLDIER',
+  health,
+  playerId: 1,
+  ownership: 'local',
+  contained: false,
+} as const;
 const power = { generated: 150, consumed: 75 };
-const economy = { credits: 5000, power, complete: true, remainingQueueCost: 0,
-  owned: { peacekeeper: 0, javelin: 1 }, queued: { peacekeeper: 0, javelin: 0 } };
-const terrain: Terrain = { name: 'PRIVATE_MAP', width: 500, height: 500, step: 500, columns: 2, rows: 2,
-  elevations: [0, 1, 2, 3], waterHeight: 0 };
+const economy = {
+  credits: 5000,
+  power,
+  complete: true,
+  remainingQueueCost: 0,
+  owned: { peacekeeper: 0, javelin: 1 },
+  queued: { peacekeeper: 0, javelin: 0 },
+};
+const terrain: Terrain = {
+  name: 'PRIVATE_MAP',
+  width: 500,
+  height: 500,
+  step: 500,
+  columns: 2,
+  rows: 2,
+  elevations: [0, 1, 2, 3],
+  waterHeight: 0,
+};
 const roster = { self: { id: 1, unitsComplete: true, buildingsComplete: true }, allies: [], enemies: [{ id: 3 }] };
 const capabilities = { canBuild: false, canControl: false, canTrain: false };
 
 function snapshot(at: number, override: Partial<Snapshot> = {}): Snapshot {
-  return { capturedAt: at, sequence: at + 1, source: 'native', matchId, mode: 'observe', roster,
-    units: [], observedUnits: [own], enemies: contacts, buildings: [refinery], capabilities, economy, terrain,
-    yards: [], producers: [{ id: 'PRIVATE_HALL', available: false, costs: {}, queue: [] }], structures: [], ...override };
+  return {
+    capturedAt: at,
+    sequence: at + 1,
+    source: 'native',
+    matchId,
+    mode: 'observe',
+    roster,
+    units: [],
+    observedUnits: [own],
+    enemies: contacts,
+    buildings: [refinery],
+    capabilities,
+    economy,
+    terrain,
+    yards: [],
+    producers: [{ id: 'PRIVATE_HALL', available: false, costs: {}, queue: [] }],
+    structures: [],
+    ...override,
+  };
 }
 
 function fact(facts: BattleFacts, id: string) {
@@ -36,31 +84,63 @@ function fact(facts: BattleFacts, id: string) {
 }
 
 test('advisor facts agree for a live frame without a Bot and recorded input and exclude hidden or untrusted data', () => {
-  const frame: ReadyFrame = { matchId, ...capabilities, world: {
-    matchId, sequence: 1, capturedAt: 0, source: 'native', roster, terrain, power, soldiers: new Map(),
-    visibleEnemies: contacts, observedUnits: [own], buildings: [refinery], production: {
-      ...economy, infantry: economy.owned,
-      producers: new Map([['PRIVATE_HALL', { id: 'PRIVATE_HALL', options: new Map(), queue: [] }]]),
+  const frame: ReadyFrame = {
+    matchId,
+    ...capabilities,
+    world: {
+      matchId,
+      sequence: 1,
+      capturedAt: 0,
+      source: 'native',
+      roster,
+      terrain,
+      power,
+      soldiers: new Map(),
+      visibleEnemies: contacts,
+      observedUnits: [own],
+      buildings: [refinery],
+      production: {
+        ...economy,
+        infantry: economy.owned,
+        producers: new Map([['PRIVATE_HALL', { id: 'PRIVATE_HALL', options: new Map(), queue: [] }]]),
+      },
     },
-  } };
+  };
   const live = new BattleObserver().observe(frame)!;
-  const hidden = { ...contacts[0], typeId: 'TsunamiTank', localVisibility: 'hidden', ownership: 'enemy', contained: false } as const;
+  const hidden = {
+    ...contacts[0],
+    typeId: 'TsunamiTank',
+    localVisibility: 'hidden',
+    ownership: 'enemy',
+    contained: false,
+  } as const;
   const enemies = [...contacts, hidden, { ...hidden, localVisibility: 'unknown' }, { ...contacts[0], contained: true }];
-  const recorded = new BattleObserver().observe(snapshot(0, {
-    observedUnits: [own, hidden], enemies,
-  }))!;
+  const recorded = new BattleObserver().observe(
+    snapshot(0, {
+      observedUnits: [own, hidden],
+      enemies,
+    }),
+  )!;
   assert.deepEqual(recorded, live);
   assert.match(fact(live, 'enemy'), /天狗机甲×3/);
   assert.match(fact(live, 'army'), /标枪导弹兵×1/);
   assert.match(fact(live, 'power'), /余量 75/);
   assert.doesNotMatch(JSON.stringify(live.evidence), /PRIVATE|海啸坦克/);
-  const untrusted = new BattleObserver().observe(snapshot(0, { enemies: [{ ...contacts[0], typeId: 'PRIVATE_CHAT' }] }))!;
+  const untrusted = new BattleObserver().observe(
+    snapshot(0, { enemies: [{ ...contacts[0], typeId: 'PRIVATE_CHAT' }] }),
+  )!;
   assert.doesNotMatch(JSON.stringify(untrusted.evidence), /PRIVATE/);
 });
 
 test('local alerts locate the second mine relative to a single yard, preserving ordinals when observation order changes', () => {
   const o = new BattleObserver();
-  const base = { ...refinery, constructionYard: true, id: 'yard', typeId: 'AlliedConstructionYard', position: { x: 800, y: 0 } };
+  const base = {
+    ...refinery,
+    constructionYard: true,
+    id: 'yard',
+    typeId: 'AlliedConstructionYard',
+    position: { x: 800, y: 0 },
+  };
   const first = { ...refinery, id: 'first', position: { x: 1100, y: 0 } };
   o.observe(snapshot(0, { buildings: [base, first] }));
   const second = { ...refinery, position: { x: 300, y: 400 } };
@@ -102,7 +182,10 @@ test('local warning precedes continuous two-second pressure, each building has i
 });
 
 test('anonymous buildings never receive inferred refinery numbers from other building types', () => {
-  const buildings = [{ ...refinery, id: undefined, constructionYard: true }, { ...refinery, id: undefined }];
+  const buildings = [
+    { ...refinery, id: undefined, constructionYard: true },
+    { ...refinery, id: undefined },
+  ];
   const sample = new BattleObserver().observe(snapshot(0, { buildings }))!;
   assert.match(fact(sample, 'a2'), /^精炼厂/);
 });
@@ -132,8 +215,10 @@ test('baseline resets across time gaps, source changes, rewinds, explicit resets
   assert.equal(o.observe(snapshot(1900)), undefined);
   assert.equal(o.observe(snapshot(2200))!.pressure.length, 1);
   for (const reset of [
-    o.observe(snapshot(4700))!, o.observe(snapshot(4800), true)!,
-    o.observe(snapshot(4500, { sequence: 5000 }))!, o.observe(snapshot(5100, { source: 'demo' }))!,
+    o.observe(snapshot(4700))!,
+    o.observe(snapshot(4800), true)!,
+    o.observe(snapshot(4500, { sequence: 5000 }))!,
+    o.observe(snapshot(5100, { source: 'demo' }))!,
     o.observe(snapshot(0, { matchId: 'new' }))!,
   ]) {
     assert.ok(reset.baseline);
@@ -147,8 +232,11 @@ test('unknown power and queues remain unknown, loss of sight only yields a time-
   const o = new BattleObserver();
   const low = o.observe(snapshot(0, { economy: { ...economy, power: { ...power, generated: 0 } } }))!;
   assert.ok(low.alerts.some(row => row.evidence.includes('power')));
-  const missing = { enemies: [], economy: { ...economy, credits: null, complete: false, power: undefined },
-    producers: [{ id: 'p', available: false, costs: {}, queue: null }] };
+  const missing = {
+    enemies: [],
+    economy: { ...economy, credits: null, complete: false, power: undefined },
+    producers: [{ id: 'p', available: false, costs: {}, queue: null }],
+  };
   const after = o.observe(snapshot(1000, missing))!;
   for (const id of ['power', 'queue', 'funds']) assert.match(fact(after, id), /未知/);
   assert.match(fact(after, 'seen'), /1 秒前.*天狗机甲/);
@@ -170,7 +258,9 @@ test('queue idle warning and recent damage are based on sampled observations, no
   assert.deepEqual(early.alerts, []);
   assert.match(fact(now, 'z1'), /100%→63%/);
   assert.ok(now.alerts.some(row => row.evidence.includes('queue')));
-  const restored = o.observe(snapshot(31000, { producers: [{ id: 'p', queue: ['javelin'], available: true, costs: {} }] }))!;
+  const restored = o.observe(
+    snapshot(31000, { producers: [{ id: 'p', queue: ['javelin'], available: true, costs: {} }] }),
+  )!;
   assert.match(fact(restored, 'queue'), /标枪导弹兵/);
   assert.ok(!isCurrent(now, restored, ['queue']));
 });
@@ -179,7 +269,7 @@ async function read(rows: unknown[]) {
   const dir = await mkdtemp(join(tmpdir(), 'advisor-facts-'));
   const file = join(dir, 'fixture.jsonl');
   try {
-    await writeFile(file, rows.map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n'));
+    await writeFile(file, rows.map(row => (typeof row === 'string' ? row : JSON.stringify(row))).join('\n'));
     const result: RecordedObservation[] = [];
     for await (const row of readRecording(file)) result.push(row);
     return result;
@@ -199,7 +289,10 @@ test('recording preserves the terrain of a discarded frame across resetEvents an
     { type: 'match_end', matchId, results: [] },
     { snapshot: snapshot(0), results: [] },
   ]);
-  assert.deepEqual(rows.map(row => row.start), [true, false, true, true]);
+  assert.deepEqual(
+    rows.map(row => row.start),
+    [true, false, true, true],
+  );
   assert.equal(rows[0].discarded, true);
   assert.ok(rows[1].resetEvents);
   assert.deepEqual(rows[1].snapshot.terrain, terrain);
@@ -209,7 +302,10 @@ test('recording preserves the terrain of a discarded frame across resetEvents an
 test('recordings reject cross-match terrain, mismatched decisions and malformed lines without copying raw input', async () => {
   const initial = { snapshot: snapshot(0), results: [] };
   const reuse = { snapshot: snapshot(1, { terrain: undefined }), results: [], reuseTerrain: true };
-  await assert.rejects(read([initial, { ...reuse, snapshot: { ...reuse.snapshot, matchId: 'other' } }]), /本局初始地形/);
+  await assert.rejects(
+    read([initial, { ...reuse, snapshot: { ...reuse.snapshot, matchId: 'other' } }]),
+    /本局初始地形/,
+  );
   await assert.rejects(read([initial, { type: 'match_end', matchId, results: [] }, reuse]), /本局初始地形/);
   await assert.rejects(read([initial, { type: 'discarded', sequence: 2, matchId }]), /不匹配/);
   await assert.rejects(read(['PRIVATE bad input']), /第 1 行 · 无法读取记录$/);

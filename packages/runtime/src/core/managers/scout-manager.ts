@@ -1,5 +1,19 @@
-import { controllableUnit, type AgentManager, type FrameContext, type Intent, type MatchObservations, type TaskUnits, type Position, type ScoutIntent, type ScoutPolicy, type ScoutProgress,
-  type ScoutReturnReason, type ScoutState, type Soldier, type WorldView } from '../contracts';
+import {
+  controllableUnit,
+  type AgentManager,
+  type FrameContext,
+  type Intent,
+  type MatchObservations,
+  type TaskUnits,
+  type Position,
+  type ScoutIntent,
+  type ScoutPolicy,
+  type ScoutProgress,
+  type ScoutReturnReason,
+  type ScoutState,
+  type Soldier,
+  type WorldView,
+} from '../contracts';
 import { directPathStep, movementStep } from '../movement';
 
 const UNIT_OBSERVATION_TIMEOUT_MS = 4000;
@@ -22,8 +36,12 @@ export class ScoutManager implements AgentManager {
   constructor(private readonly policy: ScoutPolicy) {}
 
   get active(): boolean {
-    return this.state === 'waiting_for_unit' || this.state === 'patrolling'
-      || this.state === 'returning' || this.state === 'unit_unavailable';
+    return (
+      this.state === 'waiting_for_unit' ||
+      this.state === 'patrolling' ||
+      this.state === 'returning' ||
+      this.state === 'unit_unavailable'
+    );
   }
 
   get assignedUnit(): string | undefined {
@@ -71,8 +89,12 @@ export class ScoutManager implements AgentManager {
     return this.active && this.next?.unitId === this.assignedUnit ? this.next : undefined;
   }
 
-  step(world: WorldView, reserved: ReadonlySet<string>, intel?: MatchObservations['intel'],
-    path?: MatchObservations['path']): ScoutIntent | undefined {
+  step(
+    world: WorldView,
+    reserved: ReadonlySet<string>,
+    intel?: MatchObservations['intel'],
+    path?: MatchObservations['path'],
+  ): ScoutIntent | undefined {
     if (!this.active) return;
     if (!this.route) {
       const id = this.policy.select(world, reserved);
@@ -89,19 +111,28 @@ export class ScoutManager implements AgentManager {
     const unit = controllableUnit(world, route.unit.id);
     if (!unit) {
       route.unavailableSince ??= world.capturedAt;
-      this.state = world.capturedAt - route.unavailableSince >= UNIT_OBSERVATION_TIMEOUT_MS ? 'lost' : 'unit_unavailable';
+      this.state =
+        world.capturedAt - route.unavailableSince >= UNIT_OBSERVATION_TIMEOUT_MS ? 'lost' : 'unit_unavailable';
       return;
     }
     route.unavailableSince = undefined;
-    if (Math.hypot(unit.position.x - route.unit.position.x, unit.position.y - route.unit.position.y) > this.policy.maxDistanceFromStart) {
+    if (
+      Math.hypot(unit.position.x - route.unit.position.x, unit.position.y - route.unit.position.y) >
+      this.policy.maxDistanceFromStart
+    ) {
       this.stop('blocked');
       return;
     }
 
     route.returnReason ??= this.policy.withdraw(unit, world, intel);
     const limit = { origin: route.unit.position, radius: this.policy.maxDistanceFromStart };
-    const nextStep = (target: Position) => movementStep(world, unit, target,
-      () => path?.nextStep(unit.position, target, limit) ?? directPathStep(unit.position, target));
+    const nextStep = (target: Position) =>
+      movementStep(
+        world,
+        unit,
+        target,
+        () => path?.nextStep(unit.position, target, limit) ?? directPathStep(unit.position, target),
+      );
 
     while (!route.returnReason && route.visited < route.points.length) {
       const step = nextStep(route.points[route.visited]);
@@ -115,8 +146,13 @@ export class ScoutManager implements AgentManager {
       }
       if (step.state === 'move') {
         this.state = 'patrolling';
-        return { matchId: world.matchId, sequence: world.sequence, unitId: unit.id,
-          action: step.action, reason: 'scout_patrol' };
+        return {
+          matchId: world.matchId,
+          sequence: world.sequence,
+          unitId: unit.id,
+          action: step.action,
+          reason: 'scout_patrol',
+        };
       }
       ++route.visited;
     }
@@ -129,8 +165,13 @@ export class ScoutManager implements AgentManager {
     }
     this.state = step.state === 'arrived' ? 'completed' : 'returning';
     if (step.state === 'move') {
-      return { matchId: world.matchId, sequence: world.sequence, unitId: unit.id,
-        action: step.action, reason: 'scout_return' };
+      return {
+        matchId: world.matchId,
+        sequence: world.sequence,
+        unitId: unit.id,
+        action: step.action,
+        reason: 'scout_return',
+      };
     }
   }
 }

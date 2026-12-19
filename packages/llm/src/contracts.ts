@@ -30,12 +30,22 @@ export interface LlmClient {
   generate(request: LlmRequest, signal: AbortSignal): Promise<LlmResponse>;
 }
 
-export type LlmErrorCode = 'auth' | 'invalid_request' | 'unsupported' | 'rate_limit'
-  | 'unavailable' | 'timeout' | 'cancelled' | 'invalid_response';
+export type LlmErrorCode =
+  | 'auth'
+  | 'invalid_request'
+  | 'unsupported'
+  | 'rate_limit'
+  | 'unavailable'
+  | 'timeout'
+  | 'cancelled'
+  | 'invalid_response';
 
 // Never propagate an upstream error body, URL, prompt, header or exception cause.
 export class LlmError extends Error {
-  constructor(readonly code: LlmErrorCode, readonly retryAfterMs?: number) {
+  constructor(
+    readonly code: LlmErrorCode,
+    readonly retryAfterMs?: number,
+  ) {
     super(code);
     this.name = 'LlmError';
   }

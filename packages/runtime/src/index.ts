@@ -12,7 +12,10 @@ export const agentProfiles: readonly StrategyProfile[] = [alliedBaseline, allied
 export function configureAgent(profiles = agentProfiles, selectedId: string = alliedBaseline.id) {
   const strategies = new StrategyManager(profiles, selectedId);
   return (
-    submit: SubmitIntent, onChange: (status: AgentStatus) => void, now?: () => number, onCommand?: AgentCommandObserver,
+    submit: SubmitIntent,
+    onChange: (status: AgentStatus) => void,
+    now?: () => number,
+    onCommand?: AgentCommandObserver,
     defaultScript?: () => PreparedScript | null,
   ) => new AgentRuntime(strategies, submit, onChange, now, onCommand, defaultScript, alliedAssault.id);
 }

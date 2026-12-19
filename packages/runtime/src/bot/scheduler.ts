@@ -27,15 +27,28 @@ export interface Arbitration {
 /** Metadata never changes the actual command fingerprint. */
 function commandKey(action: Action) {
   switch (action.type) {
-    case 'move': return action.target
-      ? JSON.stringify([action.type, action.unitId, action.target.x, action.target.y])
-      : JSON.stringify([action.type, action.unitId, action.direction]);
-    case 'hold_ground': return JSON.stringify(['stance', action.unitId, 'hold_ground']);
-    case 'set_stance': return JSON.stringify(['stance', action.unitId, action.stance]);
-    case 'set_mode': return JSON.stringify(['mode', action.unitId, action.alternate]);
-    case 'attack': return JSON.stringify([action.type, action.unitId, action.playerId, action.targetType ?? 'unit', action.targetId]);
-    case 'deploy': return JSON.stringify([action.type, action.unitId]);
-    case 'train': return JSON.stringify([action.type, action.buildingId, action.kind]);
+    case 'move':
+      return action.target
+        ? JSON.stringify([action.type, action.unitId, action.target.x, action.target.y])
+        : JSON.stringify([action.type, action.unitId, action.direction]);
+    case 'hold_ground':
+      return JSON.stringify(['stance', action.unitId, 'hold_ground']);
+    case 'set_stance':
+      return JSON.stringify(['stance', action.unitId, action.stance]);
+    case 'set_mode':
+      return JSON.stringify(['mode', action.unitId, action.alternate]);
+    case 'attack':
+      return JSON.stringify([
+        action.type,
+        action.unitId,
+        action.playerId,
+        action.targetType ?? 'unit',
+        action.targetId,
+      ]);
+    case 'deploy':
+      return JSON.stringify([action.type, action.unitId]);
+    case 'train':
+      return JSON.stringify([action.type, action.buildingId, action.kind]);
     case 'build':
     case 'place': {
       const { x, y, z } = action.position;
@@ -49,8 +62,11 @@ function retryKey(action: Action) {
 }
 
 function turnKey(action: Action) {
-  return JSON.stringify([action.task?.id, 'unitId' in action ? 'unit' : 'building',
-    'unitId' in action ? action.unitId : action.buildingId]);
+  return JSON.stringify([
+    action.task?.id,
+    'unitId' in action ? 'unit' : 'building',
+    'unitId' in action ? action.unitId : action.buildingId,
+  ]);
 }
 
 const MAX_RETRIES = 2;
@@ -61,28 +77,43 @@ export class Scheduler {
   private waits = new Map<string, number>();
   private readonly failures = new Map<string, { retries: number; stopped: boolean }>();
 
-  resetTurns() { this.waits.clear(); }
+  resetTurns() {
+    this.waits.clear();
+  }
 
   feedback(result: CommandResult) {
     if (result.status === 'skipped' && result.retryable === undefined) return;
     const key = retryKey(result.action);
     const retries = this.failures.get(key)?.retries ?? 0;
     if (result.status === 'confirmed') this.failures.delete(key);
-    else if (result.status === 'rejected' || result.retryable === false) this.failures.set(key, { retries, stopped: true });
-    else if (result.retryable) this.failures.set(key,
-      { retries: Math.min(retries + 1, MAX_RETRIES), stopped: retries >= MAX_RETRIES });
+    else if (result.status === 'rejected' || result.retryable === false)
+      this.failures.set(key, { retries, stopped: true });
+    else if (result.retryable)
+      this.failures.set(key, { retries: Math.min(retries + 1, MAX_RETRIES), stopped: retries >= MAX_RETRIES });
   }
 
   choose(actions: readonly Action[], ids: readonly string[], blocked: readonly (string | undefined)[], now: number) {
     const candidates: Candidate[] = actions.map((action, index) => {
       const priority = action.task?.priority ?? 50;
-      const waited = action.task ? this.waits.get(turnKey(action)) ?? 0 : 0;
+      const waited = action.task ? (this.waits.get(turnKey(action)) ?? 0) : 0;
       const failure = this.failures.get(retryKey(action));
-      const reason = action.task && action.task.expiresAt <= now ? '候选已过期'
-        : failure?.stopped ? '已拒绝或重试次数用尽' : blocked[index];
-      return { id: ids[index], action, priority, waited, retries: failure?.retries ?? 0,
+      const reason =
+        action.task && action.task.expiresAt <= now
+          ? '候选已过期'
+          : failure?.stopped
+            ? '已拒绝或重试次数用尽'
+            : blocked[index];
+      return {
+        id: ids[index],
+        action,
+        priority,
+        waited,
+        retries: failure?.retries ?? 0,
         ...(blocked[index] ? { blocked: blocked[index] } : {}),
-        score: Math.min(100, priority + 10 * waited), selected: false, reason: reason ?? '' };
+        score: Math.min(100, priority + 10 * waited),
+        selected: false,
+        reason: reason ?? '',
+      };
     });
     // Stable sort preserves the old compose() order on ties, including plain arrays.
     const eligible = candidates.filter(row => !row.reason).sort((a, b) => b.score - a.score || b.waited - a.waited);

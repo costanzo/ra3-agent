@@ -45,14 +45,16 @@ export function draw(input: Snapshot, shape: Drawing) {
         data.drawings.push({ type: 'circle', center: copy(shape.center), radius: shape.radius });
       break;
     case 'line':
-      if (point(shape.from) && point(shape.to)) data.drawings.push({ type: 'line', from: copy(shape.from), to: copy(shape.to) });
+      if (point(shape.from) && point(shape.to))
+        data.drawings.push({ type: 'line', from: copy(shape.from), to: copy(shape.to) });
       break;
     case 'path':
       if (shape.points.length >= 2 && shape.points.length <= 128 && shape.points.every(point))
         data.drawings.push({ type: 'path', points: shape.points.map(copy) });
       break;
     case 'text':
-      if (point(shape.at)) data.drawings.push({ type: 'text', at: copy(shape.at), text: String(shape.text).slice(0, 80) });
+      if (point(shape.at))
+        data.drawings.push({ type: 'text', at: copy(shape.at), text: String(shape.text).slice(0, 80) });
   }
 }
 

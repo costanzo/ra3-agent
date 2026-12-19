@@ -8,10 +8,24 @@ import { layout, type Disruption, type ScenarioConfig } from './scenario-config'
 
 const origin = { x: 1388, y: 1582, z: 210 };
 const terrain = {
-  name: 'offline', step: 40, width: 2400, height: 2400, columns: 61, rows: 61, waterHeight: 200,
+  name: 'offline',
+  step: 40,
+  width: 2400,
+  height: 2400,
+  columns: 61,
+  rows: 61,
+  waterHeight: 200,
   elevations: Array(61 * 61).fill(210),
-  landmarks: { starts: [{ ...origin, slot: 1 }, { x: 300, y: 300, slot: 2 }],
-    oreNodes: [{ x: 1886.56, y: 1359.06, angle: 2.35619 }, { x: 1101.67, y: 2101.53, angle: -0.7854 }] },
+  landmarks: {
+    starts: [
+      { ...origin, slot: 1 },
+      { x: 300, y: 300, slot: 2 },
+    ],
+    oreNodes: [
+      { x: 1886.56, y: 1359.06, angle: 2.35619 },
+      { x: 1101.67, y: 2101.53, angle: -0.7854 },
+    ],
+  },
 };
 const costs = { power_plant: 800, barracks: 500, refinery: 2000, war_factory: 2000 };
 const tuition = { peacekeeper: 200, javelin: 300, attack_dog: 200 };
@@ -35,7 +49,10 @@ class Scenario {
   private nextBuilding = 0;
   private readonly enemyBase?: Point;
 
-  constructor(private readonly config?: ScenarioConfig, seed = 0) {
+  constructor(
+    private readonly config?: ScenarioConfig,
+    seed = 0,
+  ) {
     this.map = config ? layout(config, seed) : { origin, terrain };
     this.credits = config?.credits ?? 3500;
     if (config?.objective === 'infantry_rush') {
@@ -49,7 +66,9 @@ class Scenario {
   private readonly training = new Map<string, { kind: UnitKind; finish: number }>();
   private nextId = 1;
 
-  count(kind: Structure) { return this.structures.filter(b => b.kind === kind).length; }
+  count(kind: Structure) {
+    return this.structures.filter(b => b.kind === kind).length;
+  }
 
   private nearBase(unit: Unit, radius: number) {
     const base = this.enemyBase;
@@ -59,17 +78,28 @@ class Scenario {
   objectiveMet() {
     if (!this.enemyBase) return this.count('refinery') >= 2 && this.units.length >= 5;
     const arrived = (kind: UnitKind) => this.units.filter(u => u.kind === kind && this.nearBase(u, 250)).length;
-    return this.nextBuilding === 2 && this.count('barracks') === 2 && this.credits === 0
-      && arrived('attack_dog') === 1 && arrived('peacekeeper') === 20 && arrived('javelin') === 16;
+    return (
+      this.nextBuilding === 2 &&
+      this.count('barracks') === 2 &&
+      this.credits === 0 &&
+      arrived('attack_dog') === 1 &&
+      arrived('peacekeeper') === 20 &&
+      arrived('javelin') === 16
+    );
   }
 
   private amount(kind: Disruption) {
     switch (kind) {
-      case 'power': return this.count('power_plant');
-      case 'refinery': return this.count('refinery');
-      case 'units': return this.units.length;
-      case 'cash': return this.credits;
-      default: return 0;
+      case 'power':
+        return this.count('power_plant');
+      case 'refinery':
+        return this.count('refinery');
+      case 'units':
+        return this.units.length;
+      case 'cash':
+        return this.credits;
+      default:
+        return 0;
     }
   }
 
@@ -78,14 +108,24 @@ class Scenario {
     const event = { kind, at, before, applied: before > 0 };
     this.events.push(event);
     switch (kind) {
-      case 'cash': this.credits = 0; break;
-      case 'gap': this.skipUntil = at + 3; event.applied = true; break;
-      case 'timeout': break; // Applied to the first selected action from this frame onwards.
-      case 'units': this.units.splice(0, 3); break;
+      case 'cash':
+        this.credits = 0;
+        break;
+      case 'gap':
+        this.skipUntil = at + 3;
+        event.applied = true;
+        break;
+      case 'timeout':
+        break; // Applied to the first selected action from this frame onwards.
+      case 'units':
+        this.units.splice(0, 3);
+        break;
       case 'power':
       case 'refinery': {
-        const victims = kind === 'power' ? this.structures.filter(s => s.kind === 'power_plant')
-          : this.structures.filter(s => s.kind === 'refinery').slice(0, 1);
+        const victims =
+          kind === 'power'
+            ? this.structures.filter(s => s.kind === 'power_plant')
+            : this.structures.filter(s => s.kind === 'refinery').slice(0, 1);
         for (const building of victims) this.buildingIds.delete(building);
         this.structures = this.structures.filter(s => !victims.includes(s));
       }
@@ -108,42 +148,93 @@ class Scenario {
     const { origin, terrain } = this.map;
     for (const [id, job] of this.training) {
       if (sequence < job.finish) continue;
-      this.units.push({ id: 'unit-' + this.nextId++, kind: job.kind, available: true,
-        position: origin, stance: 'guard' });
+      this.units.push({
+        id: 'unit-' + this.nextId++,
+        kind: job.kind,
+        available: true,
+        position: origin,
+        stance: 'guard',
+      });
       this.training.delete(id);
     }
     this.credits += this.count('refinery') * (this.config?.income ?? 125);
     const event = this.config?.events.find(e => e.at === sequence);
     if (event) this.inject(event.kind, sequence);
     const owned = (kind: UnitKind) => this.units.filter(unit => unit.kind === kind).length;
-    const producers = this.structures.filter(b => b.kind === 'barracks').map(b => {
-      const id = this.buildingIds.get(b)!;
-      const job = this.training.get(id);
-      return { id, available: true, costs: tuition, queue: job ? [job.kind] : [] };
-    });
+    const producers = this.structures
+      .filter(b => b.kind === 'barracks')
+      .map(b => {
+        const id = this.buildingIds.get(b)!;
+        const job = this.training.get(id);
+        return { id, available: true, costs: tuition, queue: job ? [job.kind] : [] };
+      });
     const queued = (kind: UnitKind) => producers.filter(p => p.queue[0] === kind).length;
     const base = this.enemyBase;
     return {
-      source: 'demo', matchId, sequence, capturedAt: sequence * 250, mode: 'control', terrain,
+      source: 'demo',
+      matchId,
+      sequence,
+      capturedAt: sequence * 250,
+      mode: 'control',
+      terrain,
       capabilities: { canBuild: true, canTrain: !!producers.length, canControl: true, moveTo: true },
-      units: [...this.units], structures: [...this.structures], constructionComplete: true,
+      units: [...this.units],
+      structures: [...this.structures],
+      constructionComplete: true,
       roster: { self: { id: 1, unitsComplete: true, buildingsComplete: true }, allies: [], enemies: [{ id: 2 }] },
-      observedUnits: this.units.map(u => ({ id: u.id, controlId: u.id, ownership: 'local', contained: false,
-        typeId: unitTypes[u.kind], position: u.position, playerId: 1 })),
-      enemies: [], buildings: [
+      observedUnits: this.units.map(u => ({
+        id: u.id,
+        controlId: u.id,
+        ownership: 'local',
+        contained: false,
+        typeId: unitTypes[u.kind],
+        position: u.position,
+        playerId: 1,
+      })),
+      enemies: [],
+      buildings: [
         { id: 'yard', ownership: 'local', constructionYard: true, typeId: '0x61A093F6', position: origin },
-        ...(base && this.units.some(u => this.nearBase(u, 400)) ? [{ id: 'target', ownership: 'enemy' as const,
-          constructionYard: true, typeId: '0x356FA3A9', position: base, playerId: 2 }] : []),
-        ...this.structures.map(b => ({ id: this.buildingIds.get(b), typeId: b.kind, position: b.position,
-          constructionYard: false, ownership: 'local' as const })),
+        ...(base && this.units.some(u => this.nearBase(u, 400))
+          ? [
+              {
+                id: 'target',
+                ownership: 'enemy' as const,
+                constructionYard: true,
+                typeId: '0x356FA3A9',
+                position: base,
+                playerId: 2,
+              },
+            ]
+          : []),
+        ...this.structures.map(b => ({
+          id: this.buildingIds.get(b),
+          typeId: b.kind,
+          position: b.position,
+          constructionYard: false,
+          ownership: 'local' as const,
+        })),
       ],
-      yards: [{ id: 'yard', available: true, position: origin, costs,
-        queue: this.build ? [{ kind: this.build.kind, ready: this.build.finish <= sequence }] : [] }],
+      yards: [
+        {
+          id: 'yard',
+          available: true,
+          position: origin,
+          costs,
+          queue: this.build ? [{ kind: this.build.kind, ready: this.build.finish <= sequence }] : [],
+        },
+      ],
       producers,
-      economy: { complete: true, credits: this.credits, remainingQueueCost: 0,
-        power: { generated: (base ? 50 : 0) + 100 * this.count('power_plant'), consumed: 25 * (this.structures.length - this.count('power_plant')) },
+      economy: {
+        complete: true,
+        credits: this.credits,
+        remainingQueueCost: 0,
+        power: {
+          generated: (base ? 50 : 0) + 100 * this.count('power_plant'),
+          consumed: 25 * (this.structures.length - this.count('power_plant')),
+        },
         owned: { peacekeeper: owned('peacekeeper'), javelin: owned('javelin') },
-        queued: { peacekeeper: queued('peacekeeper'), javelin: queued('javelin') } },
+        queued: { peacekeeper: queued('peacekeeper'), javelin: queued('javelin') },
+      },
     };
   }
 
@@ -160,9 +251,15 @@ class Scenario {
       if (!price || this.training.has(action.buildingId) || price > this.credits) return 'training_unavailable';
       return;
     }
-    if (!('unitId' in action) || !this.units.some(u => u.id === action.unitId)
-      || action.type === 'attack' || action.type === 'deploy') return 'unsupported';
-    if (action.type === 'set_mode' || action.type === 'move' && action.target) return unitActionReason(snapshot, action);
+    if (
+      !('unitId' in action) ||
+      !this.units.some(u => u.id === action.unitId) ||
+      action.type === 'attack' ||
+      action.type === 'deploy'
+    )
+      return 'unsupported';
+    if (action.type === 'set_mode' || (action.type === 'move' && action.target))
+      return unitActionReason(snapshot, action);
   }
 
   apply(action: Action, sequence: number) {
@@ -190,12 +287,24 @@ class Scenario {
       case 'set_stance':
         this.units = this.units.map(unit => {
           if (unit.id !== action.unitId) return unit;
-          if (action.type !== 'move') return { ...unit, movement: undefined, stance: action.type === 'hold_ground' ? 'hold_ground' : action.stance };
-          if (action.target) return { ...unit, position: action.target, movement: { state: 'arrived', target: action.target } };
+          if (action.type !== 'move')
+            return {
+              ...unit,
+              movement: undefined,
+              stance: action.type === 'hold_ground' ? 'hold_ground' : action.stance,
+            };
+          if (action.target)
+            return { ...unit, position: action.target, movement: { state: 'arrived', target: action.target } };
           const d = action.direction;
           const clamp = (n: number) => Math.max(0, Math.min(2400, n));
-          return { ...unit, movement: undefined, position: { x: clamp(unit.position.x + (d === 'left' ? -100 : d === 'right' ? 100 : 0)),
-            y: clamp(unit.position.y + (d === 'down' ? -100 : d === 'up' ? 100 : 0)) } };
+          return {
+            ...unit,
+            movement: undefined,
+            position: {
+              x: clamp(unit.position.x + (d === 'left' ? -100 : d === 'right' ? 100 : 0)),
+              y: clamp(unit.position.y + (d === 'down' ? -100 : d === 'up' ? 100 : 0)),
+            },
+          };
         });
     }
   }
@@ -225,7 +334,7 @@ export async function runMatch(entry: string, matchId: string, options: MatchOpt
     for (let sequence = 1; sequence <= frames; sequence++) {
       options.signal?.throwIfAborted();
       const snapshot = game.advance(matchId, sequence);
-      if (!game.observe(sequence) || interrupt && (sequence === 30 || sequence === 31)) {
+      if (!game.observe(sequence) || (interrupt && (sequence === 30 || sequence === 31))) {
         resetEvents = true;
         scheduler.resetTurns();
         continue;
@@ -235,25 +344,43 @@ export async function runMatch(entry: string, matchId: string, options: MatchOpt
         event.recoveredAt = sequence;
         results.push(result);
       }
-      const step = { snapshot: sequence === 1 ? snapshot : { ...snapshot, terrain: undefined },
-        reuseTerrain: sequence > 1, results, resetEvents };
+      const step = {
+        snapshot: sequence === 1 ? snapshot : { ...snapshot, terrain: undefined },
+        reuseTerrain: sequence > 1,
+        results,
+        resetEvents,
+      };
       resetEvents = false;
       write?.(step);
       for (const result of results) scheduler.feedback(result);
       const measureMemory = !!sample && (sequence === 1 || sequence % 25 === 0 || sequence === frames);
       const { actions, elapsedMs, rssBytes } = await worker.step(step, measureMemory);
       if (!actions.every(validAction)) throw new Error('模拟中收到无效动作');
-      const candidates = scheduler.choose(actions, actions.map((_, i) => [matchId, sequence, i].join('/')),
-        actions.map(action => game.blocked(snapshot, action)), snapshot.capturedAt);
+      const candidates = scheduler.choose(
+        actions,
+        actions.map((_, i) => [matchId, sequence, i].join('/')),
+        actions.map(action => game.blocked(snapshot, action)),
+        snapshot.capturedAt,
+      );
       sample?.(sequence, elapsedMs, candidates, rssBytes);
-      write?.({ type: 'arbitration', trace: { matchId, sequence, validatedSequence: sequence,
-        validatedAt: snapshot.capturedAt, mode: 'control', elapsedMs, candidates } });
+      write?.({
+        type: 'arbitration',
+        trace: {
+          matchId,
+          sequence,
+          validatedSequence: sequence,
+          validatedAt: snapshot.capturedAt,
+          mode: 'control',
+          elapsedMs,
+          candidates,
+        },
+      });
       results = candidates.map(({ action, id, selected, reason }): CommandResult => {
         if (!selected) return { id, sequence, action, status: 'skipped', reason };
         game.apply(action, sequence);
         const result = { id, sequence, action, status: 'confirmed' } as const;
         const event = game.events.find(e => e.kind === 'timeout' && !e.applied);
-        if (event || timeout && sequence >= 32) {
+        if (event || (timeout && sequence >= 32)) {
           if (event) {
             event.applied = true;
             delayed.push({ event, result, due: sequence + 3 });
@@ -271,8 +398,15 @@ export async function runMatch(entry: string, matchId: string, options: MatchOpt
     await worker.waitForEnd();
     if (outcome === 'interrupted') write?.({ type: 'match_interrupted', matchId, reason: 'waiting_for_game', results });
     else write?.({ type: 'match_end', matchId, reason: 'left_match', results, simulation: outcome });
-    return { matchId, outcome, structures: game.structures.length, units: game.units.length, credits: game.credits,
-      refineries: game.count('refinery'), events: game.events };
+    return {
+      matchId,
+      outcome,
+      structures: game.structures.length,
+      units: game.units.length,
+      credits: game.credits,
+      refineries: game.count('refinery'),
+      events: game.events,
+    };
   } catch (error) {
     worker.end();
     await worker.waitForEnd().catch(() => {});
@@ -284,7 +418,9 @@ export async function simulate(entry: string, write: (row: Recording) => void, f
   const summaries = [];
   for (const matchId of ['demo-1', 'demo-2']) {
     const { outcome, structures, units, credits } = await runMatch(entry, matchId, {
-      write, cwd, interrupt: faults && matchId === 'demo-1',
+      write,
+      cwd,
+      interrupt: faults && matchId === 'demo-1',
     });
     summaries.push({ matchId, outcome, structures, units, credits });
   }

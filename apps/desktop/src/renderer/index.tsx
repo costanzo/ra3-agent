@@ -31,7 +31,11 @@ const connections: Record<Feed['connection'], string> = {
 };
 
 const counts = new Intl.NumberFormat('zh-CN');
-const coordinate = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 0, signDisplay: 'negative' });
+const coordinate = new Intl.NumberFormat('zh-CN', {
+  useGrouping: false,
+  maximumFractionDigits: 0,
+  signDisplay: 'negative',
+});
 const sampleTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
 
 type PlayerData = Snapshot | NonNullable<Snapshot['allies']>[number];
@@ -58,7 +62,7 @@ function useRa3Feed(): Feed {
 
     let active = true;
     let receivedUpdate = false;
-    const unsubscribe = api.onFeedChanged((nextFeed) => {
+    const unsubscribe = api.onFeedChanged(nextFeed => {
       if (!active) return;
       receivedUpdate = true;
       setFeed(nextFeed);
@@ -66,7 +70,7 @@ function useRa3Feed(): Feed {
 
     // A pushed feed takes precedence over the initial read if they overlap.
     void api.getFeed().then(
-      (currentFeed) => {
+      currentFeed => {
         if (active && !receivedUpdate) setFeed(currentFeed);
       },
       () => {
@@ -90,12 +94,14 @@ function useUnitRoster(): UnitRosterView | undefined {
     if (!api) return;
     let active = true;
     let receivedUpdate = false;
-    const unsubscribe = api.onUnitRosterChanged((next) => {
+    const unsubscribe = api.onUnitRosterChanged(next => {
       receivedUpdate = true;
       if (active) setRoster(next);
     });
     void api.getUnitRoster().then(
-      current => { if (active && !receivedUpdate) setRoster(current); },
+      current => {
+        if (active && !receivedUpdate) setRoster(current);
+      },
       () => {},
     );
     return () => {
@@ -133,63 +139,121 @@ function MatchOverview() {
     <>
       <header className="app-header">
         <div className="topbar">
-          <div className="brand"><img src="../icon.png" alt="" />RA3 <span>Agent</span></div>
+          <div className="brand">
+            <img src="../icon.png" alt="" />
+            RA3 <span>Agent</span>
+          </div>
           <nav aria-label="主导航">
-            {(Object.keys(pages) as Page[]).map(key =>
-              <button key={key} aria-current={page === key ? 'page' : undefined}
-                onClick={() => navigate(key)}>{pages[key]}</button>)}
+            {(Object.keys(pages) as Page[]).map(key => (
+              <button key={key} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>
+                {pages[key]}
+              </button>
+            ))}
           </nav>
-          <button className="connection" id="connection" data-state={feed.connection}
-            title="查看连接设置" onClick={() => navigate('settings')}>
-            <span id="source-label" role="status">{status ? source === 'demo' ? '演示已连接' : '实机已连接' : connections[feed.connection]}</span>
+          <button
+            className="connection"
+            id="connection"
+            data-state={feed.connection}
+            title="查看连接设置"
+            onClick={() => navigate('settings')}
+          >
+            <span id="source-label" role="status">
+              {status ? (source === 'demo' ? '演示已连接' : '实机已连接') : connections[feed.connection]}
+            </span>
           </button>
         </div>
         <BattleBar feed={feed} battle={battle} />
       </header>
       <main ref={main} tabIndex={-1} aria-label={pages[page]}>
-        {battle.error && <div className="battle-error" role="alert">
-          <span>{battle.error}</span>
-          <button className="bot-text-button" onClick={battle.clearError}>关闭</button>
-        </div>}
+        {battle.error && (
+          <div className="battle-error" role="alert">
+            <span>{battle.error}</span>
+            <button className="bot-text-button" onClick={battle.clearError}>
+              关闭
+            </button>
+          </div>
+        )}
         <div hidden={page !== 'overview'}>
           {showSetup && <BattleSetup battle={battle} feed={feed} manage={() => navigate('bots')} />}
-          {!battle.active && <details className="squad-tools">
-            <summary>内置小队指挥</summary>
-            <AgentControls roster={currentRoster} status={battle.agent} />
-          </details>}
-          {match && <PlayerOverview key={status.matchId} status={status} snapshot={snapshot}
-            roster={currentRoster} waiting={waitingMessage(feed)}
-            overview={<div className="battle-overview">
-              <div className="map-preview">
-                {page === 'overview' && <MatchMapPanel snapshot={snapshot} source={source}
-                  waiting={mapWaitingMessage(feed)} openMap={() => navigate('map')} />}
-              </div>
-              <div className="battle-updates">
-                {status.matchId && <AdvisorPanel key={status.matchId} matchId={status.matchId} />}
-                <CommandHistory />
-                {battle.active && <AgentControls roster={currentRoster} status={battle.agent} />}
-              </div>
-            </div>} />}
-          {!match && <div className="previous-orders"><CommandHistory hideEmpty /></div>}
+          {!battle.active && (
+            <details className="squad-tools">
+              <summary>内置小队指挥</summary>
+              <AgentControls roster={currentRoster} status={battle.agent} />
+            </details>
+          )}
+          {match && (
+            <PlayerOverview
+              key={status.matchId}
+              status={status}
+              snapshot={snapshot}
+              roster={currentRoster}
+              waiting={waitingMessage(feed)}
+              overview={
+                <div className="battle-overview">
+                  <div className="map-preview">
+                    {page === 'overview' && (
+                      <MatchMapPanel
+                        snapshot={snapshot}
+                        source={source}
+                        waiting={mapWaitingMessage(feed)}
+                        openMap={() => navigate('map')}
+                      />
+                    )}
+                  </div>
+                  <div className="battle-updates">
+                    {status.matchId && <AdvisorPanel key={status.matchId} matchId={status.matchId} />}
+                    <CommandHistory />
+                    {battle.active && <AgentControls roster={currentRoster} status={battle.agent} />}
+                  </div>
+                </div>
+              }
+            />
+          )}
+          {!match && (
+            <div className="previous-orders">
+              <CommandHistory hideEmpty />
+            </div>
+          )}
         </div>
-        {visitedBots && <div hidden={page !== 'bots'}>
-          <h1>机器人管理</h1>
-          <BotManagerPage feed={feed} battle={battle} />
-        </div>}
-        {page === 'map' && <section aria-label="对局地图">
-          <MatchMapPanel key={status?.matchId ?? 'no-map'} snapshot={snapshot}
-            source={source} waiting={mapWaitingMessage(feed)} />
-          {!status && <button className="agent-button" onClick={() => navigate('overview')}>前往对局</button>}
-        </section>}
+        {visitedBots && (
+          <div hidden={page !== 'bots'}>
+            <h1>机器人管理</h1>
+            <BotManagerPage feed={feed} battle={battle} />
+          </div>
+        )}
+        {page === 'map' && (
+          <section aria-label="对局地图">
+            <MatchMapPanel
+              key={status?.matchId ?? 'no-map'}
+              snapshot={snapshot}
+              source={source}
+              waiting={mapWaitingMessage(feed)}
+            />
+            {!status && (
+              <button className="agent-button" onClick={() => navigate('overview')}>
+                前往对局
+              </button>
+            )}
+          </section>
+        )}
         {page === 'settings' && <Settings feed={feed} battle={battle} />}
       </main>
     </>
   );
 }
 
-function PlayerOverview({ status, snapshot, waiting, roster, overview }: {
+function PlayerOverview({
+  status,
+  snapshot,
+  waiting,
+  roster,
+  overview,
+}: {
   overview: React.ReactNode;
-  status: Status | null; snapshot: Snapshot | null; waiting: string; roster?: UnitRosterView;
+  status: Status | null;
+  snapshot: Snapshot | null;
+  waiting: string;
+  roster?: UnitRosterView;
 }) {
   const [selectedPlayer, setSelectedPlayer] = useState<number | null>(null);
   const allies = snapshot?.allies ?? [];
@@ -197,7 +261,7 @@ function PlayerOverview({ status, snapshot, waiting, roster, overview }: {
   const ally = allies.find(({ player }) => player.id === selectedPlayer);
   const enemy = enemies.find(({ playerId }) => playerId === selectedPlayer);
   const selectedId = enemy?.playerId ?? ally?.player.id ?? null;
-  const currentCredits = ally ? ally.player.credits : snapshot?.player.credits ?? status?.localPlayerCredits;
+  const currentCredits = ally ? ally.player.credits : (snapshot?.player.credits ?? status?.localPlayerCredits);
   const unitData = ally ?? snapshot;
   const unitNames = roster?.units.filter(unit => unit.ownerId === (enemy?.playerId ?? unitData?.player.id));
   const power = unitData?.player.power;
@@ -205,7 +269,12 @@ function PlayerOverview({ status, snapshot, waiting, roster, overview }: {
   const unitCount = enemy?.unitCount ?? unitData?.unitCount;
   const playerTabs = [
     { id: null, label: '我', color: snapshot?.player.color, faction: snapshot?.player.faction },
-    ...allies.map(({ player }) => ({ id: player.id, label: `玩家 ${player.id}`, color: player.color, faction: player.faction })),
+    ...allies.map(({ player }) => ({
+      id: player.id,
+      label: `玩家 ${player.id}`,
+      color: player.color,
+      faction: player.faction,
+    })),
     ...enemies.map(({ playerId, color, faction }) => ({ id: playerId, label: `敌方 ${playerId}`, color, faction })),
   ];
   const hasTabs = playerTabs.length > 1 || !!(snapshot?.player.color || snapshot?.player.faction);
@@ -227,7 +296,9 @@ function PlayerOverview({ status, snapshot, waiting, roster, overview }: {
               onClick={() => setSelectedPlayer(playerId)}
             >
               {color && <span className="player-color" style={{ backgroundColor: color }} aria-hidden="true" />}
-              {faction && <img className="player-faction" src={`./faction-icons/${faction}.png`} alt={factionNames[faction]} />}
+              {faction && (
+                <img className="player-faction" src={`./faction-icons/${faction}.png`} alt={factionNames[faction]} />
+              )}
               {label}
             </button>
           ))}
@@ -249,23 +320,33 @@ function PlayerOverview({ status, snapshot, waiting, roster, overview }: {
               <>
                 <div>
                   <dt>资金</dt>
-                  <dd id="credits" className="number">{currentCredits == null ? '—' : counts.format(currentCredits)}</dd>
+                  <dd id="credits" className="number">
+                    {currentCredits == null ? '—' : counts.format(currentCredits)}
+                  </dd>
                 </div>
                 <div>
                   <dt>电力（耗电 / 供电）</dt>
-                  <dd id="power" className="power number" data-low-power={power != null && power.consumed > power.generated}>
+                  <dd
+                    id="power"
+                    className="power number"
+                    data-low-power={power != null && power.consumed > power.generated}
+                  >
                     {power ? `${counts.format(power.consumed)} / ${counts.format(power.generated)}` : '—'}
                   </dd>
                 </div>
                 <div>
                   <dt>协议点</dt>
-                  <dd id="protocol-points" className="number">{protocolPoints == null ? '—' : counts.format(protocolPoints)}</dd>
+                  <dd id="protocol-points" className="number">
+                    {protocolPoints == null ? '—' : counts.format(protocolPoints)}
+                  </dd>
                 </div>
               </>
             )}
             <div>
               <dt>单位</dt>
-              <dd id="unit-count" className="number">{unitCount == null ? '—' : counts.format(unitCount)}</dd>
+              <dd id="unit-count" className="number">
+                {unitCount == null ? '—' : counts.format(unitCount)}
+              </dd>
             </div>
             {enemy && (
               <div>
@@ -275,14 +356,21 @@ function PlayerOverview({ status, snapshot, waiting, roster, overview }: {
             )}
             <div>
               <dt>游戏构建</dt>
-              <dd id="build" className="build">{status?.gameBuild ?? '—'}</dd>
+              <dd id="build" className="build">
+                {status?.gameBuild ?? '—'}
+              </dd>
             </div>
           </dl>
         </Card>
         {selectedId === null && overview}
         {snapshot && !enemy && (
-          <ProtocolPanel key={`${snapshot.matchId}/${selectedId ?? 'local'}`} protocols={unitData?.player.protocols}
-            snapshot={snapshot} local={selectedId === null} native={status?.source === 'native'} />
+          <ProtocolPanel
+            key={`${snapshot.matchId}/${selectedId ?? 'local'}`}
+            protocols={unitData?.player.protocols}
+            snapshot={snapshot}
+            local={selectedId === null}
+            native={status?.source === 'native'}
+          />
         )}
         {snapshot && enemy ? (
           <EnemyOverview key={enemy.playerId} snapshot={snapshot} enemy={enemy} unitNames={unitNames} />
@@ -312,18 +400,31 @@ function navigateTabs(event: KeyboardEvent<HTMLDivElement>): void {
   const index = tabs.indexOf(event.target);
   let next: number;
   switch (event.key) {
-    case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
-    case 'ArrowRight': next = (index + 1) % tabs.length; break;
-    case 'Home': next = 0; break;
-    case 'End': next = tabs.length - 1; break;
-    default: return;
+    case 'ArrowLeft':
+      next = (index + tabs.length - 1) % tabs.length;
+      break;
+    case 'ArrowRight':
+      next = (index + 1) % tabs.length;
+      break;
+    case 'Home':
+      next = 0;
+      break;
+    case 'End':
+      next = tabs.length - 1;
+      break;
+    default:
+      return;
   }
   event.preventDefault();
   tabs[next]?.focus();
   tabs[next]?.click();
 }
 
-function DetailTabs({ views, view, onChange }: {
+function DetailTabs({
+  views,
+  view,
+  onChange,
+}: {
   views: readonly DetailTab[];
   view: DetailTab;
   onChange: (view: DetailTab) => void;
@@ -341,13 +442,23 @@ function DetailTabs({ views, view, onChange }: {
           aria-controls="detail-panel"
           tabIndex={view === tab ? 0 : -1}
           onClick={() => onChange(tab)}
-        >{detailTabs[tab]}</button>
+        >
+          {detailTabs[tab]}
+        </button>
       ))}
     </div>
   );
 }
 
-function UnitsPanel({ snapshot, unitData, localPlayer, source, label, waiting, unitNames }: {
+function UnitsPanel({
+  snapshot,
+  unitData,
+  localPlayer,
+  source,
+  label,
+  waiting,
+  unitNames,
+}: {
   snapshot: Snapshot | null;
   unitData: PlayerData | null;
   localPlayer: boolean;
@@ -362,24 +473,38 @@ function UnitsPanel({ snapshot, unitData, localPlayer, source, label, waiting, u
     <section aria-label="战况明细">
       <Card className="units gap-0 p-0 shadow-none">
         <CardHeader className="units-header">
-          {unitData ? (
-            <DetailTabs views={playerDetailViews} view={view} onChange={setView} />
-          ) : <h2>战况明细</h2>}
+          {unitData ? <DetailTabs views={playerDetailViews} view={view} onChange={setView} /> : <h2>战况明细</h2>}
           {snapshot && <SnapshotTime snapshot={snapshot} />}
         </CardHeader>
         {unitData ? (
           <div id="detail-panel" role="tabpanel" aria-labelledby={`detail-tab-${view}`} tabIndex={0}>
             {view === 'units' ? (
-              <UnitGroups key={unitData.player.id} units={unitData.units} count={unitData.unitCount} label={label}
-                unitNames={unitNames} localSnapshot={localPlayer ? snapshot : null} native={source === 'native'} />
+              <UnitGroups
+                key={unitData.player.id}
+                units={unitData.units}
+                count={unitData.unitCount}
+                label={label}
+                unitNames={unitNames}
+                localSnapshot={localPlayer ? snapshot : null}
+                native={source === 'native'}
+              />
             ) : view === 'buildings' ? (
-              <BuildingTable key={`${snapshot?.matchId}/${unitData.player.id}`} buildings={unitData.buildings} count={unitData.buildingCount} label="玩家建筑" showProduction localSnapshot={localPlayer ? snapshot : null} />
+              <BuildingTable
+                key={`${snapshot?.matchId}/${unitData.player.id}`}
+                buildings={unitData.buildings}
+                count={unitData.buildingCount}
+                label="玩家建筑"
+                showProduction
+                localSnapshot={localPlayer ? snapshot : null}
+              />
             ) : (
               <BuildingTable buildings={snapshot?.mapBuildings} count={snapshot?.mapBuildingCount} label="地图建筑" />
             )}
           </div>
         ) : (
-          <p id="notice" className="notice">{waiting}</p>
+          <p id="notice" className="notice">
+            {waiting}
+          </p>
         )}
       </Card>
     </section>
@@ -395,14 +520,22 @@ function SnapshotTime({ snapshot }: { snapshot: Snapshot }) {
   );
 }
 
-function EnemyOverview({ snapshot, enemy, unitNames }: {
-  snapshot: Snapshot; enemy: EnemyData; unitNames?: readonly NamedUnit[];
+function EnemyOverview({
+  snapshot,
+  enemy,
+  unitNames,
+}: {
+  snapshot: Snapshot;
+  enemy: EnemyData;
+  unitNames?: readonly NamedUnit[];
 }) {
   const [view, setView] = useState<DetailTab>('units');
   const [showAllByView, setShowAllByView] = useState<Partial<Record<DetailTab, boolean>>>({});
   const showAll = showAllByView[view] ?? false;
   const units = showAll ? enemy.units : enemy.units.filter(unit => unit.localVisibility === 'visible');
-  const buildings = showAll ? enemy.buildings : enemy.buildings?.filter(building => building.localVisibility === 'visible');
+  const buildings = showAll
+    ? enemy.buildings
+    : enemy.buildings?.filter(building => building.localVisibility === 'visible');
   const noVisibleRows = !showAll && (view === 'buildings' ? buildings?.length === 0 : units.length === 0);
 
   return (
@@ -412,10 +545,15 @@ function EnemyOverview({ snapshot, enemy, unitNames }: {
           <DetailTabs views={enemyDetailViews} view={view} onChange={setView} />
           <div className="enemy-detail-actions">
             <label className="visibility-filter">
-              <input type="checkbox" aria-controls="detail-panel" checked={showAll} onChange={event => {
-                const checked = event.currentTarget.checked;
-                setShowAllByView(current => ({ ...current, [view]: checked }));
-              }} />
+              <input
+                type="checkbox"
+                aria-controls="detail-panel"
+                checked={showAll}
+                onChange={event => {
+                  const checked = event.currentTarget.checked;
+                  setShowAllByView(current => ({ ...current, [view]: checked }));
+                }}
+              />
               显示全部
             </label>
             <SnapshotTime snapshot={snapshot} />
@@ -425,11 +563,20 @@ function EnemyOverview({ snapshot, enemy, unitNames }: {
           {noVisibleRows ? (
             <p className="notice">当前没有可见的敌方{detailTabs[view]}。</p>
           ) : view === 'buildings' ? (
-            <BuildingTable buildings={buildings} count={showAll ? enemy.buildingCount : buildings?.length}
-              label="敌方建筑" showVisibility />
+            <BuildingTable
+              buildings={buildings}
+              count={showAll ? enemy.buildingCount : buildings?.length}
+              label="敌方建筑"
+              showVisibility
+            />
           ) : (
-            <UnitGroups units={units} count={showAll ? enemy.unitCount : units.length}
-              label="敌方单位" unitNames={unitNames} showVisibility />
+            <UnitGroups
+              units={units}
+              count={showAll ? enemy.unitCount : units.length}
+              label="敌方单位"
+              unitNames={unitNames}
+              showVisibility
+            />
           )}
         </div>
       </Card>
@@ -437,7 +584,15 @@ function EnemyOverview({ snapshot, enemy, unitNames }: {
   );
 }
 
-function UnitGroups({ units, count, label, showVisibility = false, localSnapshot, native = false, unitNames = [] }: {
+function UnitGroups({
+  units,
+  count,
+  label,
+  showVisibility = false,
+  localSnapshot,
+  native = false,
+  unitNames = [],
+}: {
   units: Unit[];
   count: number;
   label: string;
@@ -447,9 +602,7 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
   unitNames?: readonly NamedUnit[];
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
-  const instanceId = (unit: Unit) => native
-    ? unit.nativeId?.toString()
-    : unit.control?.instanceId;
+  const instanceId = (unit: Unit) => (native ? unit.nativeId?.toString() : unit.control?.instanceId);
   const hasExpandedUnit = units.some(unit => instanceId(unit) === expanded);
   useEffect(() => {
     if (!hasExpandedUnit) setExpanded(null);
@@ -490,8 +643,14 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                     <TableRow>
                       {showNames && <TableHead scope="col">姓名</TableHead>}
                       <TableHead scope="col">血量</TableHead>
-                      <TableHead scope="col" className="object-detail">当前模式</TableHead>
-                      {showVisibility && <TableHead scope="col" className="object-detail">可见性</TableHead>}
+                      <TableHead scope="col" className="object-detail">
+                        当前模式
+                      </TableHead>
+                      {showVisibility && (
+                        <TableHead scope="col" className="object-detail">
+                          可见性
+                        </TableHead>
+                      )}
                       <TableHead scope="col">坐标</TableHead>
                       {localSnapshot && <TableHead scope="col">操作</TableHead>}
                     </TableRow>
@@ -500,29 +659,43 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                     {group.map((unit, index) => {
                       const id = instanceId(unit);
                       const observationId = unitObservationId(unit);
-                      const named = observationId && (!showVisibility || unit.localVisibility === 'visible') ? names.get(observationId) : undefined;
+                      const named =
+                        observationId && (!showVisibility || unit.localVisibility === 'visible')
+                          ? names.get(observationId)
+                          : undefined;
                       const displayName = named ? namedUnitLabel(named) : name;
                       const isExpanded = id === expanded;
                       const triggerId = id === undefined ? undefined : `unit-trigger-${id}`;
                       const panelId = `unit-panel-${id}`;
-                      const containment = unit.containment === 'garrisoned' ? '驻防中' : unit.containment ? '搭乘中' : undefined;
+                      const containment =
+                        unit.containment === 'garrisoned' ? '驻防中' : unit.containment ? '搭乘中' : undefined;
                       return (
                         <Fragment key={observationId ?? id ?? index}>
                           <TableRow data-expanded={isExpanded || undefined}>
                             {showNames && <TableCell className="unit-name">{named?.name ?? '—'}</TableCell>}
                             <HealthCell health={unit.health} />
                             <TableCell className="object-detail">
-                              {containment ? <span className="unit-containment">{containment}</span> : unit.weaponMode ?? '—'}
+                              {containment ? (
+                                <span className="unit-containment">{containment}</span>
+                              ) : (
+                                (unit.weaponMode ?? '—')
+                              )}
                             </TableCell>
                             {showVisibility && <VisibilityCell visibility={unit.localVisibility} />}
                             <PositionCell position={unit.position} />
                             {localSnapshot && (
                               <TableCell className="unit-action-cell">
-                                <button id={triggerId} type="button" className="unit-action-button" disabled={id === undefined}
+                                <button
+                                  id={triggerId}
+                                  type="button"
+                                  className="unit-action-button"
+                                  disabled={id === undefined}
                                   aria-label={`操作${displayName}，坐标 ${formatPosition(unit.position)}`}
-                                  aria-expanded={isExpanded} aria-controls={isExpanded ? panelId : undefined}
+                                  aria-expanded={isExpanded}
+                                  aria-controls={isExpanded ? panelId : undefined}
                                   title={containment ?? (id === undefined ? '该单位暂时无法操作' : undefined)}
-                                  onClick={() => setExpanded(isExpanded ? null : id ?? null)}>
+                                  onClick={() => setExpanded(isExpanded ? null : (id ?? null))}
+                                >
                                   {isExpanded ? '收起' : '操作'}
                                 </button>
                               </TableCell>
@@ -531,10 +704,17 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
                           {isExpanded && localSnapshot && (
                             <TableRow className="unit-control-row">
                               <TableCell colSpan={columnCount}>
-                                <UnitControlPanel id={panelId} name={displayName} unit={unit} native={native} snapshot={localSnapshot} onClose={() => {
-                                  setExpanded(null);
-                                  if (triggerId) document.getElementById(triggerId)?.focus();
-                                }} />
+                                <UnitControlPanel
+                                  id={panelId}
+                                  name={displayName}
+                                  unit={unit}
+                                  native={native}
+                                  snapshot={localSnapshot}
+                                  onClose={() => {
+                                    setExpanded(null);
+                                    if (triggerId) document.getElementById(triggerId)?.focus();
+                                  }}
+                                />
                               </TableCell>
                             </TableRow>
                           )}
@@ -548,16 +728,33 @@ function UnitGroups({ units, count, label, showVisibility = false, localSnapshot
           </li>
         ))}
       </ul>
-      {rosterOnly.length > 0 && <details className="roster-extra">
-        <summary>其余 {counts.format(rosterOnly.length)} 个已识别单位</summary>
-        <ul>{rosterOnly.map(unit => <li key={unit.id}>{namedUnitLabel(unit)}</li>)}</ul>
-      </details>}
-      {count > units.length && <p className="unit-limit">可查看 {units.length} / {count} 个单位的明细</p>}
+      {rosterOnly.length > 0 && (
+        <details className="roster-extra">
+          <summary>其余 {counts.format(rosterOnly.length)} 个已识别单位</summary>
+          <ul>
+            {rosterOnly.map(unit => (
+              <li key={unit.id}>{namedUnitLabel(unit)}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {count > units.length && (
+        <p className="unit-limit">
+          可查看 {units.length} / {count} 个单位的明细
+        </p>
+      )}
     </>
   );
 }
 
-function BuildingTable({ buildings, count, label, showProduction = false, showVisibility = false, localSnapshot }: {
+function BuildingTable({
+  buildings,
+  count,
+  label,
+  showProduction = false,
+  showVisibility = false,
+  localSnapshot,
+}: {
   buildings: Building[] | undefined;
   count?: number;
   label: string;
@@ -583,15 +780,25 @@ function BuildingTable({ buildings, count, label, showProduction = false, showVi
           <TableRow>
             <TableHead scope="col">名称</TableHead>
             <TableHead scope="col">血量</TableHead>
-            {showProduction && <TableHead scope="col" className="object-detail">生产队列</TableHead>}
-            {showVisibility && <TableHead scope="col" className="object-detail">可见性</TableHead>}
+            {showProduction && (
+              <TableHead scope="col" className="object-detail">
+                生产队列
+              </TableHead>
+            )}
+            {showVisibility && (
+              <TableHead scope="col" className="object-detail">
+                可见性
+              </TableHead>
+            )}
             <TableHead scope="col">坐标</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {buildings.map((building, index) => {
             const key = buildingKey(building);
-            const canExpand = !!localSnapshot && (building.production !== null || !!building.trainable?.length || !!building.nativeControl);
+            const canExpand =
+              !!localSnapshot &&
+              (building.production !== null || !!building.trainable?.length || !!building.nativeControl);
             const isExpanded = canExpand && expanded === key;
             const name = building.name === '?' ? building.typeId : building.name;
             const nameWithPortrait = (
@@ -607,28 +814,46 @@ function BuildingTable({ buildings, count, label, showProduction = false, showVi
                 <TableRow data-expanded={isExpanded || undefined}>
                   <TableCell className={canExpand ? 'building-name-cell' : undefined} title={building.typeId}>
                     {canExpand ? (
-                      <button id={triggerId} type="button" className="building-trigger" aria-expanded={isExpanded}
+                      <button
+                        id={triggerId}
+                        type="button"
+                        className="building-trigger"
+                        aria-expanded={isExpanded}
                         aria-controls={isExpanded ? panelId : undefined}
                         aria-label={`${name}，坐标 ${formatPosition(building.position)}`}
-                        onKeyDown={(event) => { if (event.key === 'Escape' && isExpanded) setExpanded(null); }}
-                        onClick={() => setExpanded(isExpanded ? null : key)}>
+                        onKeyDown={event => {
+                          if (event.key === 'Escape' && isExpanded) setExpanded(null);
+                        }}
+                        onClick={() => setExpanded(isExpanded ? null : key)}
+                      >
                         <span className="unit-group-chevron" aria-hidden="true" />
                         {nameWithPortrait}
                       </button>
-                    ) : nameWithPortrait}
+                    ) : (
+                      nameWithPortrait
+                    )}
                   </TableCell>
                   <HealthCell health={building.health} />
-                  {showProduction && <TableCell className="object-detail"><ProductionQueue items={building.production} summaryOnly={!!localSnapshot} /></TableCell>}
+                  {showProduction && (
+                    <TableCell className="object-detail">
+                      <ProductionQueue items={building.production} summaryOnly={!!localSnapshot} />
+                    </TableCell>
+                  )}
                   {showVisibility && <VisibilityCell visibility={building.localVisibility} />}
                   <PositionCell position={building.position} />
                 </TableRow>
                 {isExpanded && localSnapshot && (
                   <TableRow className="building-detail-row">
                     <TableCell colSpan={3 + Number(showProduction) + Number(showVisibility)}>
-                      <ProductionPanel id={panelId} building={building} snapshot={localSnapshot} onClose={() => {
-                        setExpanded(null);
-                        document.getElementById(triggerId)?.focus();
-                      }} />
+                      <ProductionPanel
+                        id={panelId}
+                        building={building}
+                        snapshot={localSnapshot}
+                        onClose={() => {
+                          setExpanded(null);
+                          document.getElementById(triggerId)?.focus();
+                        }}
+                      />
                     </TableCell>
                   </TableRow>
                 )}
@@ -637,7 +862,11 @@ function BuildingTable({ buildings, count, label, showProduction = false, showVi
           })}
         </TableBody>
       </Table>
-      {count !== undefined && count > buildings.length && <p className="unit-limit">已显示 {buildings.length} / {count} 个建筑</p>}
+      {count !== undefined && count > buildings.length && (
+        <p className="unit-limit">
+          已显示 {buildings.length} / {count} 个建筑
+        </p>
+      )}
     </>
   );
 }
@@ -654,13 +883,19 @@ function HealthCell({ health }: { health: Unit['health'] }) {
         <span data-low-health={health.current / health.max <= 0.3}>
           {counts.format(Math.round(health.current))} / {counts.format(Math.round(health.max))}
         </span>
-      ) : '—'}
+      ) : (
+        '—'
+      )}
     </TableCell>
   );
 }
 
 function VisibilityCell({ visibility = 'unknown' }: { visibility?: Unit['localVisibility'] }) {
-  return <TableCell className="object-detail" data-visibility={visibility}>{visibilityLabels[visibility]}</TableCell>;
+  return (
+    <TableCell className="object-detail" data-visibility={visibility}>
+      {visibilityLabels[visibility]}
+    </TableCell>
+  );
 }
 
 function formatPosition({ x, y, z }: Unit['position']): string {
@@ -668,11 +903,7 @@ function formatPosition({ x, y, z }: Unit['position']): string {
 }
 
 function PositionCell({ position }: { position: Unit['position'] }) {
-  return (
-    <TableCell className="position">
-      {formatPosition(position)}
-    </TableCell>
-  );
+  return <TableCell className="position">{formatPosition(position)}</TableCell>;
 }
 
 function ProductionQueue({ items, summaryOnly = false }: { items: Building['production']; summaryOnly?: boolean }) {
@@ -680,12 +911,22 @@ function ProductionQueue({ items, summaryOnly = false }: { items: Building['prod
   if (items.length === 0) return '空闲';
   const [first, ...remaining] = items;
   if (remaining.length === 0) return <ProductionLabel item={first} />;
-  const summary = <><ProductionLabel item={first} /> <span className="queue-rest">+{remaining.length}</span></>;
+  const summary = (
+    <>
+      <ProductionLabel item={first} /> <span className="queue-rest">+{remaining.length}</span>
+    </>
+  );
   if (summaryOnly) return summary;
   return (
     <details className="production-queue">
       <summary>{summary}</summary>
-      <ol start={2}>{remaining.map((item, index) => <li key={index}><ProductionLabel item={item} /></li>)}</ol>
+      <ol start={2}>
+        {remaining.map((item, index) => (
+          <li key={index}>
+            <ProductionLabel item={item} />
+          </li>
+        ))}
+      </ol>
     </details>
   );
 }
@@ -711,11 +952,11 @@ function waitingMessage(feed: Feed): string {
   }
   if (feed.status.gamePhase === 'in_match') {
     if (feed.snapshotReason === 'capture_unavailable') {
-      return feed.status.localPlayerCredits === undefined
-        ? '实时资金和单位数据尚不可用。'
-        : '单位数据尚不可用。';
+      return feed.status.localPlayerCredits === undefined ? '实时资金和单位数据尚不可用。' : '单位数据尚不可用。';
     }
-    return feed.snapshotReason === 'temporarily_unavailable' ? '暂时无法取得当前快照。' : '正在等待当前对局的第一份快照。';
+    return feed.snapshotReason === 'temporarily_unavailable'
+      ? '暂时无法取得当前快照。'
+      : '正在等待当前对局的第一份快照。';
   }
   return '进入对局后会显示资金和单位。';
 }

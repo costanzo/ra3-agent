@@ -1,6 +1,27 @@
 import type { DesktopMatchMap, MatchMap } from './feed';
 import { validTerrain } from '../../sdk/src/terrain';
-import type { Feed, HudOrder, HudOrderReason, HudOrderResult, NativeUnitFailure, NativeUnitRequest, NativeUnitResult, OrderResult, ProductionOrder, ProductionReason, ProductionResult, Snapshot, SnapshotReason, SoundFailure, SoundSettings, SoundStatus, Status, UnitOrder, UnitOrderReason, UnitOrderResult } from './feed';
+import type {
+  Feed,
+  HudOrder,
+  HudOrderReason,
+  HudOrderResult,
+  NativeUnitFailure,
+  NativeUnitRequest,
+  NativeUnitResult,
+  OrderResult,
+  ProductionOrder,
+  ProductionReason,
+  ProductionResult,
+  Snapshot,
+  SnapshotReason,
+  SoundFailure,
+  SoundSettings,
+  SoundStatus,
+  Status,
+  UnitOrder,
+  UnitOrderReason,
+  UnitOrderResult,
+} from './feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
 const POLL_INTERVAL_MS = 100;
@@ -32,19 +53,29 @@ export class BridgeClient {
     this.controller?.abort();
   }
 
-  get matchMap() { return this.mapRequest?.map; }
+  get matchMap() {
+    return this.mapRequest?.map;
+  }
 
   private refreshMap(feed: Feed) {
-    const id = feed.connection === 'connected' && feed.status.source === 'native'
-      && feed.status.gamePhase === 'in_match' && feed.status.matchId;
-    if (!id) { this.mapRequest = undefined; return; }
+    const id =
+      feed.connection === 'connected' &&
+      feed.status.source === 'native' &&
+      feed.status.gamePhase === 'in_match' &&
+      feed.status.matchId;
+    if (!id) {
+      this.mapRequest = undefined;
+      return;
+    }
     const previous = this.mapRequest;
     if (previous?.matchId === id && (previous.map || Date.now() < previous.retryAt)) return;
-    const result = request('/v1/map', AbortSignal.timeout(REQUEST_TIMEOUT_MS)).then(async response => {
-      if (response.status !== 200) return null;
-      const map = await response.json() as MatchMap;
-      return map.matchId === id && validTerrain(map.terrain) ? map : null;
-    }).catch(() => null);
+    const result = request('/v1/map', AbortSignal.timeout(REQUEST_TIMEOUT_MS))
+      .then(async response => {
+        if (response.status !== 200) return null;
+        const map = (await response.json()) as MatchMap;
+        return map.matchId === id && validTerrain(map.terrain) ? map : null;
+      })
+      .catch(() => null);
     this.mapRequest = { matchId: id, result, retryAt: Infinity };
     void result.then(map => {
       if (this.mapRequest?.result !== result) return;
@@ -85,11 +116,15 @@ export class BridgeClient {
       });
       if (response.headers.get('content-type')?.startsWith('application/json')) {
         if (response.ok) {
-          const sound = await response.json() as SoundStatus;
+          const sound = (await response.json()) as SoundStatus;
           if (sound.state === 'ready' && sound.sessionId === settings.sessionId) {
             const current = this.current;
-            if (!this.stopped && current.connection === 'connected' && current.sound?.state === 'ready'
-              && current.sound.sessionId === sound.sessionId) {
+            if (
+              !this.stopped &&
+              current.connection === 'connected' &&
+              current.sound?.state === 'ready' &&
+              current.sound.sessionId === sound.sessionId
+            ) {
               this.soundRevision++;
               this.current = { ...current, sound };
               this.onChange(this.current);
@@ -97,7 +132,7 @@ export class BridgeClient {
             return null;
           }
         } else {
-          const failure = await response.json() as { reason?: SoundFailure };
+          const failure = (await response.json()) as { reason?: SoundFailure };
           if (failure.reason) return failure.reason;
         }
       }
@@ -120,7 +155,7 @@ export class BridgeClient {
       if (response.status === 204) return { ok: true };
       if (response.status === 404) return { ok: false, reason: 'unsupported_source' };
       if (response.headers.get('content-type')?.startsWith('application/json')) {
-        const failure = await response.json() as { reason?: NativeUnitFailure; clicksSent?: number };
+        const failure = (await response.json()) as { reason?: NativeUnitFailure; clicksSent?: number };
         if (failure.reason) return { ok: false, reason: failure.reason, clicksSent: failure.clicksSent };
       }
     } catch {
@@ -144,10 +179,10 @@ export class BridgeClient {
       });
       if (response.headers.get('content-type')?.startsWith('application/json')) {
         if (response.ok) {
-          const receipt = await response.json() as { sequence: number };
+          const receipt = (await response.json()) as { sequence: number };
           if (Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0) return { ok: true, receipt };
         } else {
-          const failure = await response.json() as { reason?: Reason };
+          const failure = (await response.json()) as { reason?: Reason };
           if (failure.reason) return { ok: false, reason: failure.reason };
         }
       }
@@ -165,9 +200,14 @@ export class BridgeClient {
     try {
       const feed = await readFeed(controller.signal);
       if (!this.stopped) {
-        if (soundRevision !== this.soundRevision && feed.connection === 'connected' && feed.sound?.state === 'ready'
-          && this.current.connection === 'connected' && this.current.sound?.state === 'ready'
-          && this.current.sound.sessionId === feed.sound.sessionId) {
+        if (
+          soundRevision !== this.soundRevision &&
+          feed.connection === 'connected' &&
+          feed.sound?.state === 'ready' &&
+          this.current.connection === 'connected' &&
+          this.current.sound?.state === 'ready' &&
+          this.current.sound.sessionId === feed.sound.sessionId
+        ) {
           feed.sound = this.current.sound;
         }
         this.current = feed;
@@ -204,7 +244,7 @@ async function readFeed(signal: AbortSignal): Promise<Feed> {
   try {
     const response = await request('/v1/status', signal);
     if (!response.ok) return { connection: 'disconnected' };
-    status = await response.json() as Status;
+    status = (await response.json()) as Status;
     if (status.source !== 'native' && status.source !== 'demo') {
       return { connection: 'disconnected' };
     }
@@ -218,10 +258,10 @@ async function readFeed(signal: AbortSignal): Promise<Feed> {
     try {
       const response = await request('/v1/snapshot', signal);
       if (response.ok) {
-        const sample = await response.json() as Snapshot;
+        const sample = (await response.json()) as Snapshot;
         if (sample.matchId === status.matchId) snapshot = sample;
       } else if (response.status === 503) {
-        snapshotReason = (await response.json() as { reason: SnapshotReason }).reason;
+        snapshotReason = ((await response.json()) as { reason: SnapshotReason }).reason;
       }
     } catch {
       // A failed snapshot request does not imply that the bridge disappeared.
@@ -234,14 +274,17 @@ async function readFeed(signal: AbortSignal): Promise<Feed> {
 async function readSound(signal: AbortSignal): Promise<SoundStatus | null> {
   try {
     const response = await request('/sound', signal);
-    const status = response.ok ? await response.json() as SoundStatus : null;
+    const status = response.ok ? ((await response.json()) as SoundStatus) : null;
     return status?.state === 'ready' || status?.state === 'unavailable' ? status : null;
   } catch {
     return null;
   }
 }
 
-async function request(path: '/v1/status' | '/v1/snapshot' | '/v1/map' | '/sound', signal: AbortSignal): Promise<Response> {
+async function request(
+  path: '/v1/status' | '/v1/snapshot' | '/v1/map' | '/sound',
+  signal: AbortSignal,
+): Promise<Response> {
   const response = await fetch(`${BRIDGE_URL}${path}`, {
     redirect: 'error',
     headers: { Accept: 'application/json' },

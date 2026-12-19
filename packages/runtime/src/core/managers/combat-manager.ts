@@ -13,7 +13,9 @@ function healthRatio(health?: Health): number {
 }
 
 export function assessLocalCombat(
-  soldiers: readonly Soldier[], nearby: readonly VisibleEnemy[], lowHealthRatio: number,
+  soldiers: readonly Soldier[],
+  nearby: readonly VisibleEnemy[],
+  lowHealthRatio: number,
 ): CombatAssessment {
   if (!nearby.length) return 'no_threat';
   if (soldiers.some(unit => healthRatio(unit.health) <= lowHealthRatio)) return 'low_health';
@@ -28,7 +30,10 @@ export class CombatManager implements AgentManager {
   constructor(private readonly intel: IntelManager) {}
 
   assess(soldiers: readonly Soldier[], { threatRadius, lowHealthRatio }: CombatThresholds): CombatAssessment {
-    const nearby = this.intel.visibleNearAny(soldiers.map(unit => unit.position), threatRadius);
+    const nearby = this.intel.visibleNearAny(
+      soldiers.map(unit => unit.position),
+      threatRadius,
+    );
     return assessLocalCombat(soldiers, nearby, lowHealthRatio);
   }
 }

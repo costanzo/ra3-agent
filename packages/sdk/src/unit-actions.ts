@@ -25,8 +25,12 @@ export function validDestination(map: Pick<Snapshot, 'terrain' | 'navigationGrid
   return !!cell && grid.rows[cell.y][cell.x] === '.';
 }
 
-export function movementFor(frame: Snapshot, unit: Unit, target: Point,
-  route?: (unit: Unit, target: Point, frame: Snapshot) => PathStep | undefined): UnitAction | undefined {
+export function movementFor(
+  frame: Snapshot,
+  unit: Unit,
+  target: Point,
+  route?: (unit: Unit, target: Point, frame: Snapshot) => PathStep | undefined,
+): UnitAction | undefined {
   const override = route?.(unit, target, frame);
   if (!override && frame.capabilities.moveTo) {
     const action = moveTo(unit, target);
@@ -48,7 +52,10 @@ function alive(target: Pick<Unit, 'health'>) {
   return Number.isFinite(hp) && hp > 0;
 }
 
-export function attackReason(unit: Pick<Unit, 'position' | 'kind' | 'directAttack'>, enemy?: Snapshot['enemies'][number]) {
+export function attackReason(
+  unit: Pick<Unit, 'position' | 'kind' | 'directAttack'>,
+  enemy?: Snapshot['enemies'][number],
+) {
   if (!enemy || enemy.targetable === false || !alive(enemy)) return 'target_unavailable';
   if (unit.kind === 'attack_dog' && enemy.targetKind !== 'infantry') return 'target_incompatible';
   const range = unit.directAttack ? nativeAttackRange : demoRange;
@@ -65,19 +72,33 @@ function nativeId(id: string) {
 }
 
 /** Shared validation for the strategy snapshot, host recheck and Bridge submission. */
-export function attackOrderReason(snapshot: Pick<Snapshot, 'source' | 'roster' | 'capabilities' | 'enemies' | 'buildings'>,
-  unit: Omit<Unit, 'available'> | undefined, order: AttackOrder) {
+export function attackOrderReason(
+  snapshot: Pick<Snapshot, 'source' | 'roster' | 'capabilities' | 'enemies' | 'buildings'>,
+  unit: Omit<Unit, 'available'> | undefined,
+  order: AttackOrder,
+) {
   const { playerId, targetId, targetType = 'unit' } = order;
   const native = snapshot.source === 'native';
-  if (!snapshot.capabilities.directAttack || (targetType === 'building' && (!native || !snapshot.capabilities.directBuildingAttack))) {
+  if (
+    !snapshot.capabilities.directAttack ||
+    (targetType === 'building' && (!native || !snapshot.capabilities.directBuildingAttack))
+  ) {
     return 'direct_attack_unsupported';
   }
   if (!snapshot.capabilities.canControl || !unit || (unit.health?.current ?? 1) <= 0) return 'unit_unavailable';
   if (native) {
     if (!unit.directAttack) return 'direct_attack_unsupported';
     if (!nativeId(unit.id) || !alive(unit)) return 'unit_unavailable';
-    if (!nativeId(targetId) || targetId === unit.id || !Number.isSafeInteger(playerId) || playerId < 0 || playerId > 0xffffffff
-      || snapshot.roster?.self.id === playerId || snapshot.roster?.allies?.some(p => p.id === playerId)) return 'target_unavailable';
+    if (
+      !nativeId(targetId) ||
+      targetId === unit.id ||
+      !Number.isSafeInteger(playerId) ||
+      playerId < 0 ||
+      playerId > 0xffffffff ||
+      snapshot.roster?.self.id === playerId ||
+      snapshot.roster?.allies?.some(p => p.id === playerId)
+    )
+      return 'target_unavailable';
   }
   if (targetType === 'building') {
     const site = snapshot.buildings.find(b => b.ownership === 'enemy' && b.id === targetId && b.playerId === playerId);
@@ -93,17 +114,27 @@ export function attackOrderReason(snapshot: Pick<Snapshot, 'source' | 'roster' |
 /** The host repeats these checks using the latest frame. */
 export function unitActionReason(snapshot: Snapshot, action: UnitAction): string | undefined {
   if (action.type === 'deploy') {
-    if (snapshot.source !== 'native' || !snapshot.deployment?.some(mcv => mcv.id === action.unitId)) return 'deployment_unavailable';
+    if (snapshot.source !== 'native' || !snapshot.deployment?.some(mcv => mcv.id === action.unitId))
+      return 'deployment_unavailable';
     if (!snapshot.deployment.some(mcv => mcv.id === action.unitId && mcv.available)) return 'unit_unavailable';
     if (!snapshot.constructionComplete) return 'incomplete_roster';
-    if (snapshot.yards.length || snapshot.buildings.some(building => building.ownership === 'local' && building.constructionYard)) return 'yard_exists';
+    if (
+      snapshot.yards.length ||
+      snapshot.buildings.some(building => building.ownership === 'local' && building.constructionYard)
+    )
+      return 'yard_exists';
     return;
   }
   const unit = snapshot.units.find(item => item.id === action.unitId);
   if (action.type === 'attack') {
-    return attackOrderReason(snapshot, unit?.available && !snapshot.manualUnits?.includes(unit.id) ? unit : undefined, action);
+    return attackOrderReason(
+      snapshot,
+      unit?.available && !snapshot.manualUnits?.includes(unit.id) ? unit : undefined,
+      action,
+    );
   }
-  if (!snapshot.capabilities.canControl || !unit?.available || (unit.health?.current ?? 1) <= 0) return 'unit_unavailable';
+  if (!snapshot.capabilities.canControl || !unit?.available || (unit.health?.current ?? 1) <= 0)
+    return 'unit_unavailable';
   if (action.type === 'set_mode') {
     if (snapshot.source !== 'native' || typeof unit.alternateMode !== 'boolean') return 'mode_unavailable';
     if (unit.alternateMode === action.alternate) return 'mode_already_set';

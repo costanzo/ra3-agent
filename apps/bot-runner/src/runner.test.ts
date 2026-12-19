@@ -15,11 +15,23 @@ import type { Action } from '../../../packages/sdk/src';
 
 function frame(sequence: number, matchId = 'a'): ReadyFrame {
   return {
-    matchId, canControl: true, canTrain: true, canBuild: false,
-    world: { matchId, sequence, capturedAt: sequence * 100, visibleEnemies: [],
+    matchId,
+    canControl: true,
+    canTrain: true,
+    canBuild: false,
+    world: {
+      matchId,
+      sequence,
+      capturedAt: sequence * 100,
+      visibleEnemies: [],
       soldiers: new Map([['one', { id: 'one', kind: 'peacekeeper', position: { x: 0, y: 0 }, stance: 'guard' }]]),
-      production: { credits: 1000, remainingQueueCost: 0, complete: true, infantry: { peacekeeper: 1, javelin: 0 },
-        producers: new Map([['yard', { id: 'yard', options: new Map([['javelin', 300]]), queue: [] }]]) },
+      production: {
+        credits: 1000,
+        remainingQueueCost: 0,
+        complete: true,
+        infantry: { peacekeeper: 1, javelin: 0 },
+        producers: new Map([['yard', { id: 'yard', options: new Map([['javelin', 300]]), queue: [] }]]),
+      },
     },
   };
 }
@@ -32,7 +44,8 @@ function setup(outcome: 'submitted' | 'unknown' = 'submitted') {
   const sent: Intent[] = [];
   const finish: ((actions: Action[]) => void)[] = [];
   const profile: StrategyProfile = {
-    id: 'test', version: 1,
+    id: 'test',
+    version: 1,
     create() {
       const manager = new BotManager('test', {
         step(input) {
@@ -46,10 +59,13 @@ function setup(outcome: 'submitted' | 'unknown' = 'submitted') {
       return { managers: [manager], bot: manager.status };
     },
   };
-  const agent = configureAgent([profile], profile.id)(async intent => {
-    sent.push(intent);
-    return { kind: outcome };
-  }, () => {});
+  const agent = configureAgent([profile], profile.id)(
+    async intent => {
+      sent.push(intent);
+      return { kind: outcome };
+    },
+    () => {},
+  );
   agent.receive(frame(1));
   return { agent, steps, sent, finish };
 }
@@ -57,30 +73,52 @@ function setup(outcome: 'submitted' | 'unknown' = 'submitted') {
 test('host filters squad membership, retains unrelated teams on takeover and clears stale data', async () => {
   const inputs: Step[] = [];
   const profile: StrategyProfile = {
-    id: 'teams', version: 1, create() {
+    id: 'teams',
+    version: 1,
+    create() {
       const manager = new BotManager('teams', {
         async step(input) {
           inputs.push(input);
-          return { type: 'decision', actions: [], elapsedMs: 0, logs: [], squads: [
-            { id: 'a', memberIds: ['one', 'gone'] }, { id: 'b', memberIds: ['one', 'two', 'dead'] },
-          ] };
+          return {
+            type: 'decision',
+            actions: [],
+            elapsedMs: 0,
+            logs: [],
+            squads: [
+              { id: 'a', memberIds: ['one', 'gone'] },
+              { id: 'b', memberIds: ['one', 'two', 'dead'] },
+            ],
+          };
         },
         end() {},
       });
       return { managers: [manager], bot: manager.status };
     },
   };
-  const agent = configureAgent([profile], profile.id)(() => undefined, () => {});
+  const agent = configureAgent([profile], profile.id)(
+    () => undefined,
+    () => {},
+  );
   const tick = async (sequence: number) => {
     const next = frame(sequence);
     const unit = next.world.soldiers.get('one')!;
-    agent.receive({ ...next, world: { ...next.world, soldiers: new Map([
-      ...next.world.soldiers, ['two', { ...unit, id: 'two' }],
-      ['dead', { ...unit, id: 'dead', health: { current: 0, max: 10 } }],
-    ]) } });
+    agent.receive({
+      ...next,
+      world: {
+        ...next.world,
+        soldiers: new Map([
+          ...next.world.soldiers,
+          ['two', { ...unit, id: 'two' }],
+          ['dead', { ...unit, id: 'dead', health: { current: 0, max: 10 } }],
+        ]),
+      },
+    });
     await setImmediate();
   };
-  const groups = [{ id: 'a', memberIds: ['one'] }, { id: 'b', memberIds: ['two'] }];
+  const groups = [
+    { id: 'a', memberIds: ['one'] },
+    { id: 'b', memberIds: ['two'] },
+  ];
   await tick(1);
   assert.deepEqual(agent.squadMembership?.squads, groups);
   agent.takeOver('a', 'one');
@@ -148,10 +186,16 @@ test('slow bot uses one worker call, revalidates on the latest frame and receive
   assert.equal(sent.length, 1);
   assert.equal(sent[0].sequence, 4);
   const next = frame(5);
-  next.world = { ...next.world, soldiers: new Map([['one', { ...next.world.soldiers.get('one')!, position: { x: 100, y: 0 } }]]) };
+  next.world = {
+    ...next.world,
+    soldiers: new Map([['one', { ...next.world.soldiers.get('one')!, position: { x: 100, y: 0 } }]]),
+  };
   agent.receive(next);
   await setImmediate();
-  assert.deepEqual(steps[2].results.map(item => item.status), ['skipped', 'submitted', 'confirmed']);
+  assert.deepEqual(
+    steps[2].results.map(item => item.status),
+    ['skipped', 'submitted', 'confirmed'],
+  );
   agent.close();
 });
 
@@ -161,13 +205,20 @@ test('the Bot receives destination progress and manual interruption, and stale f
   const action: Action = { type: 'move', unitId: 'one', target };
   const sample = async (sequence: number, x: number) => {
     const current = frame(sequence);
-    current.world = { ...current.world, source: 'demo', navigationGrid: { originX: 0, originY: 0, rows: ['....'] },
-      soldiers: new Map([['one', { ...current.world.soldiers.get('one')!, position: { x, y: 0 } }]]) };
+    current.world = {
+      ...current.world,
+      source: 'demo',
+      navigationGrid: { originX: 0, originY: 0, rows: ['....'] },
+      soldiers: new Map([['one', { ...current.world.soldiers.get('one')!, position: { x, y: 0 } }]]),
+    };
     agent.receive(current);
     await setImmediate();
     return steps.at(-1)!.snapshot.units[0];
   };
-  const decide = async (actions: Action[]) => { finish.at(-1)!(actions); await setImmediate(); };
+  const decide = async (actions: Action[]) => {
+    finish.at(-1)!(actions);
+    await setImmediate();
+  };
   await setImmediate();
   await decide([]);
   agent.setMode('control', 'a');
@@ -224,13 +275,25 @@ test('the hello template keeps the original destination and holds only after arr
   const original = steps[0].snapshot;
   const target = { x: 100, y: 50 };
   const action: Action = { type: 'move', unitId: 'one', target };
-  const tick = (sequence: number, x: number, y: number) => worker.step({
-    snapshot: { ...original, mode: 'control', sequence, capturedAt: sequence * 100,
-      capabilities: { ...original.capabilities, moveTo: true },
-      navigationGrid: { originX: 0, originY: 0, rows: ['...'] },
-      units: [{ ...original.units[0], position: { x, y }, movement: sequence > 1 ? { state: 'moving', target } : undefined }] },
-    results: sequence === 2 ? [{ id: 'move', status: 'confirmed', action }] : [],
-  });
+  const tick = (sequence: number, x: number, y: number) =>
+    worker.step({
+      snapshot: {
+        ...original,
+        mode: 'control',
+        sequence,
+        capturedAt: sequence * 100,
+        capabilities: { ...original.capabilities, moveTo: true },
+        navigationGrid: { originX: 0, originY: 0, rows: ['...'] },
+        units: [
+          {
+            ...original.units[0],
+            position: { x, y },
+            movement: sequence > 1 ? { state: 'moving', target } : undefined,
+          },
+        ],
+      },
+      results: sequence === 2 ? [{ id: 'move', status: 'confirmed', action }] : [],
+    });
   try {
     assert.deepEqual((await tick(1, 0, 0)).actions, [action]);
     assert.deepEqual((await tick(2, 45, 0)).actions, []);
@@ -274,17 +337,35 @@ test('only leaving or switching a match emits a recorded end, never disconnect o
     const calls: boolean[] = [];
     const records: string[] = [];
     const profile: StrategyProfile = {
-      id: 'end', version: 1,
+      id: 'end',
+      version: 1,
       create() {
-        const manager = new BotManager('end', {
-          async step() { return { type: 'decision', actions: [], logs: [], elapsedMs: 0 }; },
-          end(_results, ended) { calls.push(!!ended); },
-        }, value => records.push('type' in value
-          ? value.type === 'match_end' ? String(value.reason) : value.type : value.snapshot.matchId));
+        const manager = new BotManager(
+          'end',
+          {
+            async step() {
+              return { type: 'decision', actions: [], logs: [], elapsedMs: 0 };
+            },
+            end(_results, ended) {
+              calls.push(!!ended);
+            },
+          },
+          value =>
+            records.push(
+              'type' in value
+                ? value.type === 'match_end'
+                  ? String(value.reason)
+                  : value.type
+                : value.snapshot.matchId,
+            ),
+        );
         return { managers: [manager], bot: manager.status };
       },
     };
-    const agent = configureAgent([profile], profile.id)(async () => ({ kind: 'submitted' }), () => {});
+    const agent = configureAgent([profile], profile.id)(
+      async () => ({ kind: 'submitted' }),
+      () => {},
+    );
     agent.receive(frame(1));
     await setImmediate();
     agent.receive({ world: null, matchId: null, reason: 'disconnected' });
@@ -295,8 +376,10 @@ test('only leaving or switching a match emits a recorded end, never disconnect o
     else agent.close();
     const ended = reason === 'leave' || reason === 'switch';
     assert.deepEqual(calls, [ended]);
-    assert.deepEqual(records, ended ? ['a', 'arbitration', reason === 'switch' ? 'match_changed' : 'left_match']
-      : ['a', 'arbitration']);
+    assert.deepEqual(
+      records,
+      ended ? ['a', 'arbitration', reason === 'switch' ? 'match_changed' : 'left_match'] : ['a', 'arbitration'],
+    );
     await setImmediate();
     agent.close();
   }
@@ -308,38 +391,67 @@ test('an unverified match loss clears the session without fabricating a game end
     const records: string[] = [];
     const inputs: Step[] = [];
     const profile: StrategyProfile = {
-      id: 'boundary', version: 1, create() {
-        const manager = new BotManager('boundary', {
-          async step(input) {
-            inputs.push(input);
-            return { type: 'decision', actions: [], logs: [], elapsedMs: 0 };
+      id: 'boundary',
+      version: 1,
+      create() {
+        const manager = new BotManager(
+          'boundary',
+          {
+            async step(input) {
+              inputs.push(input);
+              return { type: 'decision', actions: [], logs: [], elapsedMs: 0 };
+            },
+            end(_results, ended) {
+              calls.push(!!ended);
+            },
           },
-          end(_results, ended) { calls.push(!!ended); },
-        }, row => {
-          if ('type' in row && (row.type === 'match_interrupted' || row.type === 'match_end')) {
-            records.push(row.type + '/' + row.reason);
-          }
-        });
+          row => {
+            if ('type' in row && (row.type === 'match_interrupted' || row.type === 'match_end')) {
+              records.push(row.type + '/' + row.reason);
+            }
+          },
+        );
         return { managers: [manager], bot: manager.status };
       },
     };
-    const agent = configureAgent([profile], profile.id)(() => undefined, () => {});
+    const agent = configureAgent([profile], profile.id)(
+      () => undefined,
+      () => {},
+    );
     agent.receive(frame(1));
     await setImmediate();
     agent.takeOver('a', 'one');
     agent.receive({ world: null, matchId: 'a', reason: 'stale' });
     assert.deepEqual(calls, []);
-    const lost = readFrame({ connection: 'connected', status: {
-      source: 'native', gameBuild: null, buildSupport: 'unknown', matchId: null, gamePhase, snapshotState: 'pending',
-    }, snapshot: null, snapshotReason: null, sound: null }, 1000, true);
+    const lost = readFrame(
+      {
+        connection: 'connected',
+        status: {
+          source: 'native',
+          gameBuild: null,
+          buildSupport: 'unknown',
+          matchId: null,
+          gamePhase,
+          snapshotState: 'pending',
+        },
+        snapshot: null,
+        snapshotReason: null,
+        sound: null,
+      },
+      1000,
+      true,
+    );
     agent.receive(lost);
     agent.receive(lost);
     assert.equal(agent.status.mode, 'paused');
     assert.equal(agent.squadMembership, null);
     const leftMatch = gamePhase === 'menu' || gamePhase === 'loading';
     assert.deepEqual(calls, [leftMatch]);
-    assert.deepEqual(records, [leftMatch ? 'match_end/left_match'
-      : 'match_interrupted/' + (gamePhase === 'in_match' ? 'missing_match_id' : gamePhase)]);
+    assert.deepEqual(records, [
+      leftMatch
+        ? 'match_end/left_match'
+        : 'match_interrupted/' + (gamePhase === 'in_match' ? 'missing_match_id' : gamePhase),
+    ]);
     agent.receive(frame(1, 'b'));
     await setImmediate();
     assert.equal(agent.status.mode, 'observe');
@@ -351,9 +463,12 @@ test('an unverified match loss clears the session without fabricating a game end
 
 test('native post-match loading ends the worker once and the next match starts clean', async () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-post-match-'));
-  const entry = resolve(dir, 'bot.cjs'), trail = resolve(dir, 'hooks.txt');
+  const entry = resolve(dir, 'bot.cjs'),
+    trail = resolve(dir, 'hooks.txt');
   writeFileSync(trail, '');
-  writeFileSync(entry, `
+  writeFileSync(
+    entry,
+    `
     const log = line => require('node:fs').appendFileSync(${JSON.stringify(trail)}, line + '\\n')
     module.exports = class {
       static apiVersion = 1
@@ -362,17 +477,23 @@ test('native post-match loading ends the worker once and the next match starts c
       onStep(frame) { log([this.id, ++this.n, frame.units[0].available].join('/')) }
       onGameEnd(e) { log([e.matchId, e.reason, e.result].join('/')) }
       onEnd() { log(this.id + '/cleanup') }
-    }`);
+    }`,
+  );
   const boundaries: string[] = [];
   const profile = externalProfile(entry, row => {
     if ('type' in row && row.type === 'match_end') boundaries.push(row.matchId);
   });
   let ready!: () => void;
-  const agent = configureAgent([profile], profile.id)(() => undefined, status => {
-    if (status.bot?.trace || status.bot?.error) ready();
-  });
+  const agent = configureAgent([profile], profile.id)(
+    () => undefined,
+    status => {
+      if (status.bot?.trace || status.bot?.error) ready();
+    },
+  );
   const observe = async (id: string) => {
-    const accepted = new Promise<void>(resolve => { ready = resolve; });
+    const accepted = new Promise<void>(resolve => {
+      ready = resolve;
+    });
     agent.receive(frame(1, id));
     await accepted;
     assert.equal(agent.status.bot?.error, undefined);
@@ -380,9 +501,24 @@ test('native post-match loading ends the worker once and the next match starts c
   try {
     await observe('a');
     agent.takeOver('a', 'one');
-    const loading = readFrame({ connection: 'connected', status: { source: 'native', gameBuild: null,
-      buildSupport: 'supported', matchId: null, gamePhase: 'loading', snapshotState: 'pending' },
-      snapshot: null, sound: null, snapshotReason: null }, 1000, true);
+    const loading = readFrame(
+      {
+        connection: 'connected',
+        status: {
+          source: 'native',
+          gameBuild: null,
+          buildSupport: 'supported',
+          matchId: null,
+          gamePhase: 'loading',
+          snapshotState: 'pending',
+        },
+        snapshot: null,
+        sound: null,
+        snapshotReason: null,
+      },
+      1000,
+      true,
+    );
     agent.receive(loading);
     agent.receive(loading);
     assert.equal(agent.squadMembership, null);
@@ -395,8 +531,14 @@ test('native post-match loading ends the worker once and the next match starts c
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     const lines = readFileSync(trail, 'utf8').trim().split('\n');
-    assert.deepEqual(lines.filter(line => line.startsWith('a/')), ['a/1/true', 'a/left_match/unknown', 'a/cleanup']);
-    assert.deepEqual(lines.filter(line => line.startsWith('b/')), ['b/1/true', 'b/cleanup']);
+    assert.deepEqual(
+      lines.filter(line => line.startsWith('a/')),
+      ['a/1/true', 'a/left_match/unknown', 'a/cleanup'],
+    );
+    assert.deepEqual(
+      lines.filter(line => line.startsWith('b/')),
+      ['b/1/true', 'b/cleanup'],
+    );
   } finally {
     agent.close();
     rmSync(dir, { recursive: true });
@@ -423,9 +565,13 @@ test('an uncertain production request stays blocked until its queue is observed'
   const sample = frame(4);
   const production = sample.world.production!;
   const producer = production.producers.get('yard')!;
-  sample.world = { ...sample.world, production: {
-    ...production, producers: new Map([['yard', { ...producer, queue: ['javelin'] }]]),
-  } };
+  sample.world = {
+    ...sample.world,
+    production: {
+      ...production,
+      producers: new Map([['yard', { ...producer, queue: ['javelin'] }]]),
+    },
+  };
   agent.receive(sample);
   await setImmediate();
   assert.equal(steps[3].results.at(-1)?.status, 'confirmed');
@@ -441,11 +587,20 @@ test('public behaviors account for queue and budget, preserve priority and route
   const behaviors = compose(production, sentry());
   assert.deepEqual(await behaviors.onStep(snapshot), [train, { type: 'hold_ground', unitId: 'one' }]);
   assert.equal(await production.onStep({ ...snapshot, economy: { ...snapshot.economy, credits: 799 } }), undefined);
-  assert.equal(await production.onStep({ ...snapshot, economy: {
-    ...snapshot.economy, queued: { peacekeeper: 0, javelin: 1 },
-  } }), undefined);
-  assert.deepEqual(nextStep({ x: 0, y: 0 }, { x: 200, y: 0 },
-    { originX: 0, originY: 0, rows: ['.#.', '...'] }), { state: 'move', direction: 'up' });
+  assert.equal(
+    await production.onStep({
+      ...snapshot,
+      economy: {
+        ...snapshot.economy,
+        queued: { peacekeeper: 0, javelin: 1 },
+      },
+    }),
+    undefined,
+  );
+  assert.deepEqual(nextStep({ x: 0, y: 0 }, { x: 200, y: 0 }, { originX: 0, originY: 0, rows: ['.#.', '...'] }), {
+    state: 'move',
+    direction: 'up',
+  });
 });
 
 test('opening waits for the selected yard to be ready and stops after placement', async () => {
@@ -461,7 +616,11 @@ test('opening waits for the selected yard to be ready and stops after placement'
   const queue = [{ kind: plan.kind, ready: false }];
   assert.equal(await behavior.onStep({ ...world, yards: [{ ...yard, queue }] }), undefined);
   queue[0].ready = true;
-  assert.deepEqual(await behavior.onStep({ ...world, yards: [{ ...yard, queue }] }), { type: 'place', buildingId: 'base', ...plan });
+  assert.deepEqual(await behavior.onStep({ ...world, yards: [{ ...yard, queue }] }), {
+    type: 'place',
+    buildingId: 'base',
+    ...plan,
+  });
   assert.equal(await behavior.onStep({ ...world, structures: [plan] }), undefined);
 });
 
@@ -483,22 +642,37 @@ test('switching and stopping desktop Bots invalidates late work while keeping ta
   const inputs: Step[] = [];
   const decisions: ((actions: Action[]) => void)[] = [];
   const ended: string[] = [];
-  const agent = configureAgent()(async intent => {
-    sent.push(intent);
-    return { kind: 'submitted' };
-  }, () => {}, Date.now, (_intent, update) => observed.push(update.state));
+  const agent = configureAgent()(
+    async intent => {
+      sent.push(intent);
+      return { kind: 'submitted' };
+    },
+    () => {},
+    Date.now,
+    (_intent, update) => observed.push(update.state),
+  );
   function bot(name: string): StrategyProfile {
     return {
-      id: 'external-bot', version: 1,
+      id: 'external-bot',
+      version: 1,
       create() {
         const manager = new BotManager(name, {
           step(input) {
             inputs.push(input);
-            return new Promise<Decision>(resolve => decisions.push(actions => resolve({
-              type: 'decision', actions, elapsedMs: 1, logs: [],
-            })));
+            return new Promise<Decision>(resolve =>
+              decisions.push(actions =>
+                resolve({
+                  type: 'decision',
+                  actions,
+                  elapsedMs: 1,
+                  logs: [],
+                }),
+              ),
+            );
           },
-          end() { ended.push(name); },
+          end() {
+            ended.push(name);
+          },
         });
         return { managers: [manager], bot: manager.status };
       },

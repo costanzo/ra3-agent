@@ -33,16 +33,29 @@ export function BackgroundSound({ sound, connection }: { sound: SoundStatus | nu
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<SoundFailure | null>(null);
   const ready = sound?.state === 'ready' ? sound : null;
-  const detail = pending ? '正在切换' : failure ? failures[failure] : sound?.state === 'ready'
-    ? outputs[sound.output] : sound?.state === 'unavailable' ? unavailable[sound.reason]
-    : connection === 'connected' ? '音频状态不可用' : '';
+  const detail = pending
+    ? '正在切换'
+    : failure
+      ? failures[failure]
+      : sound?.state === 'ready'
+        ? outputs[sound.output]
+        : sound?.state === 'unavailable'
+          ? unavailable[sound.reason]
+          : connection === 'connected'
+            ? '音频状态不可用'
+            : '';
 
   async function toggle() {
     if (!ready || pending) return;
     setPending(true);
     setFailure(null);
     try {
-      setFailure(await window.ra3.setBackgroundSound({ sessionId: ready.sessionId, backgroundEnabled: !ready.backgroundEnabled }));
+      setFailure(
+        await window.ra3.setBackgroundSound({
+          sessionId: ready.sessionId,
+          backgroundEnabled: !ready.backgroundEnabled,
+        }),
+      );
     } catch {
       setFailure('request_failed');
     } finally {
@@ -61,9 +74,16 @@ export function BackgroundSound({ sound, connection }: { sound: SoundStatus | nu
         disabled={!ready}
         onClick={() => void toggle()}
       >
-        后台声音{ready && <span className="sound-setting" aria-hidden="true">{ready.backgroundEnabled ? '开' : '关'}</span>}
+        后台声音
+        {ready && (
+          <span className="sound-setting" aria-hidden="true">
+            {ready.backgroundEnabled ? '开' : '关'}
+          </span>
+        )}
       </button>
-      <span id="sound-detail" className="sound-detail" role="status" data-error={failure !== null}>{detail}</span>
+      <span id="sound-detail" className="sound-detail" role="status" data-error={failure !== null}>
+        {detail}
+      </span>
     </div>
   );
 }

@@ -35,7 +35,10 @@ export class OpponentStrategyManager implements AgentManager {
   private readonly expansions = new Map<number, ExpansionEvidence>();
   private current: readonly OpponentStrategyReport[] = [];
 
-  constructor(private readonly threats: ThreatManager, private readonly map: MapManager) {}
+  constructor(
+    private readonly threats: ThreatManager,
+    private readonly map: MapManager,
+  ) {}
 
   onSnapshot({ world: { capturedAt, visibleEnemies } }: ReadyFrame): void {
     for (const enemy of visibleEnemies) {
@@ -48,7 +51,7 @@ export class OpponentStrategyManager implements AgentManager {
       const playerId = building.playerId;
       this.seenPlayers.add(playerId);
       let positions = yards.get(playerId);
-      if (!positions) yards.set(playerId, positions = new Set());
+      if (!positions) yards.set(playerId, (positions = new Set()));
       positions.add(`${building.position.x},${building.position.y}`);
     }
     for (const [playerId, positions] of yards) {
@@ -57,15 +60,21 @@ export class OpponentStrategyManager implements AgentManager {
       }
     }
 
-    this.current = [...this.seenPlayers].sort((a, b) => a - b).map(playerId => ({
-      ...(contacts.get(playerId) ?? { playerId, pressure: 'none', nearbyUnits: 0 }),
-      expansion: this.expansions.get(playerId),
-    }));
+    this.current = [...this.seenPlayers]
+      .sort((a, b) => a - b)
+      .map(playerId => ({
+        ...(contacts.get(playerId) ?? { playerId, pressure: 'none', nearbyUnits: 0 }),
+        expansion: this.expansions.get(playerId),
+      }));
   }
 
-  reports(): readonly OpponentStrategyReport[] { return this.current; }
+  reports(): readonly OpponentStrategyReport[] {
+    return this.current;
+  }
 
-  underPressure(): boolean { return this.current.some(report => report.pressure === 'sustained'); }
+  underPressure(): boolean {
+    return this.current.some(report => report.pressure === 'sustained');
+  }
 
   private baseContacts(capturedAt: number): ReadonlyMap<number, OpponentStrategyReport> {
     const contacts = new Map<number, OpponentStrategyReport>();
@@ -75,7 +84,7 @@ export class OpponentStrategyManager implements AgentManager {
       for (const enemy of enemies) {
         if (enemy.playerId === undefined) continue;
         let units = byPlayer.get(enemy.playerId);
-        if (!units) byPlayer.set(enemy.playerId, units = new Set());
+        if (!units) byPlayer.set(enemy.playerId, (units = new Set()));
         units.add(enemy.id ?? enemy);
       }
       for (const [playerId, units] of byPlayer) {
@@ -84,15 +93,20 @@ export class OpponentStrategyManager implements AgentManager {
           const key = JSON.stringify([playerId, baseId]);
           const previous = this.streaks.get(key);
           const gap = previous ? capturedAt - previous.lastSeenAt : Infinity;
-          const streak = previous && gap >= 0 && gap <= MAX_SAMPLE_GAP_MS
-            ? { startedAt: previous.startedAt, lastSeenAt: capturedAt, samples: previous.samples + Number(gap > 0) }
-            : { startedAt: capturedAt, lastSeenAt: capturedAt, samples: 1 };
+          const streak =
+            previous && gap >= 0 && gap <= MAX_SAMPLE_GAP_MS
+              ? { startedAt: previous.startedAt, lastSeenAt: capturedAt, samples: previous.samples + Number(gap > 0) }
+              : { startedAt: capturedAt, lastSeenAt: capturedAt, samples: 1 };
           nextStreaks.set(key, streak);
-          if (streak.samples >= PRESSURE_MIN_SAMPLES && capturedAt - streak.startedAt >= PRESSURE_MIN_MS) pressure = 'sustained';
+          if (streak.samples >= PRESSURE_MIN_SAMPLES && capturedAt - streak.startedAt >= PRESSURE_MIN_MS)
+            pressure = 'sustained';
         }
         const current = contacts.get(playerId);
-        if (!current || (current.pressure !== 'sustained' && pressure === 'sustained')
-          || (current.pressure === pressure && current.nearbyUnits < units.size)) {
+        if (
+          !current ||
+          (current.pressure !== 'sustained' && pressure === 'sustained') ||
+          (current.pressure === pressure && current.nearbyUnits < units.size)
+        ) {
           contacts.set(playerId, { playerId, pressure, baseId, nearbyUnits: units.size });
         }
       }

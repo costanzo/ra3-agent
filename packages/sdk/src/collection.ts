@@ -23,10 +23,18 @@ export class Collection<T extends Item> implements Iterable<T> {
     Object.freeze(this);
   }
 
-  [Symbol.iterator]() { return this.items[Symbol.iterator](); }
-  get count() { return this.items.length; }
-  get exists() { return this.count > 0; }
-  get first(): T | undefined { return this.items[0]; }
+  [Symbol.iterator]() {
+    return this.items[Symbol.iterator]();
+  }
+  get count() {
+    return this.items.length;
+  }
+  get exists() {
+    return this.count > 0;
+  }
+  get first(): T | undefined {
+    return this.items[0];
+  }
   get available() {
     return new Collection(this.items.filter((item): item is T & { readonly available: true } => item.available));
   }
@@ -34,9 +42,15 @@ export class Collection<T extends Item> implements Iterable<T> {
     return this.filter(item => item.healthPercentage !== undefined && item.healthPercentage < 1);
   }
 
-  filter(predicate: (item: T) => boolean) { return new Collection(this.items.filter(predicate)); }
-  map<U>(select: (item: T) => U) { return this.items.map(select); }
-  take(n: number) { return new Collection(this.items.slice(0, Math.max(0, Math.trunc(n)))); }
+  filter(predicate: (item: T) => boolean) {
+    return new Collection(this.items.filter(predicate));
+  }
+  map<U>(select: (item: T) => U) {
+    return this.items.map(select);
+  }
+  take(n: number) {
+    return new Collection(this.items.slice(0, Math.max(0, Math.trunc(n))));
+  }
   ofType(type: string) {
     const key = queryType(type);
     return this.filter(item => queryType(item.typeId) === key);
@@ -47,7 +61,9 @@ export class Collection<T extends Item> implements Iterable<T> {
   }
 
   get center(): Point | undefined {
-    let x = 0, y = 0, count = 0;
+    let x = 0,
+      y = 0,
+      count = 0;
     for (const { position } of this) {
       if (!valid(position)) continue;
       x += position.x;
@@ -78,8 +94,12 @@ export class Collection<T extends Item> implements Iterable<T> {
     return best;
   }
 
-  closestTo(target: Target) { return this.extreme(target, true); }
-  furthestFrom(target: Target) { return this.extreme(target, false); }
+  closestTo(target: Target) {
+    return this.extreme(target, true);
+  }
+  furthestFrom(target: Target) {
+    return this.extreme(target, false);
+  }
 
   withinDistance(target: Target, radius: number) {
     const result: T[] = [];

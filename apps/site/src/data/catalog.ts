@@ -61,44 +61,83 @@ export function producerName(building: string, faction: Faction) {
 }
 
 export const conditions: Record<string, string> = {
-  NORMAL: '常规', AIRBORNE: '飞行', AIRBORNE_TARGET: '飞行形态', SUPERSONIC: '飞行',
-  SURFACED: '上浮', SUBMERGED: '潜航', OVER_WATER: '水面',
-  GENERIC_TOGGLE_STATE: '切换状态', WEAPON_UPGRADED_01: '武器升级状态',
-  WEAPON_UPGRADED_02: '武器升级状态', ADVANCED_MISSILE_PACKS: '先进导弹包',
-  TRANSFORMATION_TOGGLE_STATE: '变形状态', TRANSPORT: '运输', PANIC: '受惊',
-  NORMAL_UPGRADED: '强化移动', EXITING_PRODUCTION_STRUCTURE: '离开生产建筑',
-  TAXIING: '滑行', ATTACKING: '攻击中',
+  NORMAL: '常规',
+  AIRBORNE: '飞行',
+  AIRBORNE_TARGET: '飞行形态',
+  SUPERSONIC: '飞行',
+  SURFACED: '上浮',
+  SUBMERGED: '潜航',
+  OVER_WATER: '水面',
+  GENERIC_TOGGLE_STATE: '切换状态',
+  WEAPON_UPGRADED_01: '武器升级状态',
+  WEAPON_UPGRADED_02: '武器升级状态',
+  ADVANCED_MISSILE_PACKS: '先进导弹包',
+  TRANSFORMATION_TOGGLE_STATE: '变形状态',
+  TRANSPORT: '运输',
+  PANIC: '受惊',
+  NORMAL_UPGRADED: '强化移动',
+  EXITING_PRODUCTION_STRUCTURE: '离开生产建筑',
+  TAXIING: '滑行',
+  ATTACKING: '攻击中',
 };
 
 export const damageTypes: Record<string, string> = {
-  GUN: '枪弹', CANNON: '炮弹', FLAK: '高射火力', AUTO_CANNON: '自动炮',
-  ROCKET: '火箭', PRISM: '光束', TESLA: '磁暴', SNIPER: '狙击', MELEE: '近战',
-  TORPEDO: '鱼雷', EXPLOSIVE: '爆炸', GRENADE: '榴弹', IMPACT: '撞击',
-  RADIATION: '辐射', HEALING: '治疗', CRUSH: '碾压', DEFAULT: '默认',
+  GUN: '枪弹',
+  CANNON: '炮弹',
+  FLAK: '高射火力',
+  AUTO_CANNON: '自动炮',
+  ROCKET: '火箭',
+  PRISM: '光束',
+  TESLA: '磁暴',
+  SNIPER: '狙击',
+  MELEE: '近战',
+  TORPEDO: '鱼雷',
+  EXPLOSIVE: '爆炸',
+  GRENADE: '榴弹',
+  IMPACT: '撞击',
+  RADIATION: '辐射',
+  HEALING: '治疗',
+  CRUSH: '碾压',
+  DEFAULT: '默认',
 };
 
 const attackTargets: Record<string, string> = {
-  ANTI_GROUND: '地面', ANTI_STRUCTURE: '建筑', ANTI_WATER: '水面',
-  ANTI_SUBMERGED: '潜航', ANTI_AIRBORNE_VEHICLE: '飞行器', ANTI_AIRBORNE_INFANTRY: '飞行步兵',
-  ANTI_PARACHUTE: '降落伞', ANTI_LIFTED_GROUND_UNIT: '浮空地面目标',
+  ANTI_GROUND: '地面',
+  ANTI_STRUCTURE: '建筑',
+  ANTI_WATER: '水面',
+  ANTI_SUBMERGED: '潜航',
+  ANTI_AIRBORNE_VEHICLE: '飞行器',
+  ANTI_AIRBORNE_INFANTRY: '飞行步兵',
+  ANTI_PARACHUTE: '降落伞',
+  ANTI_LIFTED_GROUND_UNIT: '浮空地面目标',
 };
 
 export function targetLabels(targets: string[]) {
-  return [...new Set(targets.map((target) => attackTargets[target] ?? target))].join('、');
+  return [...new Set(targets.map(target => attackTargets[target] ?? target))].join('、');
 }
 
 const requirementNames: Record<string, string> = {
-  Upgrade_AlliedTech2: '盟军高级许可', Upgrade_AlliedTech3: '盟军最高许可',
+  Upgrade_AlliedTech2: '盟军高级许可',
+  Upgrade_AlliedTech3: '盟军最高许可',
   AlliedTechStructure: '防卫局',
-  SovietSuperPowerPlant: '超级反应堆', SovietTechStructure: '作战实验室',
-  SovietPowerPlantAdvanced: '超级反应堆', SovietNavalYard: '苏联船坞', SovietWarFactory: '战争工厂',
-  JapanPowerPlant: '瞬息发电机', JapanTechStructure: '纳米科技主机',
+  SovietSuperPowerPlant: '超级反应堆',
+  SovietTechStructure: '作战实验室',
+  SovietPowerPlantAdvanced: '超级反应堆',
+  SovietNavalYard: '苏联船坞',
+  SovietWarFactory: '战争工厂',
+  JapanPowerPlant: '瞬息发电机',
+  JapanTechStructure: '纳米科技主机',
   JapanConstructionYard: '帝国建造场',
-  JapanBarracks: '瞬息道场', JapanRefinery: '矿石精炼厂', JapanWarFactory: '机甲工厂',
+  JapanBarracks: '瞬息道场',
+  JapanRefinery: '矿石精炼厂',
+  JapanWarFactory: '机甲工厂',
   JapanNavalYard: '帝国船坞',
-  Upgrade_JapanWarFactoryTech2: '机甲工厂二级', Upgrade_JapanWarFactoryTech3: '机甲工厂三级',
-  Upgrade_JapanNavalYardTech2: '帝国船坞二级', Upgrade_JapanNavalYardTech3: '帝国船坞三级',
-  Upgrade_JapanBarracksTech2: '瞬息道场二级', Upgrade_JapanBarracksTech3: '瞬息道场三级',
+  Upgrade_JapanWarFactoryTech2: '机甲工厂二级',
+  Upgrade_JapanWarFactoryTech3: '机甲工厂三级',
+  Upgrade_JapanNavalYardTech2: '帝国船坞二级',
+  Upgrade_JapanNavalYardTech3: '帝国船坞三级',
+  Upgrade_JapanBarracksTech2: '瞬息道场二级',
+  Upgrade_JapanBarracksTech3: '瞬息道场三级',
 };
 
 export function requirementLabel(requirement: { id: string; kind: string }) {
@@ -111,6 +150,6 @@ export function formName(unit: Unit, id: string) {
   if (id.endsWith('_Ground')) return '陆地出厂';
   if (id.endsWith('_Ambush')) return '伏击形态';
   if (id.endsWith('_Special')) return '特殊形态';
-  if (unit.production.some((entry) => entry.form === id && entry.building === 'NavalYard')) return '水上出厂';
+  if (unit.production.some(entry => entry.form === id && entry.building === 'NavalYard')) return '水上出厂';
   return unit.forms.length > 1 ? '常规形态' : '基础数据';
 }

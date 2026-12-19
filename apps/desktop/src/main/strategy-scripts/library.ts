@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { scriptLimits, type ScriptActivationResult, type ScriptDraft, type ScriptLibrarySnapshot, type ScriptSaveResult,
-  type ScriptValidation, type ScriptVersion } from '../../strategy-script';
+import {
+  scriptLimits,
+  type ScriptActivationResult,
+  type ScriptDraft,
+  type ScriptLibrarySnapshot,
+  type ScriptSaveResult,
+  type ScriptValidation,
+  type ScriptVersion,
+} from '../../strategy-script';
 import type { PreparedScript } from '@runtime/core/managers/reinforcement-script-manager';
 import type { CompiledDraft } from './compiler';
 import { isRecord, type RuleProgram } from './program';
@@ -16,15 +23,29 @@ function isString(value: unknown, max: number): value is string {
 }
 
 export function isScriptDraft(value: unknown): value is ScriptDraft {
-  return isRecord(value) && isString(value.name, scriptLimits.name) && isString(value.source, scriptLimits.source)
-    && isString(value.tests, scriptLimits.tests);
+  return (
+    isRecord(value) &&
+    isString(value.name, scriptLimits.name) &&
+    isString(value.source, scriptLimits.source) &&
+    isString(value.tests, scriptLimits.tests)
+  );
 }
 
 function isVersion(value: unknown): value is ScriptVersion {
-  return isScriptDraft(value) && 'id' in value && typeof value.id === 'string'
-    && 'apiVersion' in value && value.apiVersion === 1
-    && 'revision' in value && typeof value.revision === 'number' && Number.isSafeInteger(value.revision) && value.revision > 0
-    && 'savedAt' in value && typeof value.savedAt === 'number' && Number.isFinite(value.savedAt);
+  return (
+    isScriptDraft(value) &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'apiVersion' in value &&
+    value.apiVersion === 1 &&
+    'revision' in value &&
+    typeof value.revision === 'number' &&
+    Number.isSafeInteger(value.revision) &&
+    value.revision > 0 &&
+    'savedAt' in value &&
+    typeof value.savedAt === 'number' &&
+    Number.isFinite(value.savedAt)
+  );
 }
 
 export function scriptError(reason: string): ScriptValidation {
@@ -45,7 +66,10 @@ export class ScriptLibrary {
   private preset: PreparedScript | null = null;
   private presetError?: string;
 
-  constructor(private readonly path: string, workerPath: string) {
+  constructor(
+    private readonly path: string,
+    workerPath: string,
+  ) {
     this.editing = new ScriptWorker(workerPath);
     this.live = new ScriptWorker(workerPath);
   }
@@ -53,9 +77,17 @@ export class ScriptLibrary {
   async initialize(): Promise<void> {
     try {
       const data: unknown = JSON.parse(await readFile(this.path, 'utf8'));
-      if (!isRecord(data) || data.format !== 1 || !Array.isArray(data.versions) || !data.versions.every(isVersion)
-        || new Set(data.versions.map(version => version.id)).size !== data.versions.length
-        || !(data.presetId === null || (typeof data.presetId === 'string' && data.versions.some(version => version.id === data.presetId)))) {
+      if (
+        !isRecord(data) ||
+        data.format !== 1 ||
+        !Array.isArray(data.versions) ||
+        !data.versions.every(isVersion) ||
+        new Set(data.versions.map(version => version.id)).size !== data.versions.length ||
+        !(
+          data.presetId === null ||
+          (typeof data.presetId === 'string' && data.versions.some(version => version.id === data.presetId))
+        )
+      ) {
         throw new Error('Invalid strategy script library');
       }
       this.data = { versions: data.versions, presetId: data.presetId };
@@ -93,7 +125,13 @@ export class ScriptLibrary {
       const old = library.versions.find(version => sameDraft(version, normalized));
       if (old) return { ok: true, version: old, library };
       const latest = library.versions.find(version => version.name === normalized.name);
-      const version: ScriptVersion = { ...normalized, id: randomUUID(), apiVersion: 1, revision: (latest?.revision ?? 0) + 1, savedAt: Date.now() };
+      const version: ScriptVersion = {
+        ...normalized,
+        id: randomUUID(),
+        apiVersion: 1,
+        revision: (latest?.revision ?? 0) + 1,
+        savedAt: Date.now(),
+      };
       await this.write({ presetId: library.presetId, versions: [version, ...library.versions] });
       this.programs.set(version.id, program);
       return { ok: true, version, library: this.snapshot() };
@@ -113,9 +151,11 @@ export class ScriptLibrary {
     this.live.warm();
     const validated = program;
     const { name, revision } = version;
-    return { ref: { id, name, revision },
+    return {
+      ref: { id, name, revision },
       evaluate: input => this.live.run('evaluate', { program: validated, input }, LIVE_TIMEOUT),
-      preview: input => this.editing.run('evaluate', { program: validated, input }, EDIT_TIMEOUT) };
+      preview: input => this.editing.run('evaluate', { program: validated, input }, EDIT_TIMEOUT),
+    };
   }
 
   evaluateDraft(program: RuleProgram, input: Parameters<PreparedScript['evaluate']>[0]) {
@@ -143,7 +183,10 @@ export class ScriptLibrary {
 
   private mutate<T>(run: () => Promise<T>): Promise<T> {
     const result = this.mutations.then(run);
-    this.mutations = result.then(() => {}, () => {});
+    this.mutations = result.then(
+      () => {},
+      () => {},
+    );
     return result;
   }
 

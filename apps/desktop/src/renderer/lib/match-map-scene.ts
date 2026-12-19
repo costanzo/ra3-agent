@@ -1,7 +1,24 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, LineBasicMaterial, LineLoop, Mesh,
-  MeshBasicMaterial, MOUSE, OrthographicCamera, PlaneGeometry, Scene, TOUCH, Vector3, WebGLRenderer,
-  MathUtils, SRGBColorSpace, type DataTexture, type Material, type Object3D,
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  LineBasicMaterial,
+  LineLoop,
+  Mesh,
+  MeshBasicMaterial,
+  MOUSE,
+  OrthographicCamera,
+  PlaneGeometry,
+  Scene,
+  TOUCH,
+  Vector3,
+  WebGLRenderer,
+  MathUtils,
+  SRGBColorSpace,
+  type DataTexture,
+  type Material,
+  type Object3D,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
@@ -33,9 +50,8 @@ function terrainMesh(terrain: Terrain, texture?: DataTexture) {
   const low = new Color('#687761');
   const high = new Color('#a4ab8f');
   const tint = new Color();
-  const at = (x: number, y: number) => elevations[
-    MathUtils.clamp(y, 0, rows - 1) * columns + MathUtils.clamp(x, 0, columns - 1)
-  ];
+  const at = (x: number, y: number) =>
+    elevations[MathUtils.clamp(y, 0, rows - 1) * columns + MathUtils.clamp(x, 0, columns - 1)];
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < columns; x++) {
       const cell = y * columns + x;
@@ -77,11 +93,18 @@ function addSurface(scene: Scene, bounds: MapBounds, terrain?: Terrain, grid?: G
   }
 
   const { x, y, width, height } = bounds;
-  const corners = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
-  scene.add(new LineLoop(
-    new BufferGeometry().setFromPoints(corners.map(([x, y]) => new Vector3(x, level + 1, -y))),
-    new LineBasicMaterial({ color: '#62786a' }),
-  ));
+  const corners = [
+    [x, y],
+    [x + width, y],
+    [x + width, y + height],
+    [x, y + height],
+  ];
+  scene.add(
+    new LineLoop(
+      new BufferGeometry().setFromPoints(corners.map(([x, y]) => new Vector3(x, level + 1, -y))),
+      new LineBasicMaterial({ color: '#62786a' }),
+    ),
+  );
 
   if (grid && !terrain) {
     const geometry = new BoxGeometry(gridCellSize, 32, gridCellSize);
@@ -149,9 +172,9 @@ export function createMapScene(
   const reset = () => {
     camera.zoom = 1;
     controls.target.copy(center);
-    camera.position.copy(center).add(tilted
-      ? new Vector3(0, extent * 1.1, extent * 0.92)
-      : new Vector3(0, extent * 1.5, 1));
+    camera.position
+      .copy(center)
+      .add(tilted ? new Vector3(0, extent * 1.1, extent * 0.92) : new Vector3(0, extent * 1.5, 1));
     controls.update();
     resize();
   };
@@ -192,4 +215,3 @@ export function createMapScene(
     },
   };
 }
-

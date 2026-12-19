@@ -23,7 +23,9 @@ export interface Manager {
 abstract class WorldQuery {
   private current?: World;
 
-  onFrame(world: World) { this.current = world; }
+  onFrame(world: World) {
+    this.current = world;
+  }
 
   protected get world() {
     if (!this.current) throw new Error('查询需要当前帧，请在 Manager 更新后使用');
@@ -33,20 +35,32 @@ abstract class WorldQuery {
 
 export class UnitManager extends WorldQuery {
   readonly id = 'unit';
-  get units() { return this.world.self.units; }
-  get available() { return this.units.available; }
+  get units() {
+    return this.world.self.units;
+  }
+  get available() {
+    return this.units.available;
+  }
 }
 
 export class BuildingManager extends WorldQuery {
   readonly id = 'building';
-  get buildings() { return this.world.self.buildings; }
-  get mainBase() { return this.world.self.mainBase; }
+  get buildings() {
+    return this.world.self.buildings;
+  }
+  get mainBase() {
+    return this.world.self.mainBase;
+  }
 }
 
 export class EconomyManager extends WorldQuery {
   readonly id = 'economy';
-  get economy() { return this.world.self.economy; }
-  budget(reserved = 0) { return budget(this.economy, reserved); }
+  get economy() {
+    return this.world.self.economy;
+  }
+  budget(reserved = 0) {
+    return budget(this.economy, reserved);
+  }
   get powerMargin() {
     const power = this.economy.power;
     return power ? power.generated - power.consumed : undefined;
@@ -55,21 +69,35 @@ export class EconomyManager extends WorldQuery {
 
 export class ProductionManager extends WorldQuery {
   readonly id = 'production';
-  get production() { return this.world.self.production; }
+  get production() {
+    return this.world.self.production;
+  }
   count(kind: TrainableKind) {
     const { economy, units, production } = this.world.self;
     return productionCount({ economy, producers: production.producers, observedUnits: units.items, units: [] }, kind);
   }
-  get idleProducers() { return this.production.producers.filter(p => p.available && p.queue?.length === 0); }
+  get idleProducers() {
+    return this.production.producers.filter(p => p.available && p.queue?.length === 0);
+  }
 }
 
 export class MapManager extends WorldQuery {
   readonly id = 'map';
-  get terrain() { return this.world.map.terrain; }
-  get bounds() { return mapBounds(this.world.map); }
-  at(point: Point) { return terrainAt(this.world.map, point); }
-  get navigationGrid() { return this.world.map.navigationGrid; }
-  get neutralBuildings() { return this.world.neutral.buildings; }
+  get terrain() {
+    return this.world.map.terrain;
+  }
+  get bounds() {
+    return mapBounds(this.world.map);
+  }
+  at(point: Point) {
+    return terrainAt(this.world.map, point);
+  }
+  get navigationGrid() {
+    return this.world.map.navigationGrid;
+  }
+  get neutralBuildings() {
+    return this.world.neutral.buildings;
+  }
 }
 
 export class ResourceManager extends WorldQuery {
@@ -77,10 +105,15 @@ export class ResourceManager extends WorldQuery {
   readonly requires = ['map', 'building'];
   get resources() {
     const { self, allies, enemies, neutral, map } = this.world;
-    return resourceView({ ...map, enemies: enemies.units.items,
-      buildings: [...self.buildings, ...allies.buildings, ...enemies.buildings, ...neutral.buildings] });
+    return resourceView({
+      ...map,
+      enemies: enemies.units.items,
+      buildings: [...self.buildings, ...allies.buildings, ...enemies.buildings, ...neutral.buildings],
+    });
   }
-  expansions(from: Point) { return this.resources.expansions(from); }
+  expansions(from: Point) {
+    return this.resources.expansions(from);
+  }
 }
 
 export class PathManager implements Manager {
@@ -106,9 +139,15 @@ export class PathManager implements Manager {
 
 export class EnemyManager extends WorldQuery {
   readonly id = 'enemy';
-  get units() { return this.world.enemies.units; }
-  get buildings() { return this.world.enemies.buildings; }
-  nearby(point: Point, radius: number) { return this.units.withinDistance(point, radius); }
+  get units() {
+    return this.world.enemies.units;
+  }
+  get buildings() {
+    return this.world.enemies.buildings;
+  }
+  nearby(point: Point, radius: number) {
+    return this.units.withinDistance(point, radius);
+  }
 }
 
 export interface DefaultManagers {

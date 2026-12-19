@@ -4,7 +4,13 @@ import { analyze, Cadence, MAX_OUTPUT, TIMEOUT } from './engine';
 import { isCurrent, type BattleFacts } from './facts';
 
 export type Advice = BattleFacts['alerts'][number] & { sources: string[] };
-export interface Budget { matchId: string; requests: number; tokens: number; estimated: boolean; lastRequest?: number }
+export interface Budget {
+  matchId: string;
+  requests: number;
+  tokens: number;
+  estimated: boolean;
+  lastRequest?: number;
+}
 export interface AdvisorView {
   matchId: string;
   summary: string[];
@@ -34,8 +40,12 @@ export class AdvisorSession {
   private view?: AdvisorView;
   private last = '';
 
-  constructor(private readonly client: LlmClient | undefined, private readonly publish: (view: AdvisorView | null) => void,
-    private budget?: Budget, private readonly now = Date.now) {}
+  constructor(
+    private readonly client: LlmClient | undefined,
+    private readonly publish: (view: AdvisorView | null) => void,
+    private budget?: Budget,
+    private readonly now = Date.now,
+  ) {}
 
   reset() {
     this.pending?.abort();
@@ -65,7 +75,14 @@ export class AdvisorSession {
       this.budget = { matchId: facts.matchId, requests: 0, tokens: 0, estimated: false };
     }
     this.current = facts;
-    this.view ??= { matchId: facts.matchId, alerts: [], recommendations: [], summary: [], analyzing: false, budget: this.budget };
+    this.view ??= {
+      matchId: facts.matchId,
+      alerts: [],
+      recommendations: [],
+      summary: [],
+      analyzing: false,
+      budget: this.budget,
+    };
     if (this.summaryAt === undefined || facts.capturedAt - this.summaryAt >= 1000) {
       this.view.summary = facts.evidence.map(row => row.text);
       this.summaryAt = facts.capturedAt;
@@ -74,9 +91,10 @@ export class AdvisorSession {
     const source = this.source;
     if (source) {
       const hadAdvice = this.view.recommendations.length > 0;
-      this.view.recommendations = this.view.recommendations.filter(row =>
-        facts.capturedAt - source.capturedAt < TTL && isCurrent(source, facts, row.evidence));
-      if (facts.capturedAt - source.capturedAt >= TTL || hadAdvice && !this.view.recommendations.length) {
+      this.view.recommendations = this.view.recommendations.filter(
+        row => facts.capturedAt - source.capturedAt < TTL && isCurrent(source, facts, row.evidence),
+      );
+      if (facts.capturedAt - source.capturedAt >= TTL || (hadAdvice && !this.view.recommendations.length)) {
         this.view.analyzed = this.source = undefined;
       }
     }
@@ -92,18 +110,20 @@ export class AdvisorSession {
     const last = this.budget.lastRequest;
     if (last !== undefined && this.now() - last < 10000) return;
     this.cadence.mark(facts);
-    const controller = this.pending = new AbortController();
+    const controller = (this.pending = new AbortController());
     const view = this.view;
     view.analyzing = true;
     view.error = undefined;
-    void this.run(this.client, controller, this.budget, view).catch(err => {
-      if (!controller.signal.aborted) view.error = err instanceof LlmError ? err.code : 'unavailable';
-    }).finally(() => {
-      if (controller !== this.pending) return;
-      this.pending = undefined;
-      view.analyzing = false;
-      this.emit();
-    });
+    void this.run(this.client, controller, this.budget, view)
+      .catch(err => {
+        if (!controller.signal.aborted) view.error = err instanceof LlmError ? err.code : 'unavailable';
+      })
+      .finally(() => {
+        if (controller !== this.pending) return;
+        this.pending = undefined;
+        view.analyzing = false;
+        this.emit();
+      });
   }
 
   private async run(client: LlmClient, controller: AbortController, budget: Budget, view: AdvisorView) {

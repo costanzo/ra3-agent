@@ -25,8 +25,12 @@ import { UnitManager } from './managers/unit-manager';
 const defaultTasks: readonly BuiltinTask[] = ['squad', 'scout', 'construction', 'reinforcement'];
 
 export function createMatch(
-  matchId: string, sequence: number, strategies: StrategyManager, commands: CommandExecutor,
-  defaultScript?: () => PreparedScript | null, strategyId?: string,
+  matchId: string,
+  sequence: number,
+  strategies: StrategyManager,
+  commands: CommandExecutor,
+  defaultScript?: () => PreparedScript | null,
+  strategyId?: string,
 ) {
   const { strategy, policies } = strategies.startMatch(matchId, strategyId);
   const units = new UnitManager();
@@ -42,19 +46,49 @@ export function createMatch(
   const path = new PathManager(map);
   const targeting = new TargetingManager(intel);
   const placement = new PlacementManager(map);
-  const observations = { units, map, intel, bases, threats, opponents, buildings, combat, economy, abilities, path, targeting, placement };
+  const observations = {
+    units,
+    map,
+    intel,
+    bases,
+    threats,
+    opponents,
+    buildings,
+    combat,
+    economy,
+    abilities,
+    path,
+    targeting,
+    placement,
+  };
   const entries = policies.managers ?? defaultTasks;
-  const opening = entries.includes('construction') && policies.opening
-    ? new BuildOrderManager(policies.opening, () => commands.openingPending, placement, buildings, policies.openingPriority) : undefined;
+  const opening =
+    entries.includes('construction') && policies.opening
+      ? new BuildOrderManager(
+          policies.opening,
+          () => commands.openingPending,
+          placement,
+          buildings,
+          policies.openingPriority,
+        )
+      : undefined;
   const savingForOpening = () => {
     const kind = opening?.savingKind;
     return kind !== undefined && (policies.saveOpeningFunds?.(kind, observations) ?? true);
   };
-  const production = entries.includes('reinforcement') && policies.production
-    ? new ProductionManager(policies.production, new ReinforcementScriptManager(defaultScript?.() ?? null),
-      () => commands.productionBusy, savingForOpening) : undefined;
-  const defense = entries.includes('squad') && policies.squad
-    ? new SquadManager(policies.squad, () => !!production?.enabled) : undefined;
+  const production =
+    entries.includes('reinforcement') && policies.production
+      ? new ProductionManager(
+          policies.production,
+          new ReinforcementScriptManager(defaultScript?.() ?? null),
+          () => commands.productionBusy,
+          savingForOpening,
+        )
+      : undefined;
+  const defense =
+    entries.includes('squad') && policies.squad
+      ? new SquadManager(policies.squad, () => !!production?.enabled)
+      : undefined;
   const scout = entries.includes('scout') && policies.scout ? new ScoutManager(policies.scout) : undefined;
   const attack = policies.attackPreview ? new AttackManager(policies.attackPreview) : undefined;
   const builtins: Record<BuiltinTask, AgentManager | undefined> = {
@@ -73,7 +107,26 @@ export function createMatch(
     return entry;
   });
   if (attack) managers.push(attack);
-  const pipeline = new FramePipeline(matchId, [...Object.values(observations), ...managers], observations,
-    policies, () => defense?.decision?.phase ?? 'hold', commands);
-  return { matchId, lastSequence: sequence, strategy, policies, defense, scout, production, opening, buildings, opponents, attack, pipeline };
+  const pipeline = new FramePipeline(
+    matchId,
+    [...Object.values(observations), ...managers],
+    observations,
+    policies,
+    () => defense?.decision?.phase ?? 'hold',
+    commands,
+  );
+  return {
+    matchId,
+    lastSequence: sequence,
+    strategy,
+    policies,
+    defense,
+    scout,
+    production,
+    opening,
+    buildings,
+    opponents,
+    attack,
+    pipeline,
+  };
 }

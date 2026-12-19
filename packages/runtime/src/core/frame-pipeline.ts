@@ -1,7 +1,18 @@
 import type { CommandExecutor } from './command-executor';
 import type { CommandUpdate } from '../command-history';
-import type { AgentManager, CommandFailure, FrameContext, Intent, IntentCandidates, MatchObservations, ReadyFrame,
-  SessionBoundary, SquadDecision, StrategyPolicies, WorldView } from './contracts';
+import type {
+  AgentManager,
+  CommandFailure,
+  FrameContext,
+  Intent,
+  IntentCandidates,
+  MatchObservations,
+  ReadyFrame,
+  SessionBoundary,
+  SquadDecision,
+  StrategyPolicies,
+  WorldView,
+} from './contracts';
 import { UnitRoleManager } from './managers/unit-role-manager';
 
 export class FramePipeline {
@@ -13,14 +24,17 @@ export class FramePipeline {
   private processed?: number;
 
   constructor(
-    matchId: string, managers: readonly AgentManager[], private readonly observations: MatchObservations,
+    matchId: string,
+    managers: readonly AgentManager[],
+    private readonly observations: MatchObservations,
     private readonly policies: StrategyPolicies,
     private readonly phase: () => SquadDecision['phase'],
     private readonly commands: CommandExecutor,
   ) {
     this.units = new UnitRoleManager(() => commands.pendingUnits());
     for (const manager of managers) {
-      if (!manager.id || this.managers.has(manager.id)) throw new Error('Invalid or duplicate Agent manager: ' + manager.id);
+      if (!manager.id || this.managers.has(manager.id))
+        throw new Error('Invalid or duplicate Agent manager: ' + manager.id);
       this.managers.set(manager.id, manager);
     }
     for (const manager of managers) manager.onStart?.(matchId);
@@ -60,7 +74,9 @@ export class FramePipeline {
     for (const manager of this.managers.values()) manager.onBuildingTakeOver?.(id);
   }
 
-  returnControl(unitId: string) { this.units.returnControl(unitId); }
+  returnControl(unitId: string) {
+    this.units.returnControl(unitId);
+  }
 
   inheritTakeOvers(previous: FramePipeline): void {
     for (const id of previous.units.manualIds) this.units.takeOver(id);
@@ -72,7 +88,9 @@ export class FramePipeline {
   }
 
   canControl(frame: ReadyFrame): boolean {
-    return [...this.managers.values()].some(manager => manager.canControl?.(frame) ?? (manager.candidate && frame.canControl));
+    return [...this.managers.values()].some(
+      manager => manager.canControl?.(frame) ?? (manager.candidate && frame.canControl),
+    );
   }
 
   failure(owner: string, intent: Intent, failure: CommandFailure) {
@@ -87,7 +105,12 @@ export class FramePipeline {
     return [...this.managers.values()].flatMap(manager => manager.squadMemberships?.() ?? []);
   }
 
-  step(frame: ReadyFrame, mode: FrameContext['mode'], currentFrame: () => ReadyFrame | undefined, publish: () => void): void {
+  step(
+    frame: ReadyFrame,
+    mode: FrameContext['mode'],
+    currentFrame: () => ReadyFrame | undefined,
+    publish: () => void,
+  ): void {
     const { sequence } = frame.world;
     if (sequence === this.processed) return;
     this.processed = sequence;
@@ -112,18 +135,31 @@ export class FramePipeline {
           dispatch();
           publish();
         };
-        void work.then(value => settle(() => accept(value)), error => settle(() => {
-          failed.add(id);
-          reject(error);
-        }));
+        void work.then(
+          value => settle(() => accept(value)),
+          error =>
+            settle(() => {
+              failed.add(id);
+              reject(error);
+            }),
+        );
       };
-      const canSubmit = (intent: Intent) => this.commands.available(id, intent, frame)
-        && (!('buildingId' in intent) || !this.manualBuildings.has(intent.buildingId)
-          || this.manualBuildings.get(intent.buildingId) === id);
-      manager.onFrame?.({ frame, mode, units: this.units.forTask(id, frame.world), observations: this.observations, canSubmit, defer,
+      const canSubmit = (intent: Intent) =>
+        this.commands.available(id, intent, frame) &&
+        (!('buildingId' in intent) ||
+          !this.manualBuildings.has(intent.buildingId) ||
+          this.manualBuildings.get(intent.buildingId) === id);
+      manager.onFrame?.({
+        frame,
+        mode,
+        units: this.units.forTask(id, frame.world),
+        observations: this.observations,
+        canSubmit,
+        defer,
         inFlight: this.commands.pendingProduction(frame.world),
         manualUnits: id === 'external-bot' ? this.units.manualIds : undefined,
-        blockedTargets: id === 'external-bot' ? this.commands.externalReservations() : undefined });
+        blockedTargets: id === 'external-bot' ? this.commands.externalReservations() : undefined,
+      });
     }
     dispatch();
   }
@@ -135,8 +171,12 @@ export class FramePipeline {
       const intent = manager.candidate?.(frame);
       if (!intent || !this.commands.available(id, intent, frame)) continue;
       if ('unitId' in intent && !this.units.owns(id, intent.unitId)) continue;
-      if ('buildingId' in intent && this.manualBuildings.has(intent.buildingId)
-        && this.manualBuildings.get(intent.buildingId) !== id) continue;
+      if (
+        'buildingId' in intent &&
+        this.manualBuildings.has(intent.buildingId) &&
+        this.manualBuildings.get(intent.buildingId) !== id
+      )
+        continue;
       candidates[id] = intent;
     }
     const id = this.choose(candidates, waiting);

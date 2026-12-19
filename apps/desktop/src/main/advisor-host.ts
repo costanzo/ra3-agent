@@ -19,12 +19,18 @@ export class AdvisorHost {
   private busy = false;
   private records: object[] = [];
 
-  constructor(private readonly profiles: AdvisorProfiles, private readonly publish: (state: AdvisorState) => void,
-    private readonly workerFile = join(__dirname, 'advisor-worker.cjs')) {}
+  constructor(
+    private readonly profiles: AdvisorProfiles,
+    private readonly publish: (state: AdvisorState) => void,
+    private readonly workerFile = join(__dirname, 'advisor-worker.cjs'),
+  ) {}
 
   async load() {
-    try { await this.profiles.load(); }
-    catch { this.error = '无法读取参谋配置，请检查本机的 advisor.json。'; }
+    try {
+      await this.profiles.load();
+    } catch {
+      this.error = '无法读取参谋配置，请检查本机的 advisor.json。';
+    }
   }
 
   get state(): AdvisorState {
@@ -33,13 +39,19 @@ export class AdvisorHost {
 
   report(matchId: string) {
     if (!this.view || this.view.matchId !== matchId || !this.records.length) return;
-    return JSON.stringify({ promptVersion: PROMPT_VERSION, rulesVersion: RULES_VERSION,
-      matchId, records: this.records }, null, 2);
+    return JSON.stringify(
+      { promptVersion: PROMPT_VERSION, rulesVersion: RULES_VERSION, matchId, records: this.records },
+      null,
+      2,
+    );
   }
 
   private post(message: AdvisorMessage) {
-    try { this.worker?.postMessage(message); }
-    catch { this.fail(); }
+    try {
+      this.worker?.postMessage(message);
+    } catch {
+      this.fail();
+    }
   }
 
   private fail() {
@@ -62,12 +74,14 @@ export class AdvisorHost {
   }
 
   private start(matchId: string, data: AdvisorStart) {
-    const worker = this.worker = new Worker(this.workerFile, {
-      workerData: { ...data, budget: this.budget }, env: {}, resourceLimits: { maxOldGenerationSizeMb: 128 },
-    });
+    const worker = (this.worker = new Worker(this.workerFile, {
+      workerData: { ...data, budget: this.budget },
+      env: {},
+      resourceLimits: { maxOldGenerationSizeMb: 128 },
+    }));
     this.matchId = matchId;
     worker.on('message', (view: AdvisorView | null) => {
-      if (worker !== this.worker || view && view.matchId !== this.matchId) return;
+      if (worker !== this.worker || (view && view.matchId !== this.matchId)) return;
       if (!view) this.records = [];
       if (view?.analyzed && view.analyzed.sequence !== this.view?.analyzed?.sequence && data.config) {
         const { model, protocol, output } = data.config;
@@ -77,7 +91,9 @@ export class AdvisorHost {
       this.view = view;
       this.publish(this.state);
     });
-    const failed = () => { if (worker === this.worker) this.fail(); };
+    const failed = () => {
+      if (worker === this.worker) this.fail();
+    };
     worker.on('error', failed);
     worker.on('exit', failed);
   }
@@ -94,7 +110,9 @@ export class AdvisorHost {
       // Avoid cloning large static maps into the analysis worker on each poll.
       const world = { ...frame.world, terrain: undefined, navigationGrid: undefined };
       this.post({ type: 'frame', frame: { ...frame, world } });
-    } catch { this.fail(); }
+    } catch {
+      this.fail();
+    }
   }
 
   async request(request: AdvisorRequest): Promise<AdvisorReply> {
@@ -113,8 +131,8 @@ export class AdvisorHost {
         await this.profiles.remove(request.id);
         if (request.id === this.active) this.close();
       } else if (request.type === 'save' || request.type === 'select') {
-        const id = request.type === 'save'
-          ? await this.profiles.save(request.id, request.config, request.key) : request.id;
+        const id =
+          request.type === 'save' ? await this.profiles.save(request.id, request.config, request.key) : request.id;
         if (id !== 'off' && id !== 'local') this.profiles.resolve(id);
         this.stop();
         this.active = id;
@@ -123,10 +141,15 @@ export class AdvisorHost {
       this.publish(this.state);
       return { ok: true, state: this.state };
     } catch (error) {
-      const reason = error instanceof LlmError
-        ? error.code === 'auth' ? '请填写有效的 API 密钥。' : '请检查模型、完整接口地址和输出格式。'
-        : '无法使用此配置，请检查本机安全存储或重新填写密钥。';
+      const reason =
+        error instanceof LlmError
+          ? error.code === 'auth'
+            ? '请填写有效的 API 密钥。'
+            : '请检查模型、完整接口地址和输出格式。'
+          : '无法使用此配置，请检查本机安全存储或重新填写密钥。';
       return { ok: false, reason };
-    } finally { this.busy = false; }
+    } finally {
+      this.busy = false;
+    }
   }
 }

@@ -8,7 +8,12 @@ const stateLabels = {
   cooling_down: '冷却中',
 } satisfies Record<Protocol['state'], string>;
 
-export function ProtocolPanel({ protocols, snapshot, local, native }: {
+export function ProtocolPanel({
+  protocols,
+  snapshot,
+  local,
+  native,
+}: {
   protocols: Protocol[] | undefined;
   snapshot: Snapshot;
   local: boolean;
@@ -16,19 +21,28 @@ export function ProtocolPanel({ protocols, snapshot, local, native }: {
 }) {
   return (
     <details className="protocol-panel">
-      <summary><span className="unit-group-chevron" aria-hidden="true" />已选协议</summary>
+      <summary>
+        <span className="unit-group-chevron" aria-hidden="true" />
+        已选协议
+      </summary>
       {protocols?.length ? (
         <ul>
           {protocols.map(protocol => (
             <li key={protocol.id}>
               <div>
                 <strong>{protocol.name}</strong>
-                <span className="protocol-state">{protocol.cooldownSeconds === undefined
-                  ? stateLabels[protocol.state] : `冷却 ${protocol.cooldownSeconds} 秒`}</span>
+                <span className="protocol-state">
+                  {protocol.cooldownSeconds === undefined
+                    ? stateLabels[protocol.state]
+                    : `冷却 ${protocol.cooldownSeconds} 秒`}
+                </span>
               </div>
               {local && !native && protocol.state === 'active' && (
-                <HudActionControl snapshot={snapshot} action={{ type: 'activate_protocol', protocolId: protocol.id }}
-                  label="释放" />
+                <HudActionControl
+                  snapshot={snapshot}
+                  action={{ type: 'activate_protocol', protocolId: protocol.id }}
+                  label="释放"
+                />
               )}
             </li>
           ))}

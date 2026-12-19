@@ -25,7 +25,7 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(botChannels.change, receive);
   },
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
-  getMatchMap: (matchId) => ipcRenderer.invoke(feedChannels.map, matchId),
+  getMatchMap: matchId => ipcRenderer.invoke(feedChannels.map, matchId),
   getUnitRoster: () => ipcRenderer.invoke(unitRosterChannels.get),
   onUnitRosterChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, roster: UnitRosterView) => callback(roster);
@@ -33,23 +33,23 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(unitRosterChannels.changed, receive);
   },
   resolveOrderTarget: (matchId, name) => ipcRenderer.invoke(unitRosterChannels.resolve, matchId, name),
-  setBackgroundSound: (settings) => ipcRenderer.invoke(feedChannels.sound, settings),
-  orderProduction: (order) => ipcRenderer.invoke(feedChannels.production, order),
-  orderHud: (order) => ipcRenderer.invoke(feedChannels.hud, order),
-  orderUnit: (order) => ipcRenderer.invoke(feedChannels.unitOrder, order),
-  orderNativeUnit: (order) => ipcRenderer.invoke(feedChannels.nativeOrder, order),
-  getCommandHistory: (query) => ipcRenderer.invoke(commandHistoryChannels.get, query),
+  setBackgroundSound: settings => ipcRenderer.invoke(feedChannels.sound, settings),
+  orderProduction: order => ipcRenderer.invoke(feedChannels.production, order),
+  orderHud: order => ipcRenderer.invoke(feedChannels.hud, order),
+  orderUnit: order => ipcRenderer.invoke(feedChannels.unitOrder, order),
+  orderNativeUnit: order => ipcRenderer.invoke(feedChannels.nativeOrder, order),
+  getCommandHistory: query => ipcRenderer.invoke(commandHistoryChannels.get, query),
   onCommandHistoryChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, change: CommandHistoryChange) => callback(change);
     ipcRenderer.on(commandHistoryChannels.changed, receive);
     return () => ipcRenderer.removeListener(commandHistoryChannels.changed, receive);
   },
   getScriptLibrary: () => ipcRenderer.invoke(strategyScriptChannels.library),
-  validateScript: (draft) => ipcRenderer.invoke(strategyScriptChannels.validate, draft),
+  validateScript: draft => ipcRenderer.invoke(strategyScriptChannels.validate, draft),
   previewScript: (draft, matchId) => ipcRenderer.invoke(strategyScriptChannels.preview, draft, matchId),
-  saveScript: (draft) => ipcRenderer.invoke(strategyScriptChannels.save, draft),
-  activateScript: (request) => ipcRenderer.invoke(strategyScriptChannels.activate, request),
-  setScriptPreset: (id) => ipcRenderer.invoke(strategyScriptChannels.preset, id),
+  saveScript: draft => ipcRenderer.invoke(strategyScriptChannels.save, draft),
+  activateScript: request => ipcRenderer.invoke(strategyScriptChannels.activate, request),
+  setScriptPreset: id => ipcRenderer.invoke(strategyScriptChannels.preset, id),
   getAgentStatus: () => ipcRenderer.invoke(agentChannels.get),
   setAgentMode: (mode, matchId) => ipcRenderer.invoke(agentChannels.mode, mode, matchId),
   setAgentAssault: (enabled, matchId) => ipcRenderer.invoke(agentChannels.assault, enabled, matchId),

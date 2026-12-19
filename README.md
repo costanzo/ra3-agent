@@ -63,6 +63,17 @@ npm --prefix ../my-ra3-bot run dev
 
 另一个独立模板 [allied-infantry-rush](examples/allied-infantry-rush/src/bot.ts) 用 10000 初始资金只建两座兵营，先派警犬侦察，再分四波推进。在「对局」选「盟军双兵营快攻」，或在「机器人」新建同名项目。停止 Bot 后，在「批量测试」选择「双兵营快攻 · 2 局」[离线检查出兵与推进](benchmarks/README.md#rush)。对简单电脑的实机胜率待测。
 
+## 代码格式
+
+在仓库根目录执行 `npm ci` 安装锁定版本的 Prettier。Rust 使用工具链自带的 rustfmt，缺少时运行 `rustup component add rustfmt`。
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run format` | 格式化 Rust 和 TypeScript 源码 |
+| `npm run format:check` | 只检查格式，不改文件。Windows 和 macOS CI 使用同一命令 |
+| `npm run format:rust` | 格式化 `apps/launcher` 下的三个 crate |
+| `npm run format:ts` | 格式化应用、共享包、示例和脚本中的 TypeScript 与 TSX，跳过生成文件和构建产物 |
+
 ## 项目目录
 
 | 目录 | 内容 |

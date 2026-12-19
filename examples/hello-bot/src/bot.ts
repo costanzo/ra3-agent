@@ -1,4 +1,14 @@
-import { Bot, draw, movementFor, arrivalRadius, type Action, type BotContext, type CommandResult, type Point, type Snapshot } from '@ra3-agent/sdk';
+import {
+  Bot,
+  draw,
+  movementFor,
+  arrivalRadius,
+  type Action,
+  type BotContext,
+  type CommandResult,
+  type Point,
+  type Snapshot,
+} from '@ra3-agent/sdk';
 
 export default class HelloBot extends Bot {
   private unitId?: string;
@@ -14,8 +24,14 @@ export default class HelloBot extends Bot {
 
   onStep(world: Snapshot): Action | undefined {
     if (this.done) return;
-    const unit = world.units.find(item => item.available && item.kind === 'peacekeeper'
-      && item.stance && item.stance !== 'hold_ground' && (!this.unitId || item.id === this.unitId));
+    const unit = world.units.find(
+      item =>
+        item.available &&
+        item.kind === 'peacekeeper' &&
+        item.stance &&
+        item.stance !== 'hold_ground' &&
+        (!this.unitId || item.id === this.unitId),
+    );
     if (!unit) return;
     draw(world, { type: 'circle', center: unit.position, radius: 65 });
     draw(world, { type: 'text', at: unit.position, text: 'hello-bot' });
@@ -39,7 +55,10 @@ export default class HelloBot extends Bot {
       if (result.action.type === 'move') this.stepConfirmed = !result.action.target;
       else this.done = true;
     }
-    if (result.status === 'rejected' || (result.status === 'unknown' && !(result.action.type === 'move' && result.action.target))) {
+    if (
+      result.status === 'rejected' ||
+      (result.status === 'unknown' && !(result.action.type === 'move' && result.action.target))
+    ) {
       this.done = true;
     }
   }

@@ -20,7 +20,7 @@ export function overlays(snapshot: Snapshot, map: DesktopMatchMap | undefined, l
   }
   if (layers.threats) {
     for (const player of snapshot.enemies ?? []) {
-      for (const enemy of [...player.units, ...player.buildings ?? []]) {
+      for (const enemy of [...player.units, ...(player.buildings ?? [])]) {
         if (enemy.localVisibility === 'visible' && enemy.position) ring(enemy.position, 85, '#ff9479');
       }
     }
@@ -28,23 +28,37 @@ export function overlays(snapshot: Snapshot, map: DesktopMatchMap | undefined, l
   if (!trace || trace.matchId !== snapshot.matchId || trace.sequence > snapshot.sequence) return marks;
   if (layers.tasks) {
     for (const { action, selected } of trace.candidates) {
-      const at = 'unitId' in action
-        ? snapshot.units.find(u => (u.control?.instanceId ?? u.nativeId?.toString()) === action.unitId)?.position
-        : 'position' in action ? action.position : snapshot.buildings?.find(b => b.instanceId === action.buildingId)?.position;
+      const at =
+        'unitId' in action
+          ? snapshot.units.find(u => (u.control?.instanceId ?? u.nativeId?.toString()) === action.unitId)?.position
+          : 'position' in action
+            ? action.position
+            : snapshot.buildings?.find(b => b.instanceId === action.buildingId)?.position;
       if (!at) continue;
       const color = selected ? '#c7e48b' : '#ecede4';
       ring(at, selected ? 55 : 35, color);
-      if (selected) marks.push({ shape: { type: 'text', at, text: action.task?.id ?? action.type }, color, callout: true });
+      if (selected)
+        marks.push({ shape: { type: 'text', at, text: action.task?.id ?? action.type }, color, callout: true });
     }
   }
   if (layers.sdk) for (const shape of trace.drawings ?? []) marks.push({ shape, color: '#82bcff' });
   return marks;
 }
 
-export function paint(canvas: HTMLCanvasElement, width: number, height: number, marks: Mark[], project: (pt: Point) => Point) {
+export function paint(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  marks: Mark[],
+  project: (pt: Point) => Point,
+) {
   const ratio = window.devicePixelRatio || 1;
-  const w = Math.round(width * ratio), h = Math.round(height * ratio);
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const w = Math.round(width * ratio),
+    h = Math.round(height * ratio);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -55,7 +69,7 @@ export function paint(canvas: HTMLCanvasElement, width: number, height: number, 
     if (shape.type === 'text') {
       const { x, y } = project(shape.at);
       const tx = Math.max(6, Math.min(width - ctx.measureText(shape.text).width - 6, x + (callout ? 36 : 9)));
-      const ty = Math.max(14, Math.min(height - 6, y + (callout ? y > 64 ? -48 : 48 : -10)));
+      const ty = Math.max(14, Math.min(height - 6, y + (callout ? (y > 64 ? -48 : 48) : -10)));
       if (callout) {
         ctx.strokeStyle = color;
         ctx.lineWidth = 1;
@@ -71,11 +85,15 @@ export function paint(canvas: HTMLCanvasElement, width: number, height: number, 
       ctx.fillText(shape.text, tx, ty);
       continue;
     }
-    const points = shape.type === 'path' ? shape.points : shape.type === 'line' ? [shape.from, shape.to]
-      : Array.from({ length: 49 }, (_, i) => ({
-        x: shape.center.x + Math.cos(i * Math.PI / 24) * shape.radius,
-        y: shape.center.y + Math.sin(i * Math.PI / 24) * shape.radius,
-      }));
+    const points =
+      shape.type === 'path'
+        ? shape.points
+        : shape.type === 'line'
+          ? [shape.from, shape.to]
+          : Array.from({ length: 49 }, (_, i) => ({
+              x: shape.center.x + Math.cos((i * Math.PI) / 24) * shape.radius,
+              y: shape.center.y + Math.sin((i * Math.PI) / 24) * shape.radius,
+            }));
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = color;
     ctx.beginPath();

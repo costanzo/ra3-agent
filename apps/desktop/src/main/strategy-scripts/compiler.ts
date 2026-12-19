@@ -1,7 +1,24 @@
 import ts from 'typescript';
-import { scriptLimits, type ProductionInputV1, type ReinforcementGoalV1, type ScriptDiagnostic, type ScriptDraft,
-  type ScriptTest, type ScriptTestResult, type ScriptValidation } from '../../strategy-script';
-import { evaluate, isRecord, readGoal, readInput, type Expression, type Operator, type RuleProgram, type Statement } from './program';
+import {
+  scriptLimits,
+  type ProductionInputV1,
+  type ReinforcementGoalV1,
+  type ScriptDiagnostic,
+  type ScriptDraft,
+  type ScriptTest,
+  type ScriptTestResult,
+  type ScriptValidation,
+} from '../../strategy-script';
+import {
+  evaluate,
+  isRecord,
+  readGoal,
+  readInput,
+  type Expression,
+  type Operator,
+  type RuleProgram,
+  type Statement,
+} from './program';
 
 const declarations = `
 interface InfantryTotals {
@@ -55,7 +72,8 @@ function lower(file: ts.SourceFile): RuleProgram {
     step(node);
     if (ts.isParenthesizedExpression(node)) return expression(node.expression);
     if (ts.isIdentifier(node)) return { kind: 'name', name: name(node) };
-    if (ts.isNumericLiteral(node) && Number.isFinite(Number(node.text))) return { kind: 'literal', value: Number(node.text) };
+    if (ts.isNumericLiteral(node) && Number.isFinite(Number(node.text)))
+      return { kind: 'literal', value: Number(node.text) };
     if (node.kind === ts.SyntaxKind.NullKeyword) return { kind: 'literal', value: null };
     if (node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword) {
       return { kind: 'literal', value: node.kind === ts.SyntaxKind.TrueKeyword };
@@ -69,12 +87,16 @@ function lower(file: ts.SourceFile): RuleProgram {
     }
     if (ts.isBinaryExpression(node)) {
       const op = node.operatorToken.getText(file);
-      if (operators.has(op)) return { kind: 'binary', op: op as Operator,
-        left: expression(node.left), right: expression(node.right) };
+      if (operators.has(op))
+        return { kind: 'binary', op: op as Operator, left: expression(node.left), right: expression(node.right) };
     }
     if (ts.isConditionalExpression(node)) {
-      return { kind: 'conditional', test: expression(node.condition),
-        yes: expression(node.whenTrue), no: expression(node.whenFalse) };
+      return {
+        kind: 'conditional',
+        test: expression(node.condition),
+        yes: expression(node.whenTrue),
+        no: expression(node.whenFalse),
+      };
     }
     if (ts.isObjectLiteralExpression(node)) {
       const fields = node.properties.map(property => {
@@ -91,8 +113,9 @@ function lower(file: ts.SourceFile): RuleProgram {
   function statements(nodes: readonly ts.Statement[]): Statement[] {
     return nodes.flatMap((node): Statement[] => {
       step(node);
-      if (ts.isReturnStatement(node) && node.expression) return [{ kind: 'return', value: expression(node.expression) }];
-      if (ts.isVariableStatement(node) && !node.modifiers && (node.declarationList.flags & ts.NodeFlags.Const)) {
+      if (ts.isReturnStatement(node) && node.expression)
+        return [{ kind: 'return', value: expression(node.expression) }];
+      if (ts.isVariableStatement(node) && !node.modifiers && node.declarationList.flags & ts.NodeFlags.Const) {
         return node.declarationList.declarations.map(decl => {
           if (!ts.isIdentifier(decl.name) || !decl.initializer || decl.type) {
             return reject(decl, '请使用带初始值的 const 变量，由编译器推断类型');
@@ -101,27 +124,52 @@ function lower(file: ts.SourceFile): RuleProgram {
         });
       }
       if (ts.isIfStatement(node)) {
-        const branch = (statement: ts.Statement | undefined): Statement[] => !statement ? []
-          : statements(ts.isBlock(statement) ? statement.statements : [statement]);
-        return [{ kind: 'if', test: expression(node.expression), yes: branch(node.thenStatement), no: branch(node.elseStatement) }];
+        const branch = (statement: ts.Statement | undefined): Statement[] =>
+          !statement ? [] : statements(ts.isBlock(statement) ? statement.statements : [statement]);
+        return [
+          {
+            kind: 'if',
+            test: expression(node.expression),
+            yes: branch(node.thenStatement),
+            no: branch(node.elseStatement),
+          },
+        ];
       }
       return reject(node, '语句不受支持。请使用 const、if 或 return');
     });
   }
 
   const [entry] = file.statements;
-  if (file.statements.length !== 1 || !ts.isFunctionDeclaration(entry) || entry.name?.text !== 'reinforcement'
-    || entry.modifiers?.length !== 1 || entry.modifiers[0].kind !== ts.SyntaxKind.ExportKeyword
-    || !entry.body || entry.asteriskToken || entry.typeParameters || entry.parameters.length !== 1) {
+  if (
+    file.statements.length !== 1 ||
+    !ts.isFunctionDeclaration(entry) ||
+    entry.name?.text !== 'reinforcement' ||
+    entry.modifiers?.length !== 1 ||
+    entry.modifiers[0].kind !== ts.SyntaxKind.ExportKeyword ||
+    !entry.body ||
+    entry.asteriskToken ||
+    entry.typeParameters ||
+    entry.parameters.length !== 1
+  ) {
     return reject(entry ?? file, '脚本必须只导出一个 reinforcement 函数');
   }
   const [input] = entry.parameters;
-  if (!ts.isIdentifier(input.name) || input.type?.getText(file) !== 'ProductionInputV1'
-    || input.initializer || input.questionToken || input.dotDotDotToken || input.modifiers) {
+  if (
+    !ts.isIdentifier(input.name) ||
+    input.type?.getText(file) !== 'ProductionInputV1' ||
+    input.initializer ||
+    input.questionToken ||
+    input.dotDotDotToken ||
+    input.modifiers
+  ) {
     return reject(input, '参数类型须为 ProductionInputV1');
   }
   const output = entry.type?.getText(file).replace(/\s/g, '');
-  if (output !== 'ReinforcementGoalV1|null' && output !== 'null|ReinforcementGoalV1' && output !== 'ReinforcementGoalV1') {
+  if (
+    output !== 'ReinforcementGoalV1|null' &&
+    output !== 'null|ReinforcementGoalV1' &&
+    output !== 'ReinforcementGoalV1'
+  ) {
     return reject(entry, '返回类型须为 ReinforcementGoalV1 或 ReinforcementGoalV1 | null');
   }
   return { parameter: name(input.name), body: statements(entry.body.statements) };
@@ -131,13 +179,18 @@ function compile(source: string): { program?: RuleProgram; diagnostics: ScriptDi
   const file = ts.createSourceFile('script.ts', source, ts.ScriptTarget.ESNext, true, ts.ScriptKind.TS);
   const scanner = ts.createScanner(ts.ScriptTarget.ESNext, false, ts.LanguageVariant.Standard, source);
   for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
-    if ((token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia)
-      && /@ts-(?:ignore|expect-error|nocheck)\b/.test(scanner.getTokenText())) {
+    if (
+      (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia) &&
+      /@ts-(?:ignore|expect-error|nocheck)\b/.test(scanner.getTokenText())
+    ) {
       return { diagnostics: [at(file, scanner.getTokenStart(), '补员脚本无法关闭类型检查')] };
     }
   }
   const api = ts.createSourceFile('strategy.d.ts', declarations, ts.ScriptTarget.ESNext, true);
-  const files = new Map([[file.fileName, file], [api.fileName, api]]);
+  const files = new Map([
+    [file.fileName, file],
+    [api.fileName, api],
+  ]);
   const host: ts.CompilerHost = {
     getSourceFile: name => files.get(name),
     getDefaultLibFileName: () => '',
@@ -149,12 +202,16 @@ function compile(source: string): { program?: RuleProgram; diagnostics: ScriptDi
     fileExists: name => files.has(name),
     readFile: name => files.get(name)?.text,
   };
-  const check = ts.createProgram({ rootNames: [...files.keys()], host,
-    options: { noResolve: true, noLib: true, noEmit: true, strict: true, target: ts.ScriptTarget.ESNext } });
-  const format = (issues: readonly ts.Diagnostic[]): ScriptDiagnostic[] => issues.slice(0, 20).map(issue => {
-    const message = ts.flattenDiagnosticMessageText(issue.messageText, '\n');
-    return issue.start === undefined ? { message } : at(file, issue.start, message);
+  const check = ts.createProgram({
+    rootNames: [...files.keys()],
+    host,
+    options: { noResolve: true, noLib: true, noEmit: true, strict: true, target: ts.ScriptTarget.ESNext },
   });
+  const format = (issues: readonly ts.Diagnostic[]): ScriptDiagnostic[] =>
+    issues.slice(0, 20).map(issue => {
+      const message = ts.flattenDiagnosticMessageText(issue.messageText, '\n');
+      return issue.start === undefined ? { message } : at(file, issue.start, message);
+    });
   const syntax = format(check.getSyntacticDiagnostics(file));
   if (syntax.length) return { diagnostics: syntax };
   let program: RuleProgram;
@@ -169,8 +226,11 @@ function compile(source: string): { program?: RuleProgram; diagnostics: ScriptDi
 }
 
 const testInput: ProductionInputV1 = {
-  credits: 1600, complete: true, owned: { peacekeeper: 3, javelin: 2 },
-  queued: { peacekeeper: 0, javelin: 0 }, remainingQueueCost: 0,
+  credits: 1600,
+  complete: true,
+  owned: { peacekeeper: 3, javelin: 2 },
+  queued: { peacekeeper: 0, javelin: 0 },
+  remainingQueueCost: 0,
 };
 const builtInTests = [
   { name: '资金缺失', input: { ...testInput, credits: null } },
@@ -203,15 +263,25 @@ function parseTests(text: string): ScriptTest[] {
   });
 }
 
-function runTest(program: RuleProgram, test: { name: string; input: ProductionInputV1; expected?: ReinforcementGoalV1 | null }):
-  ScriptTestResult {
+function runTest(
+  program: RuleProgram,
+  test: { name: string; input: ProductionInputV1; expected?: ReinforcementGoalV1 | null },
+): ScriptTestResult {
   try {
     const actual = evaluate(program, test.input);
-    return { name: test.name, passed: test.expected === undefined || JSON.stringify(actual) === JSON.stringify(test.expected),
-      expected: test.expected, actual };
+    return {
+      name: test.name,
+      passed: test.expected === undefined || JSON.stringify(actual) === JSON.stringify(test.expected),
+      expected: test.expected,
+      actual,
+    };
   } catch (error) {
-    return { name: test.name, passed: false, expected: test.expected,
-      error: error instanceof Error ? error.message : '测试运行失败' };
+    return {
+      name: test.name,
+      passed: false,
+      expected: test.expected,
+      error: error instanceof Error ? error.message : '测试运行失败',
+    };
   }
 }
 
@@ -221,7 +291,9 @@ export interface CompiledDraft {
 }
 
 export function validateDraft(draft: ScriptDraft): CompiledDraft {
-  const invalid = (message: string): CompiledDraft => ({ validation: { ok: false, diagnostics: [{ message }], tests: [] } });
+  const invalid = (message: string): CompiledDraft => ({
+    validation: { ok: false, diagnostics: [{ message }], tests: [] },
+  });
   if (!draft.name.trim() || draft.name.length > scriptLimits.name) return invalid('请填写 1 至 48 字的脚本名称');
   if (!draft.source.trim() || draft.source.length > scriptLimits.source) return invalid('脚本需要 1 至 12000 个字符');
   if (draft.tests.length > scriptLimits.tests) return invalid('测试内容最多 16000 个字符');

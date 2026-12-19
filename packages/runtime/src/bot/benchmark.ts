@@ -27,18 +27,38 @@ class Distribution {
       }
       return null;
     };
-    return { samples: this.count, p50: percentile(.5), p95: percentile(.95), p99: percentile(.99), max: percentile(1) };
+    return {
+      samples: this.count,
+      p50: percentile(0.5),
+      p95: percentile(0.95),
+      p99: percentile(0.99),
+      max: percentile(1),
+    };
   }
 }
 
 type Role = 'candidate' | 'baseline';
 
-async function trial(entry: string, role: Role, config: ScenarioConfig, seed: number, matchId: string,
-  distribution: Distribution, recording?: string, cwd?: string, signal?: AbortSignal) {
+async function trial(
+  entry: string,
+  role: Role,
+  config: ScenarioConfig,
+  seed: number,
+  matchId: string,
+  distribution: Distribution,
+  recording?: string,
+  cwd?: string,
+  signal?: AbortSignal,
+) {
   const elapsed = new Distribution();
   const digest = createHash('sha256');
   const started = performance.now();
-  let selected = 0, blocked = 0, lastFrame = 0, workerPeak = 0, workerFirst = 0, workerLast = 0;
+  let selected = 0,
+    blocked = 0,
+    lastFrame = 0,
+    workerPeak = 0,
+    workerFirst = 0,
+    workerLast = 0;
   let hostPeak = process.memoryUsage.rss();
   const samples: { sequence: number; worker: number; host: number }[] = [];
   const output = recording ? openSync(recording, 'wx') : undefined;
@@ -46,7 +66,10 @@ async function trial(entry: string, role: Role, config: ScenarioConfig, seed: nu
   let error: string | undefined;
   try {
     result = await runMatch(entry, matchId, {
-      config, seed, cwd, signal,
+      config,
+      seed,
+      cwd,
+      signal,
       write: output === undefined ? undefined : row => writeFileSync(output, JSON.stringify(row) + '\n'),
       sample(sequence, ms, candidates, rss) {
         lastFrame = sequence;
@@ -74,10 +97,23 @@ async function trial(entry: string, role: Role, config: ScenarioConfig, seed: nu
   } finally {
     if (output !== undefined) closeSync(output);
   }
-  return { role, name: config.name, matchId, seed, lastFrame, selected, blocked, error, result,
-    outcome: result?.outcome ?? (signal?.aborted ? 'cancelled' : 'error'), recording: recording && basename(recording), decisionHash: digest.digest('hex'),
-    wallMs: Math.round(performance.now() - started), decisionMs: elapsed.summary(),
-    rssBytes: { workerFirst, workerPeak, workerLast, hostPeak, hostLast: process.memoryUsage.rss(), samples } };
+  return {
+    role,
+    name: config.name,
+    matchId,
+    seed,
+    lastFrame,
+    selected,
+    blocked,
+    error,
+    result,
+    outcome: result?.outcome ?? (signal?.aborted ? 'cancelled' : 'error'),
+    recording: recording && basename(recording),
+    decisionHash: digest.digest('hex'),
+    wallMs: Math.round(performance.now() - started),
+    decisionMs: elapsed.summary(),
+    rssBytes: { workerFirst, workerPeak, workerLast, hostPeak, hostLast: process.memoryUsage.rss(), samples },
+  };
 }
 
 type Row = Awaited<ReturnType<typeof trial>>;
@@ -86,9 +122,13 @@ function totals(rows: Row[], times: Distribution) {
   const passed = rows.filter(r => r.outcome === 'goal_met').length;
   const events = rows.flatMap(r => r.result?.events ?? []);
   return {
-    games: rows.length, passed, completion: rows.length ? passed / rows.length : 0,
-    errors: rows.filter(r => r.error).length, missed: rows.filter(r => r.outcome === 'goal_missed').length,
-    events: events.length, recovered: events.filter(e => e.recoveredAt !== undefined).length,
+    games: rows.length,
+    passed,
+    completion: rows.length ? passed / rows.length : 0,
+    errors: rows.filter(r => r.error).length,
+    missed: rows.filter(r => r.outcome === 'goal_missed').length,
+    events: events.length,
+    recovered: events.filter(e => e.recoveredAt !== undefined).length,
     workerPeakBytes: Math.max(0, ...rows.map(r => r.rssBytes.workerPeak)),
     decisionMs: times.summary(),
   };
@@ -110,8 +150,13 @@ export interface BenchmarkOptions {
 
 export type BenchmarkReport = Awaited<ReturnType<typeof benchmark>>['report'];
 
-export async function benchmark(entry: string, suitePath: string, directory: string, compare?: string,
-  options: BenchmarkOptions = {}) {
+export async function benchmark(
+  entry: string,
+  suitePath: string,
+  directory: string,
+  compare?: string,
+  options: BenchmarkOptions = {},
+) {
   const suite = parseSuite(JSON.parse(readFileSync(suitePath, 'utf8')));
   options.signal?.throwIfAborted();
   const roles: Role[] = compare === undefined ? ['candidate'] : ['candidate', 'baseline'];
@@ -119,11 +164,21 @@ export async function benchmark(entry: string, suitePath: string, directory: str
   const workingDirectories = { candidate: options.cwd, baseline: options.compareCwd };
   const total = roles.length * suite.repeat * suite.cases.length;
   const bots = roles.map(role => ({
-    role, entry: resolve(files[role]), sha256: sha256(files[role]),
+    role,
+    entry: resolve(files[role]),
+    sha256: sha256(files[role]),
     label: role === 'candidate' ? options.label : options.compareLabel,
   }));
-  const metadata = { schema: 1, started: new Date().toISOString(), platform: process.platform, arch: process.arch,
-    node: process.version, runnerSha256: sha256(__filename), workerSha256: sha256(join(__dirname, 'bot-worker.cjs')), bots };
+  const metadata = {
+    schema: 1,
+    started: new Date().toISOString(),
+    platform: process.platform,
+    arch: process.arch,
+    node: process.version,
+    runnerSha256: sha256(__filename),
+    workerSha256: sha256(join(__dirname, 'bot-worker.cjs')),
+    bots,
+  };
   const started = performance.now();
   const rssStart = process.memoryUsage.rss();
   const times = { candidate: new Distribution(), baseline: new Distribution() };
@@ -145,24 +200,50 @@ export async function benchmark(entry: string, suitePath: string, directory: str
         for (const role of i % 2 ? roles.toReversed() : roles) {
           if (options.signal?.aborted) break rounds;
           const recording = suite.recordFirst && i === 0 ? path(role + '-' + matchId + '.jsonl') : undefined;
-          const row = await trial(files[role], role, config, seed, matchId, times[role], recording,
-            workingDirectories[role], options.signal);
+          const row = await trial(
+            files[role],
+            role,
+            config,
+            seed,
+            matchId,
+            times[role],
+            recording,
+            workingDirectories[role],
+            options.signal,
+          );
           writeFileSync(log, JSON.stringify(row) + '\n');
           pair.set(role, row);
           rows.push(row);
           options.progress?.(rows.length, total);
         }
-        const a = pair.get('candidate')!, b = pair.get('baseline');
-        if (b) pairs.push({ matchId, sameDecisions: !a.error && !b.error && a.decisionHash === b.decisionHash,
-          candidate: a.outcome, baseline: b.outcome,
-          unitDelta: a.result && b.result ? a.result.units - b.result.units : null,
-          creditDelta: a.result && b.result ? a.result.credits - b.result.credits : null });
+        const a = pair.get('candidate')!,
+          b = pair.get('baseline');
+        if (b)
+          pairs.push({
+            matchId,
+            sameDecisions: !a.error && !b.error && a.decisionHash === b.decisionHash,
+            candidate: a.outcome,
+            baseline: b.outcome,
+            unitDelta: a.result && b.result ? a.result.units - b.result.units : null,
+            creditDelta: a.result && b.result ? a.result.credits - b.result.credits : null,
+          });
       }
     }
-  } finally { closeSync(log); }
+  } finally {
+    closeSync(log);
+  }
 
-  const candidate = totals(rows.filter(r => r.role === 'candidate'), times.candidate);
-  const baseline = compare === undefined ? undefined : totals(rows.filter(r => r.role === 'baseline'), times.baseline);
+  const candidate = totals(
+    rows.filter(r => r.role === 'candidate'),
+    times.candidate,
+  );
+  const baseline =
+    compare === undefined
+      ? undefined
+      : totals(
+          rows.filter(r => r.role === 'baseline'),
+          times.baseline,
+        );
   const comparison = baseline && {
     changed: pairs.filter(p => !p.sameDecisions).length,
     regressions: pairs.filter(p => p.baseline === 'goal_met' && p.candidate !== 'goal_met').length,
@@ -170,54 +251,89 @@ export async function benchmark(entry: string, suitePath: string, directory: str
     pairs,
   };
   const rssEnd = process.memoryUsage.rss();
-  const host = { startBytes: rssStart, peakBytes: Math.max(rssStart, rssEnd,
-    ...rows.map(r => Math.max(r.rssBytes.hostPeak, r.rssBytes.hostLast))), endBytes: rssEnd };
+  const host = {
+    startBytes: rssStart,
+    peakBytes: Math.max(rssStart, rssEnd, ...rows.map(r => Math.max(r.rssBytes.hostPeak, r.rssBytes.hostLast))),
+    endBytes: rssEnd,
+  };
   const wallMs = Math.round(performance.now() - started);
   const cancelled = options.signal?.aborted === true;
-  const passed = !cancelled && candidate.games === suite.cases.length * suite.repeat
-    && candidate.passed === candidate.games && !baseline?.errors;
+  const passed =
+    !cancelled &&
+    candidate.games === suite.cases.length * suite.repeat &&
+    candidate.passed === candidate.games &&
+    !baseline?.errors;
   const scenarios = suite.cases.map(item => {
     const count = (role: Role) => {
       const games = rows.filter(r => r.role === role && r.name === item.name);
       return { games: games.length, passed: games.filter(r => r.outcome === 'goal_met').length };
     };
-    return { name: item.name, map: item.map, spawn: item.spawn, frames: item.frames,
-      candidate: count('candidate'), baseline: baseline && count('baseline') };
+    return {
+      name: item.name,
+      map: item.map,
+      spawn: item.spawn,
+      frames: item.frames,
+      candidate: count('candidate'),
+      baseline: baseline && count('baseline'),
+    };
   });
   const report = { ...metadata, wallMs, passed, cancelled, host, candidate, baseline, comparison, scenarios };
   writeFileSync(path('report.json'), json(report), { flag: 'wx' });
   const lines = [
-    '# Bot 离线回归报告', '',
-    `${cancelled ? '已停止' : passed ? '通过' : '未通过'} · ${metadata.platform} ${metadata.arch} · Node ${metadata.node} · 用时 ${(wallMs / 1000).toFixed(1)} 秒`, '',
+    '# Bot 离线回归报告',
+    '',
+    `${cancelled ? '已停止' : passed ? '通过' : '未通过'} · ${metadata.platform} ${metadata.arch} · Node ${metadata.node} · 用时 ${(wallMs / 1000).toFixed(1)} 秒`,
+    '',
     ...(suite.cases.some(item => !item.objective) ? ['常规场景要求至少两座精炼厂、五个单位。'] : []),
     ...(suite.cases.some(item => item.objective === 'infantry_rush')
-      ? ['infantry_rush 要求双兵营、花完资金且一犬、20 维和、16 标枪到达静态目标。'] : []),
-    '所有计划事件均须触发并恢复。离线结果不代表实机胜负。', '',
+      ? ['infantry_rush 要求双兵营、花完资金且一犬、20 维和、16 标枪到达静态目标。']
+      : []),
+    '所有计划事件均须触发并恢复。离线结果不代表实机胜负。',
+    '',
     '| 版本 | 达标 | 未达标 | 异常 | 恢复事件 | 决策帧 | P50 ms | P95 ms | P99 ms | 最大 ms | 单个 Bot 峰值 MiB |',
     '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
     summaryLine('候选', candidate),
   ];
   if (baseline && comparison) {
-    lines.push(summaryLine('对照', baseline), '',
-      `配对 ${pairs.length} 局，决策不同或不可比较 ${comparison.changed} 局。达标转失败 ${comparison.regressions} 局，失败转达标 ${comparison.improvements} 局。`);
+    lines.push(
+      summaryLine('对照', baseline),
+      '',
+      `配对 ${pairs.length} 局，决策不同或不可比较 ${comparison.changed} 局。达标转失败 ${comparison.regressions} 局，失败转达标 ${comparison.improvements} 局。`,
+    );
   }
-  lines.push('', `Runner RSS 起始 / 采样峰值 / 结束为 ${mib(host.startBytes)} / ${mib(host.peakBytes)} / ${mib(host.endBytes)} MiB。决策耗时不含进程启动和 IPC。`, '',
-    '## 场景结果', '', '| 场景 | 地图 | 出生位 | 帧数上限 | 候选达标 | 对照达标 |', '|---|---|---:|---:|---:|---:|');
+  lines.push(
+    '',
+    `Runner RSS 起始 / 采样峰值 / 结束为 ${mib(host.startBytes)} / ${mib(host.peakBytes)} / ${mib(host.endBytes)} MiB。决策耗时不含进程启动和 IPC。`,
+    '',
+    '## 场景结果',
+    '',
+    '| 场景 | 地图 | 出生位 | 帧数上限 | 候选达标 | 对照达标 |',
+    '|---|---|---:|---:|---:|---:|',
+  );
   for (const item of scenarios) {
     const label = (result: typeof item.candidate) => result.passed + '/' + result.games;
-    lines.push(`| ${item.name} | ${item.map} | ${item.spawn} | ${item.frames} | ${label(item.candidate)} | ${item.baseline ? label(item.baseline) : '—'} |`);
+    lines.push(
+      `| ${item.name} | ${item.map} | ${item.spawn} | ${item.frames} | ${label(item.candidate)} | ${item.baseline ? label(item.baseline) : '—'} |`,
+    );
   }
   const failed = rows.filter(r => r.outcome !== 'goal_met');
   if (failed.length) {
     lines.push('', '## 未通过的对局', '');
     for (const row of failed) {
       const missing = row.result?.events.filter(e => !e.recoveredAt).map(e => e.kind + '@' + e.at);
-      const reason = row.outcome === 'cancelled' ? '测试已停止'
-        : row.error?.replace(/[\r\n`<>]/g, ' ') ?? (missing?.length ? '未恢复 ' + missing.join(', ') : '运营目标未达成');
+      const reason =
+        row.outcome === 'cancelled'
+          ? '测试已停止'
+          : (row.error?.replace(/[\r\n`<>]/g, ' ') ??
+            (missing?.length ? '未恢复 ' + missing.join(', ') : '运营目标未达成'));
       lines.push(`- ${row.role} · ${row.matchId} · 最后决策帧 ${row.lastFrame} · ${reason}`);
     }
   }
-  lines.push('', '[配置](suite.json) · [版本与环境](environment.json) · [逐局数据](games.jsonl) · [汇总与对比](report.json)', '');
+  lines.push(
+    '',
+    '[配置](suite.json) · [版本与环境](environment.json) · [逐局数据](games.jsonl) · [汇总与对比](report.json)',
+    '',
+  );
   writeFileSync(path('report.md'), lines.join('\n'), { flag: 'wx' });
   return { passed, directory, candidate, baseline, report };
 }

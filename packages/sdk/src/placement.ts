@@ -7,8 +7,19 @@ import { terrainAt } from './terrain';
 const radii: Record<Structure, number> = { power_plant: 70, barracks: 75, refinery: 85, war_factory: 110 };
 const range = 450;
 export type Plot = { readonly kind: Structure; readonly position: Point };
-export type SiteFailure = 'invalid' | 'range' | 'occupied' | 'reserved' | 'ore_conflict' | 'no_ore'
-  | 'outside' | 'unknown' | 'blocked' | 'water' | 'slope' | 'rejected';
+export type SiteFailure =
+  | 'invalid'
+  | 'range'
+  | 'occupied'
+  | 'reserved'
+  | 'ore_conflict'
+  | 'no_ore'
+  | 'outside'
+  | 'unknown'
+  | 'blocked'
+  | 'water'
+  | 'slope'
+  | 'rejected';
 export interface SiteCandidate {
   readonly position: Location;
   readonly reason?: SiteFailure;
@@ -28,28 +39,42 @@ function footprint(type?: string) {
   return kind && Object.hasOwn(radii, kind) ? radii[kind as Structure] : 65;
 }
 
-export function inspectSite(input: SiteInput, yard: Point, kind: Structure, position: Location,
-  options: SiteOptions = {}): SiteFailure | undefined {
+export function inspectSite(
+  input: SiteInput,
+  yard: Point,
+  kind: Structure,
+  position: Location,
+  options: SiteOptions = {},
+): SiteFailure | undefined {
   const radius = radii[kind];
   if (![position.x, position.y, position.z, yard.x, yard.y].every(Number.isFinite)) return 'invalid';
   // A deployed yard can sit a fraction of a cell away from the map start.
   if (distance(yard, position) > range + (kind === 'refinery' ? 15 : 0)) return 'range';
   if (options.rejected?.some(p => distance(p, position) < 60)) return 'rejected';
-  if (distance(yard, position) < radius + 90 ||
+  if (
+    distance(yard, position) < radius + 90 ||
     options.unitPositions?.some(p => distance(p, position) <= radius) ||
     input.buildings.some(b => distance(b.position, position) < radius + footprint(b.typeId)) ||
-    input.structures.some(b => distance(b.position, position) < radius + radii[b.kind])) return 'occupied';
+    input.structures.some(b => distance(b.position, position) < radius + radii[b.kind])
+  )
+    return 'occupied';
   if (options.reserved?.some(b => distance(b.position, position) < radius + radii[b.kind])) return 'reserved';
   const nodes = input.terrain?.landmarks?.oreNodes;
   if (kind === 'refinery' && !pairedOreNode(nodes, position)) return 'no_ore';
-  if (nodes?.some(n => distance(n, position) < radius + 65 || kind !== 'refinery'
-    && distance(refinerySite(n), position) < radius + radii.refinery + 50)) return 'ore_conflict';
+  if (
+    nodes?.some(
+      n =>
+        distance(n, position) < radius + 65 ||
+        (kind !== 'refinery' && distance(refinerySite(n), position) < radius + radii.refinery + 50),
+    )
+  )
+    return 'ore_conflict';
   if (!input.terrain || !Number.isInteger(input.terrain.step) || input.terrain.step < 1) return 'unknown';
   // Check the whole site at intervals no wider than the terrain samples.
   const steps = Math.max(2, Math.ceil(radius / Math.min(50, input.terrain.step)));
   for (let i = -steps; i <= steps; i++) {
     for (let j = -steps; j <= steps; j++) {
-      const sample = terrainAt(input, { x: position.x + i * radius / steps, y: position.y + j * radius / steps });
+      const sample = terrainAt(input, { x: position.x + (i * radius) / steps, y: position.y + (j * radius) / steps });
       if (sample.z === undefined) return 'outside';
       if (sample.passability === 'blocked') return 'blocked';
       if (sample.surface === 'water') return 'water';
@@ -60,15 +85,23 @@ export function inspectSite(input: SiteInput, yard: Point, kind: Structure, posi
 }
 
 /** Returns both usable and rejected options in deterministic preference order. */
-export function placementCandidates(input: SiteInput, yard: Point, kind: Structure, options: SiteOptions = {}): SiteCandidate[] {
+export function placementCandidates(
+  input: SiteInput,
+  yard: Point,
+  kind: Structure,
+  options: SiteOptions = {},
+): SiteCandidate[] {
   const points: Point[] = [];
   if (kind === 'refinery') {
     for (const site of resourceView(input).expansions(yard) ?? []) points.push(site.position);
   } else {
     for (const radius of [240, 300, 360, 420]) {
       for (let i = 0; i < 16; i++) {
-        const angle = i * Math.PI / 8;
-        points.push({ x: yard.x + Math.round(radius * Math.cos(angle)), y: yard.y + Math.round(radius * Math.sin(angle)) });
+        const angle = (i * Math.PI) / 8;
+        points.push({
+          x: yard.x + Math.round(radius * Math.cos(angle)),
+          y: yard.y + Math.round(radius * Math.sin(angle)),
+        });
       }
     }
   }

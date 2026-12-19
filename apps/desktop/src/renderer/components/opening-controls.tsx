@@ -31,7 +31,11 @@ function report(status: OpeningStatus): string {
   return name && !['paused', 'manual'].includes(status.state) ? `${name} · ${description}` : description;
 }
 
-export function OpeningControls({ status, disabled, onPlan }: {
+export function OpeningControls({
+  status,
+  disabled,
+  onPlan,
+}: {
   status: OpeningStatus;
   disabled: boolean;
   onPlan: (plan: OpeningPlan | null) => void;
@@ -46,12 +50,17 @@ export function OpeningControls({ status, disabled, onPlan }: {
     event.preventDefault();
     if (!yard || disabled || !status.canConfigure) return;
     const fields = new FormData(event.currentTarget);
-    const locations = Object.fromEntries(status.steps.map(({ kind }) => [
-      kind, Object.fromEntries(axes.map(axis => {
-        const value = fields.get(`${kind}-${axis}`);
-        return [axis, typeof value === 'string' && value.trim() ? Number(value) : NaN];
-      })),
-    ]));
+    const locations = Object.fromEntries(
+      status.steps.map(({ kind }) => [
+        kind,
+        Object.fromEntries(
+          axes.map(axis => {
+            const value = fields.get(`${kind}-${axis}`);
+            return [axis, typeof value === 'string' && value.trim() ? Number(value) : NaN];
+          }),
+        ),
+      ]),
+    );
     const plan = parseOpeningPlan({ yardId: yard.id, locations }, status.steps);
     setInvalid(!plan);
     if (plan) onPlan(plan);
@@ -61,29 +70,57 @@ export function OpeningControls({ status, disabled, onPlan }: {
     <div className="agent-opening">
       {status.configured ? (
         <div className="agent-opening-actions">
-          <span className="agent-detail" role="status"
-            data-error={['unknown', 'rejected', 'unavailable'].includes(status.state)}>{report(status)}</span>
+          <span
+            className="agent-detail"
+            role="status"
+            data-error={['unknown', 'rejected', 'unavailable'].includes(status.state)}
+          >
+            {report(status)}
+          </span>
           <button className="agent-button" type="button" disabled={disabled} onClick={() => onPlan(null)}>
             结束开局计划
           </button>
         </div>
       ) : (
         <>
-          <button className="agent-button" type="button" aria-expanded={editing}
+          <button
+            className="agent-button"
+            type="button"
+            aria-expanded={editing}
             disabled={!editing && (disabled || !status.canConfigure)}
             onClick={() => {
               if (!editing && !selected) setSelected(yard?.id);
               setEditing(!editing);
-            }}>盟军开局</button>
+            }}
+          >
+            盟军开局
+          </button>
           {editing && (
-            <form className="agent-opening-form" aria-label="盟军开局坐标" onSubmit={submit}
-              onInput={() => { if (invalid) setInvalid(false); }}>
-              <label className="agent-opening-yard">建造场
-                <select value={yard?.id ?? ''} onChange={event => { setSelected(event.target.value); setInvalid(false); }}
-                  disabled={disabled || !status.canConfigure}>
-                  <option value="" disabled>选择建造场</option>
+            <form
+              className="agent-opening-form"
+              aria-label="盟军开局坐标"
+              onSubmit={submit}
+              onInput={() => {
+                if (invalid) setInvalid(false);
+              }}
+            >
+              <label className="agent-opening-yard">
+                建造场
+                <select
+                  value={yard?.id ?? ''}
+                  onChange={event => {
+                    setSelected(event.target.value);
+                    setInvalid(false);
+                  }}
+                  disabled={disabled || !status.canConfigure}
+                >
+                  <option value="" disabled>
+                    选择建造场
+                  </option>
                   {status.yards.map(({ id, position }) => (
-                    <option key={id} value={id}>({coordinate.format(position.x)}, {coordinate.format(position.y)})</option>
+                    <option key={id} value={id}>
+                      ({coordinate.format(position.x)}, {coordinate.format(position.y)})
+                    </option>
                   ))}
                 </select>
               </label>
@@ -91,23 +128,45 @@ export function OpeningControls({ status, disabled, onPlan }: {
                 <legend>放置坐标</legend>
                 <div className="agent-opening-coordinates">
                   <span aria-hidden="true" />
-                  {axes.map(axis => <span className="agent-opening-axis" aria-hidden="true" key={axis}>{axis.toUpperCase()}</span>)}
+                  {axes.map(axis => (
+                    <span className="agent-opening-axis" aria-hidden="true" key={axis}>
+                      {axis.toUpperCase()}
+                    </span>
+                  ))}
                   {status.steps.map(({ kind, name }) => (
                     <div className="agent-opening-row" key={kind}>
                       <span>{name}</span>
                       {axes.map(axis => (
-                        <input key={axis} name={`${kind}-${axis}`} aria-label={`${name} ${axis.toUpperCase()}`}
-                          type="number" step="any" min="-65536" max="65536" required
-                          defaultValue={axis === 'z' ? yard?.position.z : undefined} />
+                        <input
+                          key={axis}
+                          name={`${kind}-${axis}`}
+                          aria-label={`${name} ${axis.toUpperCase()}`}
+                          type="number"
+                          step="any"
+                          min="-65536"
+                          max="65536"
+                          required
+                          defaultValue={axis === 'z' ? yard?.position.z : undefined}
+                        />
                       ))}
                     </div>
                   ))}
                 </div>
               </fieldset>
               <div className="agent-opening-actions">
-                <button className="agent-button" type="submit" disabled={disabled || !status.canConfigure || !yard}>启用开局计划</button>
-                {invalid && <span className="agent-detail" role="alert" data-error="true">每座建筑需要不同的平面坐标</span>}
-                {!status.canConfigure && <span className="agent-detail" role="status">等待建造场和新快照</span>}
+                <button className="agent-button" type="submit" disabled={disabled || !status.canConfigure || !yard}>
+                  启用开局计划
+                </button>
+                {invalid && (
+                  <span className="agent-detail" role="alert" data-error="true">
+                    每座建筑需要不同的平面坐标
+                  </span>
+                )}
+                {!status.canConfigure && (
+                  <span className="agent-detail" role="status">
+                    等待建造场和新快照
+                  </span>
+                )}
               </div>
             </form>
           )}

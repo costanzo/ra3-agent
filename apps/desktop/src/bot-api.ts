@@ -1,11 +1,17 @@
 import type { BenchmarkReport } from '@runtime/bot/benchmark';
 
-export type BenchmarkSummary = Pick<BenchmarkReport, 'passed' | 'cancelled' | 'wallMs' | 'candidate' | 'baseline' | 'comparison' | 'scenarios'> & {
+export type BenchmarkSummary = Pick<
+  BenchmarkReport,
+  'passed' | 'cancelled' | 'wallMs' | 'candidate' | 'baseline' | 'comparison' | 'scenarios'
+> & {
   versions?: { candidate?: string; baseline?: string };
 };
 export const benchmarkPresets = ['smoke', 'stress', 'soak', 'infantry-rush'] as const;
-export type BenchmarkPreset = typeof benchmarkPresets[number];
-export interface BenchmarkProgress { completed: number; total: number }
+export type BenchmarkPreset = (typeof benchmarkPresets)[number];
+export interface BenchmarkProgress {
+  completed: number;
+  total: number;
+}
 import type { ReplayFrame } from '@runtime/bot/replay';
 
 export interface Versions {
@@ -64,6 +70,20 @@ export type BotRequest =
   | { type: 'stop-launcher' }
   | { type: 'launcher'; mode: 'demo' | 'native' };
 
-export type BotReply = { ok: true; versions?: Versions; frames?: ReplayFrame[]; file?: string; summary?: string; report?: BenchmarkSummary } | { ok: false; reason: string };
+export type BotReply =
+  | {
+      ok: true;
+      versions?: Versions;
+      frames?: ReplayFrame[];
+      file?: string;
+      summary?: string;
+      report?: BenchmarkSummary;
+    }
+  | { ok: false; reason: string };
 
-export const botChannels = { diagnostics: 'ra3:bot:diagnostics', get: 'ra3:bot:get', change: 'ra3:bot:change', request: 'ra3:bot:request' } as const;
+export const botChannels = {
+  diagnostics: 'ra3:bot:diagnostics',
+  get: 'ra3:bot:get',
+  change: 'ra3:bot:change',
+  request: 'ra3:bot:request',
+} as const;

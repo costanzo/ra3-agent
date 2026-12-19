@@ -9,8 +9,12 @@ export function supportsDestination(world: WorldView) {
   return world.source === 'native' ? !!world.terrain : world.source === 'demo' && !!world.navigationGrid;
 }
 
-export function movementStep(world: WorldView, unit: Soldier, target: Position, fallback: () => PathStep):
-  { state: 'move'; action: MoveOrder } | { state: 'arrived' | 'unreachable' | 'moving' } {
+export function movementStep(
+  world: WorldView,
+  unit: Soldier,
+  target: Position,
+  fallback: () => PathStep,
+): { state: 'move'; action: MoveOrder } | { state: 'arrived' | 'unreachable' | 'moving' } {
   if (!supportsDestination(world)) {
     const step = fallback();
     return step.state === 'move' ? { state: 'move', action: { type: 'move', direction: step.direction } } : step;

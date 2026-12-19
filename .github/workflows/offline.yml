@@ -37,11 +37,13 @@ jobs:
         run: |
           npm ci
           npm --prefix apps/desktop ci
-      - name: Check Rust workspace
+      - name: Check Rust and TypeScript formatting
         run: |
           rustup default stable
           rustup component add rustfmt
-          cargo fmt --check --all --manifest-path apps/launcher/Cargo.toml
+          npm run format:check
+      - name: Check Rust workspace
+        run: |
           cargo check --locked --manifest-path apps/launcher/Cargo.toml --workspace
           cargo test --locked --manifest-path apps/launcher/Cargo.toml --workspace
       - name: Test SDK and Runner

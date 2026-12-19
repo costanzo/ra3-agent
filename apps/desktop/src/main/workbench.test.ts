@@ -27,9 +27,15 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   const metadata = join(dir, 'robots.json');
   const started: string[] = [];
   const load = async () => {
-    const library = new LocalBotLibrary(metadata, resolve('dist/main'), bot => {
-      if (bot) started.push(bot.entry);
-    }, () => {}, () => {});
+    const library = new LocalBotLibrary(
+      metadata,
+      resolve('dist/main'),
+      bot => {
+        if (bot) started.push(bot.entry);
+      },
+      () => {},
+      () => {},
+    );
     t.after(() => library.close());
     await library.load();
     return library;
@@ -59,9 +65,13 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   assert.equal(third.state.selectedId, second.state.selectedId);
   assert.ok((await third.run({ type: 'remove', id: third.state.selectedId! })).ok);
   assert.equal((await load()).state.selectedId, 'allied-baseline');
-  await writeFile(metadata, JSON.stringify({ selectedId: 'missing', items: [
-    { kind: 'script', id: 'allied-baseline', name: 'shadow', path: script, autoReload: false },
-  ] }));
+  await writeFile(
+    metadata,
+    JSON.stringify({
+      selectedId: 'missing',
+      items: [{ kind: 'script', id: 'allied-baseline', name: 'shadow', path: script, autoReload: false }],
+    }),
+  );
   const recovered = await load();
   assert.equal(recovered.state.selectedId, 'allied-baseline');
   assert.deepEqual(recovered.state.items, first.state.items);
@@ -89,7 +99,11 @@ test('standalone templates, offline installation, migration, replay and recovery
     if (template === 'allied-infantry-rush') {
       const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
       const suite = resolve('dist/benchmarks/infantry-rush.json');
-      const run = await promisify(execFile)(process.execPath, [runner, entry, '--benchmark', suite, '--report', 'result'], { cwd: root });
+      const run = await promisify(execFile)(
+        process.execPath,
+        [runner, entry, '--benchmark', suite, '--report', 'result'],
+        { cwd: root },
+      );
       assert.equal(JSON.parse(run.stdout).candidate.passed, 2);
     }
     if (template !== 'allied-baseline') continue;
@@ -107,10 +121,13 @@ test('standalone templates, offline installation, migration, replay and recovery
     const old = JSON.stringify(manifest);
     await writeFile(pkg, old);
     assert.equal((await versions(root, kit)).upgradable, true);
-    await assert.rejects(upgrade(root, kit, async () => {
-      await writeFile(lock, 'broken');
-      throw new Error('install failed');
-    }), /已恢复/);
+    await assert.rejects(
+      upgrade(root, kit, async () => {
+        await writeFile(lock, 'broken');
+        throw new Error('install failed');
+      }),
+      /已恢复/,
+    );
     assert.equal(await readFile(pkg, 'utf8'), old);
     assert.equal(await readFile(lock, 'utf8'), oldLock);
     await npm(root, 'build');
@@ -133,12 +150,22 @@ test('standalone templates, offline installation, migration, replay and recovery
     await assert.rejects(review(entry, broken, root, false), /第 2 行/);
 
     const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
-    const run = (args: string[]) => promisify(execFile)(process.execPath, [runner, entry, ...args], { cwd: root, maxBuffer: 8_000_000 });
+    const run = (args: string[]) =>
+      promisify(execFile)(process.execPath, [runner, entry, ...args], { cwd: root, maxBuffer: 8_000_000 });
     const cli = await run(['--replay', file]);
-    assert.equal(cli.stdout.trim().split('\n').filter(line => JSON.parse(line).matchesRecording).length, 200);
+    assert.equal(
+      cli.stdout
+        .trim()
+        .split('\n')
+        .filter(line => JSON.parse(line).matchesRecording).length,
+      200,
+    );
     const faults = join(temp, 'faults.jsonl');
     const result = await run(['--simulate', faults, '--faults']);
-    assert.deepEqual(JSON.parse(result.stdout).map((game: { outcome: string }) => game.outcome), ['interrupted', 'goal_met']);
+    assert.deepEqual(
+      JSON.parse(result.stdout).map((game: { outcome: string }) => game.outcome),
+      ['interrupted', 'goal_met'],
+    );
     const recovered = await review(entry, faults, root, false);
     assert.equal(recovered.frames.length, 198);
     assert.ok(recovered.frames.some(row => row.feedback.some(f => f.reason === 'observation_timeout')));
@@ -154,13 +181,16 @@ test('standalone Runner handles legacy Bot and recording, API mismatch and offli
   const root = join(dir, '独立 Bot');
   await createBot(kit, root, 'allied-baseline');
   const legacy = join(root, 'src/legacy.ts');
-  await writeFile(legacy, `import { Bot, type Snapshot } from '@ra3-agent/sdk';
+  await writeFile(
+    legacy,
+    `import { Bot, type Snapshot } from '@ra3-agent/sdk';
     export default class Legacy extends Bot {
       onStep(snapshot: Snapshot) {
         const first = snapshot.units[0];
         if (first) return { type: 'hold_ground' as const, unitId: first.id };
       }
-    }`);
+    }`,
+  );
   await npm(root, 'install');
   await npm(root, 'build');
   const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
@@ -168,10 +198,18 @@ test('standalone Runner handles legacy Bot and recording, API mismatch and offli
   const recording = join(root, 'old.jsonl');
   const counts = { peacekeeper: 0, javelin: 0 };
   const snapshot: BotSnapshot = {
-    matchId: 'old', sequence: 1, capturedAt: 250, mode: 'observe',
+    matchId: 'old',
+    sequence: 1,
+    capturedAt: 250,
+    mode: 'observe',
     capabilities: { canControl: true, canTrain: false, canBuild: false },
     units: [{ id: 'first', kind: 'peacekeeper', position: { x: 1, y: 2 }, available: true }],
-    buildings: [], observedUnits: [], enemies: [], producers: [], yards: [], structures: [],
+    buildings: [],
+    observedUnits: [],
+    enemies: [],
+    producers: [],
+    yards: [],
+    structures: [],
     economy: { credits: null, remainingQueueCost: 0, complete: false, owned: counts, queued: counts },
   };
   await writeFile(recording, JSON.stringify({ snapshot, results: [] }));
@@ -208,14 +246,36 @@ test('frame diagnostics copy points, cap output and discard invalid shapes', asy
 
 test('map layers respect visibility, layer switches, stale feeds and match identity', () => {
   const snapshot: Snapshot = {
-    matchId: 'one', sequence: 2, capturedAt: new Date(500).toISOString(), freshness: 'fresh',
-    player: { id: 1, credits: 500 }, unitCount: 0, units: [],
-    enemies: [{ playerId: 2, unitCount: 3, units: (['hidden', 'unknown', 'visible'] as const).map(localVisibility => ({
-      typeId: 'tank', name: 'Tank', position: { x: 25, y: 0, z: 0 }, localVisibility,
-    })) }],
+    matchId: 'one',
+    sequence: 2,
+    capturedAt: new Date(500).toISOString(),
+    freshness: 'fresh',
+    player: { id: 1, credits: 500 },
+    unitCount: 0,
+    units: [],
+    enemies: [
+      {
+        playerId: 2,
+        unitCount: 3,
+        units: (['hidden', 'unknown', 'visible'] as const).map(localVisibility => ({
+          typeId: 'tank',
+          name: 'Tank',
+          position: { x: 25, y: 0, z: 0 },
+          localVisibility,
+        })),
+      },
+    ],
   };
-  const trace = { matchId: 'one', sequence: 2, validatedAt: 100, validatedSequence: 2, mode: 'observe' as const,
-    elapsedMs: 0, candidates: [], drawings: [{ type: 'text' as const, at: { x: 1, y: 2 }, text: 'test' }] };
+  const trace = {
+    matchId: 'one',
+    sequence: 2,
+    validatedAt: 100,
+    validatedSequence: 2,
+    mode: 'observe' as const,
+    elapsedMs: 0,
+    candidates: [],
+    drawings: [{ type: 'text' as const, at: { x: 1, y: 2 }, text: 'test' }],
+  };
   const layers = { threats: true, resources: true, sdk: true, tasks: true };
   assert.equal(overlays(snapshot, undefined, layers, trace).length, 2);
   assert.equal(overlays(snapshot, undefined, layers, { ...trace, matchId: 'old' }).length, 1);
@@ -227,11 +287,19 @@ test('desktop strategy labels persist and the same benchmark report can be opene
   const dir = await mkdtemp(join(tmpdir(), 'ra3-versions-'));
   t.after(() => rm(dir, { recursive: true }));
   const metadata = join(dir, 'robots.json');
-  const a = join(dir, 'candidate.cjs'), b = join(dir, 'baseline.cjs');
+  const a = join(dir, 'candidate.cjs'),
+    b = join(dir, 'baseline.cjs');
   const script = 'module.exports = class { static apiVersion = 1; onStep() {} }';
   await writeFile(a, script);
   await writeFile(b, script);
-  const buildLibrary = () => new LocalBotLibrary(metadata, resolve('dist/main'), () => {}, () => {}, () => {});
+  const buildLibrary = () =>
+    new LocalBotLibrary(
+      metadata,
+      resolve('dist/main'),
+      () => {},
+      () => {},
+      () => {},
+    );
   const library = buildLibrary();
   t.after(() => library.close());
   assert.ok((await library.add('script', a)).ok);
@@ -243,7 +311,10 @@ test('desktop strategy labels persist and the same benchmark report can be opene
   t.after(() => reopened.close());
   await reopened.load();
   assert.equal(reopened.state.items.find(item => item.id === candidate)?.versionLabel, '新开局');
-  const result = await library.run({ type: 'benchmark', id: candidate, baseline, preset: 'smoke' }, join(dir, 'report'));
+  const result = await library.run(
+    { type: 'benchmark', id: candidate, baseline, preset: 'smoke' },
+    join(dir, 'report'),
+  );
   assert.ok(result.ok && result.file && result.report);
   assert.equal(result.report.candidate.games, 3);
   assert.equal(result.report.baseline?.games, 3);
@@ -261,15 +332,34 @@ test('native hang saves one incident with poll, resources and correlated command
   let now = 10_000;
   const diagnostics = new MatchDiagnostics(join(dir, 'incidents'), 'test', () => now);
   const feed: Feed = {
-    connection: 'connected', sound: null, snapshotReason: null,
+    connection: 'connected',
+    sound: null,
+    snapshotReason: null,
     status: {
-      source: 'native', gameBuild: 'build', buildSupport: 'supported', gamePhase: 'in_match',
-      snapshotState: 'fresh', matchId: 'match',
-      captureHealth: { pid: 17, window: 'responsive', capture: 'observed', pollMs: 12, metricsAtMs: now, cpuTimeMs: 400, workingSetBytes: 1048576 },
+      source: 'native',
+      gameBuild: 'build',
+      buildSupport: 'supported',
+      gamePhase: 'in_match',
+      snapshotState: 'fresh',
+      matchId: 'match',
+      captureHealth: {
+        pid: 17,
+        window: 'responsive',
+        capture: 'observed',
+        pollMs: 12,
+        metricsAtMs: now,
+        cpuTimeMs: 400,
+        workingSetBytes: 1048576,
+      },
     },
     snapshot: {
-      matchId: 'match', sequence: 17, capturedAt: new Date(now - 120).toISOString(), freshness: 'fresh',
-      player: { id: 1, credits: 0 }, unitCount: 0, units: [],
+      matchId: 'match',
+      sequence: 17,
+      capturedAt: new Date(now - 120).toISOString(),
+      freshness: 'fresh',
+      player: { id: 1, credits: 0 },
+      unitCount: 0,
+      units: [],
     },
   };
   diagnostics.observe(feed, 16);
@@ -277,18 +367,38 @@ test('native hang saves one incident with poll, resources and correlated command
   diagnostics.command({ ...command, state: 'sending' });
   diagnostics.command({ ...command, state: 'confirmed' });
   now += 5000;
-  diagnostics.observe({
-    ...feed, snapshot: { ...feed.snapshot!, freshness: 'stale' },
-    status: { ...feed.status, snapshotState: 'stale',
-      captureHealth: { ...feed.status.captureHealth!, window: 'unresponsive', capture: 'window_unresponsive', metricsAtMs: now, cpuTimeMs: 1400 } },
-  }, 17);
+  diagnostics.observe(
+    {
+      ...feed,
+      snapshot: { ...feed.snapshot!, freshness: 'stale' },
+      status: {
+        ...feed.status,
+        snapshotState: 'stale',
+        captureHealth: {
+          ...feed.status.captureHealth!,
+          window: 'unresponsive',
+          capture: 'window_unresponsive',
+          metricsAtMs: now,
+          cpuTimeMs: 1400,
+        },
+      },
+    },
+    17,
+  );
   await diagnostics.flush();
   const incidents = await readdir(join(dir, 'incidents'));
   assert.equal(incidents.length, 1);
   const incident = JSON.parse(await readFile(join(dir, 'incidents', incidents[0]), 'utf8'));
   assert.equal(incident.reason, 'window_unresponsive');
-  assert.deepEqual(incident.timeline.filter((row: { type: string }) => row.type === 'command')
-    .map((row: { id: number; sequence: number; state: string }) => [row.id, row.sequence, row.state]), [[3, 17, 'sending'], [3, 17, 'confirmed']]);
+  assert.deepEqual(
+    incident.timeline
+      .filter((row: { type: string }) => row.type === 'command')
+      .map((row: { id: number; sequence: number; state: string }) => [row.id, row.sequence, row.state]),
+    [
+      [3, 17, 'sending'],
+      [3, 17, 'confirmed'],
+    ],
+  );
   assert.equal(incident.resources.at(-1).gameCpuPercent, 20);
   diagnostics.observe({ ...feed, status: { ...feed.status, gamePhase: 'menu', matchId: null }, snapshot: null });
   const manual = join(dir, 'manual.json');

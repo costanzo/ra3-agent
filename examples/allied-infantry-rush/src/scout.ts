@@ -6,7 +6,8 @@ import type { Weapons } from './weapons';
 export function scout(frame: Snapshot, path: PathManager, weapons: Weapons, dog?: Unit, point?: Point) {
   if (!dog?.available) return;
   if (frame.source === 'native' && dog.directAttack) {
-    const nearby = frame.enemies.filter(e => e.targetKind === 'infantry')
+    const nearby = frame.enemies
+      .filter(e => e.targetKind === 'infantry')
       .sort((a, b) => distance(a.position, dog.position) - distance(b.position, dog.position));
     for (const enemy of nearby) {
       const attack = weapons.attack(frame, dog, enemy);

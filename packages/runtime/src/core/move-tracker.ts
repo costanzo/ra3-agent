@@ -23,7 +23,9 @@ export class MoveTracker {
     return new Map(Array.from(this.active, ([id, entry]) => [id, entry.movement]));
   }
 
-  clear() { this.active.clear(); }
+  clear() {
+    this.active.clear();
+  }
 
   interrupt(id: string) {
     const entry = this.active.get(id);
@@ -42,8 +44,14 @@ export class MoveTracker {
     const target = intent.action.target;
     const previous = this.active.get(unit.id);
     const retry = previous?.movement.state === 'stuck' && distance(previous.movement.target, target) <= arrivalRadius;
-    this.active.set(unit.id, { intent, previous, movement: { target, state: 'submitted' },
-      last: unit.position, changedAt: world.capturedAt, retries: retry ? 1 : 0 });
+    this.active.set(unit.id, {
+      intent,
+      previous,
+      movement: { target, state: 'submitted' },
+      last: unit.position,
+      changedAt: world.capturedAt,
+      retries: retry ? 1 : 0,
+    });
   }
 
   finish(intent: Intent, outcome: 'confirmed' | 'failed' | 'not_sent' | 'stuck') {

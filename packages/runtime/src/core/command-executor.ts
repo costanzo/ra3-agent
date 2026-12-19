@@ -4,8 +4,22 @@ import { checkAttack } from './attack';
 import { arrivalRadius, validDestination } from '../../../sdk/src/unit-actions';
 import { MoveTracker, stallMs, startDistance } from './move-tracker';
 import { buildingPlaced } from './managers/building-manager';
-import { controllableUnit, type Action, type AgentStatus, type CommandFailure, type CommandState, type Frame, type Intent,
-  type OpeningStatus, type ReinforcementStatus, type Soldier, type Submission, type SubmitIntent, type TaskUnitIntent, type WorldView } from './contracts';
+import {
+  controllableUnit,
+  type Action,
+  type AgentStatus,
+  type CommandFailure,
+  type CommandState,
+  type Frame,
+  type Intent,
+  type OpeningStatus,
+  type ReinforcementStatus,
+  type Soldier,
+  type Submission,
+  type SubmitIntent,
+  type TaskUnitIntent,
+  type WorldView,
+} from './contracts';
 
 export type AgentCommandObserver = (intent: Intent, update: CommandUpdate) => void;
 
@@ -27,21 +41,26 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
     if (action.type === 'train') {
       const producer = world.production?.producers.get(buildingId);
       if (producer?.queue?.length !== 0 || !producer.options.has(action.kind)) return;
-      return { intent, commitment: { ...action, buildingId, cost: producer.options.get(action.kind)! },
-        confirms: next => next.production?.producers.get(buildingId)?.queue?.includes(action.kind) === true };
+      return {
+        intent,
+        commitment: { ...action, buildingId, cost: producer.options.get(action.kind)! },
+        confirms: next => next.production?.producers.get(buildingId)?.queue?.includes(action.kind) === true,
+      };
     }
     const yard = world.construction?.yards.get(buildingId);
     if (!yard?.costs.has(action.kind)) return;
     if (action.type === 'build') {
       if (yard.queue.length !== 0) return;
       return {
-        intent, commitment: { ...action, buildingId, cost: yard.costs.get(action.kind)! },
-        confirms: next => next.construction?.yards.get(buildingId)?.queue.some(item => item.kind === action.kind) === true,
+        intent,
+        commitment: { ...action, buildingId, cost: yard.costs.get(action.kind)! },
+        confirms: next =>
+          next.construction?.yards.get(buildingId)?.queue.some(item => item.kind === action.kind) === true,
       };
     }
     if (!yard.queue.some(item => item.kind === action.kind && item.ready)) return;
-    const placed = (snapshot: WorldView) => snapshot.construction?.complete === true
-      && buildingPlaced(snapshot, action.kind, action.position);
+    const placed = (snapshot: WorldView) =>
+      snapshot.construction?.complete === true && buildingPlaced(snapshot, action.kind, action.position);
     if (placed(world)) return;
     return { intent, confirms: placed };
   }
@@ -50,29 +69,46 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
   const { action } = intent;
   if (action.type === 'deploy') {
     if (!world.deployment?.has(intent.unitId)) return;
-    return { intent, confirms: next => next.construction?.complete === true
-      && [...next.construction.yards.values()].some(yard =>
-        Math.hypot(yard.position.x - action.position.x, yard.position.y - action.position.y) <= 100) };
+    return {
+      intent,
+      confirms: next =>
+        next.construction?.complete === true &&
+        [...next.construction.yards.values()].some(
+          yard => Math.hypot(yard.position.x - action.position.x, yard.position.y - action.position.y) <= 100,
+        ),
+    };
   }
   if (!before) return;
   if (action.type === 'set_mode') {
-    if (world.source !== 'native' || typeof before.alternateMode !== 'boolean' || before.alternateMode === action.alternate) return;
-    return { intent, confirms: next => {
-      const unit = controllableUnit(next, intent.unitId);
-      return !!unit && unit.kind === before.kind && unit.alternateMode === action.alternate;
-    } };
+    if (
+      world.source !== 'native' ||
+      typeof before.alternateMode !== 'boolean' ||
+      before.alternateMode === action.alternate
+    )
+      return;
+    return {
+      intent,
+      confirms: next => {
+        const unit = controllableUnit(next, intent.unitId);
+        return !!unit && unit.kind === before.kind && unit.alternateMode === action.alternate;
+      },
+    };
   }
   if (action.type === 'attack') {
     // Native acknowledgement only proves the order reached the game. A target's
     // health can change because of an entirely different attacker.
     if (world.source === 'native') return { intent, nativeAttack: true, confirms: () => false };
-    const target = (sample: WorldView) => sample.visibleEnemies.find(enemy => enemy.id === action.targetId && enemy.playerId === action.playerId);
+    const target = (sample: WorldView) =>
+      sample.visibleEnemies.find(enemy => enemy.id === action.targetId && enemy.playerId === action.playerId);
     const health = target(world)?.health?.current;
     if (health === undefined || health <= 0) return;
-    return { intent, confirms: next => {
-      const current = target(next)?.health?.current;
-      return current !== undefined && current < health;
-    } };
+    return {
+      intent,
+      confirms: next => {
+        const current = target(next)?.health?.current;
+        return current !== undefined && current < health;
+      },
+    };
   }
   if ((action.type === 'hold_ground' || action.type === 'set_stance') && !before.stance) return;
   return {
@@ -89,27 +125,48 @@ function observedEffect(command: PendingCommand, world: WorldView | null, now: n
   if (!receipt) return;
   const { result } = receipt;
   if (result.kind !== 'submitted' && result.kind !== 'unknown') return;
-  const minSequence = result.kind === 'submitted' ? result.sequence ?? 0 : 0;
-  if (world && world.matchId === intent.matchId && world.sequence > intent.sequence && world.sequence >= minSequence
-    && command.confirms(world)) return 'observed';
-  const timeout = intent.action.type === 'deploy' ? 12000 : intent.action.type === 'move' && intent.action.target
-    ? stallMs : OBSERVATION_TIMEOUT_MS;
+  const minSequence = result.kind === 'submitted' ? (result.sequence ?? 0) : 0;
+  if (
+    world &&
+    world.matchId === intent.matchId &&
+    world.sequence > intent.sequence &&
+    world.sequence >= minSequence &&
+    command.confirms(world)
+  )
+    return 'observed';
+  const timeout =
+    intent.action.type === 'deploy'
+      ? 12000
+      : intent.action.type === 'move' && intent.action.target
+        ? stallMs
+        : OBSERVATION_TIMEOUT_MS;
   if (now - receipt.receivedAt >= timeout) return 'unknown';
 }
 
-function tookEffect(action: Action | Extract<TaskUnitIntent['action'], { type: 'set_stance' }>, before: Soldier, unit: Soldier): boolean {
+function tookEffect(
+  action: Action | Extract<TaskUnitIntent['action'], { type: 'set_stance' }>,
+  before: Soldier,
+  unit: Soldier,
+): boolean {
   if (action.type === 'hold_ground') return unit.stance === 'hold_ground';
   if (action.type === 'set_stance') return unit.stance === action.stance;
   const dx = unit.position.x - before.position.x;
   const dy = unit.position.y - before.position.y;
   if (action.target) {
-    return Math.hypot(dx, dy) >= startDistance || Math.hypot(unit.position.x - action.target.x, unit.position.y - action.target.y) <= arrivalRadius;
+    return (
+      Math.hypot(dx, dy) >= startDistance ||
+      Math.hypot(unit.position.x - action.target.x, unit.position.y - action.target.y) <= arrivalRadius
+    );
   }
   switch (action.direction) {
-    case 'up': return dy >= MINIMUM_PROGRESS;
-    case 'down': return -dy >= MINIMUM_PROGRESS;
-    case 'left': return -dx >= MINIMUM_PROGRESS;
-    case 'right': return dx >= MINIMUM_PROGRESS;
+    case 'up':
+      return dy >= MINIMUM_PROGRESS;
+    case 'down':
+      return -dy >= MINIMUM_PROGRESS;
+    case 'left':
+      return -dx >= MINIMUM_PROGRESS;
+    case 'right':
+      return dx >= MINIMUM_PROGRESS;
   }
 }
 
@@ -167,19 +224,28 @@ export class CommandExecutor {
     if (intent.matchId !== frame.matchId || intent.sequence !== frame.world.sequence) return false;
     if (intent.sequence === this.submittedSequence) return false;
     if (owner === 'external-bot' && this.uncertainExternalTargets.has(this.target(intent))) return false;
-    if ('buildingId' in intent) return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
+    if ('buildingId' in intent)
+      return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
     if (this.unitBusy(owner)) return false;
     if (intent.action.type === 'move' && intent.action.target) {
-      return frame.canControl && validDestination(frame.world, intent.action.target)
-        && this.moves.canStart(intent.unitId, intent.action.target, frame.world);
+      return (
+        frame.canControl &&
+        validDestination(frame.world, intent.action.target) &&
+        this.moves.canStart(intent.unitId, intent.action.target, frame.world)
+      );
     }
     if (intent.action.type === 'deploy') return frame.world.deployment?.has(intent.unitId) === true;
     if (intent.action.type !== 'attack') return frame.canControl;
     if (checkAttack(frame, intent.unitId, intent.action)) return false;
     const previous = this.lastAttacks.get(intent.unitId);
     const { targetType = 'unit', targetId, playerId } = intent.action;
-    return !previous || previous.until <= this.now() || previous.action.playerId !== playerId
-      || previous.action.targetId !== targetId || (previous.action.targetType ?? 'unit') !== targetType;
+    return (
+      !previous ||
+      previous.until <= this.now() ||
+      previous.action.playerId !== playerId ||
+      previous.action.targetId !== targetId ||
+      (previous.action.targetType ?? 'unit') !== targetType
+    );
   }
 
   private target(intent: Intent): string {
@@ -235,12 +301,19 @@ export class CommandExecutor {
     }
     pending.receipt = { result: outcome, receivedAt: this.now() };
     const { intent } = pending;
-    if ('unitId' in intent && pending.nativeAttack && intent.action.type === 'attack'
-      && (outcome.kind === 'submitted' || outcome.kind === 'unknown')) {
+    if (
+      'unitId' in intent &&
+      pending.nativeAttack &&
+      intent.action.type === 'attack' &&
+      (outcome.kind === 'submitted' || outcome.kind === 'unknown')
+    ) {
       // Do not hold the shared lane while waiting for damage or let a lost
       // receipt permanently prevent a later dodge. Only throttle this exact order.
       this.pending.delete(lane);
-      this.lastAttacks.set(intent.unitId, { action: intent.action, until: pending.receipt.receivedAt + ATTACK_REPEAT_MS });
+      this.lastAttacks.set(intent.unitId, {
+        action: intent.action,
+        until: pending.receipt.receivedAt + ATTACK_REPEAT_MS,
+      });
       if (outcome.kind === 'submitted') {
         this.moves.interrupt(intent.unitId);
         this.onCommand?.(intent, { state: 'submitted' }, pending.owner);
@@ -255,37 +328,71 @@ export class CommandExecutor {
     if (outcome.kind === 'busy') {
       this.moves.finish(pending.intent, 'not_sent');
       this.pending.delete(lane);
-      this.onCommand?.(pending.intent, {
-        state: outcome.clicksSent ? 'unknown' : 'not_sent', reason: outcome.reason, clicksSent: outcome.clicksSent,
-      }, pending.owner);
+      this.onCommand?.(
+        pending.intent,
+        {
+          state: outcome.clicksSent ? 'unknown' : 'not_sent',
+          reason: outcome.reason,
+          clicksSent: outcome.clicksSent,
+        },
+        pending.owner,
+      );
       this.setCommand(pending.owner, pending.intent, null);
     } else if (outcome.kind === 'rejected' || outcome.kind === 'unavailable') {
       this.finish(lane, pending, outcome.kind);
     } else {
-      this.onCommand?.(pending.intent, outcome.kind === 'submitted' ? { state: 'submitted' }
-        : { state: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent }, pending.owner);
+      this.onCommand?.(
+        pending.intent,
+        outcome.kind === 'submitted'
+          ? { state: 'submitted' }
+          : { state: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent },
+        pending.owner,
+      );
       this.setCommand(pending.owner, pending.intent, outcome.kind);
       this.reconcile();
     }
     this.onChange();
   }
 
-  private finish(lane: string, pending: PendingCommand & { owner: string }, outcome: 'observed' | CommandFailure): void {
+  private finish(
+    lane: string,
+    pending: PendingCommand & { owner: string },
+    outcome: 'observed' | CommandFailure,
+  ): void {
     this.pending.delete(lane);
     const receipt = pending.receipt?.result;
     const detail = receipt?.kind !== 'submitted' ? receipt : undefined;
-    const stalledMove = pending.intent.action.type === 'move' && pending.intent.action.target
-      && receipt?.kind === 'submitted' && outcome === 'unknown';
-    const movement = this.moves.finish(pending.intent, outcome === 'observed' ? 'confirmed' : stalledMove ? 'stuck' : 'failed');
-    if (pending.owner === 'external-bot' && !stalledMove && outcome !== 'observed' && (outcome === 'unknown' || detail?.clicksSent)) {
+    const stalledMove =
+      pending.intent.action.type === 'move' &&
+      pending.intent.action.target &&
+      receipt?.kind === 'submitted' &&
+      outcome === 'unknown';
+    const movement = this.moves.finish(
+      pending.intent,
+      outcome === 'observed' ? 'confirmed' : stalledMove ? 'stuck' : 'failed',
+    );
+    if (
+      pending.owner === 'external-bot' &&
+      !stalledMove &&
+      outcome !== 'observed' &&
+      (outcome === 'unknown' || detail?.clicksSent)
+    ) {
       this.uncertainExternalTargets.add(this.target(pending.intent));
     }
-    this.onCommand?.(pending.intent, outcome === 'observed' ? { state: 'confirmed' } : {
-      state: detail?.clicksSent ? 'unknown' : outcome === 'unavailable' || detail?.notSent ? 'not_sent' : outcome,
-      reason: outcome === 'unknown' && (pending.owner === 'external-bot' || !detail?.reason)
-        ? 'observation_timeout' : detail?.reason,
-      clicksSent: detail?.clicksSent,
-    }, pending.owner);
+    this.onCommand?.(
+      pending.intent,
+      outcome === 'observed'
+        ? { state: 'confirmed' }
+        : {
+            state: detail?.clicksSent ? 'unknown' : outcome === 'unavailable' || detail?.notSent ? 'not_sent' : outcome,
+            reason:
+              outcome === 'unknown' && (pending.owner === 'external-bot' || !detail?.reason)
+                ? 'observation_timeout'
+                : detail?.reason,
+            clicksSent: detail?.clicksSent,
+          },
+      pending.owner,
+    );
     this.setCommand(pending.owner, pending.intent, outcome === 'unavailable' ? 'rejected' : outcome);
     if (outcome !== 'observed' && movement !== 'stuck') this.onFailure(pending.owner, pending.intent, outcome);
   }
@@ -325,7 +432,10 @@ export class CommandGate {
 
   private start<T>(run: () => Promise<T>): Promise<T> {
     const result = Promise.resolve().then(run);
-    const done = result.then(() => undefined, () => undefined);
+    const done = result.then(
+      () => undefined,
+      () => undefined,
+    );
     this.inFlight = done;
     void done.then(() => {
       if (this.inFlight === done) this.inFlight = undefined;

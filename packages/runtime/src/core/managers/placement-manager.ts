@@ -14,7 +14,8 @@ export class PlacementManager implements AgentManager {
   }
 
   rank(candidates: readonly WorldPoint[], near: Position): readonly WorldPoint[] {
-    return candidates.filter(candidate => this.inspect(candidate) === 'unverified')
+    return candidates
+      .filter(candidate => this.inspect(candidate) === 'unverified')
       .sort((a, b) => Math.hypot(a.x - near.x, a.y - near.y) - Math.hypot(b.x - near.x, b.y - near.y));
   }
 }

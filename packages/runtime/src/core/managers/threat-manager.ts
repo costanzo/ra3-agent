@@ -21,11 +21,16 @@ export class ThreatManager implements AgentManager {
       priorities.set(id, { id, yard, enemies: enemies.filter(enemy => (enemy.health?.current ?? 1) > 0) });
     }
     this.count = priorities.size;
-    this.priorities = [...priorities.values()].filter(base => base.enemies.length > 0)
+    this.priorities = [...priorities.values()]
+      .filter(base => base.enemies.length > 0)
       .sort((a, b) => b.enemies.length - a.enemies.length || a.id.localeCompare(b.id));
   }
 
-  get baseCount(): number { return this.count; }
+  get baseCount(): number {
+    return this.count;
+  }
 
-  defensePriorities(): readonly DefensePriority[] { return this.priorities; }
+  defensePriorities(): readonly DefensePriority[] {
+    return this.priorities;
+  }
 }

@@ -26,7 +26,10 @@ export class ContactMemory {
 
   update(frame: Snapshot) {
     const { matchId, capturedAt } = frame;
-    if (matchId !== this.match || this.time !== undefined && (capturedAt < this.time || capturedAt - this.time >= 2500)) {
+    if (
+      matchId !== this.match ||
+      (this.time !== undefined && (capturedAt < this.time || capturedAt - this.time >= 2500))
+    ) {
       this.clear();
     }
     this.match = matchId;
@@ -42,8 +45,13 @@ export class ContactMemory {
     }
   }
 
-  get sightings(): readonly Sighting[] { return [...this.seen.values()]; }
-  clear() { this.seen.clear(); this.time = undefined; }
+  get sightings(): readonly Sighting[] {
+    return [...this.seen.values()];
+  }
+  clear() {
+    this.seen.clear();
+    this.time = undefined;
+  }
 }
 
 export interface SquadPolicy {
@@ -77,7 +85,7 @@ function objective(frame: Snapshot, home: Point, history: readonly Sighting[]) {
 }
 
 const teams = ['defense', 'assault', 'scout'] as const;
-type Team = typeof teams[number];
+type Team = (typeof teams)[number];
 
 /** One campaign per Bot. The manager owns membership, the policy only proposes actions. */
 export class AlliedSquads implements Behavior {
@@ -90,17 +98,34 @@ export class AlliedSquads implements Behavior {
   private match?: string;
   private patrolIndex = 0;
 
-  constructor(private readonly squads: SquadManager, policy: SquadPolicy = {},
-    private readonly log?: (line: string) => void) {
+  constructor(
+    private readonly squads: SquadManager,
+    policy: SquadPolicy = {},
+    private readonly log?: (line: string) => void,
+  ) {
     this.rules = {
-      defenseRadius: 700, launchSize: 4, retreatSize: 1, rallyRadius: 240, sortieMs: 90000, memoryMs: 15000,
+      defenseRadius: 700,
+      launchSize: 4,
+      retreatSize: 1,
+      rallyRadius: 240,
+      sortieMs: 90000,
+      memoryMs: 15000,
       route: () => undefined,
-      selectTarget: nearest, objective, stopWhen: () => false, ...policy,
+      selectTarget: nearest,
+      objective,
+      stopWhen: () => false,
+      ...policy,
     };
     const { defenseRadius, launchSize, retreatSize, rallyRadius, sortieMs, memoryMs } = this.rules;
-    if (![defenseRadius, rallyRadius, sortieMs].every(n => Number.isFinite(n) && n > 0)
-      || !Number.isInteger(launchSize) || launchSize > 6 || !Number.isInteger(retreatSize)
-      || retreatSize < 0 || retreatSize >= launchSize) throw new Error('无效的小队策略');
+    if (
+      ![defenseRadius, rallyRadius, sortieMs].every(n => Number.isFinite(n) && n > 0) ||
+      !Number.isInteger(launchSize) ||
+      launchSize > 6 ||
+      !Number.isInteger(retreatSize) ||
+      retreatSize < 0 ||
+      retreatSize >= launchSize
+    )
+      throw new Error('无效的小队策略');
     this.memory = new ContactMemory(memoryMs);
   }
 
@@ -115,11 +140,16 @@ export class AlliedSquads implements Behavior {
   }
 
   private start() {
-    this.squads.create('defense', [
-      { id: 'guard', kind: 'peacekeeper', count: 2 }, { id: 'support', kind: 'javelin', count: 2 },
-    ]).create('assault', [
-      { id: 'lead', kind: 'peacekeeper', count: 4 }, { id: 'support', kind: 'javelin', count: 2 },
-    ]).create('scout', [{ id: 'observer', kind: 'attack_dog', count: 1 }]);
+    this.squads
+      .create('defense', [
+        { id: 'guard', kind: 'peacekeeper', count: 2 },
+        { id: 'support', kind: 'javelin', count: 2 },
+      ])
+      .create('assault', [
+        { id: 'lead', kind: 'peacekeeper', count: 4 },
+        { id: 'support', kind: 'javelin', count: 2 },
+      ])
+      .create('scout', [{ id: 'observer', kind: 'attack_dog', count: 1 }]);
     this.active = true;
   }
 
@@ -130,10 +160,18 @@ export class AlliedSquads implements Behavior {
       this.stop();
       this.match = frame.matchId;
     }
-    if (this.rules.stopWhen(frame)) { this.stop(); return []; }
-    const home = frame.buildings.find(b => b.ownership === 'local' && b.constructionYard)?.position
-      ?? frame.yards[0]?.position ?? frame.structures[0]?.position;
-    if (!home) { this.stop(); return []; }
+    if (this.rules.stopWhen(frame)) {
+      this.stop();
+      return [];
+    }
+    const home =
+      frame.buildings.find(b => b.ownership === 'local' && b.constructionYard)?.position ??
+      frame.yards[0]?.position ??
+      frame.structures[0]?.position;
+    if (!home) {
+      this.stop();
+      return [];
+    }
     if (!this.active) this.start();
     this.memory.update(frame);
     for (const id of teams) this.squads.reinforce(id);
@@ -145,16 +183,33 @@ export class AlliedSquads implements Behavior {
     const assault = group('assault');
     const together = assault.every(u => distance(u.position, home) <= this.rules.rallyRadius);
     const complete = frame.roster?.self.unitsComplete !== false;
-    if (this.launchedAt !== undefined && (complete && assault.length <= this.rules.retreatSize
-      || frame.capturedAt - this.launchedAt >= this.rules.sortieMs || !destination && !visible.length)) {
+    if (
+      this.launchedAt !== undefined &&
+      ((complete && assault.length <= this.rules.retreatSize) ||
+        frame.capturedAt - this.launchedAt >= this.rules.sortieMs ||
+        (!destination && !visible.length))
+    ) {
       this.launchedAt = undefined;
       this.returning = true;
     }
     if (this.returning && complete && together) this.returning = false;
-    if (!this.returning && !threats.length && this.launchedAt === undefined && together
-      && complete && assault.length >= this.rules.launchSize && (destination || visible.length)) this.launchedAt = frame.capturedAt;
-    const mission: Mission = threats.length ? 'defend' : this.returning ? 'retreat'
-      : this.launchedAt === undefined ? 'rally' : 'attack';
+    if (
+      !this.returning &&
+      !threats.length &&
+      this.launchedAt === undefined &&
+      together &&
+      complete &&
+      assault.length >= this.rules.launchSize &&
+      (destination || visible.length)
+    )
+      this.launchedAt = frame.capturedAt;
+    const mission: Mission = threats.length
+      ? 'defend'
+      : this.returning
+        ? 'retreat'
+        : this.launchedAt === undefined
+          ? 'rally'
+          : 'attack';
     const actions: Action[] = [];
     const reports: string[] = [];
     const plan = (team: Team, task: Mission, point: Point, enemies: readonly Enemy[]) => {
@@ -163,8 +218,12 @@ export class AlliedSquads implements Behavior {
       for (const unit of members) {
         if (!unit.available) continue;
         const selected = this.rules.selectTarget(unit, enemies);
-        const target = selected && enemies.find(enemy => enemy === selected ||
-          (selected.id && enemy.id === selected.id && enemy.playerId === selected.playerId));
+        const target =
+          selected &&
+          enemies.find(
+            enemy =>
+              enemy === selected || (selected.id && enemy.id === selected.id && enemy.playerId === selected.playerId),
+          );
         const action = this.order(frame, unit, task, point, target);
         if (!action) continue;
         const priority = task === 'retreat' ? 90 : task === 'defend' ? 80 : task === 'scout' ? 40 : 50;
@@ -172,14 +231,22 @@ export class AlliedSquads implements Behavior {
       }
     };
     plan('defense', threats.length ? 'defend' : 'hold', home, threats);
-    plan('assault', mission, mission === 'attack' && destination ? destination : home,
-      mission === 'attack' ? visible : mission === 'defend' ? threats : []);
+    plan(
+      'assault',
+      mission,
+      mission === 'attack' && destination ? destination : home,
+      mission === 'attack' ? visible : mission === 'defend' ? threats : [],
+    );
     const patrol = [{ x: home.x + 300, y: home.y }, { x: home.x + 300, y: home.y + 200 }, home];
     const scout = group('scout')[0];
-    if (scout && distance(scout.position, patrol[this.patrolIndex]) < 90) this.patrolIndex = (this.patrolIndex + 1) % patrol.length;
+    if (scout && distance(scout.position, patrol[this.patrolIndex]) < 90)
+      this.patrolIndex = (this.patrolIndex + 1) % patrol.length;
     plan('scout', threats.length ? 'retreat' : 'scout', threats.length ? home : patrol[this.patrolIndex], []);
     const report = reports.join(' · ');
-    if (report !== this.lastReport) { this.log?.(report); this.lastReport = report; }
+    if (report !== this.lastReport) {
+      this.log?.(report);
+      this.lastReport = report;
+    }
     return actions;
   }
 
@@ -201,7 +268,8 @@ export class AlliedSquads implements Behavior {
     const destination = target?.position ?? point;
     const hold = task === 'hold' || task === 'rally' || task === 'retreat';
     if (hold && distance(unit.position, destination) <= this.rules.rallyRadius) {
-      if (unit.kind !== 'attack_dog' && unit.stance && unit.stance !== 'hold_ground') return { type: 'hold_ground', unitId };
+      if (unit.kind !== 'attack_dog' && unit.stance && unit.stance !== 'hold_ground')
+        return { type: 'hold_ground', unitId };
       return;
     }
     return movementFor(frame, unit, destination, this.rules.route);

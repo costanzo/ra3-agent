@@ -1,8 +1,20 @@
 import type { CommandUpdate } from '../../command-history';
 import { budget } from '../../../../sdk/src/economy';
 import { demoRange, nativeAttackRange } from '../../../../sdk/src/unit-actions';
-import { controllableUnit, type AgentManager, type CommandFailure, type FrameContext, type Intent, type Position,
-  type ReadyFrame, type Soldier, type TaskUnitIntent, type TaskUnits, type TrainableUnitKind, type WorldView } from '../../core/contracts';
+import {
+  controllableUnit,
+  type AgentManager,
+  type CommandFailure,
+  type FrameContext,
+  type Intent,
+  type Position,
+  type ReadyFrame,
+  type Soldier,
+  type TaskUnitIntent,
+  type TaskUnits,
+  type TrainableUnitKind,
+  type WorldView,
+} from '../../core/contracts';
 import { planUnitTraining } from '../../core/production-planner';
 import { withinRadius } from '../../core/spatial';
 import { movementStep } from '../../core/movement';
@@ -27,11 +39,17 @@ export class AssaultManager implements AgentManager {
   private next?: Intent;
   private units?: TaskUnits;
 
-  canControl(frame: ReadyFrame): boolean { return frame.canControl || frame.canTrain; }
+  canControl(frame: ReadyFrame): boolean {
+    return frame.canControl || frame.canTrain;
+  }
 
-  squadMemberships() { return [{ id: this.id, memberIds: [...this.members.keys()] }]; }
+  squadMemberships() {
+    return [{ id: this.id, memberIds: [...this.members.keys()] }];
+  }
 
-  candidate() { return this.next; }
+  candidate() {
+    return this.next;
+  }
 
   onFrame(context: FrameContext): void {
     const { frame, units } = context;
@@ -49,8 +67,15 @@ export class AssaultManager implements AgentManager {
     for (const member of owned) counts[member.kind]++;
     for (const soldier of available) {
       const { kind, id } = soldier;
-      if (!kind || this.members.has(id) || this.blocked.has(id) || (soldier.health?.current ?? 1) <= 0
-        || counts[kind] >= formation[kind] || !units.claim(id)) continue;
+      if (
+        !kind ||
+        this.members.has(id) ||
+        this.blocked.has(id) ||
+        (soldier.health?.current ?? 1) <= 0 ||
+        counts[kind] >= formation[kind] ||
+        !units.claim(id)
+      )
+        continue;
       this.members.set(id, kind);
       counts[kind]++;
     }
@@ -87,7 +112,8 @@ export class AssaultManager implements AgentManager {
   }
 
   onCommand(intent: Intent, update: CommandUpdate): void {
-    if ('unitId' in intent && intent.action.type === 'attack' && update.state === 'sending') this.lastAttacker = intent.unitId;
+    if ('unitId' in intent && intent.action.type === 'attack' && update.state === 'sending')
+      this.lastAttacker = intent.unitId;
   }
 
   onResume(): void {
@@ -117,19 +143,25 @@ export class AssaultManager implements AgentManager {
     if (available === null) return;
     for (const producer of production.producers.values()) {
       if (producer.queue === null) return;
-      for (const kind of producer.queue) if (kind === 'peacekeeper' || kind === 'javelin' || kind === 'attack_dog') counts[kind]++;
+      for (const kind of producer.queue)
+        if (kind === 'peacekeeper' || kind === 'javelin' || kind === 'attack_dog') counts[kind]++;
     }
     const missing = roles.filter(kind => counts[kind] < formation[kind]);
-    const plan = planUnitTraining(world, new Set([...this.excludedYards, ...this.rejectedYards]),
-      missing, available);
+    const plan = planUnitTraining(world, new Set([...this.excludedYards, ...this.rejectedYards]), missing, available);
     if (plan.state === 'ready') return { ...plan.intent, label: '进攻小队补员' };
   }
 
   private tactics({ frame, observations, canSubmit }: FrameContext, members: readonly Member[]): Intent | undefined {
     const { world } = frame;
     const mobile = members.filter(unit => !this.blocked.has(unit.id));
-    const order = (unit: Member, action: TaskUnitIntent['action'], label: string): TaskUnitIntent =>
-      ({ matchId: world.matchId, sequence: world.sequence, unitId: unit.id, reason: 'task', action, label });
+    const order = (unit: Member, action: TaskUnitIntent['action'], label: string): TaskUnitIntent => ({
+      matchId: world.matchId,
+      sequence: world.sequence,
+      unitId: unit.id,
+      reason: 'task',
+      action,
+      label,
+    });
     const rally = this.rally;
     if (!this.deployed && rally) {
       const separated = members.filter(unit => !withinRadius(unit.position, rally, RALLY_RADIUS));
@@ -141,7 +173,10 @@ export class AssaultManager implements AgentManager {
       if (separated.length) return;
       this.deployed = true;
     }
-    const objective = observations.targeting.select(mobile.map(unit => unit.position), SEARCH_RADIUS);
+    const objective = observations.targeting.select(
+      mobile.map(unit => unit.position),
+      SEARCH_RADIUS,
+    );
     if (!objective) return;
     const infantry = observations.targeting.select([objective.position], 350, enemy => enemy.targetKind === 'infantry');
     const armor = observations.targeting.select([objective.position], 350, enemy => enemy.targetKind === 'vehicle');
@@ -149,7 +184,7 @@ export class AssaultManager implements AgentManager {
     const attacks: TaskUnitIntent[] = [];
     const advances: { intent: TaskUnitIntent; distance: number }[] = [];
     for (const unit of mobile) {
-      const target = unit.kind === 'attack_dog' ? infantry : unit.kind === 'javelin' ? armor ?? objective : objective;
+      const target = unit.kind === 'attack_dog' ? infantry : unit.kind === 'javelin' ? (armor ?? objective) : objective;
       const direct = frame.directAttack && (world.source !== 'native' || unit.directAttack);
       if (!direct && target && unit.stance && unit.stance !== 'aggressive') {
         return order(unit, { type: 'set_stance', stance: 'aggressive' }, '进攻小队进入交战姿态');
@@ -159,16 +194,21 @@ export class AssaultManager implements AgentManager {
       const range = target ? (unit.directAttack ? nativeAttackRange : demoRange)[unit.kind] : RALLY_RADIUS;
       if (withinRadius(unit.position, destination, range)) {
         if (direct && target) {
-          const attack = order(unit, { type: 'attack', playerId: target.playerId, targetId: target.id }, '进攻小队交战');
+          const attack = order(
+            unit,
+            { type: 'attack', playerId: target.playerId, targetId: target.id },
+            '进攻小队交战',
+          );
           if (canSubmit(attack)) attacks.push(attack);
         }
         continue;
       }
       const step = movementStep(world, unit, destination, () => observations.path.nextStep(unit.position, destination));
-      if (step.state === 'move') advances.push({
-        intent: order(unit, step.action, target ? '进攻小队推进' : '警犬跟随步兵'),
-        distance: Math.hypot(unit.position.x - destination.x, unit.position.y - destination.y),
-      });
+      if (step.state === 'move')
+        advances.push({
+          intent: order(unit, step.action, target ? '进攻小队推进' : '警犬跟随步兵'),
+          distance: Math.hypot(unit.position.x - destination.x, unit.position.y - destination.y),
+        });
     }
     if (advances.length) return advances.sort((a, b) => b.distance - a.distance)[0].intent;
     if (!attacks.length) return;

@@ -1,5 +1,16 @@
-import type { AgentManager, CommandFailure, FrameContext, Intent, MatchObservations, ObservedBuilding, SquadDecision,
-  SquadMember, SquadPolicy, TaskUnits, WorldView } from '../contracts';
+import type {
+  AgentManager,
+  CommandFailure,
+  FrameContext,
+  Intent,
+  MatchObservations,
+  ObservedBuilding,
+  SquadDecision,
+  SquadMember,
+  SquadPolicy,
+  TaskUnits,
+  WorldView,
+} from '../contracts';
 import type { TargetPreview } from './targeting-manager';
 
 interface Squad {
@@ -17,10 +28,16 @@ export class SquadManager implements AgentManager {
   decision?: SquadDecision;
   targetPreview?: TargetPreview;
 
-  constructor(private readonly policy: SquadPolicy, private readonly reinforce: () => boolean) {}
+  constructor(
+    private readonly policy: SquadPolicy,
+    private readonly reinforce: () => boolean,
+  ) {}
 
   get memberships(): readonly { id: string; memberIds: readonly string[] }[] {
-    return Array.from(this.squads.values(), squad => ({ id: squad.id, memberIds: squad.members?.map(member => member.id) ?? [] }));
+    return Array.from(this.squads.values(), squad => ({
+      id: squad.id,
+      memberIds: squad.members?.map(member => member.id) ?? [],
+    }));
   }
 
   onFrame({ frame: { world }, units, observations }: FrameContext): void {
@@ -48,9 +65,12 @@ export class SquadManager implements AgentManager {
       const reserved = new Set([...units.reserved(), ...this.blocked, ...assigned]);
       for (const [unitId, base] of recruits) if (base !== id) reserved.add(unitId);
       for (const member of previous) reserved.delete(member);
-      const candidates = squad.members && (squad.members.length || !yard)
-        ? this.policy.reinforce(world, squad.members, reserved, this.reinforce() || !!yard)
-        : yard && this.policy.defend ? this.policy.defend(world, reserved, yard) : this.policy.select(world, reserved);
+      const candidates =
+        squad.members && (squad.members.length || !yard)
+          ? this.policy.reinforce(world, squad.members, reserved, this.reinforce() || !!yard)
+          : yard && this.policy.defend
+            ? this.policy.defend(world, reserved, yard)
+            : this.policy.select(world, reserved);
       const members: SquadMember[] = [];
       const chosen = new Set<string>();
       for (const member of candidates) {
@@ -76,7 +96,9 @@ export class SquadManager implements AgentManager {
     this.publishDecision(world);
   }
 
-  candidate() { return this.decision?.next ?? undefined; }
+  candidate() {
+    return this.decision?.next ?? undefined;
+  }
 
   onTakeOver(unitId: string, world: WorldView | null): void {
     for (const squad of this.squads.values()) {
@@ -103,13 +125,22 @@ export class SquadManager implements AgentManager {
 
   private decide(world: WorldView, squad: Squad): void {
     const members = squad.members ?? [];
-    const decision = this.policy.decide(world, members, squad.decision?.retreatUntil ?? 0, this.blocked, this.observations);
+    const decision = this.policy.decide(
+      world,
+      members,
+      squad.decision?.retreatUntil ?? 0,
+      this.blocked,
+      this.observations,
+    );
     const next = decision.next;
     const eligible = next && !this.blocked.has(next.unitId) && members.some(member => member.id === next.unitId);
     squad.decision = eligible ? decision : { ...decision, next: null };
   }
 
-  private closestBases(world: WorldView, assignments: ReadonlyMap<string, ObservedBuilding | undefined>): ReadonlyMap<string, string> {
+  private closestBases(
+    world: WorldView,
+    assignments: ReadonlyMap<string, ObservedBuilding | undefined>,
+  ): ReadonlyMap<string, string> {
     const recruits = new Map<string, string>();
     if (assignments.size < 2) return recruits;
     for (const unit of world.soldiers.values()) {
@@ -127,17 +158,25 @@ export class SquadManager implements AgentManager {
   }
 
   private publishDecision(world: WorldView): void {
-    const decisions = [...this.squads.values()].flatMap(squad => squad.decision ? [squad.decision] : []);
-    const selected = decisions.find(decision => decision.next && decision.phase === 'retreat')
-      ?? decisions.find(decision => decision.next) ?? decisions[0];
+    const decisions = [...this.squads.values()].flatMap(squad => (squad.decision ? [squad.decision] : []));
+    const selected =
+      decisions.find(decision => decision.next && decision.phase === 'retreat') ??
+      decisions.find(decision => decision.next) ??
+      decisions[0];
     this.decision = selected && { ...selected, size: decisions.reduce((total, decision) => total + decision.size, 0) };
 
     const radius = this.policy.targetPreviewRadius;
-    this.targetPreview = radius !== undefined && this.observations ? this.observations.targeting.select(
-      this.memberships.flatMap(({ memberIds }) => memberIds.flatMap(id => {
-        const soldier = this.blocked.has(id) ? undefined : world.soldiers.get(id);
-        return soldier ? [soldier.position] : [];
-      })), radius,
-    ) : undefined;
+    this.targetPreview =
+      radius !== undefined && this.observations
+        ? this.observations.targeting.select(
+            this.memberships.flatMap(({ memberIds }) =>
+              memberIds.flatMap(id => {
+                const soldier = this.blocked.has(id) ? undefined : world.soldiers.get(id);
+                return soldier ? [soldier.position] : [];
+              }),
+            ),
+            radius,
+          )
+        : undefined;
   }
 }

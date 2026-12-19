@@ -51,29 +51,57 @@ const reasonLabels: Record<string, string> = {
 type History = ReturnType<typeof useCommandHistory>;
 
 function CommandTime({ entry }: { entry: CommandEntry }) {
-  return <time className="command-time" dateTime={new Date(entry.createdAt).toISOString()}>{time.format(entry.createdAt)}</time>;
+  return (
+    <time className="command-time" dateTime={new Date(entry.createdAt).toISOString()}>
+      {time.format(entry.createdAt)}
+    </time>
+  );
 }
 
 function CommandStatus({ entry }: { entry: CommandEntry }) {
-  return <span className="command-state" data-state={entry.state}>{stateLabels[entry.state]}</span>;
+  return (
+    <span className="command-state" data-state={entry.state}>
+      {stateLabels[entry.state]}
+    </span>
+  );
 }
 
 function CommandText({ entry }: { entry: CommandEntry }) {
-  return <span className="command-text" title={`${entry.target} → ${entry.action}`}>
-    <span>{entry.target}</span><span className="command-arrow" aria-hidden="true">→</span><strong>{entry.action}</strong>
-  </span>;
+  return (
+    <span className="command-text" title={`${entry.target} → ${entry.action}`}>
+      <span>{entry.target}</span>
+      <span className="command-arrow" aria-hidden="true">
+        →
+      </span>
+      <strong>{entry.action}</strong>
+    </span>
+  );
 }
 
 function DirectionButton({ older, disabled, onClick }: { older: boolean; disabled: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="agent-button command-direction" aria-label={older ? '上一条' : '下一条'}
-      title={older ? '上一条' : '下一条'} disabled={disabled} onClick={onClick}>
+    <button
+      type="button"
+      className="agent-button command-direction"
+      aria-label={older ? '上一条' : '下一条'}
+      title={older ? '上一条' : '下一条'}
+      disabled={disabled}
+      onClick={onClick}
+    >
       <span className="command-chevron" data-older={older} aria-hidden="true" />
     </button>
   );
 }
 
-function CommandCarousel({ history, expanded, onToggle }: { history: History; expanded: boolean; onToggle: () => void }) {
+function CommandCarousel({
+  history,
+  expanded,
+  onToggle,
+}: {
+  history: History;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const { entries, page, loading, error } = history;
   const newestId = entries[0]?.id;
   const [currentId, setCurrentId] = useState(newestId);
@@ -90,7 +118,10 @@ function CommandCarousel({ history, expanded, onToggle }: { history: History; ex
     return () => window.clearTimeout(timer);
   }, [currentId, newestId, pinned]);
 
-  const index = Math.max(0, entries.findIndex(entry => entry.id === (pinned?.id ?? currentId)));
+  const index = Math.max(
+    0,
+    entries.findIndex(entry => entry.id === (pinned?.id ?? currentId)),
+  );
   const entry = entries[index];
   const newCount = pinned ? entries.findIndex(entry => entry.id === pinned.newestId) : 0;
 
@@ -111,15 +142,23 @@ function CommandCarousel({ history, expanded, onToggle }: { history: History; ex
         <div className="command-preview" aria-live={pinned ? 'polite' : 'off'}>
           <span className="command-meta">
             {page && !page.active && <span>上一局</span>}
-            <CommandTime entry={entry} /><span>{sourceLabels[entry.source]}</span>
+            <CommandTime entry={entry} />
+            <span>{sourceLabels[entry.source]}</span>
           </span>
           <CommandText entry={entry} />
           <CommandStatus entry={entry} />
         </div>
-      ) : <span className="command-empty">{error ? '指令记录暂不可用' : loading ? '正在读取记录'
-        : page?.active ? '本局尚无指令' : '暂无对局指令'}</span>}
+      ) : (
+        <span className="command-empty">
+          {error ? '指令记录暂不可用' : loading ? '正在读取记录' : page?.active ? '本局尚无指令' : '暂无对局指令'}
+        </span>
+      )}
       <div className="command-controls">
-        {error && !entry && <button type="button" className="agent-button" onClick={history.retry}>重试</button>}
+        {error && !entry && (
+          <button type="button" className="agent-button" onClick={history.retry}>
+            重试
+          </button>
+        )}
         {pinned && (
           <button type="button" className="agent-button command-follow" onClick={resume}>
             {newCount > 0 ? `回到最新 · ${newCount} 条新指令` : '回到最新'}
@@ -129,8 +168,15 @@ function CommandCarousel({ history, expanded, onToggle }: { history: History; ex
           <DirectionButton older disabled={index + 1 >= entries.length} onClick={() => select(entries[index + 1])} />
           <DirectionButton older={false} disabled={!entry || index === 0} onClick={() => select(entries[index - 1])} />
         </div>
-        <button type="button" className="agent-button" aria-expanded={expanded}
-          aria-controls={expanded ? 'command-history-log' : undefined} onClick={onToggle}>{expanded ? '收起记录' : '全部记录'}</button>
+        <button
+          type="button"
+          className="agent-button"
+          aria-expanded={expanded}
+          aria-controls={expanded ? 'command-history-log' : undefined}
+          onClick={onToggle}
+        >
+          {expanded ? '收起记录' : '全部记录'}
+        </button>
       </div>
     </div>
   );
@@ -152,9 +198,7 @@ function HistoryRow({ entry }: { entry: CommandEntry }) {
           <CommandStatus entry={entry} />
           <span className="command-chevron" aria-hidden="true" />
         </summary>
-        <div className="command-entry-details">
-          {details.join(' · ')}
-        </div>
+        <div className="command-entry-details">{details.join(' · ')}</div>
       </details>
     </li>
   );
@@ -164,18 +208,33 @@ function HistoryEntries({ history, filtered }: { history: History; filtered?: bo
   const { entries, loading, error, page } = history;
   return (
     <>
-      {entries.length > 0 && <ol className="command-list" aria-label="指令记录">
-        {entries.map(entry => <HistoryRow key={entry.id} entry={entry} />)}
-      </ol>}
-      {error ? <div className="command-log-footer">
-        <span>读取指令记录失败</span><button type="button" className="agent-button" onClick={history.retry}>重试</button>
-      </div> : page?.nextBeforeId ? <div className="command-log-footer">
-        <button type="button" className="agent-button" disabled={loading} onClick={history.loadOlder}>
-          {loading ? '正在加载' : '加载更早记录'}
-        </button>
-      </div> : entries.length === 0 && <p className="command-log-empty">
-        {loading ? '正在读取记录' : filtered ? '没有符合条件的指令' : '暂无指令记录'}
-      </p>}
+      {entries.length > 0 && (
+        <ol className="command-list" aria-label="指令记录">
+          {entries.map(entry => (
+            <HistoryRow key={entry.id} entry={entry} />
+          ))}
+        </ol>
+      )}
+      {error ? (
+        <div className="command-log-footer">
+          <span>读取指令记录失败</span>
+          <button type="button" className="agent-button" onClick={history.retry}>
+            重试
+          </button>
+        </div>
+      ) : page?.nextBeforeId ? (
+        <div className="command-log-footer">
+          <button type="button" className="agent-button" disabled={loading} onClick={history.loadOlder}>
+            {loading ? '正在加载' : '加载更早记录'}
+          </button>
+        </div>
+      ) : (
+        entries.length === 0 && (
+          <p className="command-log-empty">
+            {loading ? '正在读取记录' : filtered ? '没有符合条件的指令' : '暂无指令记录'}
+          </p>
+        )
+      )}
     </>
   );
 }
@@ -191,17 +250,33 @@ function HistoryLog({ recent }: { recent: History }) {
   return (
     <div id="command-history-log" className="command-log">
       <div className="command-filters">
-        <select aria-label="指令来源" value={source ?? ''} onChange={event => setSource((event.target.value || undefined) as CommandSource | undefined)}>
-          <option value="">全部来源</option><option value="agent">自动</option><option value="manual">手动</option>
+        <select
+          aria-label="指令来源"
+          value={source ?? ''}
+          onChange={event => setSource((event.target.value || undefined) as CommandSource | undefined)}
+        >
+          <option value="">全部来源</option>
+          <option value="agent">自动</option>
+          <option value="manual">手动</option>
         </select>
-        <select aria-label="指令状态" value={state ?? ''} onChange={event => setState((event.target.value || undefined) as CommandState | undefined)}>
+        <select
+          aria-label="指令状态"
+          value={state ?? ''}
+          onChange={event => setState((event.target.value || undefined) as CommandState | undefined)}
+        >
           <option value="">全部状态</option>
-          {commandStates.map(state => <option key={state} value={state}>{stateLabels[state]}</option>)}
+          {commandStates.map(state => (
+            <option key={state} value={state}>
+              {stateLabels[state]}
+            </option>
+          ))}
         </select>
       </div>
-      {source || state
-        ? <FilteredHistory key={`${source}/${state}`} source={source} state={state} />
-        : <HistoryEntries history={recent} />}
+      {source || state ? (
+        <FilteredHistory key={`${source}/${state}`} source={source} state={state} />
+      ) : (
+        <HistoryEntries history={recent} />
+      )}
     </div>
   );
 }
@@ -213,7 +288,12 @@ export function CommandHistory({ hideEmpty = false }: { hideEmpty?: boolean }) {
   if (hideEmpty && !history.entries.length) return null;
   return (
     <section className="command-history" aria-labelledby="command-history-heading">
-      <CommandCarousel key={matchKey} history={history} expanded={expanded} onToggle={() => setExpanded(open => !open)} />
+      <CommandCarousel
+        key={matchKey}
+        history={history}
+        expanded={expanded}
+        onToggle={() => setExpanded(open => !open)}
+      />
       {expanded && <HistoryLog key={matchKey} recent={history} />}
     </section>
   );

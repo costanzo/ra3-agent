@@ -1,8 +1,18 @@
 import type { Feed, MatchMap, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../feed';
 import type { BridgeClient } from '../bridge-client';
 import { isConstructionYard, openingKind, readConstruction } from './construction-adapter';
-import { controllableUnit, type Frame, type Intent, type ObservedBuilding, type ObservedUnit,
-  type Producer, type ProductionView, type Soldier, type Submission, type VisibleEnemy } from '../core/contracts';
+import {
+  controllableUnit,
+  type Frame,
+  type Intent,
+  type ObservedBuilding,
+  type ObservedUnit,
+  type Producer,
+  type ProductionView,
+  type Soldier,
+  type Submission,
+  type VisibleEnemy,
+} from '../core/contracts';
 import { PRODUCTS, UNIT_KINDS } from '../../../sdk/src/catalog';
 import { checkAttack } from '../core/attack';
 import type { TrainableKind } from '../../../sdk/src';
@@ -10,16 +20,34 @@ import type { TrainableKind } from '../../../sdk/src';
 const MAX_SAMPLE_AGE_MS = 2500;
 
 function readNavigationGrid(grid: Snapshot['navigationGrid']): Snapshot['navigationGrid'] {
-  if (!grid || !Number.isFinite(grid.originX) || !Number.isFinite(grid.originY) || !Array.isArray(grid.rows)
-    || !grid.rows.length || grid.rows.length > 128) return;
-  if (grid.rows.every(row => typeof row === 'string' && /^[.#]{1,128}$/.test(row) && row.length === grid.rows[0].length)) return grid;
+  if (
+    !grid ||
+    !Number.isFinite(grid.originX) ||
+    !Number.isFinite(grid.originY) ||
+    !Array.isArray(grid.rows) ||
+    !grid.rows.length ||
+    grid.rows.length > 128
+  )
+    return;
+  if (
+    grid.rows.every(row => typeof row === 'string' && /^[.#]{1,128}$/.test(row) && row.length === grid.rows[0].length)
+  )
+    return grid;
 }
 
 function readRoster(snapshot: Snapshot) {
-  function friendly({ player, unitCount, units, buildingCount, buildings }: Pick<Snapshot,
-    'player' | 'unitCount' | 'units' | 'buildingCount' | 'buildings'>) {
+  function friendly({
+    player,
+    unitCount,
+    units,
+    buildingCount,
+    buildings,
+  }: Pick<Snapshot, 'player' | 'unitCount' | 'units' | 'buildingCount' | 'buildings'>) {
     return {
-      id: player.id, unitCount, buildingCount, unitsComplete: units.length === unitCount,
+      id: player.id,
+      unitCount,
+      buildingCount,
+      unitsComplete: units.length === unitCount,
       buildingsComplete: buildingCount === undefined ? undefined : buildings?.length === buildingCount,
     };
   }
@@ -29,13 +57,18 @@ function readRoster(snapshot: Snapshot) {
     // Never expose counts or completeness inferred from hidden enemy objects.
     enemies: snapshot.enemies?.map(enemy => ({ id: enemy.playerId })) ?? null,
     neutralBuildingCount: snapshot.mapBuildingCount,
-    neutralBuildingsComplete: snapshot.mapBuildingCount === undefined
-      ? undefined : snapshot.mapBuildings?.length === snapshot.mapBuildingCount,
+    neutralBuildingsComplete:
+      snapshot.mapBuildingCount === undefined ? undefined : snapshot.mapBuildings?.length === snapshot.mapBuildingCount,
   };
 }
 
-function observeUnits(snapshot: Snapshot, handles: ReadonlyMap<Snapshot['units'][number], string>, demo: boolean): {
-  observedUnits: ObservedUnit[]; visibleEnemies: VisibleEnemy[];
+function observeUnits(
+  snapshot: Snapshot,
+  handles: ReadonlyMap<Snapshot['units'][number], string>,
+  demo: boolean,
+): {
+  observedUnits: ObservedUnit[];
+  visibleEnemies: VisibleEnemy[];
 } {
   const observedUnits: ObservedUnit[] = [];
   const visibleEnemies: VisibleEnemy[] = [];
@@ -44,14 +77,22 @@ function observeUnits(snapshot: Snapshot, handles: ReadonlyMap<Snapshot['units']
       if (ownership === 'enemy' && (unit.localVisibility !== 'visible' || unit.containment)) continue;
       const observation = {
         id: unit.observationId ?? unit.nativeId?.toString() ?? unit.control?.instanceId,
-        playerId, typeId: unit.typeId, faction: unit.faction, position: unit.position, health: unit.health ?? undefined,
+        playerId,
+        typeId: unit.typeId,
+        faction: unit.faction,
+        position: unit.position,
+        health: unit.health ?? undefined,
       };
       const controlId = ownership === 'local' ? handles.get(unit) : undefined;
       // The demo assigns trained-N only after a job completes (bridge/demo/production.rs).
       const produced = demo && controlId && /^trained-\d+$/.test(controlId) ? true : undefined;
       observedUnits.push({ ...observation, ownership, contained: !!unit.containment, controlId, produced });
-      if (ownership === 'enemy') visibleEnemies.push({ ...observation, targetKind: unit.targetKind,
-        ...(!demo && (!unit.targetId || String(unit.targetId) !== unit.observationId) ? { targetable: false } : {}) });
+      if (ownership === 'enemy')
+        visibleEnemies.push({
+          ...observation,
+          targetKind: unit.targetKind,
+          ...(!demo && (!unit.targetId || String(unit.targetId) !== unit.observationId) ? { targetable: false } : {}),
+        });
     }
   }
   add(snapshot.units, snapshot.player.id, 'local');
@@ -65,9 +106,15 @@ function observeBuildings(snapshot: Snapshot): ObservedBuilding[] {
   function add(items: Snapshot['buildings'], ownership: ObservedBuilding['ownership'], playerId?: number) {
     for (const building of items ?? []) {
       if (ownership === 'enemy' && building.localVisibility !== 'visible') continue;
-      buildings.push({ id: building.instanceId, ownership, playerId, typeId: building.typeId, position: building.position,
+      buildings.push({
+        id: building.instanceId,
+        ownership,
+        playerId,
+        typeId: building.typeId,
+        position: building.position,
         health: building.health ?? undefined,
-        constructionYard: isConstructionYard(building.typeId) });
+        constructionYard: isConstructionYard(building.typeId),
+      });
     }
   }
   add(snapshot.buildings, 'local', snapshot.player.id);
@@ -86,15 +133,17 @@ function readProduction(snapshot: Snapshot): ProductionView {
 
   const producers = new Map<string, Producer>();
   let remainingQueueCost = 0;
-  let complete = snapshot.units.length === snapshot.unitCount && !!snapshot.buildings
-    && (snapshot.buildingCount ?? snapshot.buildings.length) === snapshot.buildings.length;
+  let complete =
+    snapshot.units.length === snapshot.unitCount &&
+    !!snapshot.buildings &&
+    (snapshot.buildingCount ?? snapshot.buildings.length) === snapshot.buildings.length;
   for (const building of snapshot.buildings ?? []) {
     const types = new Map((building.trainable ?? []).map(option => [option.typeId, option]));
     for (const item of building.production ?? []) {
       const cost = types.get(item.typeId)?.cost;
       if (item.state === 'ready_to_place') continue;
       if (cost === undefined || !Number.isSafeInteger(cost) || cost < 0) complete = false;
-      else remainingQueueCost += Math.ceil(cost * (100 - Math.min(100, Math.max(0, item.progress ?? 0))) / 100);
+      else remainingQueueCost += Math.ceil((cost * (100 - Math.min(100, Math.max(0, item.progress ?? 0)))) / 100);
     }
     const queue = building.production?.map(item => PRODUCTS.get(item.typeId) ?? null) ?? null;
     if (types.size && queue === null) complete = false;
@@ -130,8 +179,12 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
     return { matchId: null, world: null, reason: 'not_in_match' };
   }
   if (status.gamePhase !== 'in_match' || !matchId) {
-    return { matchId: null, world: null, reason: 'not_in_match',
-      interruption: status.gamePhase === 'in_match' ? 'missing_match_id' : status.gamePhase };
+    return {
+      matchId: null,
+      world: null,
+      reason: 'not_in_match',
+      interruption: status.gamePhase === 'in_match' ? 'missing_match_id' : status.gamePhase,
+    };
   }
   if (!snapshot || snapshot.matchId !== matchId) return { matchId, world: null, reason: 'waiting_for_snapshot' };
   const capturedAt = Date.parse(snapshot.capturedAt);
@@ -145,12 +198,19 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
   const deployment = new Map<string, Snapshot['units'][number]['position']>();
   const dedicatedScouts = new Map<string, Soldier>();
   const handles = new Map<Snapshot['units'][number], string>();
-  let directAttack = demo, directBuildingAttack = false;
+  let directAttack = demo,
+    directBuildingAttack = false;
   let infantryRoster = snapshot.units.length === snapshot.unitCount ? new Set<string>() : undefined;
   for (const unit of snapshot.units) {
-    if (canUseNative && snapshot.player.faction === 'allies' && unit.typeId === '0x28DA574E'
-      && unit.nativeId && !unit.containment && (unit.health?.current ?? 1) > 0
-      && unit.nativeControl?.abilities?.some(ability => ability.id === 'deploy' && ability.target === 'position')) {
+    if (
+      canUseNative &&
+      snapshot.player.faction === 'allies' &&
+      unit.typeId === '0x28DA574E' &&
+      unit.nativeId &&
+      !unit.containment &&
+      (unit.health?.current ?? 1) > 0 &&
+      unit.nativeControl?.abilities?.some(ability => ability.id === 'deploy' && ability.target === 'position')
+    ) {
       deployment.set(String(unit.nativeId), unit.position);
     }
     const kind = UNIT_KINDS.get(unit.typeId);
@@ -168,7 +228,12 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       directAttack ||= canAttack;
       directBuildingAttack ||= canAttack && infantry;
       (infantry ? soldiers : dedicatedScouts).set(id, {
-        id, kind, name: unit.name, position: unit.position, health: unit.health ?? undefined, stance: control.stance,
+        id,
+        kind,
+        name: unit.name,
+        position: unit.position,
+        health: unit.health ?? undefined,
+        stance: control.stance,
         alternateMode: canUseNative ? unit.nativeControl?.mode?.alternate : undefined,
         ...(!demo && { directAttack: canAttack }),
       });
@@ -176,25 +241,44 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
   }
   const { observedUnits, visibleEnemies } = observeUnits(snapshot, handles, demo);
   const production = readProduction(snapshot);
-  const construction = status.source === 'native' && status.buildSupport === 'supported' ? readConstruction(snapshot) : undefined;
+  const construction =
+    status.source === 'native' && status.buildSupport === 'supported' ? readConstruction(snapshot) : undefined;
   return {
     matchId,
-    world: { matchId, sequence: snapshot.sequence, capturedAt, source: status.source, roster: readRoster(snapshot),
-      soldiers, dedicatedScouts, infantryRoster, deployment: deployment.size ? deployment : undefined,
+    world: {
+      matchId,
+      sequence: snapshot.sequence,
+      capturedAt,
+      source: status.source,
+      roster: readRoster(snapshot),
+      soldiers,
+      dedicatedScouts,
+      infantryRoster,
+      deployment: deployment.size ? deployment : undefined,
       terrain: map?.matchId === matchId ? map.terrain : undefined,
-      observedUnits, visibleEnemies, buildings: observeBuildings(snapshot), navigationGrid: readNavigationGrid(snapshot.navigationGrid),
+      observedUnits,
+      visibleEnemies,
+      buildings: observeBuildings(snapshot),
+      navigationGrid: readNavigationGrid(snapshot.navigationGrid),
       power: snapshot.player.power ?? undefined,
-      protocols: snapshot.player.protocols, protocolPoints: snapshot.player.protocolPoints ?? undefined, production, construction },
+      protocols: snapshot.player.protocols,
+      protocolPoints: snapshot.player.protocolPoints ?? undefined,
+      production,
+      construction,
+    },
     canControl: demo || (canUseNative && (soldiers.size > 0 || dedicatedScouts.size > 0)),
     canTrain: (demo || canUseNative) && [...production.producers.values()].some(producer => producer.options.size > 0),
     canBuild: canUseNative && !!construction?.yards.size,
-    directAttack, directBuildingAttack,
+    directAttack,
+    directBuildingAttack,
   };
 }
 
 export async function sendIntent(
-  client: Pick<BridgeClient, 'feed' | 'orderUnit' | 'orderNativeUnit' | 'orderProduction'>, intent: Intent,
-  now: number, nativeAvailable: boolean,
+  client: Pick<BridgeClient, 'feed' | 'orderUnit' | 'orderNativeUnit' | 'orderProduction'>,
+  intent: Intent,
+  now: number,
+  nativeAvailable: boolean,
 ): Promise<Submission> {
   const { feed } = client;
   if (feed.connection !== 'connected') return { kind: 'busy', reason: 'disconnected' };
@@ -206,38 +290,61 @@ export async function sendIntent(
   if ('buildingId' in intent) {
     const { action, buildingId, matchId } = intent;
     const building = feed.snapshot?.buildings?.find(building => building.instanceId === buildingId);
-    const type = building?.trainable?.find(option => action.type === 'train'
-      ? !option.structure && PRODUCTS.get(option.typeId) === action.kind
-      : option.structure && openingKind(option.typeId) === action.kind);
+    const type = building?.trainable?.find(option =>
+      action.type === 'train'
+        ? !option.structure && PRODUCTS.get(option.typeId) === action.kind
+        : option.structure && openingKind(option.typeId) === action.kind,
+    );
     if (!type || (action.type !== 'place' && type.disabledReason)) {
       return { kind: 'rejected', reason: 'production_unavailable', notSent: true };
     }
     if (action.type === 'train') {
       if (!frame.canTrain) return { kind: 'unavailable', reason: 'production_unavailable' };
-      if (frame.world.production?.producers.get(buildingId)?.queue?.length !== 0) return { kind: 'busy', reason: 'queue_changed' };
+      if (frame.world.production?.producers.get(buildingId)?.queue?.length !== 0)
+        return { kind: 'busy', reason: 'queue_changed' };
     } else {
       if (!frame.canBuild) return { kind: 'unavailable', reason: 'production_unavailable' };
       const yard = frame.world.construction?.yards.get(buildingId);
-      if (!yard || (action.type === 'build' ? yard.queue.length !== 0
-        : !yard.queue.some(item => item.kind === action.kind && item.ready))) return { kind: 'busy', reason: 'queue_changed' };
+      if (
+        !yard ||
+        (action.type === 'build'
+          ? yard.queue.length !== 0
+          : !yard.queue.some(item => item.kind === action.kind && item.ready))
+      )
+        return { kind: 'busy', reason: 'queue_changed' };
     }
     const result = await client.orderProduction({
-      matchId, buildingId, action: action.type === 'place'
-        ? { type: action.type, typeId: type.typeId, position: action.position }
-        : { type: action.type, typeId: type.typeId },
+      matchId,
+      buildingId,
+      action:
+        action.type === 'place'
+          ? { type: action.type, typeId: type.typeId, position: action.position }
+          : { type: action.type, typeId: type.typeId },
     });
     return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
   }
   const { action, matchId, unitId } = intent;
   if (action.type === 'deploy') {
     const position = frame.world.deployment?.get(unitId);
-    if (!position || !frame.world.construction?.complete || frame.world.construction.yards.size
-      || position.x !== action.position.x || position.y !== action.position.y || position.z !== action.position.z
-      || frame.world.buildings?.some(b => b.ownership === 'local' && b.constructionYard)) {
+    if (
+      !position ||
+      !frame.world.construction?.complete ||
+      frame.world.construction.yards.size ||
+      position.x !== action.position.x ||
+      position.y !== action.position.y ||
+      position.z !== action.position.z ||
+      frame.world.buildings?.some(b => b.ownership === 'local' && b.constructionYard)
+    ) {
       return { kind: 'unavailable', reason: 'deployment_unavailable' };
     }
-    const result = await client.orderNativeUnit({ matchId, unitId: Number(unitId),
-      action: { type: 'use_ability', abilityId: 'deploy', target: { type: 'position', ...position } } }, new AbortController().signal);
+    const result = await client.orderNativeUnit(
+      {
+        matchId,
+        unitId: Number(unitId),
+        action: { type: 'use_ability', abilityId: 'deploy', target: { type: 'position', ...position } },
+      },
+      new AbortController().signal,
+    );
     return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
   }
   const unit = controllableUnit(frame.world, intent.unitId);
@@ -249,8 +356,14 @@ export async function sendIntent(
     if (reason) return { kind: 'busy', reason };
     const { playerId, targetId, targetType = 'unit' } = action;
     if (frame.world.source === 'native') {
-      const result = await client.orderNativeUnit({ matchId, unitId: Number(unitId),
-        action: { type: 'attack', playerId, targetId: Number(targetId), targetType } }, new AbortController().signal);
+      const result = await client.orderNativeUnit(
+        {
+          matchId,
+          unitId: Number(unitId),
+          action: { type: 'attack', playerId, targetId: Number(targetId), targetType },
+        },
+        new AbortController().signal,
+      );
       return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
     }
     const result = await client.orderUnit({ matchId, unitId, action: { type: 'attack', playerId, targetId } });
@@ -261,7 +374,10 @@ export async function sendIntent(
       return { kind: 'unavailable', reason: 'mode_unavailable' };
     }
     if (action.alternate === unit.alternateMode) return { kind: 'busy', reason: 'snapshot_changed' };
-    const result = await client.orderNativeUnit({ matchId, unitId: Number(unitId), action }, new AbortController().signal);
+    const result = await client.orderNativeUnit(
+      { matchId, unitId: Number(unitId), action },
+      new AbortController().signal,
+    );
     return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
   }
   const stance = { type: 'set_stance', stance: action.type === 'set_stance' ? action.stance : 'hold_ground' } as const;
@@ -270,9 +386,13 @@ export async function sendIntent(
     return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
   }
   const id = Number(unitId);
-  const request = action.type === 'move'
-    ? { matchId, unitMove: action.target ? { unitId: id, target: action.target } : { unitId: id, direction: action.direction } }
-    : { matchId, unitId: id, action: stance };
+  const request =
+    action.type === 'move'
+      ? {
+          matchId,
+          unitMove: action.target ? { unitId: id, target: action.target } : { unitId: id, direction: action.direction },
+        }
+      : { matchId, unitId: id, action: stance };
   const result = await client.orderNativeUnit(request, new AbortController().signal);
   return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
 }
@@ -283,11 +403,15 @@ function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason,
     case 'queue_changed':
     case 'queue_full':
     case 'snapshot_unavailable':
-    case 'match_changed': return { kind: 'busy', reason, clicksSent };
+    case 'match_changed':
+      return { kind: 'busy', reason, clicksSent };
     case 'command_unsupported_match':
-    case 'unsupported_source': return { kind: 'unavailable', reason, clicksSent };
+    case 'unsupported_source':
+      return { kind: 'unavailable', reason, clicksSent };
     case 'request_failed':
-    case 'command_unconfirmed': return { kind: 'unknown', reason, clicksSent };
-    default: return { kind: 'rejected', reason, clicksSent };
+    case 'command_unconfirmed':
+      return { kind: 'unknown', reason, clicksSent };
+    default:
+      return { kind: 'rejected', reason, clicksSent };
   }
 }

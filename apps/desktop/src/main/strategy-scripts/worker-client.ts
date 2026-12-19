@@ -33,7 +33,11 @@ export class ScriptWorker {
     worker.on('exit', () => this.stop(worker, '脚本工作进程已退出'));
   }
 
-  run<K extends keyof ScriptJobs>(kind: K, payload: ScriptJobs[K]['input'], timeout: number): Promise<ScriptJobs[K]['output']> {
+  run<K extends keyof ScriptJobs>(
+    kind: K,
+    payload: ScriptJobs[K]['input'],
+    timeout: number,
+  ): Promise<ScriptJobs[K]['output']> {
     return new Promise((resolve, reject) => {
       if (this.pending.size >= 8) return reject(new Error('脚本工作进程正忙'));
       this.warm();

@@ -1,13 +1,26 @@
-import { BuildOrder, PlacementRecovery, propose, unitActionReason,
-  type CommandResult, type Snapshot } from '@ra3-agent/sdk';
+import {
+  BuildOrder,
+  PlacementRecovery,
+  propose,
+  unitActionReason,
+  type CommandResult,
+  type Snapshot,
+} from '@ra3-agent/sdk';
 import { rush } from './config';
 
 export class Barracks {
-  private readonly order = new BuildOrder([{
-    id: 'barracks', kind: 'barracks', count: rush.barracks, placementRecovery: new PlacementRecovery(),
-  }]);
+  private readonly order = new BuildOrder([
+    {
+      id: 'barracks',
+      kind: 'barracks',
+      count: rush.barracks,
+      placementRecovery: new PlacementRecovery(),
+    },
+  ]);
 
-  get complete() { return this.order.status.state === 'complete'; }
+  get complete() {
+    return this.order.status.state === 'complete';
+  }
 
   step(frame: Snapshot) {
     if (!frame.yards.length && !frame.structures.length && !this.complete) {

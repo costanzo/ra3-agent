@@ -3,8 +3,19 @@ import { ActionManager } from './action-manager';
 import { SquadManager } from './squads';
 import type { WorldChanges } from './events';
 import type { World } from './world';
-import { BuildingManager, EconomyManager, EnemyManager, MapManager, PathManager, ProductionManager, UnitManager,
-  ResourceManager, type DefaultManagers, type Manager, type ManagerRegistry } from './managers';
+import {
+  BuildingManager,
+  EconomyManager,
+  EnemyManager,
+  MapManager,
+  PathManager,
+  ProductionManager,
+  UnitManager,
+  ResourceManager,
+  type DefaultManagers,
+  type Manager,
+  type ManagerRegistry,
+} from './managers';
 
 /** One isolated graph per worker. No access to the host's command executor. */
 export class ManagerPipeline implements ManagerRegistry {
@@ -15,8 +26,19 @@ export class ManagerPipeline implements ManagerRegistry {
   private ended = false;
 
   constructor() {
-    for (const entry of [new ActionManager(), new UnitManager(), new BuildingManager(), new EconomyManager(), new ProductionManager(),
-      new MapManager(), new ResourceManager(), new PathManager(() => this.get('map')), new EnemyManager(), new SquadManager()]) this.register(entry);
+    for (const entry of [
+      new ActionManager(),
+      new UnitManager(),
+      new BuildingManager(),
+      new EconomyManager(),
+      new ProductionManager(),
+      new MapManager(),
+      new ResourceManager(),
+      new PathManager(() => this.get('map')),
+      new EnemyManager(),
+      new SquadManager(),
+    ])
+      this.register(entry);
   }
 
   register(manager: Manager) {
@@ -77,7 +99,8 @@ export class ManagerPipeline implements ManagerRegistry {
       if (this.disabled.has(manager.id)) continue;
       const start = performance.now();
       await this.run(manager, () => manager.onFrame?.(world, changes));
-      if (timings && timings.length < 128) timings.push({ kind: 'manager', name: manager.id.slice(0, 100), ms: performance.now() - start });
+      if (timings && timings.length < 128)
+        timings.push({ kind: 'manager', name: manager.id.slice(0, 100), ms: performance.now() - start });
     }
   }
 
@@ -96,8 +119,11 @@ export class ManagerPipeline implements ManagerRegistry {
     if (this.ended) return;
     this.ended = true;
     for (const manager of this.started.reverse()) {
-      try { await manager.onEnd?.(); }
-      catch (error) { this.context?.log('Manager 清理失败 ' + manager.id + ' · ' + String(error)); }
+      try {
+        await manager.onEnd?.();
+      } catch (error) {
+        this.context?.log('Manager 清理失败 ' + manager.id + ' · ' + String(error));
+      }
     }
     this.started.length = 0;
   }

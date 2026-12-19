@@ -30,12 +30,13 @@ jobs:
         run: |
           npm.cmd ci
           npm.cmd --prefix apps/desktop ci
-      - name: Build and test Windows Launcher and Bridge
+      - name: Check Rust and TypeScript formatting
         run: |
           rustup default stable
           rustup component add rustfmt
-          cargo fmt --check --all --manifest-path apps/launcher/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd run format:check
+      - name: Build and test Windows Launcher and Bridge
+        run: |
           cargo test --locked --workspace --manifest-path apps/launcher/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --locked --release --workspace --manifest-path apps/launcher/Cargo.toml

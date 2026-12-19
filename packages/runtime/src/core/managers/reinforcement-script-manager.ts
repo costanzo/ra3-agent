@@ -1,4 +1,9 @@
-import type { ProductionInputV1, ReinforcementGoalV1, ReinforcementScriptStatus, ScriptRef } from '../../strategy-script';
+import type {
+  ProductionInputV1,
+  ReinforcementGoalV1,
+  ReinforcementScriptStatus,
+  ScriptRef,
+} from '../../strategy-script';
 
 export interface PreparedScript {
   readonly ref: ScriptRef;
@@ -6,10 +11,13 @@ export interface PreparedScript {
   preview(input: ProductionInputV1): Promise<ReinforcementGoalV1 | null>;
 }
 
-export type ScriptPlan = 'script_evaluating' | 'script_switching' | {
-  goal: ReinforcementGoalV1 | null;
-  version: ScriptRef;
-};
+export type ScriptPlan =
+  | 'script_evaluating'
+  | 'script_switching'
+  | {
+      goal: ReinforcementGoalV1 | null;
+      version: ScriptRef;
+    };
 
 export class ReinforcementScriptManager {
   private revision = 0;
@@ -25,8 +33,13 @@ export class ReinforcementScriptManager {
   }
 
   get status(): ReinforcementScriptStatus {
-    return { revision: this.revision, active: this.current?.ref ?? null, previous: this.previous?.ref ?? null,
-      pending: this.requested ? { target: this.requested.target?.ref ?? null } : null, fault: this.fault };
+    return {
+      revision: this.revision,
+      active: this.current?.ref ?? null,
+      previous: this.previous?.ref ?? null,
+      pending: this.requested ? { target: this.requested.target?.ref ?? null } : null,
+      fault: this.fault,
+    };
   }
 
   request(action: 'activate' | 'revert' | 'builtin', target: PreparedScript | null, sequence: number): void {

@@ -98,17 +98,23 @@ export function AgentControls({ roster, status }: { roster?: UnitRosterView; sta
   const reinforcement = status?.reinforcement;
   const scouting = status?.scouting;
   const assault = status?.assault;
-  const reason = assault?.active && status?.canObserve
-    ? { paused: '进攻已暂停', observe: '观察进攻小队', control: '进攻指挥中' }[mode]
-    : status ? reasons[status.reason] : '正在读取';
-  const feedback = mode === 'control' && command
-    ? `${command.action === 'move' ? '移动' : '固守'}${commandStates[command.state]}`
-    : mode === 'observe' && status?.nextAction
-      ? `计划${status.nextAction === 'move' ? '移动' : '固守'}`
-      : null;
+  const reason =
+    assault?.active && status?.canObserve
+      ? { paused: '进攻已暂停', observe: '观察进攻小队', control: '进攻指挥中' }[mode]
+      : status
+        ? reasons[status.reason]
+        : '正在读取';
+  const feedback =
+    mode === 'control' && command
+      ? `${command.action === 'move' ? '移动' : '固守'}${commandStates[command.state]}`
+      : mode === 'observe' && status?.nextAction
+        ? `计划${status.nextAction === 'move' ? '移动' : '固守'}`
+        : null;
   const squads = roster && roster.matchId === status?.matchId ? roster.squads : [];
   const namedUnits = new Map(roster?.units.map(unit => [unit.id, unit]));
-  const description = [status?.squadSize && !squads.length ? `${status.squadSize} 人` : null, reason, feedback].filter(Boolean).join(' · ');
+  const description = [status?.squadSize && !squads.length ? `${status.squadSize} 人` : null, reason, feedback]
+    .filter(Boolean)
+    .join(' · ');
   let reinforcementText = reinforcement ? reinforcementStates[reinforcement.state] : '';
   if (reinforcement?.next) reinforcementText = `计划训练${infantryNames[reinforcement.next]}`;
   if (reinforcement?.command?.state === 'observed' && reinforcement.state === 'target_met') {
@@ -119,70 +125,148 @@ export function AgentControls({ roster, status }: { roster?: UnitRosterView; sta
     <section className="agent-controls" aria-labelledby="agent-heading">
       <div className="agent-info">
         <h2 id="agent-heading">{bot ? '小队动态' : '小队指挥'}</h2>
-        <div className="agent-detail" role="status" data-error={error || !!bot?.error || command?.state === 'unknown' || command?.state === 'rejected'}>
-          {error ? '读取或切换失败，请重试' : bot?.error ?? description}
+        <div
+          className="agent-detail"
+          role="status"
+          data-error={error || !!bot?.error || command?.state === 'unknown' || command?.state === 'rejected'}
+        >
+          {error ? '读取或切换失败，请重试' : (bot?.error ?? description)}
         </div>
       </div>
-      {!bot && <div className="agent-actions">
-        {mode === 'paused' && <>
-          <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('observe', id))}
-            disabled={pending || !status?.canObserve}>仅观察</button>
-          <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('control', id))}
-            disabled={pending || !status?.canControl}>小队自动指挥</button>
-        </>}
-        <button className="agent-button" type="button"
-          onClick={() => void updateStatus(id => window.ra3.setAgentAssault(!assault?.active, id))}
-          disabled={pending || (!assault?.active && !assault?.canStart)}>{assault?.active ? '停止进攻' : '发起进攻'}</button>
-        <button className="agent-button" type="button"
-          onClick={() => void updateStatus(id => window.ra3.setAgentReinforcements(!reinforcement?.enabled, id))}
-          aria-pressed={reinforcement?.enabled ?? false}
-          disabled={pending || (!reinforcement?.enabled && !reinforcement?.canEnable)}>自动补员</button>
-        <button className="agent-button" type="button"
-          onClick={() => void updateStatus(id => window.ra3.setAgentScouting(!scouting?.active, id))}
-          disabled={pending || (!scouting?.active && !scouting?.canStart)}>{scouting?.active ? '停止侦察' : '近程侦察'}</button>
-        <button className="agent-button" type="button" aria-expanded={scriptEditor === 'open'}
-          aria-controls={scriptEditor === 'initial' ? undefined : 'strategy-script-editor'}
-          onClick={() => setScriptEditor(current => current === 'open' ? 'hidden' : 'open')}>策略脚本</button>
-      </div>}
-      {bot && status?.canObserve && mode !== 'paused' && bot.sequence !== undefined && (
-        <div className="agent-detail agent-task-detail bot-report">
-          {placement && <span className="placement-hint" role="status">{placement}</span>}
-          {bot.actions.length ? <span>计划 {bot.actions.join('、')}</span> : !placement && <span>本次无需操作</span>}
-          {!!bot.skipped.length && <details>
-            <summary>跳过 {bot.skipped.length} 项</summary>
-            {bot.skipped.map((item, index) => <div key={index}>{item}</div>)}
-          </details>}
-          {!!bot.logs.length && <details>
-            <summary>运行日志</summary>
-            {bot.logs.map((item, index) => <div key={index}>{item}</div>)}
-          </details>}
+      {!bot && (
+        <div className="agent-actions">
+          {mode === 'paused' && (
+            <>
+              <button
+                className="agent-button"
+                type="button"
+                onClick={() => void updateStatus(id => window.ra3.setAgentMode('observe', id))}
+                disabled={pending || !status?.canObserve}
+              >
+                仅观察
+              </button>
+              <button
+                className="agent-button"
+                type="button"
+                onClick={() => void updateStatus(id => window.ra3.setAgentMode('control', id))}
+                disabled={pending || !status?.canControl}
+              >
+                小队自动指挥
+              </button>
+            </>
+          )}
+          <button
+            className="agent-button"
+            type="button"
+            onClick={() => void updateStatus(id => window.ra3.setAgentAssault(!assault?.active, id))}
+            disabled={pending || (!assault?.active && !assault?.canStart)}
+          >
+            {assault?.active ? '停止进攻' : '发起进攻'}
+          </button>
+          <button
+            className="agent-button"
+            type="button"
+            onClick={() => void updateStatus(id => window.ra3.setAgentReinforcements(!reinforcement?.enabled, id))}
+            aria-pressed={reinforcement?.enabled ?? false}
+            disabled={pending || (!reinforcement?.enabled && !reinforcement?.canEnable)}
+          >
+            自动补员
+          </button>
+          <button
+            className="agent-button"
+            type="button"
+            onClick={() => void updateStatus(id => window.ra3.setAgentScouting(!scouting?.active, id))}
+            disabled={pending || (!scouting?.active && !scouting?.canStart)}
+          >
+            {scouting?.active ? '停止侦察' : '近程侦察'}
+          </button>
+          <button
+            className="agent-button"
+            type="button"
+            aria-expanded={scriptEditor === 'open'}
+            aria-controls={scriptEditor === 'initial' ? undefined : 'strategy-script-editor'}
+            onClick={() => setScriptEditor(current => (current === 'open' ? 'hidden' : 'open'))}
+          >
+            策略脚本
+          </button>
         </div>
       )}
-      {squads.map(squad => <details className="agent-squad" key={squad.id}>
-        <summary>
-          <strong>{squad.name}</strong><span>{squad.memberIds.length} 人</span>
-        </summary>
-        {squad.memberIds.length ? <ul>
-          {squad.memberIds.map(id => {
-            const unit = namedUnits.get(id);
-            return <li key={id}>
-              {unit ? namedUnitLabel(unit) : '未命名单位'}
-              {unit?.availability === 'unobserved' && <span>暂未观测</span>}
-              {unit?.availability === 'contained' && <span>驻防或搭乘中</span>}
-            </li>;
-          })}
-        </ul> : <p>暂无队员</p>}
-      </details>)}
+      {bot && status?.canObserve && mode !== 'paused' && bot.sequence !== undefined && (
+        <div className="agent-detail agent-task-detail bot-report">
+          {placement && (
+            <span className="placement-hint" role="status">
+              {placement}
+            </span>
+          )}
+          {bot.actions.length ? <span>计划 {bot.actions.join('、')}</span> : !placement && <span>本次无需操作</span>}
+          {!!bot.skipped.length && (
+            <details>
+              <summary>跳过 {bot.skipped.length} 项</summary>
+              {bot.skipped.map((item, index) => (
+                <div key={index}>{item}</div>
+              ))}
+            </details>
+          )}
+          {!!bot.logs.length && (
+            <details>
+              <summary>运行日志</summary>
+              {bot.logs.map((item, index) => (
+                <div key={index}>{item}</div>
+              ))}
+            </details>
+          )}
+        </div>
+      )}
+      {squads.map(squad => (
+        <details className="agent-squad" key={squad.id}>
+          <summary>
+            <strong>{squad.name}</strong>
+            <span>{squad.memberIds.length} 人</span>
+          </summary>
+          {squad.memberIds.length ? (
+            <ul>
+              {squad.memberIds.map(id => {
+                const unit = namedUnits.get(id);
+                return (
+                  <li key={id}>
+                    {unit ? namedUnitLabel(unit) : '未命名单位'}
+                    {unit?.availability === 'unobserved' && <span>暂未观测</span>}
+                    {unit?.availability === 'contained' && <span>驻防或搭乘中</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p>暂无队员</p>
+          )}
+        </details>
+      ))}
       {reinforcement?.enabled && (
-        <div className="agent-detail agent-task-detail" role="status"
-          data-error={reinforcement.state === 'unknown' || reinforcement.state === 'unavailable'}>{reinforcementText}</div>
+        <div
+          className="agent-detail agent-task-detail"
+          role="status"
+          data-error={reinforcement.state === 'unknown' || reinforcement.state === 'unavailable'}
+        >
+          {reinforcementText}
+        </div>
       )}
       {scouting && scouting.state !== 'idle' && (
-        <div className="agent-detail agent-task-detail" role="status"
-          data-error={scouting.state === 'blocked' || scouting.state === 'lost'}>{scoutingReport(scouting, mode === 'observe')}</div>
+        <div
+          className="agent-detail agent-task-detail"
+          role="status"
+          data-error={scouting.state === 'blocked' || scouting.state === 'lost'}
+        >
+          {scoutingReport(scouting, mode === 'observe')}
+        </div>
       )}
-      {status && <OpeningControls key={status.matchId} status={status.opening} disabled={pending}
-        onPlan={plan => void updateStatus(id => window.ra3.setAgentOpening(plan, id))} />}
+      {status && (
+        <OpeningControls
+          key={status.matchId}
+          status={status.opening}
+          disabled={pending}
+          onPlan={plan => void updateStatus(id => window.ra3.setAgentOpening(plan, id))}
+        />
+      )}
       {scriptEditor !== 'initial' && <StrategyScriptEditor status={status} hidden={scriptEditor === 'hidden'} />}
     </section>
   );

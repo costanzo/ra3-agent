@@ -13,8 +13,16 @@ export type CommandState = 'sending' | 'submitted' | 'observed' | 'unknown' | 'r
 export interface ReinforcementStatus {
   enabled: boolean;
   canEnable: boolean;
-  state: ScriptPlanState | 'disabled' | 'paused' | 'waiting_for_opening' | 'pending' | 'unknown' | 'unavailable'
-    | 'script_evaluating' | 'script_switching';
+  state:
+    | ScriptPlanState
+    | 'disabled'
+    | 'paused'
+    | 'waiting_for_opening'
+    | 'pending'
+    | 'unknown'
+    | 'unavailable'
+    | 'script_evaluating'
+    | 'script_switching';
   next: InfantryKind | null;
   command: { unit: InfantryKind; state: CommandState } | null;
 }
@@ -58,8 +66,18 @@ export interface AgentStatus {
   assault: { active: boolean; canStart: boolean };
   squadSize: number;
   phase: 'waiting' | 'rally' | 'hold' | 'retreat';
-  reason: 'disconnected' | 'not_in_match' | 'waiting_for_snapshot' | 'stale'
-    | 'no_squad' | 'ready' | 'running' | 'rally' | 'holding' | 'retreat' | 'command_unavailable';
+  reason:
+    | 'disconnected'
+    | 'not_in_match'
+    | 'waiting_for_snapshot'
+    | 'stale'
+    | 'no_squad'
+    | 'ready'
+    | 'running'
+    | 'rally'
+    | 'holding'
+    | 'retreat'
+    | 'command_unavailable';
   nextAction: AgentAction | null;
   targetPreview: TargetPreview | null;
   opponents: readonly OpponentStrategyReport[];

@@ -4,7 +4,13 @@ import type { NativeAbility, NativeAbilityTarget, Snapshot } from '../../feed';
 const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0, useGrouping: false });
 const axes = ['x', 'y', 'z'] as const;
 
-export function UnitAbilityControls({ abilities, unit, snapshot, disabled, onUse }: {
+export function UnitAbilityControls({
+  abilities,
+  unit,
+  snapshot,
+  disabled,
+  onUse,
+}: {
   abilities: NativeAbility[];
   unit: Snapshot['units'][number];
   snapshot: Snapshot;
@@ -23,11 +29,19 @@ export function UnitAbilityControls({ abilities, unit, snapshot, disabled, onUse
   const candidates = infantry
     ? [...snapshot.units, ...(snapshot.allies?.flatMap(player => player.units) ?? []), ...enemyUnits]
     : enemyUnits;
-  const targets = candidates.filter(candidate => candidate.targetId !== undefined &&
-    candidate.targetId !== unit.nativeId && candidate.targetKind === (infantry ? 'infantry' : 'vehicle'));
+  const targets = candidates.filter(
+    candidate =>
+      candidate.targetId !== undefined &&
+      candidate.targetId !== unit.nativeId &&
+      candidate.targetKind === (infantry ? 'infantry' : 'vehicle'),
+  );
   const target = targets.find(candidate => String(candidate.targetId) === targetId)?.targetId;
-  const positionValid = axes.every(axis => position[axis].trim() !== '' &&
-    Number.isFinite(Number(position[axis])) && Math.abs(Number(position[axis])) <= 65536);
+  const positionValid = axes.every(
+    axis =>
+      position[axis].trim() !== '' &&
+      Number.isFinite(Number(position[axis])) &&
+      Math.abs(Number(position[axis])) <= 65536,
+  );
 
   useEffect(() => {
     if (!selectedId) return;
@@ -43,7 +57,11 @@ export function UnitAbilityControls({ abilities, unit, snapshot, disabled, onUse
     }
     trigger.current = button;
     setTargetId('');
-    setPosition({ x: format.format(unit.position.x), y: format.format(unit.position.y), z: format.format(unit.position.z) });
+    setPosition({
+      x: format.format(unit.position.x),
+      y: format.format(unit.position.y),
+      z: format.format(unit.position.z),
+    });
     setSelectedId(ability.id);
   }
 
@@ -61,48 +79,84 @@ export function UnitAbilityControls({ abilities, unit, snapshot, disabled, onUse
       <legend>副技能</legend>
       <div className="unit-control-buttons">
         {abilities.map(ability => (
-          <button key={ability.id} type="button" className="unit-action-button"
+          <button
+            key={ability.id}
+            type="button"
+            className="unit-action-button"
             aria-expanded={ability.target === 'none' ? undefined : selectedId === ability.id}
             aria-controls={selectedId === ability.id ? targetFormId : undefined}
-            onClick={event => choose(ability, event.currentTarget)}>{ability.label}</button>
+            onClick={event => choose(ability, event.currentTarget)}
+          >
+            {ability.label}
+          </button>
         ))}
       </div>
       {selected && (
-        <form ref={targetForm} id={targetFormId} className="unit-ability-target" aria-label={`${selected.label}目标`}
-          onSubmit={event => { event.preventDefault(); useOnTarget(); }}>
+        <form
+          ref={targetForm}
+          id={targetFormId}
+          className="unit-ability-target"
+          aria-label={`${selected.label}目标`}
+          onSubmit={event => {
+            event.preventDefault();
+            useOnTarget();
+          }}
+        >
           {selected.target === 'position' ? (
             <div className="unit-ability-coordinates">
               {axes.map(axis => (
                 <label key={axis}>
                   {axis.toUpperCase()}
-                  <input type="number" step="any" min="-65536" max="65536" required
-                    value={position[axis]} onChange={event => {
+                  <input
+                    type="number"
+                    step="any"
+                    min="-65536"
+                    max="65536"
+                    required
+                    value={position[axis]}
+                    onChange={event => {
                       const value = event.currentTarget.value;
                       setPosition(current => ({ ...current, [axis]: value }));
-                    }} />
+                    }}
+                  />
                 </label>
               ))}
             </div>
           ) : (
             <label className="unit-ability-select">
               {infantry ? '步兵目标' : '敌方载具'}
-              <select value={target === undefined ? '' : targetId} onChange={event => setTargetId(event.currentTarget.value)}>
+              <select
+                value={target === undefined ? '' : targetId}
+                onChange={event => setTargetId(event.currentTarget.value)}
+              >
                 <option value="">{targets.length ? '选择目标' : '没有可选目标'}</option>
                 {targets.map(candidate => (
                   <option key={candidate.targetId} value={candidate.targetId}>
-                    {candidate.name} ({axes.map(axis => format.format(candidate.position[axis])).join(', ')}) #{candidate.targetId}
+                    {candidate.name} ({axes.map(axis => format.format(candidate.position[axis])).join(', ')}) #
+                    {candidate.targetId}
                   </option>
                 ))}
               </select>
             </label>
           )}
           <div className="unit-control-buttons">
-            <button type="submit" className="unit-action-button"
-              disabled={selected.target === 'position' ? !positionValid : target === undefined}>施放</button>
-            <button type="button" className="unit-action-button" onClick={() => {
-              trigger.current?.focus();
-              setSelectedId('');
-            }}>取消</button>
+            <button
+              type="submit"
+              className="unit-action-button"
+              disabled={selected.target === 'position' ? !positionValid : target === undefined}
+            >
+              施放
+            </button>
+            <button
+              type="button"
+              className="unit-action-button"
+              onClick={() => {
+                trigger.current?.focus();
+                setSelectedId('');
+              }}
+            >
+              取消
+            </button>
           </div>
         </form>
       )}

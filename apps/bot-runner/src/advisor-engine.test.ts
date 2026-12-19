@@ -8,22 +8,40 @@ import { LlmError, type LlmClient, type LlmResponse } from '../../../packages/ll
 
 const advice = { title: '供电不足', priority: 'high', suggestion: '先恢复供电。', evidence: ['power'] };
 const reply = (rows: unknown[] = [advice]): LlmResponse => ({
-  text: JSON.stringify({ recommendations: rows }), model: 'test', finish: 'stop',
+  text: JSON.stringify({ recommendations: rows }),
+  model: 'test',
+  finish: 'stop',
   usage: { inputTokens: 80, outputTokens: 40 },
 });
 
 function setup(generate: LlmClient['generate'], requests = 0) {
   const observer = new BattleObserver();
-  let clock = 100000, sequence = 0;
+  let clock = 100000,
+    sequence = 0;
   const matchId = 'private-match';
   const views: (AdvisorView | null)[] = [];
-  const session = new AdvisorSession({ outputs: ['json'], generate }, v => views.push(structuredClone(v)),
-    { matchId, requests, tokens: 0, estimated: false }, () => clock);
+  const session = new AdvisorSession(
+    { outputs: ['json'], generate },
+    v => views.push(structuredClone(v)),
+    { matchId, requests, tokens: 0, estimated: false },
+    () => clock,
+  );
   function frame(ms = 0, supplied = false) {
     clock += ms;
-    const facts = observer.observe({ canBuild: false, canControl: false, canTrain: false, matchId,
-      world: { matchId, capturedAt: clock, sequence: ++sequence, soldiers: new Map(), visibleEnemies: [],
-        power: { generated: supplied ? 200 : 0, consumed: 100 } } })!;
+    const facts = observer.observe({
+      canBuild: false,
+      canControl: false,
+      canTrain: false,
+      matchId,
+      world: {
+        matchId,
+        capturedAt: clock,
+        sequence: ++sequence,
+        soldiers: new Map(),
+        visibleEnemies: [],
+        power: { generated: supplied ? 200 : 0, consumed: 100 },
+      },
+    })!;
     session.observe(facts);
     return facts;
   }
@@ -33,25 +51,40 @@ function setup(generate: LlmClient['generate'], requests = 0) {
 test('all output modes validate references, size, finish and strict structure before publication', async () => {
   const facts = setup(async () => reply()).frame();
   for (const kind of ['text', 'json', 'schema'] as const) {
-    const result = await analyze({ outputs: [kind], async generate(req) {
-      assert.equal(req.output.kind, kind);
-      assert.ok(!JSON.stringify(req).includes('private-match'));
-      return reply();
-    } }, facts, new AbortController().signal);
+    const result = await analyze(
+      {
+        outputs: [kind],
+        async generate(req) {
+          assert.equal(req.output.kind, kind);
+          assert.ok(!JSON.stringify(req).includes('private-match'));
+          return reply();
+        },
+      },
+      facts,
+      new AbortController().signal,
+    );
     assert.deepEqual(result.recommendations, [advice]);
   }
-  for (const response of [reply([{ ...advice, evidence: ['secret'] }]), reply([{ ...advice, action: 'build' }]),
-    reply(Array(4).fill(advice)), reply([{ ...advice, suggestion: 'x'.repeat(161) }]),
-    { ...reply(), text: '{' }, { ...reply(), finish: 'length' as const }]) {
-    await assert.rejects(analyze({ outputs: ['text'], generate: async () => response },
-      facts, new AbortController().signal), { code: 'invalid_response' });
+  for (const response of [
+    reply([{ ...advice, evidence: ['secret'] }]),
+    reply([{ ...advice, action: 'build' }]),
+    reply(Array(4).fill(advice)),
+    reply([{ ...advice, suggestion: 'x'.repeat(161) }]),
+    { ...reply(), text: '{' },
+    { ...reply(), finish: 'length' as const },
+  ]) {
+    await assert.rejects(
+      analyze({ outputs: ['text'], generate: async () => response }, facts, new AbortController().signal),
+      { code: 'invalid_response' },
+    );
   }
 });
 
 test('pressure that persists across cooldown is served once, early trigger restarts the periodic clock', () => {
   const cadence = new Cadence();
   const facts = setup(async () => reply()).frame();
-  const run = (s: number, ...pressure: string[]) => cadence.update({ ...facts, baseline: false, capturedAt: s * 1000, pressure });
+  const run = (s: number, ...pressure: string[]) =>
+    cadence.update({ ...facts, baseline: false, capturedAt: s * 1000, pressure });
   assert.equal(run(0), false);
   assert.equal(run(9, 'a'), false);
   assert.equal(run(10, 'a'), true);
@@ -65,7 +98,10 @@ test('pressure that persists across cooldown is served once, early trigger resta
 
 test('single in-flight request, usage accounting and advice invalidation on recovery', async () => {
   let calls = 0;
-  const { frame, session, latest } = setup(async () => { calls++; return reply(); });
+  const { frame, session, latest } = setup(async () => {
+    calls++;
+    return reply();
+  });
   frame();
   session.request();
   session.request();
@@ -94,7 +130,10 @@ test('disconnect and stale replies do not revive an alert, even when the provide
 
 test('automatically analyzes after 60 seconds, expires output and suppresses changed evidence at delivery', async () => {
   let calls = 0;
-  const { frame, latest, session } = setup(async () => { calls++; return reply(); });
+  const { frame, latest, session } = setup(async () => {
+    calls++;
+    return reply();
+  });
   frame();
   for (let i = 0; i < 59; i++) frame(1000);
   assert.equal(calls, 0);
@@ -113,7 +152,9 @@ test('automatically analyzes after 60 seconds, expires output and suppresses cha
 
 test('a transient error retries once, authentication and exhausted budgets never retry', async () => {
   for (const code of ['auth', 'rate_limit', 'unavailable'] as const) {
-    const { frame, session, latest } = setup(async () => { throw new LlmError(code, 0); });
+    const { frame, session, latest } = setup(async () => {
+      throw new LlmError(code, 0);
+    });
     frame();
     session.request();
     await new Promise(resolve => setTimeout(resolve, 30));

@@ -38,8 +38,11 @@ async function finish() {
   const current = bot;
   bot = undefined;
   differ.reset();
-  try { await current?.onEnd?.(); }
-  finally { await managers?.end(); }
+  try {
+    await current?.onEnd?.();
+  } finally {
+    await managers?.end();
+  }
 }
 
 async function deliver(results: CommandResult[]) {
@@ -89,8 +92,14 @@ async function handle(request: Request): Promise<Reply> {
   const actions = output === undefined ? [] : Array.isArray(output) ? output : [output];
   if (actions.length > 128) throw new Error('一次决策最多返回 128 个动作');
   const squads = managers?.squadMemberships;
-  return { type: 'decision', actions, ...diagnostics, squads: squads?.length ? squads : undefined,
-    logs: logs.splice(0), elapsedMs: Math.round((performance.now() - start) * 10) / 10 };
+  return {
+    type: 'decision',
+    actions,
+    ...diagnostics,
+    squads: squads?.length ? squads : undefined,
+    logs: logs.splice(0),
+    elapsedMs: Math.round((performance.now() - start) * 10) / 10,
+  };
 }
 
 let queue = Promise.resolve();

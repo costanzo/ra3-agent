@@ -1,5 +1,13 @@
 import type { CombatEvaluator } from './combat-evaluator';
-import type { MatchObservations, ObservedBuilding, Soldier, SquadDecision, SquadIntent, SquadMember, WorldView } from '../../core/contracts';
+import type {
+  MatchObservations,
+  ObservedBuilding,
+  Soldier,
+  SquadDecision,
+  SquadIntent,
+  SquadMember,
+  WorldView,
+} from '../../core/contracts';
 import { directPathStep, movementStep } from '../../core/movement';
 import { withinRadius } from '../../core/spatial';
 
@@ -32,7 +40,10 @@ function formSquad(available: readonly Soldier[]): SquadMember[] {
 }
 
 export function updateSquad(
-  world: WorldView, members: readonly SquadMember[], manual: ReadonlySet<string>, reinforce: boolean,
+  world: WorldView,
+  members: readonly SquadMember[],
+  manual: ReadonlySet<string>,
+  reinforce: boolean,
 ): SquadMember[] {
   const { infantryRoster } = world;
   const assigned = new Set(members.map(member => member.id));
@@ -43,9 +54,9 @@ export function updateSquad(
     }
     if (!member.missing) return { ...member, missing: true };
     if (!reinforce) return member;
-    const index = reserves.findIndex(unit => (
-      Math.hypot(unit.position.x - member.rally.x, unit.position.y - member.rally.y) <= RECRUIT_RADIUS
-    ));
+    const index = reserves.findIndex(
+      unit => Math.hypot(unit.position.x - member.rally.x, unit.position.y - member.rally.y) <= RECRUIT_RADIUS,
+    );
     if (index < 0) return member;
     const [unit] = reserves.splice(index, 1);
     return { id: unit.id, home: unit.position, rally: member.rally };
@@ -53,14 +64,21 @@ export function updateSquad(
 }
 
 export function decideSquad(
-  world: WorldView, members: readonly SquadMember[], retreatUntil: number, blocked: ReadonlySet<string>,
-  evaluate: CombatEvaluator, path?: MatchObservations['path'],
+  world: WorldView,
+  members: readonly SquadMember[],
+  retreatUntil: number,
+  blocked: ReadonlySet<string>,
+  evaluate: CombatEvaluator,
+  path?: MatchObservations['path'],
 ): SquadDecision {
   const present = members.flatMap(member => {
     const unit = world.soldiers.get(member.id);
     return unit ? [{ member, unit }] : [];
   });
-  const assessment = evaluate(present.map(({ unit }) => unit), world.visibleEnemies);
+  const assessment = evaluate(
+    present.map(({ unit }) => unit),
+    world.visibleEnemies,
+  );
   if (assessment === 'outmatched' || assessment === 'low_health') {
     retreatUntil = world.capturedAt + RETREAT_HOLD_MS;
   }
@@ -71,11 +89,20 @@ export function decideSquad(
   let moving = false;
   const holds: SquadIntent[] = [];
   const intent = (unit: Soldier, reason: SquadIntent['reason'], action: SquadIntent['action']): SquadIntent => ({
-    matchId: world.matchId, sequence: world.sequence, unitId: unit.id, reason, action,
+    matchId: world.matchId,
+    sequence: world.sequence,
+    unitId: unit.id,
+    reason,
+    action,
   });
   for (const { member, unit } of eligible) {
     const target = retreating ? member.home : member.rally;
-    const step = movementStep(world, unit, target, () => path?.nextStep(unit.position, target) ?? directPathStep(unit.position, target));
+    const step = movementStep(
+      world,
+      unit,
+      target,
+      () => path?.nextStep(unit.position, target) ?? directPathStep(unit.position, target),
+    );
     if (step.state === 'move') moves.push(intent(unit, retreating ? 'retreat' : 'rally', step.action));
     else if (step.state === 'moving') moving = true;
     else if (unit.stance && unit.stance !== 'hold_ground') {

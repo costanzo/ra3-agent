@@ -12,9 +12,10 @@ export type ScriptJob = { [K in keyof ScriptJobs]: { kind: K; payload: ScriptJob
 
 parentPort?.on('message', async ({ id, job }: { id: number; job: ScriptJob }) => {
   try {
-    const value = job.kind === 'validate'
-      ? (await import('./compiler')).validateDraft(job.payload)
-      : evaluate(job.payload.program, job.payload.input);
+    const value =
+      job.kind === 'validate'
+        ? (await import('./compiler')).validateDraft(job.payload)
+        : evaluate(job.payload.program, job.payload.input);
     parentPort?.postMessage({ id, ok: true, value });
   } catch (error) {
     parentPort?.postMessage({ id, ok: false, reason: error instanceof Error ? error.message : '脚本工作进程出错' });

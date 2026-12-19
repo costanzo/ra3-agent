@@ -1,4 +1,10 @@
-export type { AgentMode, AgentStatus, OpeningStatus, ReinforcementStatus, ScoutingStatus } from '@runtime/core/contracts';
+export type {
+  AgentMode,
+  AgentStatus,
+  OpeningStatus,
+  ReinforcementStatus,
+  ScoutingStatus,
+} from '@runtime/core/contracts';
 
 export const agentChannels = {
   get: 'ra3:agent:get',

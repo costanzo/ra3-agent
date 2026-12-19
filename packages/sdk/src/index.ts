@@ -87,8 +87,14 @@ export interface Snapshot {
   readonly capturedAt: number;
   readonly mode: 'observe' | 'control';
   readonly roster?: Roster;
-  readonly capabilities: Readonly<{ canControl: boolean; canTrain: boolean; canBuild: boolean;
-    directAttack?: boolean; directBuildingAttack?: boolean; moveTo?: boolean }>;
+  readonly capabilities: Readonly<{
+    canControl: boolean;
+    canTrain: boolean;
+    canBuild: boolean;
+    directAttack?: boolean;
+    directBuildingAttack?: boolean;
+    moveTo?: boolean;
+  }>;
   /** Local Allied MCVs advertising the deploy ability in this snapshot. */
   readonly deployment?: readonly { readonly id: string; readonly position: Location; readonly available: boolean }[];
   /** Explicit manual takeovers, separate from temporarily unavailable units. */
@@ -103,8 +109,14 @@ export interface Snapshot {
     /** Set only when the source identifies this object as a completed training job. */
     readonly produced?: true;
   })[];
-  readonly enemies: readonly (Contact & { readonly targetKind?: 'infantry' | 'vehicle'; readonly targetable?: boolean })[];
-  readonly buildings: readonly (Contact & { ownership: 'local' | 'ally' | 'enemy' | 'neutral'; constructionYard: boolean })[];
+  readonly enemies: readonly (Contact & {
+    readonly targetKind?: 'infantry' | 'vehicle';
+    readonly targetable?: boolean;
+  })[];
+  readonly buildings: readonly (Contact & {
+    ownership: 'local' | 'ally' | 'enemy' | 'neutral';
+    constructionYard: boolean;
+  })[];
   readonly producers: readonly Producer[];
   readonly yards: readonly Yard[];
   readonly constructionComplete?: boolean;
@@ -127,7 +139,8 @@ export type Action = { readonly task?: Task } & (
   | (AttackOrder & { unitId: string })
   | { type: 'deploy'; unitId: string }
   | { type: 'train'; buildingId: string; kind: TrainableKind }
-  | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean });
+  | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean }
+);
 
 export interface CommandResult {
   readonly id: string;

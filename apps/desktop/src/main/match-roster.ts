@@ -1,6 +1,14 @@
 import type { Faction, Feed, Snapshot } from '../feed';
-import { namedUnitLabel, unitObservationId, type NamedOrderTarget, type NamedSquad, type NamedUnit,
-  type UnitAvailability, type UnitControlIdentity, type UnitRosterView } from '../unit-roster';
+import {
+  namedUnitLabel,
+  unitObservationId,
+  type NamedOrderTarget,
+  type NamedSquad,
+  type NamedUnit,
+  type UnitAvailability,
+  type UnitControlIdentity,
+  type UnitRosterView,
+} from '../unit-roster';
 import { normalizeCallsign, spokenNumber, squadNames, unitNames } from './roster-names';
 
 type Unit = Snapshot['units'][number];
@@ -16,20 +24,34 @@ type ObservedUnit = {
 type NamedIdentity = { kind: 'unit' | 'squad'; id: string };
 type UnitEntry = { label: NamedUnit; control?: UnitControlIdentity };
 
-function controlIdentity(unit: Unit, source: 'native' | 'demo', nativeAvailable: boolean): UnitControlIdentity | undefined {
+function controlIdentity(
+  unit: Unit,
+  source: 'native' | 'demo',
+  nativeAvailable: boolean,
+): UnitControlIdentity | undefined {
   if (source === 'demo') return unit.control ? { instanceId: unit.control.instanceId } : undefined;
   if (nativeAvailable && unit.nativeId !== undefined) return { nativeId: unit.nativeId };
 }
 
-function captureUnits(snapshot: Snapshot, source: 'native' | 'demo', nativeAvailable: boolean): Map<string, ObservedUnit> {
+function captureUnits(
+  snapshot: Snapshot,
+  source: 'native' | 'demo',
+  nativeAvailable: boolean,
+): Map<string, ObservedUnit> {
   const units = new Map<string, ObservedUnit>();
   const friendly = [snapshot, ...(snapshot.allies ?? [])];
   for (const sample of friendly) {
     const ownerId = sample.player.id;
     for (const identity of sample.unitRoster ?? []) {
       const id = identity.observationId;
-      units.set(id, { id, ownerId, faction: identity.faction, typeName: identity.name,
-        availability: 'unobserved', detailed: false });
+      units.set(id, {
+        id,
+        ownerId,
+        faction: identity.faction,
+        typeName: identity.name,
+        availability: 'unobserved',
+        detailed: false,
+      });
     }
     for (const unit of sample.units) {
       const id = unitObservationId(unit);
@@ -37,24 +59,42 @@ function captureUnits(snapshot: Snapshot, source: 'native' | 'demo', nativeAvail
       const local = ownerId === snapshot.player.id;
       const control = local && !unit.containment ? controlIdentity(unit, source, nativeAvailable) : undefined;
       const availability = control ? 'ready' : local && unit.containment ? 'contained' : 'read_only';
-      units.set(id, { id, ownerId, faction: unit.faction ?? units.get(id)?.faction ?? sample.player.faction,
-        typeName: unit.name, availability, detailed: true, control });
+      units.set(id, {
+        id,
+        ownerId,
+        faction: unit.faction ?? units.get(id)?.faction ?? sample.player.faction,
+        typeName: unit.name,
+        availability,
+        detailed: true,
+        control,
+      });
     }
   }
   for (const enemy of snapshot.enemies ?? []) {
     for (const unit of enemy.units) {
       const id = unitObservationId(unit);
       if (!id || unit.localVisibility !== 'visible' || units.has(id)) continue;
-      units.set(id, { id, ownerId: enemy.playerId, faction: unit.faction ?? enemy.faction,
-        typeName: unit.name, availability: 'read_only', detailed: true });
+      units.set(id, {
+        id,
+        ownerId: enemy.playerId,
+        faction: unit.faction ?? enemy.faction,
+        typeName: unit.name,
+        availability: 'read_only',
+        detailed: true,
+      });
     }
   }
   return units;
 }
 
 function labelsEqual(a: NamedUnit, b: NamedUnit): boolean {
-  return a.ownerId === b.ownerId && a.typeName === b.typeName && a.availability === b.availability
-    && a.detailed === b.detailed && a.present === b.present;
+  return (
+    a.ownerId === b.ownerId &&
+    a.typeName === b.typeName &&
+    a.availability === b.availability &&
+    a.detailed === b.detailed &&
+    a.present === b.present
+  );
 }
 
 export class MatchRoster {
@@ -72,9 +112,12 @@ export class MatchRoster {
   constructor(private readonly onChange: (view: UnitRosterView) => void) {}
 
   get view(): UnitRosterView {
-    return { matchId: this.matchId, fresh: this.fresh,
+    return {
+      matchId: this.matchId,
+      fresh: this.fresh,
       units: Array.from(this.units.values(), entry => entry.label),
-      squads: [...this.squads.values()].filter(squad => !this.activeSquads || this.activeSquads.has(squad.id)) };
+      squads: [...this.squads.values()].filter(squad => !this.activeSquads || this.activeSquads.has(squad.id)),
+    };
   }
 
   receive(feed: Feed, usable: boolean, nativeAvailable: boolean): void {
@@ -134,8 +177,16 @@ export class MatchRoster {
   private updateSquad(id: string, memberIds: readonly string[]): boolean {
     const previous = this.squads.get(id);
     if (previous) {
-      if (previous.memberIds.length === memberIds.length && previous.memberIds.every((member, index) => member === memberIds[index])) return false;
-      this.squads.set(id, { ...previous, memberIds: [...memberIds], membershipVersion: previous.membershipVersion + 1 });
+      if (
+        previous.memberIds.length === memberIds.length &&
+        previous.memberIds.every((member, index) => member === memberIds[index])
+      )
+        return false;
+      this.squads.set(id, {
+        ...previous,
+        memberIds: [...memberIds],
+        membershipVersion: previous.membershipVersion + 1,
+      });
     } else {
       const faction = this.playerFaction;
       if (!faction || !memberIds.length) return false;
@@ -176,7 +227,8 @@ export class MatchRoster {
     const skipped: string[] = [];
     for (const id of squad.memberIds) {
       const entry = this.units.get(id);
-      if (entry?.label.availability === 'ready' && entry.control) members.push({ unit: entry.label, control: entry.control });
+      if (entry?.label.availability === 'ready' && entry.control)
+        members.push({ unit: entry.label, control: entry.control });
       else skipped.push(id);
     }
     if (!members.length) return { ok: false, reason: 'no_available_members' };
@@ -195,9 +247,16 @@ export class MatchRoster {
       const previous = this.units.get(unit.id);
       const faction = previous?.label.faction ?? unit.faction;
       if (!faction) continue;
-      const label: NamedUnit = { id: unit.id, ownerId: unit.ownerId, faction,
-        name: previous?.label.name ?? this.allocateUnitName(unit.id, faction), typeName: unit.typeName,
-        availability: unit.availability, detailed: unit.detailed, present: true };
+      const label: NamedUnit = {
+        id: unit.id,
+        ownerId: unit.ownerId,
+        faction,
+        name: previous?.label.name ?? this.allocateUnitName(unit.id, faction),
+        typeName: unit.typeName,
+        availability: unit.availability,
+        detailed: unit.detailed,
+        present: true,
+      };
       if (!previous || !labelsEqual(previous.label, label)) changed = true;
       this.units.set(unit.id, { label, control: unit.control });
     }

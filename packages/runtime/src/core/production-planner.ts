@@ -15,11 +15,19 @@ export function productionInput(world: WorldView): ProductionInputV1 {
       if (kind === 'peacekeeper' || kind === 'javelin') ++queued[kind];
     }
   }
-  return { credits: production?.credits ?? null, complete, owned, queued, remainingQueueCost: production?.remainingQueueCost ?? 0 };
+  return {
+    credits: production?.credits ?? null,
+    complete,
+    owned,
+    queued,
+    remainingQueueCost: production?.remainingQueueCost ?? 0,
+  };
 }
 
 export function planReinforcementGoal(
-  world: WorldView, excluded: Parameters<ProductionPlanner>[1], goal: ReinforcementGoalV1 | null,
+  world: WorldView,
+  excluded: Parameters<ProductionPlanner>[1],
+  goal: ReinforcementGoalV1 | null,
 ): ReinforcementPlan {
   const input = productionInput(world);
   const { owned, queued } = input;
@@ -32,7 +40,10 @@ export function planReinforcementGoal(
 }
 
 export function planUnitTraining<Kind extends TrainableUnitKind>(
-  world: WorldView, excluded: ReadonlySet<string>, deficits: readonly Kind[], budget: number,
+  world: WorldView,
+  excluded: ReadonlySet<string>,
+  deficits: readonly Kind[],
+  budget: number,
 ): ReinforcementPlan<Kind> {
   let unavailableFunds = false;
   let busyProducers = false;
@@ -47,7 +58,12 @@ export function planUnitTraining<Kind extends TrainableUnitKind>(
       } else {
         return {
           state: 'ready',
-          intent: { matchId: world.matchId, sequence: world.sequence, buildingId: producer.id, action: { type: 'train', kind } },
+          intent: {
+            matchId: world.matchId,
+            sequence: world.sequence,
+            buildingId: producer.id,
+            action: { type: 'train', kind },
+          },
         };
       }
     }

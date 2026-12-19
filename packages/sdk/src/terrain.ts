@@ -25,23 +25,48 @@ type MapData = Pick<Snapshot, 'terrain' | 'navigationGrid'>;
 type Grid = NonNullable<Snapshot['navigationGrid']>;
 
 export function validTerrain(t?: Terrain): t is Terrain {
-  if (!t || !Number.isFinite(t.width) || t.width <= 0 || !Number.isFinite(t.height) || t.height <= 0
-    || !Number.isInteger(t.step) || t.step <= 0 || t.rows !== Math.ceil(t.height / t.step) + 1
-    || t.columns !== Math.ceil(t.width / t.step) + 1 || t.rows > 193 || t.columns > 193
-    || !(t.waterHeight === null || Number.isFinite(t.waterHeight))
-    || !Array.isArray(t.elevations) || t.elevations.length !== t.rows * t.columns || !t.elevations.every(Number.isFinite)) return false;
-  const inside = (p: Point) => p && Number.isFinite(p.x) && Number.isFinite(p.y)
-    && p.x >= 0 && p.y >= 0 && p.x <= t.width && p.y <= t.height;
+  if (
+    !t ||
+    !Number.isFinite(t.width) ||
+    t.width <= 0 ||
+    !Number.isFinite(t.height) ||
+    t.height <= 0 ||
+    !Number.isInteger(t.step) ||
+    t.step <= 0 ||
+    t.rows !== Math.ceil(t.height / t.step) + 1 ||
+    t.columns !== Math.ceil(t.width / t.step) + 1 ||
+    t.rows > 193 ||
+    t.columns > 193 ||
+    !(t.waterHeight === null || Number.isFinite(t.waterHeight)) ||
+    !Array.isArray(t.elevations) ||
+    t.elevations.length !== t.rows * t.columns ||
+    !t.elevations.every(Number.isFinite)
+  )
+    return false;
+  const inside = (p: Point) =>
+    p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.y >= 0 && p.x <= t.width && p.y <= t.height;
   const data = t.landmarks;
-  return data === undefined || !!data && Array.isArray(data.starts) && data.starts.length <= 255
-    && data.starts.every(s => inside(s) && Number.isInteger(s.slot) && s.slot > 0 && s.slot <= 255)
-    && Array.isArray(data.oreNodes) && data.oreNodes.length <= 512 && data.oreNodes.every(n => inside(n) && Number.isFinite(n.angle));
+  return (
+    data === undefined ||
+    (!!data &&
+      Array.isArray(data.starts) &&
+      data.starts.length <= 255 &&
+      data.starts.every(s => inside(s) && Number.isInteger(s.slot) && s.slot > 0 && s.slot <= 255) &&
+      Array.isArray(data.oreNodes) &&
+      data.oreNodes.length <= 512 &&
+      data.oreNodes.every(n => inside(n) && Number.isFinite(n.angle)))
+  );
 }
 
 export function mapBounds({ terrain, navigationGrid: grid }: MapData): MapBounds | undefined {
   if (terrain) return { x: 0, y: 0, width: terrain.width, height: terrain.height };
-  if (grid?.rows[0]?.length) return { x: grid.originX, y: grid.originY,
-    width: grid.rows[0].length * MOVE_STEP, height: grid.rows.length * MOVE_STEP };
+  if (grid?.rows[0]?.length)
+    return {
+      x: grid.originX,
+      y: grid.originY,
+      width: grid.rows[0].length * MOVE_STEP,
+      height: grid.rows.length * MOVE_STEP,
+    };
 }
 
 /** Normalized display coordinates have their origin at the top left. */
@@ -60,9 +85,11 @@ export function worldToCell(grid: Grid, point: Point): Point | undefined {
 }
 
 export function cellCenter(grid: Grid, cell: Point): Point | undefined {
-  if (grid.rows[cell.y]?.[cell.x] !== undefined) return {
-    x: grid.originX + (cell.x + 0.5) * MOVE_STEP, y: grid.originY + (cell.y + 0.5) * MOVE_STEP,
-  };
+  if (grid.rows[cell.y]?.[cell.x] !== undefined)
+    return {
+      x: grid.originX + (cell.x + 0.5) * MOVE_STEP,
+      y: grid.originY + (cell.y + 0.5) * MOVE_STEP,
+    };
 }
 
 /** Bilinear interpolation. The last interval can be shorter than the sampling step. */
@@ -82,6 +109,7 @@ export function terrainAt({ terrain, navigationGrid }: MapData, point: Point) {
   const cell = navigationGrid && worldToCell(navigationGrid, point);
   const tile = navigationGrid && cell && navigationGrid.rows[cell.y][cell.x];
   const z = terrain && elevationAt(terrain, point);
-  const surface = z === undefined || terrain?.waterHeight == null ? 'unknown' : z > terrain.waterHeight ? 'land' : 'water';
+  const surface =
+    z === undefined || terrain?.waterHeight == null ? 'unknown' : z > terrain.waterHeight ? 'land' : 'water';
   return { z, surface, passability: tile === '#' ? 'blocked' : tile === '.' ? 'passable' : 'unknown' } as const;
 }

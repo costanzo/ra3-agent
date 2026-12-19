@@ -34,13 +34,21 @@ export class AlliedHarvestMonitor {
       return [];
     }
     const warnings: HarvestWarning[] = [];
-    const sites = s.buildings.filter(b => b.ownership === 'local' && b.typeId === '0x8ECE261C'
-      && b.id && (b.health?.current ?? 1) > 0);
+    const sites = s.buildings.filter(
+      b => b.ownership === 'local' && b.typeId === '0x8ECE261C' && b.id && (b.health?.current ?? 1) > 0,
+    );
     const seen = new Set<string>();
     for (const u of s.observedUnits) {
       const { id, position } = u;
-      if (!id || u.ownership !== 'local' || u.typeId !== '0x2A196E71' || u.contained
-        || (u.health?.current ?? 1) <= 0 || s.manualUnits?.includes(u.controlId ?? id)) continue;
+      if (
+        !id ||
+        u.ownership !== 'local' ||
+        u.typeId !== '0x2A196E71' ||
+        u.contained ||
+        (u.health?.current ?? 1) <= 0 ||
+        s.manualUnits?.includes(u.controlId ?? id)
+      )
+        continue;
       const { x, y } = position;
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
       seen.add(id);
@@ -56,7 +64,10 @@ export class AlliedHarvestMonitor {
         this.trips.set(id, trip);
       }
       const site = sites.find(b => b.id === trip.refineryId);
-      if (!site) { this.trips.delete(id); continue; }
+      if (!site) {
+        this.trips.delete(id);
+        continue;
+      }
       const gap = s.capturedAt - trip.lastSeen;
       trip.lastSeen = s.capturedAt;
       if (gap > 1000 || gap < 0) trip.centerAt = undefined;

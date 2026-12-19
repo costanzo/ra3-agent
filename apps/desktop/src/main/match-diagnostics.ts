@@ -18,19 +18,47 @@ type Sample = {
   pollMs?: number;
   game?: Extract<Feed, { connection: 'connected' }>['status']['captureHealth'];
 };
-type Fault = 'bridge_disconnected' | 'window_unresponsive' | 'read_failed' | 'snapshot_stale'
-  | 'game_exited' | 'bot_error' | 'command_timeout';
-type ResourceSample = { at: number; rssBytes: number; cpuTimeMs: number; cpuPercent?: number;
-  gameCpuPercent?: number; game?: Sample['game'] };
+type Fault =
+  | 'bridge_disconnected'
+  | 'window_unresponsive'
+  | 'read_failed'
+  | 'snapshot_stale'
+  | 'game_exited'
+  | 'bot_error'
+  | 'command_timeout';
+type ResourceSample = {
+  at: number;
+  rssBytes: number;
+  cpuTimeMs: number;
+  cpuPercent?: number;
+  gameCpuPercent?: number;
+  game?: Sample['game'];
+};
 type Row =
   | { at: number; type: 'feed'; sample: Sample }
   | ({ type: 'resources' } & ResourceSample)
-  | { at: number; type: 'command'; id: number; matchId: string; sequence?: number; source: string;
-      action: string; state: string; reason?: string; clicksSent?: number }
+  | {
+      at: number;
+      type: 'command';
+      id: number;
+      matchId: string;
+      sequence?: number;
+      source: string;
+      action: string;
+      state: string;
+      reason?: string;
+      clicksSent?: number;
+    }
   | { at: number; type: 'bot_error'; matchId: string | null; sequence?: number; message: string };
 type Report = {
-  schema: 1; reason: Fault | 'manual'; savedAt: number; platform: NodeJS.Platform;
-  arch: string; desktopVersion: string; timeline: Row[]; resources: ResourceSample[];
+  schema: 1;
+  reason: Fault | 'manual';
+  savedAt: number;
+  platform: NodeJS.Platform;
+  arch: string;
+  desktopVersion: string;
+  timeline: Row[];
+  resources: ResourceSample[];
 };
 
 const retentionMs = 2 * 60 * 1000;
@@ -48,8 +76,11 @@ export class MatchDiagnostics {
   private lastBotError?: string;
   private pending = Promise.resolve();
 
-  constructor(private readonly directory: string, private readonly desktopVersion: string,
-    private readonly now = Date.now) {}
+  constructor(
+    private readonly directory: string,
+    private readonly desktopVersion: string,
+    private readonly now = Date.now,
+  ) {}
 
   observe(feed: Feed, pollMs?: number) {
     const at = this.now();
@@ -58,8 +89,13 @@ export class MatchDiagnostics {
     if (feed.connection === 'connected') {
       const { status, snapshot } = feed;
       Object.assign(sample, {
-        source: status.source, build: status.gameBuild, buildSupport: status.buildSupport, phase: status.gamePhase,
-        matchId: status.matchId, snapshot: snapshot?.freshness ?? status.snapshotState, game: status.captureHealth,
+        source: status.source,
+        build: status.gameBuild,
+        buildSupport: status.buildSupport,
+        phase: status.gamePhase,
+        matchId: status.matchId,
+        snapshot: snapshot?.freshness ?? status.snapshotState,
+        game: status.captureHealth,
       });
       if (snapshot?.matchId === status.matchId) {
         sample.sequence = snapshot.sequence;
@@ -68,9 +104,15 @@ export class MatchDiagnostics {
       }
     }
     const fault = feedFault(sample, last, this.feedFault);
-    const changed = !last || sample.connection !== last.connection || sample.phase !== last.phase
-      || sample.matchId !== last.matchId || sample.snapshot !== last.snapshot || sample.game?.window !== last.game?.window
-      || sample.game?.capture !== last.game?.capture || sample.game?.pid !== last.game?.pid;
+    const changed =
+      !last ||
+      sample.connection !== last.connection ||
+      sample.phase !== last.phase ||
+      sample.matchId !== last.matchId ||
+      sample.snapshot !== last.snapshot ||
+      sample.game?.window !== last.game?.window ||
+      sample.game?.capture !== last.game?.capture ||
+      sample.game?.pid !== last.game?.pid;
     if (changed || at - this.lastFeedAt >= 1000) {
       this.append({ at, type: 'feed', sample });
       this.lastFeedAt = at;
@@ -81,14 +123,23 @@ export class MatchDiagnostics {
       const cpuTimeMs = (user + system) / 1000;
       const sampleResource: ResourceSample = { at, rssBytes: process.memoryUsage.rss(), cpuTimeMs, game: sample.game };
       if (previous && at > previous.at) {
-        sampleResource.cpuPercent = Math.round(100 * (cpuTimeMs - previous.cpuTimeMs) / (at - previous.at));
+        sampleResource.cpuPercent = Math.round((100 * (cpuTimeMs - previous.cpuTimeMs)) / (at - previous.at));
       }
-      const game = sample.game, prior = this.previousGameMetrics;
+      const game = sample.game,
+        prior = this.previousGameMetrics;
       if (!game?.pid || game.pid !== prior?.pid) this.previousGameMetrics = undefined;
       if (game?.pid && game.metricsAtMs !== undefined && game.metricsAtMs !== this.previousGameMetrics?.metricsAtMs) {
-        if (prior?.pid === game.pid && prior.metricsAtMs !== undefined && game.metricsAtMs > prior.metricsAtMs
-          && game.cpuTimeMs !== undefined && prior.cpuTimeMs !== undefined && game.cpuTimeMs >= prior.cpuTimeMs) {
-          sampleResource.gameCpuPercent = Math.round(100 * (game.cpuTimeMs - prior.cpuTimeMs) / (game.metricsAtMs - prior.metricsAtMs));
+        if (
+          prior?.pid === game.pid &&
+          prior.metricsAtMs !== undefined &&
+          game.metricsAtMs > prior.metricsAtMs &&
+          game.cpuTimeMs !== undefined &&
+          prior.cpuTimeMs !== undefined &&
+          game.cpuTimeMs >= prior.cpuTimeMs
+        ) {
+          sampleResource.gameCpuPercent = Math.round(
+            (100 * (game.cpuTimeMs - prior.cpuTimeMs)) / (game.metricsAtMs - prior.metricsAtMs),
+          );
         }
         this.previousGameMetrics = game;
       }
@@ -104,8 +155,18 @@ export class MatchDiagnostics {
 
   command(entry: CommandEntry) {
     const { id, matchId, source, action, state, reason, clicksSent } = entry;
-    this.append({ at: this.now(), type: 'command', id, matchId, sequence: this.previous?.matchId === matchId
-      ? this.previous.sequence : undefined, source, action: action.slice(0, 120), state, reason, clicksSent });
+    this.append({
+      at: this.now(),
+      type: 'command',
+      id,
+      matchId,
+      sequence: this.previous?.matchId === matchId ? this.previous.sequence : undefined,
+      source,
+      action: action.slice(0, 120),
+      state,
+      reason,
+      clicksSent,
+    });
     if (this.previous?.source === 'native' && (reason === 'observation_timeout' || reason === 'request_failed')) {
       this.autoSave('command_timeout');
     }
@@ -114,8 +175,13 @@ export class MatchDiagnostics {
   agent(status: AgentStatus) {
     const message = status.bot?.error;
     if (message && message !== this.lastBotError) {
-      this.append({ at: this.now(), type: 'bot_error', matchId: status.matchId,
-        sequence: status.bot?.sequence ?? this.previous?.sequence, message: message.slice(0, 500) });
+      this.append({
+        at: this.now(),
+        type: 'bot_error',
+        matchId: status.matchId,
+        sequence: status.bot?.sequence ?? this.previous?.sequence,
+        message: message.slice(0, 500),
+      });
       if (this.previous?.source === 'native') this.autoSave('bot_error');
     }
     this.lastBotError = message;
@@ -125,7 +191,9 @@ export class MatchDiagnostics {
     return writeFile(file, JSON.stringify(this.report('manual'), null, 2) + '\n', { flag: 'wx' });
   }
 
-  flush() { return this.pending; }
+  flush() {
+    return this.pending;
+  }
 
   private append(row: Row) {
     this.timeline.push(row);
@@ -136,9 +204,16 @@ export class MatchDiagnostics {
 
   private report(reason: Report['reason']): Report {
     const savedAt = this.now();
-    return { schema: 1, reason, savedAt, desktopVersion: this.desktopVersion, platform: process.platform,
-      arch: process.arch, timeline: this.timeline.filter(row => row.at >= savedAt - retentionMs),
-      resources: this.resources.filter(row => row.at >= savedAt - 60 * 60 * 1000) };
+    return {
+      schema: 1,
+      reason,
+      savedAt,
+      desktopVersion: this.desktopVersion,
+      platform: process.platform,
+      arch: process.arch,
+      timeline: this.timeline.filter(row => row.at >= savedAt - retentionMs),
+      resources: this.resources.filter(row => row.at >= savedAt - 60 * 60 * 1000),
+    };
   }
 
   private autoSave(reason: Fault) {
@@ -147,22 +222,31 @@ export class MatchDiagnostics {
     this.autoSaveTimes.set(reason, now);
     const report = this.report(reason);
     const file = join(this.directory, 'incident-' + report.savedAt + '-' + randomUUID() + '.json');
-    this.pending = this.pending.then(async () => {
-      await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
-      const files = (await readdir(this.directory)).filter(name => /^incident-\d+-[\da-f-]+\.json$/.test(name)).sort();
-      for (const old of files.slice(0, -10)) await unlink(join(this.directory, old));
-    }).catch(error => { console.error('Cannot save match diagnostics:', error); });
+    this.pending = this.pending
+      .then(async () => {
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
+        const files = (await readdir(this.directory))
+          .filter(name => /^incident-\d+-[\da-f-]+\.json$/.test(name))
+          .sort();
+        for (const old of files.slice(0, -10)) await unlink(join(this.directory, old));
+      })
+      .catch(error => {
+        console.error('Cannot save match diagnostics:', error);
+      });
   }
 }
 
 function feedFault(sample: Sample, last: Sample | undefined, current?: Fault): Fault | undefined {
   if (sample.connection !== 'connected') {
-    return current === 'bridge_disconnected' || last?.source === 'native' && last.matchId ? 'bridge_disconnected' : undefined;
+    return current === 'bridge_disconnected' || (last?.source === 'native' && last.matchId)
+      ? 'bridge_disconnected'
+      : undefined;
   }
   if (sample.source !== 'native') return;
   if (sample.game?.window === 'unresponsive') return 'window_unresponsive';
-  if (sample.game?.capture === 'read_failed' && (sample.matchId || last?.matchId || current === 'read_failed')) return 'read_failed';
+  if (sample.game?.capture === 'read_failed' && (sample.matchId || last?.matchId || current === 'read_failed'))
+    return 'read_failed';
   if (sample.matchId && sample.snapshot === 'stale') return 'snapshot_stale';
   if (last?.matchId && sample.phase === 'waiting_for_game') return 'game_exited';
 }

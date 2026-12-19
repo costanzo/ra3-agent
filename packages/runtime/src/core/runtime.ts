@@ -1,6 +1,19 @@
-import type { ScriptActivation, ScriptActivationResult, ScriptPreview, ScriptPreviewDecision } from '../strategy-script';
+import type {
+  ScriptActivation,
+  ScriptActivationResult,
+  ScriptPreview,
+  ScriptPreviewDecision,
+} from '../strategy-script';
 import { CommandExecutor, type AgentCommandObserver } from './command-executor';
-import type { AgentMode, AgentStatus, Frame, OpeningPlan, SessionBoundary, StrategyProfile, SubmitIntent } from './contracts';
+import type {
+  AgentMode,
+  AgentStatus,
+  Frame,
+  OpeningPlan,
+  SessionBoundary,
+  StrategyProfile,
+  SubmitIntent,
+} from './contracts';
 import type { PreparedScript } from './managers/reinforcement-script-manager';
 import { StrategyManager } from './managers/strategy-manager';
 import { createMatch } from './match';
@@ -29,22 +42,32 @@ export class AgentRuntime {
     private readonly defaultScript?: () => PreparedScript | null,
     private readonly assaultStrategyId?: string,
   ) {
-    this.commands = new CommandExecutor(submit, () => this.frame.world,
+    this.commands = new CommandExecutor(
+      submit,
+      () => this.frame.world,
       (owner, intent, failure) => {
         for (const session of this.sessions) {
-          if (session.pipeline.failure(owner, intent, failure) === 'observe' && this.mode === 'control' && session === this.session) {
+          if (
+            session.pipeline.failure(owner, intent, failure) === 'observe' &&
+            this.mode === 'control' &&
+            session === this.session
+          ) {
             this.mode = 'observe';
             session.pipeline.invalidate();
           }
         }
-      }, () => this.publish(), now, (intent, update, owner) => {
+      },
+      () => this.publish(),
+      now,
+      (intent, update, owner) => {
         for (const session of this.sessions) {
           if (session.matchId !== intent.matchId) continue;
           session.buildings.record(intent, update);
           session.pipeline.command(owner, intent, update);
         }
         onCommand?.(intent, update);
-      });
+      },
+    );
   }
 
   private get session(): MatchSession | undefined {
@@ -57,7 +80,12 @@ export class AgentRuntime {
 
   get squadMembership() {
     const session = this.session;
-    return session ? { matchId: session.matchId, squads: [...(session.defense?.memberships ?? []), ...session.pipeline.squadMemberships] } : null;
+    return session
+      ? {
+          matchId: session.matchId,
+          squads: [...(session.defense?.memberships ?? []), ...session.pipeline.squadMemberships],
+        }
+      : null;
   }
 
   get status(): AgentStatus {
@@ -77,35 +105,42 @@ export class AgentRuntime {
       mode,
       matchId: frame.matchId,
       strategy: session?.strategy ?? null,
-      bot: session?.policies.bot ? { ...session.policies.bot } : this.managedBotName
-        ? { name: this.managedBotName, actions: [], skipped: [], logs: [] } : undefined,
+      bot: session?.policies.bot
+        ? { ...session.policies.bot }
+        : this.managedBotName
+          ? { name: this.managedBotName, actions: [], skipped: [], logs: [] }
+          : undefined,
       reinforcementScript: session?.production?.script.status ?? null,
       canObserve: frame.world !== null && !session?.policies.bot?.error,
       canControl: this.canControl,
       assault: {
-        active: this.usingAssault || (!!this.assaultStrategyId && session?.strategy.id === this.assaultStrategyId && mode === 'control'),
+        active:
+          this.usingAssault ||
+          (!!this.assaultStrategyId && session?.strategy.id === this.assaultStrategyId && mode === 'control'),
         canStart: this.canStartAssault,
       },
       squadSize: decision?.size ?? 0,
       phase: decision?.phase ?? 'waiting',
       reason,
       nextAction: decision?.next?.action.type ?? null,
-      targetPreview: frame.world && mode === 'observe' ? session?.defense?.targetPreview ?? null : null,
-      opponents: frame.world ? session?.opponents.reports() ?? [] : [],
-      attackPlan: frame.world && mode === 'observe' ? session?.attack?.plan ?? null : null,
+      targetPreview: frame.world && mode === 'observe' ? (session?.defense?.targetPreview ?? null) : null,
+      opponents: frame.world ? (session?.opponents.reports() ?? []) : [],
+      attackPlan: frame.world && mode === 'observe' ? (session?.attack?.plan ?? null) : null,
       command: session?.defense ? commands.squadCommand : null,
-      reinforcement: session?.production ? session.production.status(frame, mode, commands.reinforcementCommand)
+      reinforcement: session?.production
+        ? session.production.status(frame, mode, commands.reinforcementCommand)
         : { enabled: false, canEnable: false, state: 'disabled', next: null, command: null },
       scouting: {
         active,
-        state: active && (mode === 'paused' || !frame.world) ? 'paused' : progress?.state ?? 'idle',
+        state: active && (mode === 'paused' || !frame.world) ? 'paused' : (progress?.state ?? 'idle'),
         unitName: progress?.unitName ?? null,
         visited: progress?.visited ?? 0,
         waypointCount: progress?.waypointCount ?? 0,
         returnReason: progress?.returnReason ?? null,
         canStart: !!session?.scout && frame.world !== null && frame.canControl && !commands.unitBusy('scout'),
       },
-      opening: session?.opening ? session.opening.status(frame, mode, commands.openingCommand)
+      opening: session?.opening
+        ? session.opening.status(frame, mode, commands.openingCommand)
         : { canConfigure: false, configured: false, yards: [], steps: [], state: 'idle', kind: null, command: null },
     };
   }
@@ -118,7 +153,7 @@ export class AgentRuntime {
     this.defaultSession = this.assaultSession = undefined;
     this.usingAssault = false;
     this.managedStrategies = profile ? new StrategyManager([profile], profile.id) : undefined;
-    this.managedBotName = profile ? name ?? profile.id : undefined;
+    this.managedBotName = profile ? (name ?? profile.id) : undefined;
     this.receive(frame);
     return this.status;
   }
@@ -133,16 +168,21 @@ export class AgentRuntime {
 
   private update(frame: Frame, closing: boolean): void {
     if (frame.world && frame.matchId !== frame.world.matchId) return;
-    if (this.previousSession && frame.matchId !== this.previousSession.matchId
-      && (frame.world || frame.reason !== 'disconnected')) {
+    if (
+      this.previousSession &&
+      frame.matchId !== this.previousSession.matchId &&
+      (frame.world || frame.reason !== 'disconnected')
+    ) {
       this.previousSession = undefined;
       if (!this.session) this.commands.reset();
     }
     if (this.session && frame.matchId !== this.session.matchId && (frame.world || frame.reason !== 'disconnected')) {
       this.mode = 'paused';
-      const boundary: SessionBoundary | undefined = closing ? undefined
-        : !frame.world && frame.interruption ? { type: 'match_interrupted', reason: frame.interruption }
-        : { type: 'match_end', reason: frame.matchId ? 'match_changed' : 'left_match' };
+      const boundary: SessionBoundary | undefined = closing
+        ? undefined
+        : !frame.world && frame.interruption
+          ? { type: 'match_interrupted', reason: frame.interruption }
+          : { type: 'match_end', reason: frame.matchId ? 'match_changed' : 'left_match' };
       for (const session of this.sessions) session.pipeline.end(boundary);
       this.defaultSession = this.assaultSession = undefined;
       this.usingAssault = false;
@@ -150,11 +190,21 @@ export class AgentRuntime {
     }
 
     if (frame.world) {
-      const { matchId, world: { sequence } } = frame;
+      const {
+        matchId,
+        world: { sequence },
+      } = frame;
       if (this.session && sequence < this.session.lastSequence) return;
       if (!this.defaultSession) {
-        this.defaultSession = createMatch(matchId, sequence, this.managedStrategies ?? this.strategies, this.commands, this.defaultScript);
-        if (this.previousSession?.matchId === matchId) this.defaultSession.pipeline.inheritTakeOvers(this.previousSession.pipeline);
+        this.defaultSession = createMatch(
+          matchId,
+          sequence,
+          this.managedStrategies ?? this.strategies,
+          this.commands,
+          this.defaultScript,
+        );
+        if (this.previousSession?.matchId === matchId)
+          this.defaultSession.pipeline.inheritTakeOvers(this.previousSession.pipeline);
         this.previousSession = undefined;
         if (this.defaultSession.policies.bot) this.mode = 'observe';
       }
@@ -176,7 +226,8 @@ export class AgentRuntime {
   setAssault(enabled: boolean, matchId: string | null): AgentStatus {
     const { frame, defaultSession, assaultStrategyId } = this;
     if (!defaultSession || !assaultStrategyId) return this.status;
-    if (matchId !== defaultSession.matchId && (enabled || matchId !== null || frame.matchId !== null)) return this.status;
+    if (matchId !== defaultSession.matchId && (enabled || matchId !== null || frame.matchId !== null))
+      return this.status;
     if (!enabled) {
       if (defaultSession.strategy.id === assaultStrategyId) return this.setMode('paused', matchId);
       if (!this.usingAssault) return this.status;
@@ -190,8 +241,14 @@ export class AgentRuntime {
     if (defaultSession.strategy.id === assaultStrategyId || this.usingAssault) return this.setMode('control', matchId);
 
     defaultSession.pipeline.invalidate();
-    this.assaultSession ??= createMatch(frame.matchId, frame.world.sequence, this.strategies, this.commands,
-      this.defaultScript, assaultStrategyId);
+    this.assaultSession ??= createMatch(
+      frame.matchId,
+      frame.world.sequence,
+      this.strategies,
+      this.commands,
+      this.defaultScript,
+      assaultStrategyId,
+    );
     const { pipeline } = this.assaultSession;
     pipeline.observe(frame);
     pipeline.resume();
@@ -211,7 +268,14 @@ export class AgentRuntime {
       return this.status;
     }
     const { frame, session } = this;
-    if (!session || session.policies.bot?.error || !frame.world || frame.matchId !== matchId || (mode === 'control' && !this.canControl)) return this.status;
+    if (
+      !session ||
+      session.policies.bot?.error ||
+      !frame.world ||
+      frame.matchId !== matchId ||
+      (mode === 'control' && !this.canControl)
+    )
+      return this.status;
     if (this.mode !== mode) {
       session.pipeline.invalidate('运行模式已切换');
       if (this.mode === 'paused') {
@@ -227,7 +291,8 @@ export class AgentRuntime {
 
   setReinforcements(enabled: boolean, matchId: string | null): AgentStatus {
     const { frame, session } = this;
-    if (!session?.production || !this.isCurrentMatch(matchId) || session.production.enabled === enabled) return this.status;
+    if (!session?.production || !this.isCurrentMatch(matchId) || session.production.enabled === enabled)
+      return this.status;
     if (enabled && (!frame.world || !frame.canTrain)) return this.status;
     session.production.setEnabled(enabled);
     if (enabled && !this.commands.productionBusy) this.commands.reinforcementCommand = null;
@@ -299,11 +364,10 @@ export class AgentRuntime {
     return { ok: true };
   }
 
-  async previewReinforcement(
-    matchId: string, run: PreparedScript['preview'],
-  ): Promise<ScriptPreview> {
+  async previewReinforcement(matchId: string, run: PreparedScript['preview']): Promise<ScriptPreview> {
     const { session, frame } = this;
-    if (!session?.production || !frame.world || frame.matchId !== matchId) return { ok: false, reason: '等待当前对局的有效快照和补员任务' };
+    if (!session?.production || !frame.world || frame.matchId !== matchId)
+      return { ok: false, reason: '等待当前对局的有效快照和补员任务' };
     const { world } = frame;
     const { production, policies } = session;
     const { script } = production;
@@ -311,18 +375,28 @@ export class AgentRuntime {
     try {
       const input = productionInput(world);
       const [currentGoal, draftGoal] = await Promise.all([
-        active ? active.preview(input) : policies.productionGoal ?? null, run(input),
+        active ? active.preview(input) : (policies.productionGoal ?? null),
+        run(input),
       ]);
       if (this.session !== session || this.frame.world?.sequence !== world.sequence || script.active !== active) {
         return { ok: false, reason: '试跑期间对局快照或脚本已更新，请重试' };
       }
       const compare = (goal: ScriptPreviewDecision['goal'], useBuiltin: boolean): ScriptPreviewDecision => {
         const plan = production.preview(world, useBuiltin ? undefined : goal);
-        return { goal, state: plan.state, next: plan.state === 'ready' ? plan.intent.action.kind : null,
-          buildingId: plan.state === 'ready' ? plan.intent.buildingId : undefined };
+        return {
+          goal,
+          state: plan.state,
+          next: plan.state === 'ready' ? plan.intent.action.kind : null,
+          buildingId: plan.state === 'ready' ? plan.intent.buildingId : undefined,
+        };
       };
-      return { ok: true, sequence: world.sequence, active: active?.ref ?? null,
-        current: compare(currentGoal, !active), draft: compare(draftGoal, false) };
+      return {
+        ok: true,
+        sequence: world.sequence,
+        active: active?.ref ?? null,
+        current: compare(currentGoal, !active),
+        draft: compare(draftGoal, false),
+      };
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : '脚本试跑失败' };
     }
@@ -335,10 +409,21 @@ export class AgentRuntime {
   private advance(): void {
     const { frame, mode, session } = this;
     if (!frame.world || !session || mode === 'paused') return;
-    session.pipeline.step(frame, mode, () => {
-      const current = this.frame;
-      if (this.session === session && this.mode === mode && current.world && current.world.sequence === frame.world.sequence) return current;
-    }, () => this.publish());
+    session.pipeline.step(
+      frame,
+      mode,
+      () => {
+        const current = this.frame;
+        if (
+          this.session === session &&
+          this.mode === mode &&
+          current.world &&
+          current.world.sequence === frame.world.sequence
+        )
+          return current;
+      },
+      () => this.publish(),
+    );
   }
 
   private get canControl(): boolean {
@@ -348,7 +433,13 @@ export class AgentRuntime {
 
   private get canStartAssault(): boolean {
     const { frame, assaultStrategyId } = this;
-    return !this.managedStrategies && !!frame.world && !!assaultStrategyId && this.strategies.has(assaultStrategyId) && (frame.canControl || frame.canTrain);
+    return (
+      !this.managedStrategies &&
+      !!frame.world &&
+      !!assaultStrategyId &&
+      this.strategies.has(assaultStrategyId) &&
+      (frame.canControl || frame.canTrain)
+    );
   }
 
   private publish(): void {

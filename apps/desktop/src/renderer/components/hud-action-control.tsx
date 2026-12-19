@@ -22,11 +22,7 @@ const errors: Record<HudOrderReason, string> = {
 
 type Action = HudOrder['action'];
 
-export function HudActionControl({ snapshot, action, label }: {
-  snapshot: Snapshot;
-  action: Action;
-  label: string;
-}) {
+export function HudActionControl({ snapshot, action, label }: { snapshot: Snapshot; action: Action; label: string }) {
   const [sent, setSent] = useState(false);
   const { blocked, feedback, submit } = useSnapshotOrder<HudOrderReason>(snapshot, errors);
 
@@ -41,8 +37,9 @@ export function HudActionControl({ snapshot, action, label }: {
 
   return (
     <div className="hud-action">
-      <button className="unit-action-button" type="button" disabled={blocked}
-        onClick={send}>{label}</button>
+      <button className="unit-action-button" type="button" disabled={blocked} onClick={send}>
+        {label}
+      </button>
       <div className="hud-action-feedback" role="status">
         {feedback || (sent ? '指令已发送。' : '')}
       </div>

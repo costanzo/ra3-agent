@@ -24,7 +24,8 @@ export class AttackManager implements AgentManager {
   plan?: AttackPlan;
 
   constructor(private readonly policy: AttackPreviewPolicy) {
-    if (!Number.isSafeInteger(policy.minimumUnits) || policy.minimumUnits < 1) throw new Error('Invalid attack preview squad size');
+    if (!Number.isSafeInteger(policy.minimumUnits) || policy.minimumUnits < 1)
+      throw new Error('Invalid attack preview squad size');
   }
 
   onFrame(context: FrameContext): void {
@@ -41,12 +42,18 @@ export class AttackManager implements AgentManager {
     const available = [...world.soldiers.values()].filter(unit => !reserved.has(unit.id));
     if (available.length < this.policy.minimumUnits) return { state: 'waiting_for_units' };
 
-    const target = observations.targeting.select(available.map(unit => unit.position), this.policy.searchRadius);
+    const target = observations.targeting.select(
+      available.map(unit => unit.position),
+      this.policy.searchRadius,
+    );
     if (!target) return { state: 'waiting_for_target' };
 
-    const distance = (unit: Soldier) => Math.hypot(unit.position.x - target.position.x, unit.position.y - target.position.y);
-    const members = available.filter(unit => distance(unit) <= this.policy.searchRadius)
-      .sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id)).slice(0, this.policy.minimumUnits);
+    const distance = (unit: Soldier) =>
+      Math.hypot(unit.position.x - target.position.x, unit.position.y - target.position.y);
+    const members = available
+      .filter(unit => distance(unit) <= this.policy.searchRadius)
+      .sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id))
+      .slice(0, this.policy.minimumUnits);
     if (members.length < this.policy.minimumUnits) return { state: 'waiting_for_units' };
 
     const enemies = observations.intel.visibleNear(target.position, this.policy.engagementRadius);
