@@ -61,6 +61,7 @@ export interface Soldier {
   readonly position: Position;
   readonly health?: Health;
   readonly stance?: 'aggressive' | 'guard' | 'hold_ground' | 'hold_fire';
+  readonly alternateMode?: boolean;
   readonly kind?: TrainableUnitKind;
 }
 

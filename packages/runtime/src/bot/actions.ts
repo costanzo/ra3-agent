@@ -53,6 +53,7 @@ export function describe(action: Action): string {
       : action.unitId + ' 向' + directions[action.direction] + '移动';
     case 'hold_ground': return action.unitId + ' 固守';
     case 'set_stance': return action.unitId + ' 切换姿态 ' + action.stance;
+    case 'set_mode': return action.unitId + (action.alternate ? ' 切换副模式' : ' 恢复主模式');
     case 'attack': return action.unitId + ' 攻击 ' + action.targetId;
     case 'deploy': return action.unitId + ' 展开建造场';
     case 'train': return action.buildingId + ' 训练' + names[action.kind];
@@ -77,6 +78,8 @@ export function validAction(action: Action): boolean {
       return 'unitId' in action && typeof action.direction === 'string' && Object.hasOwn(directions, action.direction);
     case 'set_stance':
       return 'unitId' in action && stances.includes(action.stance);
+    case 'set_mode':
+      return 'unitId' in action && typeof action.alternate === 'boolean';
     case 'attack':
       return 'unitId' in action && typeof action.targetId === 'string'
         && !!action.targetId && Number.isSafeInteger(action.playerId) && action.playerId >= 0 && action.playerId <= 0xffffffff;
@@ -120,6 +123,10 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
         action: { type: 'attack', targetId: action.targetId, playerId: action.playerId } };
     }
     const base = { matchId, sequence, unitId, reason: 'task' as const, label };
+    if (action.type === 'set_mode') {
+      if (world.source !== 'native' || unit.alternateMode !== before.alternateMode) return;
+      return { ...base, action: { type: 'set_mode', alternate: action.alternate } };
+    }
     if (action.type === 'move') {
       if (action.target) {
         if (!validDestination(world, action.target)) return;

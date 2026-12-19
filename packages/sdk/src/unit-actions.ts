@@ -66,6 +66,10 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
   if (action.type === 'attack' && !snapshot.capabilities.directAttack) return 'direct_attack_unsupported';
   const unit = snapshot.units.find(item => item.id === action.unitId);
   if (!snapshot.capabilities.canControl || !unit?.available || (unit.health?.current ?? 1) <= 0) return 'unit_unavailable';
+  if (action.type === 'set_mode') {
+    if (snapshot.source !== 'native' || typeof unit.alternateMode !== 'boolean') return 'mode_unavailable';
+    if (unit.alternateMode === action.alternate) return 'mode_already_set';
+  }
   if (action.type === 'move' && action.target) {
     if (!snapshot.capabilities.moveTo) return 'move_to_unsupported';
     if (!validDestination(snapshot, action.target)) return 'invalid_point';

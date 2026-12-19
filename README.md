@@ -65,6 +65,8 @@ npm --prefix ../my-ra3-bot run dev
 
 盟军示例可原地展开基地车、[选址开局](packages/sdk/README.md#地图与自动建造)，按[运营规则](packages/sdk/README.md#经济与持续生产)补电、扩张和补员。用 [SquadManager 与小队策略](packages/sdk/README.md#小队与策略)分别管理防守、突击和侦察，可替换路线、目标选择或整套行为。
 
+另一个独立模板 [allied-infantry-rush](examples/allied-infantry-rush/src/bot.ts) 用 10000 初始资金只建两座兵营，先派警犬侦察，再分四波推进。在「机器人管理」新建同名项目或选择 `examples/allied-infantry-rush/dist/bot.cjs`。停止 Bot 后，在「批量测试」选择「双兵营快攻 · 2 局」[离线检查出兵与推进](benchmarks/README.md#rush)。对简单电脑的实机胜率待测。
+
 ## 项目目录
 
 | 目录 | 内容 |
@@ -74,7 +76,7 @@ npm --prefix ../my-ra3-bot run dev
 | `apps/bot-runner/` | 命令行运行器、录制和离线回放 |
 | `packages/runtime/` | Node.js 和 Electron 共用的 Bridge 客户端、对局调度、命令仲裁与执行确认 |
 | `packages/sdk/` | Bot 公共类型、行为和路径查询 |
-| `examples/` | 五个可单独运行的 TypeScript Bot |
+| `examples/` | 六个可单独运行的 TypeScript Bot |
 | `apps/site/` | Astro 项目站和红色警戒 3 三阵营单位图鉴，[本地运行与部署说明](apps/site/README.md) |
 | `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义状态、快照、指挥和生产接口 |
 

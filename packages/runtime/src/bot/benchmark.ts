@@ -189,7 +189,10 @@ export async function benchmark(entry: string, suitePath: string, directory: str
   const lines = [
     '# Bot 离线回归报告', '',
     `${cancelled ? '已停止' : passed ? '通过' : '未通过'} · ${metadata.platform} ${metadata.arch} · Node ${metadata.node} · 用时 ${(wallMs / 1000).toFixed(1)} 秒`, '',
-    '每局要求至少两座精炼厂、五个单位，且所有计划事件实际触发并恢复。此结果仅用于离线运营验证。', '',
+    ...(suite.cases.some(item => !item.objective) ? ['常规场景要求至少两座精炼厂、五个单位。'] : []),
+    ...(suite.cases.some(item => item.objective === 'infantry_rush')
+      ? ['infantry_rush 要求双兵营、花完资金且一犬、20 维和、16 标枪到达静态目标。'] : []),
+    '所有计划事件均须触发并恢复。离线结果不代表实机胜负。', '',
     '| 版本 | 达标 | 未达标 | 异常 | 恢复事件 | 决策帧 | P50 ms | P95 ms | P99 ms | 最大 ms | 单个 Bot 峰值 MiB |',
     '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
     summaryLine('候选', candidate),

@@ -3,7 +3,7 @@ import type { BenchmarkReport } from '@runtime/bot/benchmark';
 export type BenchmarkSummary = Pick<BenchmarkReport, 'passed' | 'cancelled' | 'wallMs' | 'candidate' | 'baseline' | 'comparison' | 'scenarios'> & {
   versions?: { candidate?: string; baseline?: string };
 };
-export const benchmarkPresets = ['smoke', 'stress', 'soak'] as const;
+export const benchmarkPresets = ['smoke', 'stress', 'soak', 'infantry-rush'] as const;
 export type BenchmarkPreset = typeof benchmarkPresets[number];
 export interface BenchmarkProgress { completed: number; total: number }
 import type { ReplayFrame } from '@runtime/bot/replay';

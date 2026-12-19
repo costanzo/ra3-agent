@@ -36,6 +36,18 @@ npm run bench -- --benchmark benchmarks/soak.json --report artifacts/soak
 | smoke.json | 3 局 | 快速检查开局、资金压力和故障恢复，保留三局完整录制 |
 | stress.json | 6 个场景各 20 局 | 三种合成地形、每图两个出生位、20 个种子，含连续损失和 3600 帧长局 |
 | soak.json | 3 局各 100000 帧 | 观察长局内存趋势和多次跨局清理。程序加速执行，每帧代表 250 毫秒模拟时间 |
+| infantry-rush.json | 2 局各 600 帧 | 盟军双兵营快攻的平地左侧、山脊右侧专项 |
+
+<a id="rush"></a>
+## 双兵营快攻
+
+在仓库根目录构建后运行下列命令。报告目录应使用新路径。桌面端在「批量测试」中选择「双兵营快攻 · 2 局」。
+
+```sh
+node apps/bot-runner/dist/cli.cjs examples/allied-infantry-rush/dist/bot.cjs --benchmark benchmarks/infantry-rush.json --report artifacts/rush-run
+```
+
+专用场景使用 `"objective": "infantry_rush"`、10000 初始资金、零采矿收入及 50 初始供电。每座兵营独立排队。每帧 250 毫秒，建造 40 帧，警犬训练 11 帧，其他步兵训练 23 帧。部队接近对方出生点 400 范围时可见静态建造场。结束时要求只放置两座兵营、余额为零、1 犬、20 维和与 16 标枪均在目标 250 范围内。移动指令即时到达，未模拟地形行军、伤害或敌军反击，达标不能证明实机获胜。
 
 ## 编写场景
 
@@ -44,6 +56,7 @@ npm run bench -- --benchmark benchmarks/soak.json --report artifacts/soak
 | 字段 | 范围与含义 |
 | --- | --- |
 | name | 唯一名称，1–48 个字母、数字、下划线或连字符 |
+| objective | 省略时检查双矿运营。设为 `infantry_rush` 时检查上述双兵营快攻 |
 | map / spawn | 平地 plain、海岸 coast 或山脊 ridge。出生位 1 或 2 |
 | credits / income | 初始资金 0–100000000。每座精炼厂每帧收入 0–100000，默认 125。开局总成本 3300，资金不足以完成首矿时可能无法恢复 |
 | frames | 1–100000。运行到终帧才结算 |
@@ -60,7 +73,7 @@ npm run bench -- --benchmark benchmarks/soak.json --report artifacts/soak
 
 ## 判读结果
 
-- 最后一帧至少有两座精炼厂和五个单位，每个计划事件均实际触发并恢复，且子进程确认清理完成，才计入达标。缺少触发对象会记为未达标。该指标只衡量模拟运营。没有敌军交战或游戏胜负判定，地图与资金规则均为测试数据。
+- 默认目标为最后一帧至少有两座精炼厂和五个单位。所有场景均要求完成对应目标、每个计划事件实际触发并恢复、子进程确认清理完成。缺少触发对象会记为未达标。没有敌军交战或游戏胜负判定，地图与资金规则均为测试数据。
 - `report.md` 汇总达标率、异常、事件恢复和延迟。所有候选局均达标且对照无运行异常时退出码为 0。对照单纯未达标不阻止候选通过。出现运行异常会继续其余局，保留失败信息并最终返回非零。
 - `games.jsonl` 每局追加一行，含种子、恢复帧、最终资源、决策摘要、错误与 RSS 采样。失败复现时将 `suite.json` 中的 seed 改为该局种子，repeat 设为 1，只保留对应场景并开启 recordFirst。使用同一版本和新报告目录重跑。
 - `environment.json` 记录平台、Node、入口、Runner 和 worker 哈希。入口哈希不覆盖所有外部依赖，版本对比请保留锁文件。`report.json` 保存配对结果。候选和对照交替先后运行。相同输入下比较候选顺序、动作、评分和选择结果的 SHA-256 摘要，忽略耗时与绘图。

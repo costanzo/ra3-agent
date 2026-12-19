@@ -3,6 +3,7 @@ import { benchmarkPresets, type BenchmarkPreset, type BenchmarkSummary, type Bot
 
 const presets: Record<BenchmarkPreset, string> = {
   smoke: '快速检查 · 3 局', stress: '压力测试 · 120 局', soak: '长局测试 · 30 万帧',
+  'infantry-rush': '双兵营快攻 · 2 局',
 };
 const outcomes: Record<string, string> = { goal_met: '达标', goal_missed: '未达标', error: '异常', interrupted: '中断', cancelled: '已停止' };
 
@@ -69,7 +70,7 @@ export function BenchmarkPanel({ library, selected, busy, report, request, cance
   const active = !!library?.activeId;
   return <div className="bot-diagnostic-body">
     <div className="bot-filters bot-bench-controls">
-      <label>测试规模
+      <label>测试场景
         <select value={preset} disabled={busy} onChange={event => setPreset(event.target.value as BenchmarkPreset)}>
           {benchmarkPresets.map(item => <option key={item} value={item}>{presets[item]}</option>)}
         </select>

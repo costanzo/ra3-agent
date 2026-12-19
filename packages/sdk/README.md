@@ -23,6 +23,7 @@ npm run dev
 | `production-bot` | 统计已有和在训步兵，预留 500 资金 |
 | `custom-manager` | 替换 EnemyManager，查询附近仍存活或生命值未知的可见单位 |
 | `allied-baseline` | 实机自动建造和放置精炼厂，负责开局、运营、补员和小队调度。演示跳过建筑开局，直接训练与调度 |
+| `allied-infantry-rush` | 双兵营并训、按累计订单控制支出、侦察出生点与分波进攻。使用专用批量测试 `infantry-rush.json`，普通模拟按双矿评分 |
 
 也可在仓库根目录执行 `npm run build` 后直接运行示例，例如 `node apps/bot-runner/dist/cli.cjs examples/sentry-bot/dist/bot.cjs`。
 
@@ -247,12 +248,15 @@ export default class RallyBot extends Bot {
 | `move` + `target` | 校验终点 | 有地形时可提交，无限岛实测通过 | 观测到起步或已在目标范围 |
 | `move` + `direction` | 支持 | 支持 | 沿指定方向前进至少 40 |
 | `hold_ground`、`set_stance` | 支持 | 有姿态读数时支持 | 后续快照姿态与请求一致 |
+| `set_mode` | 不支持 | 有 `alternateMode` 读数的单位 | 后续快照中同一单位的模式与 `alternate` 一致 |
 | `attack` | 仅可见、存活、在范围内的单位 | 不支持指定目标，示例使用侵略姿态和移动 | 同玩家同 ID 的可见目标生命降低，无法归因最后一击 |
 | `deploy` | 不支持 | 仅有 `deploy/position` 能力的盟军陆地基地车，己方建筑明细完整且没有建造场 | 完整快照中，原位置 100 范围内出现建造场 |
 | `train` | 按生产目录 | 按生产目录 | 对应生产者队列出现该项 |
 | `build`、`place` | 不支持 | 有建造场和对应选项时支持 | 分别确认入队与目标位置建筑落地 |
 
 `set_stance` 接受 `guard`、`aggressive`、`hold_ground`、`hold_fire`。`attack` 需要 `unitId`、`playerId` 和 `targetId`，从当帧 `enemies` 取后两项。演示中维和、标枪、警犬的距离上限分别为 160、225、90，警犬只接受步兵。`deploy` 只传 `unitId`，位置由宿主绑定。SDK 没有任意技能、出售或通用目标点击接口。
+
+原生快照中，`unit.alternateMode === false` 表示主模式，`true` 表示副模式，缺省表示无法切换。用 `{ type: 'set_mode', unitId: unit.id, alternate: true }` 让维和举盾或让标枪切到激光锁定，传 `false` 恢复常规武器。宿主会拒绝无能力或已处于目标模式的请求。模式确认仅表示武器切换成功，实际选敌、锁定与开火仍由游戏执行。
 
 提案前可调用 `unitActionReason(snapshot, action)`。返回 `undefined` 表示通过本帧预检。常见原因有 `stance_already_set`、`direct_attack_unsupported`、`target_unavailable`、`target_incompatible`、`target_out_of_range`、`deployment_unavailable` 和 `yard_exists`。宿主仍会在最新帧复核，历史观测不能授权攻击。
 

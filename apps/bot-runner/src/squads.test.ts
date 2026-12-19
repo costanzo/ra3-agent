@@ -191,6 +191,36 @@ const mcv = { name: 'MCV', typeId: '0x28DA574E', nativeId: 17, position, health,
 const spawn = { units: [mcv], buildings: [], buildingCount: 0 };
 const deploy = { type: 'deploy', unitId: '17' } as const;
 
+function switchable(alternate: boolean) {
+  return capture({ units: [{ ...actor, typeId: '0x139CBC97', nativeId: 42,
+    nativeControl: { stance: 'guard', mode: { alternate, nextLabel: alternate ? '霰弹枪' : '盾牌' } } }] }, true);
+}
+const shield = { type: 'set_mode', unitId: '42', alternate: true } as const;
+
+test('weapon mode requires native support, an unchanged switch and a boolean destination', async () => {
+  const start = switchable(false), changed = switchable(true);
+  const missing = capture({ units: [{ ...actor, nativeId: 42, nativeControl: { stance: 'guard' } }] }, true);
+  assert.equal(validAction(shield), true);
+  assert.equal(validAction({ ...shield, alternate: 1 } as unknown as Action), false);
+  assert.equal(unitActionReason(missing.snapshot, shield), 'mode_unavailable');
+  assert.equal(unitActionReason({ ...start.snapshot, source: 'demo' }, shield), 'mode_unavailable');
+  assert.equal(unitActionReason(changed.snapshot, shield), 'mode_already_set');
+  assert.equal(toIntent(shield, start.snapshot, missing.frame, 'shield'), undefined);
+  assert.equal(toIntent(shield, start.snapshot, changed.frame, 'shield'), undefined);
+  const intent = toIntent(shield, start.snapshot, start.frame, 'shield');
+  assert.ok(intent);
+  const reject = async (): Promise<never> => { throw Error('unexpected send'); };
+  const client = { orderProduction: reject, orderUnit: reject, orderNativeUnit: reject };
+  for (const { feed } of [missing, changed]) {
+    assert.notEqual((await sendIntent({ feed, ...client }, intent, 1000, true)).kind, 'submitted');
+  }
+  const sent = await sendIntent({ ...client, feed: start.feed, async orderNativeUnit(request) {
+    assert.deepEqual(request, { matchId: 'first', unitId: 42, action: { type: 'set_mode', alternate: true } });
+    return { ok: true } as const;
+  } }, intent, 1000, true);
+  assert.equal(sent.kind, 'submitted');
+});
+
 test('only an eligible MCV can deploy and the host binds the position', async () => {
   const { snapshot, frame, feed } = capture(spawn, true);
   const intent = toIntent(deploy, snapshot, frame, 'deploy');
@@ -210,7 +240,7 @@ test('only an eligible MCV can deploy and the host binds the position', async ()
   assert.equal(result.kind, 'submitted');
 });
 
-test('stance, attack and deployment need a subsequent effect, with an extended deployment timeout', async () => {
+test('stance, mode, attack and deployment need a subsequent effect, with an extended deployment timeout', async () => {
   const base = capture();
   const deployed = capture({ buildings: [{ ...yard, typeId: '0x61A093F6', instanceId: 'yard', production: [],
     trainable: [{ typeId: '0x8ECE261C', name: 'ore', structure: true, cost: 2000 }] }] }, true);
@@ -218,6 +248,8 @@ test('stance, attack and deployment need a subsequent effect, with an extended d
   const stance = { type: 'set_stance', unitId: 'one', stance: 'aggressive' } as const;
   for (const [from, action, to] of [
     [base, stance, capture({ units: [{ ...actor, control: { ...actor.control, stance: 'aggressive' } }] })],
+    [switchable(false), shield, switchable(true)], [switchable(false), shield, undefined],
+    [switchable(true), { ...shield, alternate: false }, switchable(false)],
     [base, attack, capture({ enemies: opponents([{ ...enemy, health: { ...health, current: 5 } }]) })],
     [start, deploy, deployed], [start, deploy, undefined],
   ] as const) {

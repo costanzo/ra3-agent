@@ -2,8 +2,15 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, join } from 'node:path';
 
-export const templates = ['hello-bot', 'sentry-bot', 'production-bot', 'custom-manager', 'allied-baseline'];
+export const templates = ['hello-bot', 'sentry-bot', 'production-bot', 'custom-manager', 'allied-baseline', 'allied-infantry-rush'];
 export const packages = ['@ra3-agent/sdk', '@ra3-agent/runner'];
+
+// Keep the original single-file kit paths stable, including those linked by the offline guide.
+export function templateFiles(example) {
+  if (example !== 'allied-infantry-rush') return [['bot.ts', example + '.ts']];
+  return ['bot', 'config', 'construction', 'production', 'intelligence', 'scout', 'squads', 'combat', 'weapons']
+    .map(name => [name + '.ts', join(example, name + '.ts')]);
+}
 
 export async function installKit(kit, vendor) {
   const artifacts = JSON.parse(await readFile(join(kit, 'artifacts.json'), 'utf8'));
@@ -27,7 +34,9 @@ export async function createBot(kit, target, example) {
   }
   const dependencies = await installKit(kit, join(target, 'vendor'));
   await mkdir(join(target, 'src'));
-  await copyFile(join(kit, example + '.ts'), join(target, 'src/bot.ts'), constants.COPYFILE_EXCL);
+  for (const [source, packed] of templateFiles(example)) {
+    await copyFile(join(kit, packed), join(target, 'src', source), constants.COPYFILE_EXCL);
+  }
   const { typescript } = JSON.parse(await readFile(join(kit, 'artifacts.json'), 'utf8'));
   await copyFile(join(kit, typescript.filename), join(target, 'vendor', typescript.filename), constants.COPYFILE_EXCL);
   const manifest = {

@@ -1,4 +1,4 @@
-import type { Action, CommandResult, Snapshot, Structure, Unit, UnitKind } from '../../../sdk/src';
+import type { Action, CommandResult, Point, Snapshot, Structure, Unit, UnitKind } from '../../../sdk/src';
 import { inspectSite, unitActionReason } from '../../../sdk/src';
 import { validAction } from './actions';
 import { BotProcess } from './process';
@@ -33,19 +33,35 @@ class Scenario {
   private buildingIds = new Map<Snapshot['structures'][number], string>();
   private skipUntil = 0;
   private nextBuilding = 0;
+  private readonly enemyBase?: Point;
 
   constructor(private readonly config?: ScenarioConfig, seed = 0) {
     this.map = config ? layout(config, seed) : { origin, terrain };
     this.credits = config?.credits ?? 3500;
+    if (config?.objective === 'infantry_rush') {
+      this.enemyBase = this.map.terrain.landmarks!.starts.find(s => s.slot !== config.spawn);
+    }
   }
 
   structures: Snapshot['structures'][number][] = [];
   units: Unit[] = [];
   build?: { kind: Structure; finish: number };
-  train?: { kind: UnitKind; finish: number };
+  private readonly training = new Map<string, { kind: UnitKind; finish: number }>();
   private nextId = 1;
 
   count(kind: Structure) { return this.structures.filter(b => b.kind === kind).length; }
+
+  private nearBase(unit: Unit, radius: number) {
+    const base = this.enemyBase;
+    return !!base && Math.hypot(unit.position.x - base.x, unit.position.y - base.y) <= radius;
+  }
+
+  objectiveMet() {
+    if (!this.enemyBase) return this.count('refinery') >= 2 && this.units.length >= 5;
+    const arrived = (kind: UnitKind) => this.units.filter(u => u.kind === kind && this.nearBase(u, 250)).length;
+    return this.nextBuilding === 2 && this.count('barracks') === 2 && this.credits === 0
+      && arrived('attack_dog') === 1 && arrived('peacekeeper') === 20 && arrived('javelin') === 16;
+  }
 
   private amount(kind: Disruption) {
     switch (kind) {
@@ -90,36 +106,44 @@ class Scenario {
 
   advance(matchId: string, sequence: number): Snapshot {
     const { origin, terrain } = this.map;
-    if (this.train && sequence >= this.train.finish) {
-      this.units.push({ id: 'unit-' + this.nextId++, kind: this.train.kind, available: true,
+    for (const [id, job] of this.training) {
+      if (sequence < job.finish) continue;
+      this.units.push({ id: 'unit-' + this.nextId++, kind: job.kind, available: true,
         position: origin, stance: 'guard' });
-      this.train = undefined;
+      this.training.delete(id);
     }
     this.credits += this.count('refinery') * (this.config?.income ?? 125);
     const event = this.config?.events.find(e => e.at === sequence);
     if (event) this.inject(event.kind, sequence);
     const owned = (kind: UnitKind) => this.units.filter(unit => unit.kind === kind).length;
-    const barracks = this.structures.find(b => b.kind === 'barracks');
+    const producers = this.structures.filter(b => b.kind === 'barracks').map(b => {
+      const id = this.buildingIds.get(b)!;
+      const job = this.training.get(id);
+      return { id, available: true, costs: tuition, queue: job ? [job.kind] : [] };
+    });
+    const queued = (kind: UnitKind) => producers.filter(p => p.queue[0] === kind).length;
+    const base = this.enemyBase;
     return {
       source: 'demo', matchId, sequence, capturedAt: sequence * 250, mode: 'control', terrain,
-      capabilities: { canBuild: true, canTrain: !!barracks, canControl: true, moveTo: true },
+      capabilities: { canBuild: true, canTrain: !!producers.length, canControl: true, moveTo: true },
       units: [...this.units], structures: [...this.structures], constructionComplete: true,
       roster: { self: { id: 1, unitsComplete: true, buildingsComplete: true }, allies: [], enemies: [{ id: 2 }] },
       observedUnits: this.units.map(u => ({ id: u.id, controlId: u.id, ownership: 'local', contained: false,
         typeId: unitTypes[u.kind], position: u.position, playerId: 1 })),
       enemies: [], buildings: [
         { id: 'yard', ownership: 'local', constructionYard: true, typeId: '0x61A093F6', position: origin },
+        ...(base && this.units.some(u => this.nearBase(u, 400)) ? [{ id: 'target', ownership: 'enemy' as const,
+          constructionYard: true, typeId: '0x356FA3A9', position: base, playerId: 2 }] : []),
         ...this.structures.map(b => ({ id: this.buildingIds.get(b), typeId: b.kind, position: b.position,
           constructionYard: false, ownership: 'local' as const })),
       ],
       yards: [{ id: 'yard', available: true, position: origin, costs,
         queue: this.build ? [{ kind: this.build.kind, ready: this.build.finish <= sequence }] : [] }],
-      producers: barracks ? [{ id: this.buildingIds.get(barracks)!,
-        available: true, costs: tuition, queue: this.train ? [this.train.kind] : [] }] : [],
+      producers,
       economy: { complete: true, credits: this.credits, remainingQueueCost: 0,
-        power: { generated: 100 * this.count('power_plant'), consumed: 25 * (this.structures.length - this.count('power_plant')) },
+        power: { generated: (base ? 50 : 0) + 100 * this.count('power_plant'), consumed: 25 * (this.structures.length - this.count('power_plant')) },
         owned: { peacekeeper: owned('peacekeeper'), javelin: owned('javelin') },
-        queued: { peacekeeper: Number(this.train?.kind === 'peacekeeper'), javelin: Number(this.train?.kind === 'javelin') } },
+        queued: { peacekeeper: queued('peacekeeper'), javelin: queued('javelin') } },
     };
   }
 
@@ -133,19 +157,19 @@ class Scenario {
     }
     if (action.type === 'train') {
       const price = snapshot.producers.find(p => p.id === action.buildingId)?.costs[action.kind];
-      if (!price || this.train || price > this.credits) return 'training_unavailable';
+      if (!price || this.training.has(action.buildingId) || price > this.credits) return 'training_unavailable';
       return;
     }
     if (!('unitId' in action) || !this.units.some(u => u.id === action.unitId)
       || action.type === 'attack' || action.type === 'deploy') return 'unsupported';
-    if (action.type === 'move' && action.target) return unitActionReason(snapshot, action);
+    if (action.type === 'set_mode' || action.type === 'move' && action.target) return unitActionReason(snapshot, action);
   }
 
   apply(action: Action, sequence: number) {
     switch (action.type) {
       case 'build':
         this.credits -= costs[action.kind];
-        this.build = { kind: action.kind, finish: sequence + 3 };
+        this.build = { kind: action.kind, finish: sequence + (this.enemyBase ? 40 : 3) };
         break;
       case 'place': {
         const building = { kind: action.kind, position: action.position };
@@ -157,7 +181,8 @@ class Scenario {
       case 'train': {
         const kind = action.kind as UnitKind;
         this.credits -= tuition[kind];
-        this.train = { kind, finish: sequence + 2 };
+        const duration = this.enemyBase ? (kind === 'attack_dog' ? 11 : 23) : 2;
+        this.training.set(action.buildingId, { kind, finish: sequence + duration });
         break;
       }
       case 'move':
@@ -239,7 +264,7 @@ export async function runMatch(entry: string, matchId: string, options: MatchOpt
         return result;
       });
     }
-    const objective = game.count('refinery') >= 2 && game.units.length >= 5;
+    const objective = game.objectiveMet();
     const recovered = game.events.every(e => e.recoveredAt !== undefined);
     const outcome = interrupt ? 'interrupted' : objective && recovered ? 'goal_met' : 'goal_missed';
     worker.end(results, !interrupt, interrupt ? undefined : 'left_match');

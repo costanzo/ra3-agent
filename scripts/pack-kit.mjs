@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packages, templates } from './bot-kit.mjs';
+import { packages, templateFiles, templates } from './bot-kit.mjs';
 
 export async function packKit(kit) {
   const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -21,7 +21,10 @@ export async function packKit(kit) {
   ], { cwd, encoding: 'utf8' }));
   artifacts.typescript = { filename };
   for (const template of templates) {
-    await copyFile(join(cwd, 'examples', template, 'src/bot.ts'), join(kit, template + '.ts'));
+    for (const [source, packed] of templateFiles(template)) {
+      await mkdir(dirname(join(kit, packed)), { recursive: true });
+      await copyFile(join(cwd, 'examples', template, 'src', source), join(kit, packed));
+    }
   }
   await writeFile(join(kit, 'artifacts.json'), JSON.stringify(artifacts));
 }

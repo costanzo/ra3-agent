@@ -52,6 +52,13 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
         Math.hypot(yard.position.x - action.position.x, yard.position.y - action.position.y) <= 100) };
   }
   if (!before) return;
+  if (action.type === 'set_mode') {
+    if (world.source !== 'native' || typeof before.alternateMode !== 'boolean' || before.alternateMode === action.alternate) return;
+    return { intent, confirms: next => {
+      const unit = controllableUnit(next, intent.unitId);
+      return !!unit && unit.kind === before.kind && unit.alternateMode === action.alternate;
+    } };
+  }
   if (action.type === 'attack') {
     const target = (sample: WorldView) => sample.visibleEnemies.find(enemy => enemy.id === action.targetId && enemy.playerId === action.playerId);
     const health = target(world)?.health?.current;

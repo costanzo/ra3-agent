@@ -36,6 +36,7 @@ foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'hello-bot.cjs', 'strategy-wor
 Copy-Item -LiteralPath (Join-Path $Launcher 'ra3-agent-launcher.exe'), (Join-Path $Launcher 'ra3_agent_bridge.dll') -Destination $ResourceLauncher
 Copy-Item -LiteralPath (Join-Path $Project 'LICENSE') -Destination (Join-Path $Stage 'RA3-Agent-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-baseline.cjs') -Destination $Stage
+Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-infantry-rush.cjs') -Destination $Stage
 node (Join-Path $PSScriptRoot 'distribution-docs.mjs') --windows $Stage
 if ($LASTEXITCODE -ne 0) { throw 'Invalid package documentation.' }
 @'

@@ -1,0 +1,9 @@
+{
+  "seed": 20261219,
+  "repeat": 1,
+  "recordFirst": true,
+  "cases": [
+    { "name": "rush-left", "objective": "infantry_rush", "map": "plain", "spawn": 1, "credits": 10000, "income": 0, "frames": 600 },
+    { "name": "rush-right", "objective": "infantry_rush", "map": "ridge", "spawn": 2, "credits": 10000, "income": 0, "frames": 600 }
+  ]
+}

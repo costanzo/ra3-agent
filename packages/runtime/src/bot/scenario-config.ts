@@ -6,6 +6,7 @@ const disruptions = ['cash', 'power', 'units', 'refinery', 'gap', 'timeout'] as 
 export type Disruption = typeof disruptions[number];
 export interface ScenarioConfig {
   name: string;
+  objective?: 'infantry_rush';
   map: typeof layouts[number];
   spawn: 1 | 2;
   credits: number;
@@ -50,7 +51,7 @@ export function parseSuite(input: unknown): Suite {
   const names = new Set<string>();
   const cases = input.cases.map((item: unknown, index): ScenarioConfig => {
     const path = 'cases[' + index + ']';
-    fields(item, ['name', 'map', 'spawn', 'credits', 'income', 'frames', 'events'], path);
+    fields(item, ['name', 'map', 'spawn', 'credits', 'income', 'frames', 'events', 'objective'], path);
     const { name, events = [], income = 125 } = item;
     if (typeof name !== 'string' || !/^[\p{L}\p{N}_-]{1,48}$/u.test(name) || names.has(name)) {
       throw new Error(path + ' 需要唯一名称，支持中英文、数字、下划线和连字符');
@@ -60,6 +61,7 @@ export function parseSuite(input: unknown): Suite {
     if (!Array.isArray(events) || events.length > 128) throw new Error(path + '.events 最多 128 项');
     let last = 0;
     return {
+      ...(item.objective === undefined ? {} : { objective: choice(item.objective, ['infantry_rush'] as const, path + '.objective') }),
       name, frames, map: choice(item.map, layouts, path + '.map'),
       spawn: integer(item.spawn, 1, 2, path + '.spawn') as 1 | 2,
       credits: integer(item.credits, 0, 1e8, path + '.credits'),

@@ -21,6 +21,7 @@ await build({
     'main/bot-worker': '../../packages/runtime/src/bot/worker.ts',
     'main/hello-bot': '../../examples/hello-bot/src/bot.ts',
     'main/allied-baseline': '../../examples/allied-baseline/src/bot.ts',
+    'main/allied-infantry-rush': '../../examples/allied-infantry-rush/src/bot.ts',
     'main/strategy-worker': 'src/main/strategy-scripts/worker.ts',
     preload: 'src/preload.ts',
   },

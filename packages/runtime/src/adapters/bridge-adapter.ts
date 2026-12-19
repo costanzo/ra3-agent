@@ -164,6 +164,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       handles.set(unit, id);
       (infantry ? soldiers : dedicatedScouts).set(id, {
         id, kind, name: unit.name, position: unit.position, health: unit.health ?? undefined, stance: control.stance,
+        alternateMode: canUseNative ? unit.nativeControl?.mode?.alternate : undefined,
       });
     }
   }
@@ -243,6 +244,14 @@ export async function sendIntent(
     if (reason) return { kind: 'busy', reason };
     const result = await client.orderUnit({ matchId, unitId, action });
     return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
+  }
+  if (action.type === 'set_mode') {
+    if (frame.world.source !== 'native' || typeof unit.alternateMode !== 'boolean') {
+      return { kind: 'unavailable', reason: 'mode_unavailable' };
+    }
+    if (action.alternate === unit.alternateMode) return { kind: 'busy', reason: 'snapshot_changed' };
+    const result = await client.orderNativeUnit({ matchId, unitId: Number(unitId), action }, new AbortController().signal);
+    return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
   }
   const stance = { type: 'set_stance', stance: action.type === 'set_stance' ? action.stance : 'hold_ground' } as const;
   if (feed.status.source === 'demo') {

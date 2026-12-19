@@ -21,7 +21,7 @@ const kit = resolve('dist/kit');
 process.env.npm_config_offline = 'true';
 const npm = (root: string, task: 'install' | 'build') => runNpm(root, task, console.log).result;
 
-test('five standalone templates, offline installation, migration, replay and recovery', async t => {
+test('standalone templates, offline installation, migration, replay and recovery', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'ra3-workbench-'));
   t.after(() => rm(temp, { recursive: true }));
   for (const template of templates) {
@@ -29,13 +29,22 @@ test('five standalone templates, offline installation, migration, replay and rec
     await createBot(kit, root, template);
     const source = join(root, 'src/bot.ts');
     const original = await readFile(source, 'utf8');
-    assert.doesNotMatch(original, /from ['"](?!@ra3-agent\/sdk['"])/);
+    for (const name of await readdir(join(root, 'src'))) {
+      const code = await readFile(join(root, 'src', name), 'utf8');
+      assert.doesNotMatch(code, /from ['"](?!@ra3-agent\/sdk['"]|\.\/[\w-]+['"])/);
+    }
     await assert.rejects(createBot(kit, root, template), /已存在/);
     assert.equal(await readFile(source, 'utf8'), original);
     await npm(root, 'install');
     await npm(root, 'build');
     const entry = await projectEntry(root);
     assert.equal((await versions(root, kit)).upgradable, false);
+    if (template === 'allied-infantry-rush') {
+      const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
+      const suite = resolve('dist/benchmarks/infantry-rush.json');
+      const run = await promisify(execFile)(process.execPath, [runner, entry, '--benchmark', suite, '--report', 'result'], { cwd: root });
+      assert.equal(JSON.parse(run.stdout).candidate.passed, 2);
+    }
     if (template !== 'allied-baseline') continue;
     await assert.rejects(openCode(root, join(temp, 'no-editor')), /VS Code/);
 

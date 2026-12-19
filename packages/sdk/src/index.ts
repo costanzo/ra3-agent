@@ -29,6 +29,8 @@ export interface Unit {
   readonly movement?: Movement;
   readonly health?: Health;
   readonly stance?: Stance;
+  /** Native weapon toggle. Absent if the unit does not advertise a switchable mode. */
+  readonly alternateMode?: boolean;
   /** False while manually controlled or waiting for command confirmation. */
   readonly available: boolean;
 }
@@ -115,6 +117,7 @@ export type Action = { readonly task?: Task } & (
   | (MoveOrder & { unitId: string })
   | { type: 'hold_ground'; unitId: string }
   | { type: 'set_stance'; unitId: string; stance: Stance }
+  | { type: 'set_mode'; unitId: string; alternate: boolean }
   | { type: 'attack'; unitId: string; playerId: number; targetId: string }
   | { type: 'deploy'; unitId: string }
   | { type: 'train'; buildingId: string; kind: TrainableKind }

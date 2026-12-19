@@ -1,0 +1,69 @@
+import type { Action, CommandResult, ManagerRegistry, Point, Snapshot } from '@ra3-agent/sdk';
+import { distance, rush } from './config';
+import { Intelligence } from './intelligence';
+import { orders } from './combat';
+import { scout } from './scout';
+import { Weapons } from './weapons';
+
+export class Assault {
+  private readonly intel = new Intelligence();
+  private readonly weapons = new Weapons();
+  private readonly refusedStances = new Set<string>();
+  private readonly waves = Array.from({ length: rush.waves }, (_, i) => ({ id: 'wave-' + (i + 1), launched: false }));
+  private home?: Point;
+
+  constructor(private readonly managers: ManagerRegistry, private readonly log: (message: string) => void) {
+    const squads = managers.get('squad');
+    squads.create('scout', [{ id: 'scout', kind: 'attack_dog', count: 1 }]);
+    for (const { id } of this.waves) squads.create(id, [
+      { id: 'front', kind: 'peacekeeper', count: rush.wave.peacekeeper },
+      { id: 'rear', kind: 'javelin', count: rush.wave.javelin },
+    ]);
+  }
+
+  feedback({ action, status, retryable }: CommandResult) {
+    if (action.type === 'set_mode' && (status === 'rejected' || status === 'skipped' && retryable === false)) {
+      this.weapons.refuse(action);
+    }
+    if (action.type === 'set_stance' && (status === 'rejected' || status === 'skipped' && retryable === false)) {
+      this.refusedStances.add(action.unitId + '/' + action.stance);
+    }
+  }
+
+  step(frame: Snapshot, finished: boolean) {
+    const actions: Action[] = [];
+    const home = this.home ??= frame.buildings.find(b => b.ownership === 'local' && b.constructionYard)?.position
+      ?? frame.yards[0]?.position ?? frame.structures[0]?.position;
+    if (!home) return actions;
+
+    const squads = this.managers.get('squad'), path = this.managers.get('path');
+    const { destination, building, scout: objective } = this.intel.update(frame, home);
+    const live = frame.units.filter(u => (u.health?.current ?? 1) > 0 && !frame.manualUnits?.includes(u.id));
+    this.weapons.observe(frame, live);
+    squads.reinforce('scout');
+    const dog = scout(frame, path, live.find(u => squads.owner(u.id) === 'scout'), objective);
+    if (dog) actions.push(dog);
+
+    const enemies = frame.enemies.filter(e => (e.health?.current ?? 1) > 0);
+    const threats = enemies.filter(e => distance(e.position, home) <= rush.defenseRadius);
+    for (const wave of this.waves) {
+      const { id } = wave;
+      // Never backfill a departed wave. Fresh recruits travel together.
+      if (!wave.launched) squads.reinforce(id);
+      const members = live.filter(u => squads.owner(u.id) === id);
+      if (!members.length) continue;
+      const full = members.length === rush.wave.peacekeeper + rush.wave.javelin;
+      const ready = full && members.every(u => distance(u.position, home) <= rush.rallyRadius);
+      if (!wave.launched && destination && frame.roster?.self.unitsComplete !== false
+        && (finished || ready && !threats.length)) {
+        wave.launched = true;
+        this.log(id + ' 出击 · ' + members.length + ' 人');
+      }
+      const mission = wave.launched ? 'attack' : threats.length ? 'defend' : 'rally';
+      const goal = wave.launched ? destination : home;
+      if (goal) actions.push(...orders(frame, path, id, members, home, mission, goal,
+        wave.launched && building, wave.launched ? enemies : threats, this.refusedStances, this.weapons));
+    }
+    return actions;
+  }
+}
