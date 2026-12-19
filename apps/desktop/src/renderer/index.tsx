@@ -9,7 +9,8 @@ import { ProductionPanel } from '@/components/production-panel';
 import { ProtocolPanel } from '@/components/protocol-panel';
 import { UnitControlPanel } from '@/components/unit-control-panel';
 import { ObjectPortrait } from '@/components/object-portrait';
-import { BackgroundSound } from '@/components/background-sound';
+import { BattleBar, BattleSetup, Settings } from '@/components/battle';
+import { useBattle } from '@/lib/use-battle';
 import { AgentControls } from '@/components/agent-controls';
 import { CommandHistory } from '@/components/command-history';
 import { BotManagerPage } from '@/components/bot-manager';
@@ -104,62 +105,88 @@ function useUnitRoster(): UnitRosterView | undefined {
   return roster;
 }
 
+const pages = { overview: '对局', map: '地图', bots: '机器人', settings: '设置' };
+type Page = keyof typeof pages;
+
 function MatchOverview() {
   const feed = useRa3Feed();
   const roster = useUnitRoster();
-  const [page, setPage] = useState<'overview' | 'map' | 'bots'>('overview');
-  const heading = useRef<HTMLHeadingElement>(null);
-  const mapOpen = page === 'map';
-  function navigate(next: typeof page) {
+  const battle = useBattle();
+  const [page, setPage] = useState<Page>('overview');
+  const [visitedBots, setVisitedBots] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  function navigate(next: Page) {
+    if (next === 'bots') setVisitedBots(true);
     setPage(next);
-    requestAnimationFrame(() => heading.current?.focus());
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
   }
   const status = feed.connection === 'connected' ? feed.status : null;
   const currentRoster = roster?.matchId === status?.matchId ? roster : undefined;
   const snapshot = feed.connection === 'connected' ? feed.snapshot : null;
-  const sound = feed.connection === 'connected' ? feed.sound : null;
+  const match = status?.gamePhase === 'in_match';
+  const source = status?.source;
+  const showSetup = !match || (!battle.active && battle.agent?.mode === 'paused');
 
   return (
     <>
-      <header className="topbar">
-        <div className="brand">RA3 <span>Agent</span></div>
-        <div className="topbar-controls">
-          <BackgroundSound key={sound?.state === 'ready' ? sound.sessionId : feed.connection} sound={sound} connection={feed.connection} />
-          <div className="connection" id="connection" data-state={feed.connection} role="status">
-            {connections[feed.connection]}
-          </div>
+      <header className="app-header">
+        <div className="topbar">
+          <div className="brand"><img src="../icon.png" alt="" />RA3 <span>Agent</span></div>
+          <nav aria-label="主导航">
+            {(Object.keys(pages) as Page[]).map(key =>
+              <button key={key} aria-current={page === key ? 'page' : undefined}
+                onClick={() => navigate(key)}>{pages[key]}</button>)}
+          </nav>
+          <button className="connection" id="connection" data-state={feed.connection}
+            title="查看连接设置" onClick={() => navigate('settings')}>
+            <span id="source-label" role="status">{status ? source === 'demo' ? '演示已连接' : '实机已连接' : connections[feed.connection]}</span>
+          </button>
         </div>
+        <BattleBar feed={feed} battle={battle} />
       </header>
-      <main>
-        <div className="page-heading">
-          <h1 ref={heading} tabIndex={-1}>{mapOpen ? '对局地图' : page === 'bots' ? '机器人管理' : '对局概览'}</h1>
-          <div className="page-actions">
-            {status && (
-              <span id="source-label" className="source-label">
-                {status.source === 'demo' ? '演示数据' : '原生检测'}
-              </span>
-            )}
-            {page === 'overview' ? <>
-              <button type="button" className="agent-button" onClick={() => navigate('bots')}>机器人管理</button>
-              <button type="button" className="agent-button" onClick={() => navigate('map')}>对局地图</button>
-            </> : <button type="button" className="agent-button" onClick={() => navigate('overview')}>返回概览</button>}
-          </div>
-        </div>
+      <main ref={main} tabIndex={-1} aria-label={pages[page]}>
+        {battle.error && <div className="battle-error" role="alert">
+          <span>{battle.error}</span>
+          <button className="bot-text-button" onClick={battle.clearError}>关闭</button>
+        </div>}
         <div hidden={page !== 'overview'}>
-          <AgentControls roster={currentRoster} />
-          <CommandHistory />
-          <PlayerOverview key={status?.matchId ?? 'no-match'} status={status} snapshot={snapshot}
-            roster={currentRoster} waiting={waitingMessage(feed)} />
+          {showSetup && <BattleSetup battle={battle} feed={feed} manage={() => navigate('bots')} />}
+          {!battle.active && <details className="squad-tools">
+            <summary>内置小队指挥</summary>
+            <AgentControls roster={currentRoster} status={battle.agent} />
+          </details>}
+          {match && <PlayerOverview key={status.matchId} status={status} snapshot={snapshot}
+            roster={currentRoster} waiting={waitingMessage(feed)}
+            overview={<div className="battle-overview">
+              <div className="map-preview">
+                {page === 'overview' && <MatchMapPanel snapshot={snapshot} source={source}
+                  waiting={mapWaitingMessage(feed)} openMap={() => navigate('map')} />}
+              </div>
+              <div className="battle-updates">
+                <CommandHistory />
+                {battle.active && <AgentControls roster={currentRoster} status={battle.agent} />}
+              </div>
+            </div>} />}
+          {!match && <div className="previous-orders"><CommandHistory hideEmpty /></div>}
         </div>
-        {page === 'bots' && <BotManagerPage feed={feed} />}
-        {mapOpen && <MatchMapPanel key={status?.matchId ?? 'no-map'} snapshot={snapshot}
-          source={status?.source} waiting={mapWaitingMessage(feed)} />}
+        {visitedBots && <div hidden={page !== 'bots'}>
+          <h1>机器人管理</h1>
+          <BotManagerPage feed={feed} battle={battle} />
+        </div>}
+        {page === 'map' && <section aria-label="对局地图">
+          <MatchMapPanel key={status?.matchId ?? 'no-map'} snapshot={snapshot}
+            source={source} waiting={mapWaitingMessage(feed)} />
+          {!status && <button className="agent-button" onClick={() => navigate('overview')}>前往对局</button>}
+        </section>}
+        {page === 'settings' && <Settings feed={feed} battle={battle} />}
       </main>
     </>
   );
 }
 
-function PlayerOverview({ status, snapshot, waiting, roster }: {
+function PlayerOverview({ status, snapshot, waiting, roster, overview }: {
+  overview: React.ReactNode;
   status: Status | null; snapshot: Snapshot | null; waiting: string; roster?: UnitRosterView;
 }) {
   const [selectedPlayer, setSelectedPlayer] = useState<number | null>(null);
@@ -250,6 +277,7 @@ function PlayerOverview({ status, snapshot, waiting, roster }: {
             </div>
           </dl>
         </Card>
+        {selectedId === null && overview}
         {snapshot && !enemy && (
           <ProtocolPanel key={`${snapshot.matchId}/${selectedId ?? 'local'}`} protocols={unitData?.player.protocols}
             snapshot={snapshot} local={selectedId === null} native={status?.source === 'native'} />
@@ -673,7 +701,7 @@ function ProductionLabel({ item }: { item: NonNullable<Building['production']>[n
 
 function waitingMessage(feed: Feed): string {
   if (feed.connection === 'connecting') return '正在连接本地启动器…';
-  if (feed.connection === 'disconnected') return '请启动 RA3 Agent Launcher。连接建立后会自动更新。';
+  if (feed.connection === 'disconnected') return '在「对局」中准备对战，连接后即可查看地图。';
   if (feed.status.buildSupport === 'unsupported') return '当前游戏构建暂未适配。';
   if (feed.status.gamePhase === 'waiting_for_game') return '等待 Windows 上的红色警戒 3 游戏进程。';
   if (feed.status.source === 'native' && feed.status.gamePhase === 'unknown') {

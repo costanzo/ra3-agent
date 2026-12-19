@@ -21,6 +21,53 @@ const kit = resolve('dist/kit');
 process.env.npm_config_offline = 'true';
 const npm = (root: string, task: 'install' | 'build') => runNpm(root, task, console.log).result;
 
+test('first launch selects Allied, remembers the choice and never auto-starts a saved bot', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-choices-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const metadata = join(dir, 'robots.json');
+  const started: string[] = [];
+  const load = async () => {
+    const library = new LocalBotLibrary(metadata, resolve('dist/main'), bot => {
+      if (bot) started.push(bot.entry);
+    }, () => {}, () => {});
+    t.after(() => library.close());
+    await library.load();
+    return library;
+  };
+  const first = await load();
+  assert.equal(first.state.selectedId, 'allied-baseline');
+  assert.equal(first.state.activeId, null);
+  assert.deepEqual(started, []);
+  assert.ok((await first.run({ type: 'start', id: 'allied-baseline' })).ok);
+  assert.equal(started[0], resolve('dist/main/allied-baseline.cjs'));
+  await first.run({ type: 'stop' });
+  assert.ok((await first.run({ type: 'select', id: 'hello-bot' })).ok);
+  const second = await load();
+  assert.equal(second.state.selectedId, 'hello-bot');
+  assert.equal(second.state.activeId, null);
+  assert.equal(started.length, 1);
+  assert.ok((await second.run({ type: 'start', id: 'hello-bot' })).ok);
+  assert.equal(started[1], resolve('dist/main/hello-bot.cjs'));
+  await second.run({ type: 'stop' });
+  assert.ok((await second.run({ type: 'start', id: 'allied-infantry-rush' })).ok);
+  assert.equal(started[2], resolve('dist/main/allied-infantry-rush.cjs'));
+  await second.run({ type: 'stop' });
+  const script = join(dir, 'test.cjs');
+  await writeFile(script, '');
+  assert.ok((await second.add('script', script)).ok);
+  const third = await load();
+  assert.equal(third.state.selectedId, second.state.selectedId);
+  assert.ok((await third.run({ type: 'remove', id: third.state.selectedId! })).ok);
+  assert.equal((await load()).state.selectedId, 'allied-baseline');
+  await writeFile(metadata, JSON.stringify({ selectedId: 'missing', items: [
+    { kind: 'script', id: 'allied-baseline', name: 'shadow', path: script, autoReload: false },
+  ] }));
+  const recovered = await load();
+  assert.equal(recovered.state.selectedId, 'allied-baseline');
+  assert.deepEqual(recovered.state.items, first.state.items);
+  assert.equal(started.length, 3);
+});
+
 test('standalone templates, offline installation, migration, replay and recovery', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'ra3-workbench-'));
   t.after(() => rm(temp, { recursive: true }));
@@ -184,7 +231,7 @@ test('desktop strategy labels persist and the same benchmark report can be opene
   const script = 'module.exports = class { static apiVersion = 1; onStep() {} }';
   await writeFile(a, script);
   await writeFile(b, script);
-  const buildLibrary = () => new LocalBotLibrary(metadata, a, () => {}, () => {}, () => {});
+  const buildLibrary = () => new LocalBotLibrary(metadata, resolve('dist/main'), () => {}, () => {}, () => {});
   const library = buildLibrary();
   t.after(() => library.close());
   assert.ok((await library.add('script', a)).ok);

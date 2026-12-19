@@ -11,13 +11,18 @@ import type { ChildProcess } from 'node:child_process';
 import type { BotLibrary, BotReply, BotRequest, BotWork, LocalBot } from '../bot-api';
 import { describeProject, isBotScript, isFile, projectEntry, runNpm, stopBuild } from './bot-project';
 
-const example: LocalBot = { id: 'hello-bot', name: 'hello-bot', kind: 'example', path: '', autoReload: false };
+const allied: LocalBot = { id: 'allied-baseline', name: '盟军自动对战', kind: 'example', path: '', autoReload: false };
+const examples: LocalBot[] = [
+  allied,
+  { id: 'allied-infantry-rush', name: '盟军双兵营快攻', kind: 'example', path: '', autoReload: false },
+  { id: 'hello-bot', name: '单兵移动教学', kind: 'example', path: '', autoReload: false },
+];
 const ok = { ok: true } as const;
 const failed = (reason: string) => ({ ok: false, reason } as const);
 
 export class LocalBotLibrary {
-  private items = [example];
-  private selectedId: string | null = null;
+  private items = [...examples];
+  private selectedId = allied.id;
   private activeId: string | null = null;
   private entry?: string;
   private work: BotLibrary['work'] = {};
@@ -34,7 +39,7 @@ export class LocalBotLibrary {
   private batch?: AbortController;
   private progress?: BenchmarkProgress;
 
-  constructor(private readonly file: string, private readonly exampleEntry: string,
+  constructor(private readonly file: string, private readonly exampleDirectory: string,
     private readonly activate: (bot?: { entry: string; name: string; cwd: string }) => void,
     private readonly pause: () => void, private readonly change: (value: BotLibrary) => void) {}
 
@@ -49,7 +54,7 @@ export class LocalBotLibrary {
   async load(commandLineEntry?: string) {
     try {
       const saved = JSON.parse(await readFile(this.file, 'utf8'));
-      if (Array.isArray(saved.items)) this.items = [example, ...saved.items.filter(validSavedBot)];
+      if (Array.isArray(saved.items)) this.items = [...examples, ...saved.items.filter(validSavedBot)];
       if (this.items.some(item => item.id === saved.selectedId)) this.selectedId = saved.selectedId;
     } catch {
       // A first launch has no library.
@@ -114,7 +119,7 @@ export class LocalBotLibrary {
     return this.add('project', path);
   }
 
-  async run(request: Exclude<BotRequest, { type: 'import' | 'launcher' | 'create' }>, path?: string): Promise<BotReply> {
+  async run(request: Exclude<BotRequest, { type: 'import' | 'launcher' | 'create' | 'prepare' | 'stop-launcher' }>, path?: string): Promise<BotReply> {
     if (request.type === 'cancel-benchmark') {
       this.batch?.abort(new Error('批量测试已停止。'));
       if (this.batch && this.child) stopBuild(this.child);
@@ -183,7 +188,7 @@ export class LocalBotLibrary {
           if (bot.kind === 'example') return failed('内置示例可以随时使用。');
           if (bot.id === this.activeId) this.stop();
           this.items = this.items.filter(item => item.id !== bot.id);
-          if (this.selectedId === bot.id) this.selectedId = null;
+          if (this.selectedId === bot.id) this.selectedId = allied.id;
           this.work = Object.fromEntries(Object.entries(this.work).filter(([id]) => id !== bot.id));
           await this.save();
           break;
@@ -252,7 +257,7 @@ export class LocalBotLibrary {
   }
 
   private async prepare(bot: LocalBot) {
-    let entry = bot.kind === 'example' ? this.exampleEntry : bot.path;
+    let entry = bot.kind === 'example' ? join(this.exampleDirectory, bot.id + '.cjs') : bot.path;
     if (bot.kind === 'project') {
       await this.npm(bot, 'build');
       entry = await projectEntry(bot.path);
@@ -368,7 +373,7 @@ export class LocalBotLibrary {
 function validSavedBot(value: unknown): value is LocalBot {
   if (!value || typeof value !== 'object') return false;
   const bot = value as Partial<LocalBot>;
-  return typeof bot.id === 'string' && bot.id !== example.id && typeof bot.name === 'string'
+  return typeof bot.id === 'string' && !examples.some(example => example.id === bot.id) && typeof bot.name === 'string'
     && typeof bot.path === 'string' && isAbsolute(bot.path)
     && (bot.kind === 'project' || bot.kind === 'script') && typeof bot.autoReload === 'boolean'
     && (bot.versionLabel === undefined || typeof bot.versionLabel === 'string' && bot.versionLabel.length <= 60)

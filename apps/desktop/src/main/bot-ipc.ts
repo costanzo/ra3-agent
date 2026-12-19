@@ -13,17 +13,26 @@ export function registerBotHandlers(library: LocalBotLibrary, launcher: BridgeLa
   };
   ipcMain.handle(botChannels.get, event => {
     if (!authorize(event)) throw new Error('Invalid Bot library request');
-    return library.state;
+    return launcher.withLauncher(library.state);
   });
   ipcMain.handle(botChannels.request, async (event, value: unknown) => {
     const window = authorize(event);
     const request = parseRequest(value);
     if (!window || !request) return { ok: false, reason: '机器人操作无效。' };
     try {
-      if (request.type === 'launcher' && request.mode === 'native' && !library.state.nativeAvailable) {
-        return { ok: false, reason: '原生模式需要 Windows。' };
+      if (request.type === 'stop-launcher') {
+        if (library.state.busy) return { ok: false, reason: '请先等待当前操作完成。' };
+        return await launcher.stop(() => library.run({ type: 'stop' }));
       }
-      if (request.type === 'launcher') return await launcher.start(window, request.mode);
+      if (request.type === 'launcher' || request.type === 'prepare') {
+        if (request.mode === 'native' && !library.state.nativeAvailable) return { ok: false, reason: '原生模式需要 Windows。' };
+        const connection = await launcher.start(window, request.mode);
+        if (!connection.ok || request.type === 'launcher') return connection;
+        if (window.isDestroyed() || library.state.selectedId !== request.id || library.state.activeId) {
+          return { ok: false, reason: '机器人已切换，请重新确认选择。' };
+        }
+        return await library.run({ type: 'start', id: request.id });
+      }
       if (request.type === 'create' || request.type === 'record' || request.type === 'simulate') {
         const project = request.type === 'create';
         const save = await dialog.showSaveDialog(window, {
@@ -75,6 +84,13 @@ function parseRequest(value: unknown): BotRequest | undefined {
   if (!value || typeof value !== 'object') return;
   const request = value as Partial<BotRequest>;
   switch (request.type) {
+    case 'prepare':
+      if (typeof request.id === 'string' && (request.mode === 'demo' || request.mode === 'native')) {
+        return { type: 'prepare', id: request.id, mode: request.mode };
+      }
+      return;
+    case 'stop-launcher':
+      return { type: 'stop-launcher' };
     case 'import':
       if (request.kind === 'project' || request.kind === 'script') return { type: 'import', kind: request.kind };
       return;

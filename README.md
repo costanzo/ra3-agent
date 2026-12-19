@@ -8,23 +8,19 @@
 
 ## 快速开始
 
-需要 Rust、Node.js 22.12 或更高版本，以及 npm。在仓库根目录打开两个终端，先构建并启动演示服务。
+需要 Rust、Node.js 22.12 或更高版本，以及 npm。在仓库根目录构建启动器和桌面应用。
 
 ```sh
 cargo build --locked --manifest-path apps/launcher/Cargo.toml --workspace
-./apps/launcher/target/debug/ra3-agent-launcher --demo
-```
-
-再构建并启动 Electron。
-
-```sh
 npm ci
 npm --prefix apps/desktop ci
 npm --prefix apps/desktop run build
 npm --prefix apps/desktop start
 ```
 
-演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 Steam TUC 1.12 构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
+在「对局」选「演示模式」，点「准备对战」。桌面应用自动连接启动器，首次默认载入「盟军自动对战」。等到出现「仅观察」，再点「启用自动指挥」。切换到「地图」也能暂停。点「设置 → 结束演示」可释放连接，之后可在首页选择实机对战。自定义机器人仅运行可信项目，已保存的选择不会在打开应用时自行启动。
+
+以上是当前源码版的入口。早期 [v0.1.0 便携包](docs/v1/v0.1.0.md) 仍按内测说明启动。演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 Steam TUC 1.12 构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
 
 ## 在 macOS 离线开发
 
@@ -55,17 +51,17 @@ npm --prefix ../my-ra3-bot run dev
 
 运行 `npm run dev` 后，命令行运行器默认以观察模式打印决策。编辑 `../my-ra3-bot/src/bot.ts` 后可重新运行以更新 Bot。按 Ctrl+C 停止运行器。
 
-也可以在 Electron 的「对局概览」打开「机器人管理」。选择内置 `hello-bot`，或点「导入项目」选择自己的目录。「安装依赖」和「构建并观察」都可以在应用内完成。启动器未连接时，点「启动演示」或「连接实机」，应用会查找已构建的启动器。
+在 Electron 的「对局」选择「单兵移动教学」即可使用 `hello-bot`。要使用自己的目录，在「机器人」中点「导入项目」，可在应用内安装依赖、构建并观察。
 
-进入对局后可以看到移动预览。点击「自动指挥」后，`hello-bot` 会让一名可用的盟军维和步兵前往相对起点 X + 100、Y + 50 的固定位置，进入目标范围后再固守。缺少坐标移动能力时兼容向右步进。也可在「单位 → 操作」输入目标 X、Y，点击「移动到」手动接管。查看 [坐标移动](packages/sdk/README.md#坐标移动) 了解起步确认、到达和受阻。每局只使用一个宿主控制 Bot。
+进入对局后可以看到移动预览。点击「启用自动指挥」后，`hello-bot` 会让一名可用的盟军维和步兵前往相对起点 X + 100、Y + 50 的固定位置，进入目标范围后再固守。缺少坐标移动能力时兼容向右步进。也可在「单位 → 操作」输入目标 X、Y，点击「移动到」手动接管。查看 [坐标移动](packages/sdk/README.md#坐标移动) 了解起步确认、到达和受阻。每局只使用一个宿主控制 Bot。
 
 在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](packages/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。通过 [ActionManager](packages/sdk/README.md#任务与指令调度) 可组合行为、设置优先级和预留资金，并查看候选获选或跳过的原因。更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](packages/sdk/README.md)。
 
-在 Electron 的「机器人管理」中选择已构建的 `examples/allied-baseline/dist/bot.cjs`，先观察，再启用自动指挥。请配套更新 Launcher、Bridge 和脚本。**精炼厂由 Bot 自动选址、生产和放置**，第二座和补建也使用同一流程。无限岛双矿的[实机短测](docs/v1/verification.md#dock02-auto)已验证两辆矿车停靠、返矿和资金增长。
+在「对局」中选「盟军自动对战」并准备对战，先观察，再启用自动指挥。请配套更新 Launcher、Bridge 和脚本。**精炼厂由 Bot 自动选址、生产和放置**，第二座和补建也使用同一流程。无限岛双矿的[实机短测](docs/v1/verification.md#dock02-auto)已验证两辆矿车停靠、返矿和资金增长。
 
 盟军示例可原地展开基地车、[选址开局](packages/sdk/README.md#地图与自动建造)，按[运营规则](packages/sdk/README.md#经济与持续生产)补电、扩张和补员。用 [SquadManager 与小队策略](packages/sdk/README.md#小队与策略)分别管理防守、突击和侦察，可替换路线、目标选择或整套行为。
 
-另一个独立模板 [allied-infantry-rush](examples/allied-infantry-rush/src/bot.ts) 用 10000 初始资金只建两座兵营，先派警犬侦察，再分四波推进。在「机器人管理」新建同名项目或选择 `examples/allied-infantry-rush/dist/bot.cjs`。停止 Bot 后，在「批量测试」选择「双兵营快攻 · 2 局」[离线检查出兵与推进](benchmarks/README.md#rush)。对简单电脑的实机胜率待测。
+另一个独立模板 [allied-infantry-rush](examples/allied-infantry-rush/src/bot.ts) 用 10000 初始资金只建两座兵营，先派警犬侦察，再分四波推进。在「对局」选「盟军双兵营快攻」，或在「机器人」新建同名项目。停止 Bot 后，在「批量测试」选择「双兵营快攻 · 2 局」[离线检查出兵与推进](benchmarks/README.md#rush)。对简单电脑的实机胜率待测。
 
 ## 项目目录
 

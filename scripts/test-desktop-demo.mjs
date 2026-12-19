@@ -81,8 +81,19 @@ try {
     const last = window.demoSeen.at(-1);
     if (!last || last[0] !== key || last[1] !== f.status.matchId) window.demoSeen.push([key, f.status.matchId]);
   }); true`);
-  const launched = await evaluate("window.ra3.requestBot({type:'launcher',mode:'demo'})");
-  assert.ok(launched.ok, launched.reason);
+  const click = label => until(label, () => evaluate(`(() => {
+    const control = [...document.querySelectorAll('button,label')].find(element =>
+      element.getClientRects().length && !element.disabled && element.innerText.trim() === ${JSON.stringify(label)});
+    if (!control) return false;
+    control.click();
+    return true;
+  })()`));
+  await until('default Allied bot', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-baseline'"));
+  await click('演示模式');
+  assert.equal(await evaluate("document.querySelector('input[name=mode]:checked').value"), 'demo');
+  await click('准备对战');
+  await until('demo started from home', () => evaluate(
+    "window.ra3.getBotLibrary().then(s => s.ownedLauncher === 'demo' && s.activeId === 'allied-baseline')"));
   const demo = await read('/v1/status');
   assert.equal(demo?.source, 'demo');
   const matchId = '00000000-0000-0000-0000-000000000000';
@@ -102,6 +113,22 @@ try {
     assert.equal((await response.json()).reason, 'invalid_request', path);
   }
   console.log('Legacy pixel orders rejected by command, build and HUD endpoints.');
+  const mode = () => evaluate('window.ra3.getAgentStatus().then(s => s.mode)');
+  await until('first decision', () => evaluate('window.ra3.getAgentStatus().then(s => s.bot?.sequence !== undefined)'));
+  assert.equal(await mode(), 'observe');
+  assert.equal((await read('/v1/status'))?.source, 'demo');
+  await click('启用自动指挥');
+  await until('control enabled', async () => await mode() === 'control');
+  await click('机器人');
+  await click('运行日志');
+  await click('地图');
+  await until('visible map', () => evaluate("!!document.querySelector('main > section .match-map-viewport')?.getClientRects().length"));
+  await click('暂停');
+  await until('paused from map', async () => await mode() === 'paused');
+  await click('机器人');
+  await until('preserved log tab', () => evaluate(`document.querySelector('.bot-tabs [aria-pressed="true"]')?.innerText === '运行日志'`));
+  await click('对局');
+  console.log('Allied setup, observe before control, map pause and persistent diagnostics passed.');
   const phases = await until('demo lifecycle', async () => {
     const seen = await evaluate('window.demoSeen');
     const fresh = seen.filter(([key]) => key === 'in_match/fresh');
@@ -115,6 +142,15 @@ try {
   assert.equal(phases[stale][1], phases[first][1]);
   assert.ok(phases.slice(stale + 1).some(([key, match]) => key === 'menu/pending' && match === null));
   console.log('Demo menu, loading, fresh snapshot, stale snapshot, exit and new match passed.');
+  await until('new match observes only', async () => await mode() === 'observe');
+  await click('停止机器人');
+  await until('bot stopped without closing demo', () => evaluate(
+    "window.ra3.getBotLibrary().then(s => s.ownedLauncher === 'demo' && !s.activeId)"));
+  await click('设置');
+  await click('结束演示');
+  await until('demo disconnected', () => evaluate(
+    "Promise.all([window.ra3.getBotLibrary(), window.ra3.getFeed()]).then(([s, f]) => !s.ownedLauncher && f.connection === 'disconnected')"));
+  console.log('Independent bot stop and managed demo exit passed.');
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' }));

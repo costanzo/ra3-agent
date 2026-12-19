@@ -28,7 +28,7 @@ foreach ($Entry in 'icon.png', 'preload.cjs', 'renderer', 'kit', 'benchmarks') {
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/$Entry") -Destination $Dist.FullName -Recurse
 }
 $Main = New-Item -ItemType Directory -Path (Join-Path $Dist.FullName 'main')
-foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'hello-bot.cjs', 'strategy-worker.cjs') {
+foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'allied-baseline.cjs', 'allied-infantry-rush.cjs', 'hello-bot.cjs', 'strategy-worker.cjs') {
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/main/$Entry") -Destination $Main.FullName
 }
 '{"name":"ra3-agent-desktop","productName":"RA3 Agent","main":"dist/main/index.cjs"}' |
@@ -40,9 +40,9 @@ Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-infantry-rush.cjs')
 node (Join-Path $PSScriptRoot 'distribution-docs.mjs') --windows $Stage
 if ($LASTEXITCODE -ne 0) { throw 'Invalid package documentation.' }
 @'
-Run RA3-Agent.exe. Open the Bot workspace and start Demo to try without the game.
+Run RA3-Agent.exe. On the Match page, select Demo and prepare the match to try without the game.
 For project builds and npm installs, install Node.js 22.12+ and npm on PATH.
-For native mode, start the supported Steam TUC 1.12 Windows build, then choose Connect native.
+For native mode, start the supported Steam TUC 1.12 Windows build, then select native mode and prepare the match.
 Keep this directory together. This is a portable CI test build.
 '@ | Set-Content -LiteralPath (Join-Path $Stage 'README.txt') -Encoding utf8
 git -C $Project rev-parse HEAD | Set-Content -LiteralPath (Join-Path $Stage 'revision.txt') -Encoding utf8

@@ -74,7 +74,8 @@ function describe({ side, owner, position: { x, y, z } }: Marker): string {
   return affiliation + ' · ' + position;
 }
 
-export function MatchMapPanel({ snapshot, source, waiting }: {
+export function MatchMapPanel({ snapshot, source, waiting, openMap }: {
+  openMap?: () => void;
   snapshot: Snapshot | null;
   source: 'native' | 'demo' | undefined;
   waiting: string;
@@ -97,10 +98,10 @@ export function MatchMapPanel({ snapshot, source, waiting }: {
       </Card>
     );
   }
-  return <MapViewport key={snapshot.matchId} snapshot={snapshot} map={map ?? undefined} />;
+  return <MapViewport key={snapshot.matchId} snapshot={snapshot} map={map ?? undefined} openMap={openMap} />;
 }
 
-function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatchMap }) {
+function MapViewport({ snapshot, map, openMap }: { snapshot: Snapshot; map?: DesktopMatchMap; openMap?: () => void }) {
   const [trace, setTrace] = useState<Arbitration>();
   const [layers, setLayers] = useState<Layers>({ resources: false, threats: false, tasks: false, sdk: false });
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -216,12 +217,12 @@ function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatch
     <Card className="match-map gap-0 p-0 shadow-none">
       <div className="match-map-meta">
         <span>{terrain?.name ?? (grid ? '演示地图' : '坐标视图')}</span>
-        {!stale && <span className="number">
+        {openMap ? <button className="bot-text-button" onClick={openMap}>打开地图</button> : !stale && <span className="number">
           {counts.format(data.units)} 单位 · {counts.format(data.buildings)} 建筑
           {data.omitted > 0 && ' · ' + counts.format(data.omitted) + ' 条无坐标'}
         </span>}
       </div>
-      <div className="map-layers">
+      <div className="map-layers" hidden={!!openMap}>
         {(Object.keys(layerNames) as (keyof Layers)[]).map(key => <label key={key}>
           <input type="checkbox" checked={layers[key]} onChange={() => setLayers({ ...layers, [key]: !layers[key] })} />
           {layerNames[key]}</label>)}
@@ -244,7 +245,7 @@ function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatch
             />
           ))}
         </div>
-        {!flat && (
+        {!flat && !openMap && (
           <div className="match-map-tools">
             <button type="button" className="unit-action-button" onClick={toggleTilt}>{tilted ? '俯视' : '斜视'}</button>
             <button type="button" className="unit-action-button" onClick={() => scene.current?.reset()}>回到全图</button>
@@ -253,7 +254,7 @@ function MapViewport({ snapshot, map }: { snapshot: Snapshot; map?: DesktopMatch
         {stale && <p className="match-map-message" role="status">快照已过期</p>}
         {focused && <p className="match-map-object"><strong>{focused.name}</strong><span>{describe(focused)}</span></p>}
       </div>
-      <div className="match-map-legend">
+      <div className="match-map-legend" hidden={!!openMap}>
         <div>
           {(Object.keys(sides) as Side[]).map(side => <span key={side}><i data-side={side} aria-hidden="true" />{sides[side]}</span>)}
         </div>

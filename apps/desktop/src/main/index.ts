@@ -72,8 +72,12 @@ const agent = createAgent(
 
 function activeFrame() { return readFrame(client.feed, Date.now(), nativeAvailable, client.matchMap); }
 
-const launcher = new BridgeLauncher(() => client.feed, app.getAppPath());
+const launcher = new BridgeLauncher(() => client.feed, app.getAppPath(), publishLibrary);
 let bots: LocalBotLibrary | undefined;
+
+function publishLibrary() {
+  if (bots && window && !window.isDestroyed()) window.webContents.send(botChannels.change, launcher.withLauncher(bots.state));
+}
 
 function syncAgentSquad(): void {
   const membership = agent.squadMembership;
@@ -236,12 +240,10 @@ void app.whenReady().then(async () => {
   });
   scriptLibrary = new ScriptLibrary(join(app.getPath('userData'), 'strategy-scripts.json'), join(__dirname, 'strategy-worker.cjs'));
   await scriptLibrary.initialize();
-  bots = new LocalBotLibrary(join(app.getPath('userData'), 'robots.json'), join(__dirname, 'hello-bot.cjs'),
+  bots = new LocalBotLibrary(join(app.getPath('userData'), 'robots.json'), __dirname,
     bot => agent.selectBot(bot ? externalProfile(bot.entry, bots?.recorder.write, bot) : undefined, activeFrame(), bot?.name),
     () => { agent.setMode('paused', null); },
-    state => {
-      if (window && !window.isDestroyed()) window.webContents.send(botChannels.change, state);
-    });
+    publishLibrary);
   await bots.load(app.commandLine.getSwitchValue('bot') ? resolve(app.commandLine.getSwitchValue('bot')) : undefined);
   registerBotHandlers(bots, launcher, () => window);
   registerScriptHandlers(scriptLibrary, agent,
@@ -288,6 +290,7 @@ void app.whenReady().then(async () => {
       || (matchId !== null && typeof matchId !== 'string')) return agent.status;
     if (bots?.offline) return agent.status;
     if (mode !== 'paused') agent.receive(activeFrame());
+    if (mode === 'control' && bots?.state.activeId && agent.status.bot?.sequence === undefined) return agent.status;
     return agent.setMode(mode, matchId);
   });
   ipcMain.handle(agentChannels.reinforcement, (event, enabled: unknown, matchId: unknown) => {

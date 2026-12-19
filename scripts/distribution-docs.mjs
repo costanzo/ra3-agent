@@ -38,7 +38,7 @@ export async function writeDocs(root, windows = false) {
     .replaceAll('../../apps/README.md#版本与迁移', 'Guide.md#migration');
   await copyFile(source('docs/v1/developer.md'), join(root, 'Guide.md'));
   await writeFile(join(root, 'SDK.md'), sdk);
-  const intro = windows ? '解压后双击 `RA3-Agent.exe`，从「机器人管理」开始。保留整个目录。'
+  const intro = windows ? '解压后双击 `RA3-Agent.exe`，在「对局」选择模式并点「准备对战」。保留整个目录。'
     : await readFile(source('benchmarks/README.md'), 'utf8');
   await writeFile(join(root, 'README.md'), '[开发者指南](Guide.md) · [SDK 参考](SDK.md)\n\n' + intro + '\n');
   console.log('已核验包内链接', await verifyDocs(root));

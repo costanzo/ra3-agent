@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { AgentStatus, ReinforcementStatus, ScoutingStatus } from '../../agent-api';
 import { OpeningControls } from './opening-controls';
 import { placementHint } from './placement-hint';
@@ -73,40 +73,17 @@ function scoutingReport(scout: ScoutingStatus, observing: boolean): string {
   return scoutingStates[scout.state];
 }
 
-export function AgentControls({ roster }: { roster?: UnitRosterView }) {
-  const [status, setStatus] = useState<AgentStatus>();
+export function AgentControls({ roster, status }: { roster?: UnitRosterView; status?: AgentStatus }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const [scriptEditor, setScriptEditor] = useState<'initial' | 'open' | 'hidden'>('initial');
-  const revision = useRef(0);
-
-  useEffect(() => {
-    const api = window.ra3;
-    if (!api) return;
-    let active = true;
-    const initial = revision.current;
-    const unsubscribe = api.onAgentStatusChanged(next => {
-      ++revision.current;
-      setStatus(next);
-    });
-    void api.getAgentStatus().then(
-      next => { if (active && revision.current === initial) setStatus(next); },
-      () => { if (active && revision.current === initial) setError(true); },
-    );
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
 
   async function updateStatus(change: (matchId: string | null) => Promise<AgentStatus>) {
     if (!status || pending) return;
     setPending(true);
     setError(false);
-    const requestRevision = revision.current;
     try {
-      const next = await change(status.matchId);
-      if (revision.current === requestRevision) setStatus(next);
+      await change(status.matchId);
     } catch {
       setError(true);
     } finally {
@@ -141,39 +118,32 @@ export function AgentControls({ roster }: { roster?: UnitRosterView }) {
   return (
     <section className="agent-controls" aria-labelledby="agent-heading">
       <div className="agent-info">
-        <h2 id="agent-heading">{bot?.name ?? '小队指挥'}</h2>
+        <h2 id="agent-heading">{bot ? '小队动态' : '小队指挥'}</h2>
         <div className="agent-detail" role="status" data-error={error || !!bot?.error || command?.state === 'unknown' || command?.state === 'rejected'}>
           {error ? '读取或切换失败，请重试' : bot?.error ?? description}
-          {bot && status?.canObserve && mode !== 'paused' && !bot.error && (
-            bot.sequence === undefined ? ' · 正在加载' : <> · 快照 {bot.sequence} · {bot.elapsedMs} ms</>
-          )}
         </div>
       </div>
-      <div className="agent-actions">
-        {mode !== 'paused' && (
-          <button className="agent-button" type="button"
-            onClick={() => void updateStatus(id => window.ra3.setAgentMode('paused', id))} disabled={pending}>暂停</button>
-        )}
-        <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('observe', id))}
-          aria-pressed={mode === 'observe'} disabled={pending || !status?.canObserve}>仅观察</button>
-        <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('control', id))}
-          aria-pressed={mode === 'control'} disabled={pending || !status?.canControl}>自动指挥</button>
-        {!bot && <>
-          <button className="agent-button" type="button"
-            onClick={() => void updateStatus(id => window.ra3.setAgentAssault(!assault?.active, id))}
-            disabled={pending || (!assault?.active && !assault?.canStart)}>{assault?.active ? '停止进攻' : '发起进攻'}</button>
-          <button className="agent-button" type="button"
-            onClick={() => void updateStatus(id => window.ra3.setAgentReinforcements(!reinforcement?.enabled, id))}
-            aria-pressed={reinforcement?.enabled ?? false}
-            disabled={pending || (!reinforcement?.enabled && !reinforcement?.canEnable)}>自动补员</button>
-          <button className="agent-button" type="button"
-            onClick={() => void updateStatus(id => window.ra3.setAgentScouting(!scouting?.active, id))}
-            disabled={pending || (!scouting?.active && !scouting?.canStart)}>{scouting?.active ? '停止侦察' : '近程侦察'}</button>
-          <button className="agent-button" type="button" aria-expanded={scriptEditor === 'open'}
-            aria-controls={scriptEditor === 'initial' ? undefined : 'strategy-script-editor'}
-            onClick={() => setScriptEditor(current => current === 'open' ? 'hidden' : 'open')}>策略脚本</button>
+      {!bot && <div className="agent-actions">
+        {mode === 'paused' && <>
+          <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('observe', id))}
+            disabled={pending || !status?.canObserve}>仅观察</button>
+          <button className="agent-button" type="button" onClick={() => void updateStatus(id => window.ra3.setAgentMode('control', id))}
+            disabled={pending || !status?.canControl}>小队自动指挥</button>
         </>}
-      </div>
+        <button className="agent-button" type="button"
+          onClick={() => void updateStatus(id => window.ra3.setAgentAssault(!assault?.active, id))}
+          disabled={pending || (!assault?.active && !assault?.canStart)}>{assault?.active ? '停止进攻' : '发起进攻'}</button>
+        <button className="agent-button" type="button"
+          onClick={() => void updateStatus(id => window.ra3.setAgentReinforcements(!reinforcement?.enabled, id))}
+          aria-pressed={reinforcement?.enabled ?? false}
+          disabled={pending || (!reinforcement?.enabled && !reinforcement?.canEnable)}>自动补员</button>
+        <button className="agent-button" type="button"
+          onClick={() => void updateStatus(id => window.ra3.setAgentScouting(!scouting?.active, id))}
+          disabled={pending || (!scouting?.active && !scouting?.canStart)}>{scouting?.active ? '停止侦察' : '近程侦察'}</button>
+        <button className="agent-button" type="button" aria-expanded={scriptEditor === 'open'}
+          aria-controls={scriptEditor === 'initial' ? undefined : 'strategy-script-editor'}
+          onClick={() => setScriptEditor(current => current === 'open' ? 'hidden' : 'open')}>策略脚本</button>
+      </div>}
       {bot && status?.canObserve && mode !== 'paused' && bot.sequence !== undefined && (
         <div className="agent-detail agent-task-detail bot-report">
           {placement && <span className="placement-hint" role="status">{placement}</span>}

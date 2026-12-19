@@ -42,6 +42,8 @@ export interface BotLibrary {
   recording?: string;
   recordingError?: string;
   nativeAvailable: boolean;
+  ownedLauncher?: 'demo' | 'native';
+  launcherPath?: string;
   templates: readonly string[];
   benchmark?: BenchmarkProgress;
 }
@@ -58,6 +60,8 @@ export type BotRequest =
   | { type: 'versions' | 'upgrade' | 'edit' | 'select' | 'start' | 'install' | 'reload' | 'remove'; id: string }
   | { type: 'watch'; id: string; enabled: boolean }
   | { type: 'stop' }
+  | { type: 'prepare'; id: string; mode: 'demo' | 'native' }
+  | { type: 'stop-launcher' }
   | { type: 'launcher'; mode: 'demo' | 'native' };
 
 export type BotReply = { ok: true; versions?: Versions; frames?: ReplayFrame[]; file?: string; summary?: string; report?: BenchmarkSummary } | { ok: false; reason: string };
