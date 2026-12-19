@@ -12,10 +12,13 @@ import { createBot, templates } from '../../../../scripts/bot-kit.mjs';
 import { collect, draw, measure } from '../../../../packages/sdk/src/debug';
 import type { Snapshot as BotSnapshot } from '../../../../packages/sdk/src';
 import { overlays } from '../renderer/lib/map-diagnostics';
+import { MatchMapTracker } from '../renderer/lib/map-objects';
 import type { Feed, Snapshot } from '../feed';
 import { openCode, upgrade, versions } from './bot-versions';
 import { projectEntry, runNpm } from './bot-project';
 import { Recorder, review } from './bot-recording';
+import { validateDraft } from './strategy-scripts/compiler';
+import type { ReplayFrame } from '@runtime/bot/replay';
 
 const kit = resolve('dist/kit');
 process.env.npm_config_offline = 'true';
@@ -78,12 +81,79 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   assert.equal(started.length, 3);
 });
 
+test('portable skill creates a project offline and its examples make the documented decisions', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-skill-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const node = (cwd: string, ...args: string[]) => promisify(execFile)(process.execPath, args, { cwd });
+  await node(resolve('../..'), 'scripts/pack-skill.mjs', dir);
+  const root = join(dir, '独立 Bot');
+  const create = () => node(dir, 'ra3-bot/scripts/create.mjs', root, 'production-bot');
+  await create();
+  await assert.rejects(create(), /已存在/);
+  const skill = join(root, '.agents/skills/ra3-bot');
+  assert.ok(!(await readdir(skill)).includes('assets'));
+  const example = async (name: string, language = 'ts') => {
+    const guide = await readFile(join(skill, 'references', name + '.md'), 'utf8');
+    const code = guide
+      .replaceAll('\r\n', '\n')
+      .split('```' + language + '\n')[1]
+      ?.split('\n```')[0];
+    assert.ok(code, name + ' ' + language);
+    return code;
+  };
+  const { validation } = validateDraft({
+    name: '补员示例',
+    source: await example('reinforcement'),
+    tests: await example('reinforcement', 'json'),
+  });
+  assert.ok(validation.ok, JSON.stringify(validation));
+  assert.equal(validation.tests.length, 8);
+  for (const name of ['tactics', 'production']) {
+    await writeFile(join(root, 'src', name + '.ts'), await example(name));
+  }
+  await npm(root, 'install');
+  await npm(root, 'build');
+  const file = join(root, 'cases.jsonl');
+  const probe = () => node(root, join(skill, 'scripts/probe.mjs'), file);
+  await probe();
+  await assert.rejects(probe(), /EEXIST/);
+  const replay = async (name: string): Promise<ReplayFrame[]> => {
+    const runner = 'node_modules/@ra3-agent/runner/dist/cli.cjs';
+    const { stdout } = await node(root, runner, 'dist/' + name + '.js', '--replay', file);
+    return stdout
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
+  };
+  const guard = await replay('tactics');
+  assert.deepEqual(
+    guard.flatMap(f => f.actions.map(action => [f.matchId, action])),
+    [['threat', { type: 'hold_ground', unitId: 'actor' }]],
+  );
+  const plan = await replay('production');
+  assert.deepEqual(
+    plan.map(f => [f.matchId, f.actions.map(a => (a.type === 'train' ? a.kind : a.type))]),
+    [
+      ['quiet', ['javelin']],
+      ['threat', ['javelin']],
+      ['manual', ['javelin']],
+      ['low', []],
+      ['busy', []],
+      ['unknown', []],
+    ],
+  );
+});
+
 test('standalone templates, offline installation, migration, replay and recovery', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'ra3-workbench-'));
   t.after(() => rm(temp, { recursive: true }));
   for (const template of templates) {
     const root = join(temp, '测试 ' + template);
     await createBot(kit, root, template);
+    assert.equal(
+      await readFile(join(root, '.agents/skills/ra3-bot/SKILL.md'), 'utf8'),
+      await readFile('../../skills/ra3-bot/SKILL.md', 'utf8'),
+    );
     const source = join(root, 'src/bot.ts');
     const original = await readFile(source, 'utf8');
     for (const name of await readdir(join(root, 'src'))) {
@@ -153,6 +223,13 @@ test('standalone templates, offline installation, migration, replay and recovery
     const run = (args: string[]) =>
       promisify(execFile)(process.execPath, [runner, entry, ...args], { cwd: root, maxBuffer: 8_000_000 });
     const cli = await run(['--replay', file]);
+    const summarize = (path: string) =>
+      promisify(execFile)(process.execPath, ['.agents/skills/ra3-bot/scripts/replay.mjs', path], { cwd: root });
+    const stats = JSON.parse((await summarize(file)).stdout);
+    assert.equal(stats.frames, 200);
+    assert.equal(stats.matched, 200);
+    assert.ok(stats.proposals.train > 0);
+    await assert.rejects(summarize(broken), /回放第 2 行/);
     assert.equal(
       cli.stdout
         .trim()
@@ -281,6 +358,130 @@ test('map layers respect visibility, layer switches, stale feeds and match ident
   assert.equal(overlays(snapshot, undefined, layers, { ...trace, matchId: 'old' }).length, 1);
   assert.equal(overlays(snapshot, undefined, { ...layers, sdk: false, threats: false }, trace).length, 0);
   assert.equal(overlays({ ...snapshot, freshness: 'stale' }, undefined, layers, trace).length, 0);
+});
+
+type MapBuilding = NonNullable<Snapshot['buildings']>[number];
+const yard: MapBuilding = {
+  instanceId: 'yard',
+  typeId: 'yard',
+  name: 'Yard',
+  position: { x: 500, y: 400, z: 10 },
+  localVisibility: 'visible',
+  health: null,
+  production: null,
+};
+
+function mapFeed(
+  sequence: number,
+  buildings: MapBuilding[],
+  options: { units?: Snapshot['units']; enemyUnits?: Snapshot['units']; buildingCount?: number; matchId?: string } = {},
+) {
+  const { units = [], enemyUnits = [], buildingCount = buildings.length, matchId = 'one' } = options;
+  return {
+    connection: 'connected',
+    sound: null,
+    snapshotReason: null,
+    status: {
+      source: 'native',
+      gameBuild: null,
+      buildSupport: 'supported',
+      gamePhase: 'in_match',
+      snapshotState: 'fresh',
+      matchId,
+    },
+    snapshot: {
+      matchId,
+      sequence,
+      capturedAt: new Date(sequence * 250).toISOString(),
+      freshness: 'fresh',
+      player: { id: 1, credits: 0 },
+      units,
+      unitCount: units.length,
+      enemies: [{ playerId: 2, buildings, buildingCount, units: enemyUnits, unitCount: enemyUnits.length }],
+    },
+  } satisfies Feed;
+}
+
+test('map remembers only scouted buildings and freezes their last visible details until rediscovery', () => {
+  const tracker = new MatchMapTracker();
+  const unseen = (['hidden', 'unknown', undefined] as const).map((localVisibility, i) => ({
+    ...yard,
+    instanceId: String(i),
+    localVisibility,
+  }));
+  assert.deepEqual(tracker.receive(mapFeed(1, unseen)).markers, []);
+  const tank = { name: 'Tank', typeId: 'tank', position: yard.position, localVisibility: 'visible' as const };
+  const first = mapFeed(2, [yard], { enemyUnits: [tank] });
+  const visible = tracker.receive(first);
+  assert.equal(visible.markers.length, 2);
+  const building = visible.markers.find(m => m.kind === 'building')!;
+  const moved = { ...yard, name: 'New yard', position: { x: 900, y: 400, z: 0 } };
+  const hidden: MapBuilding = { ...moved, localVisibility: 'hidden', health: { current: 0, max: 500 } };
+  const fog = tracker.receive(mapFeed(3, [hidden], { enemyUnits: [{ ...tank, localVisibility: 'hidden' }] }));
+  assert.deepEqual(fog.markers, [{ ...building, side: 'remembered', lastSeenAt: first.snapshot.capturedAt }]);
+  assert.equal(fog.remembered, 1);
+  assert.equal(fog.buildings + fog.units, 0);
+  assert.deepEqual(tracker.receive(mapFeed(4, [])).markers, fog.markers);
+  const seen = mapFeed(5, [moved]);
+  const updated = tracker.receive(seen).markers;
+  assert.deepEqual(updated, [{ ...building, name: moved.name, position: moved.position }]);
+  assert.deepEqual(tracker.receive(mapFeed(6, [])).markers, [
+    { ...updated[0], side: 'remembered', lastSeenAt: seen.snapshot.capturedAt },
+  ]);
+});
+
+test('map replaces anonymous sightings at the same site and forgets a visibly destroyed building', () => {
+  const tracker = new MatchMapTracker();
+  tracker.receive(mapFeed(1, [{ ...yard, instanceId: undefined }]));
+  assert.equal(tracker.receive(mapFeed(2, [])).markers[0].side, 'remembered');
+  const replacement = { ...yard, name: 'Plant', typeId: 'plant', instanceId: 'new' };
+  const rebuilt = tracker.receive(mapFeed(3, [replacement]));
+  assert.deepEqual(
+    rebuilt.markers.map(m => m.name),
+    ['Plant'],
+  );
+  assert.deepEqual(tracker.receive(mapFeed(4, [{ ...replacement, health: { current: 0, max: 500 } }])).markers, []);
+  assert.deepEqual(tracker.receive(mapFeed(5, [])).markers, []);
+});
+
+test('map hides stale markers and isolates sightings across disconnects, menu and match changes', () => {
+  const first = mapFeed(1, [yard]);
+  const tracker = new MatchMapTracker();
+  tracker.receive(first);
+  const stale = tracker.receive({
+    ...first,
+    snapshot: { ...first.snapshot, freshness: 'stale' },
+    status: { ...first.status, snapshotState: 'stale' },
+  });
+  assert.deepEqual(stale.markers, []);
+  const transitions: Feed[] = [
+    { connection: 'disconnected' },
+    { ...first, snapshot: null, status: { ...first.status, matchId: null, gamePhase: 'menu' } },
+    mapFeed(1, [], { matchId: 'two' }),
+  ];
+  for (const transition of transitions) {
+    const map = new MatchMapTracker();
+    map.receive(first);
+    assert.deepEqual(map.receive(transition).markers, []);
+    assert.deepEqual(map.receive(mapFeed(2, [])).markers, []);
+  }
+});
+
+test('map clears a missing site only after one continuous second of close scouting with complete data', () => {
+  const tracker = new MatchMapTracker();
+  tracker.receive(mapFeed(1, [yard]));
+  const scout = { typeId: 'dog', name: 'Dog', position: yard.position };
+  const remembered = (sequence: number, buildingCount = 0, units = [scout]) =>
+    tracker.receive(mapFeed(sequence, [], { units, buildingCount })).markers.some(m => m.side === 'remembered');
+  for (let i = 2; i <= 6; i++) {
+    const frame = mapFeed(i, [{ ...yard, localVisibility: 'hidden' }], { units: [scout] });
+    assert.equal(tracker.receive(frame).remembered, 1);
+  }
+  for (let i = 7; i <= 11; i++) assert.ok(remembered(i, 1));
+  for (let i = 12; i <= 15; i++) assert.ok(remembered(i));
+  assert.ok(remembered(16, 0, [{ ...scout, position: { ...yard.position, x: 1200 } }]));
+  for (let i = 17; i <= 20; i++) assert.ok(remembered(i));
+  assert.equal(remembered(21), false);
 });
 
 test('desktop strategy labels persist and the same benchmark report can be opened again', async t => {

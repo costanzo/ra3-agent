@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packages, templateFiles, templates } from './bot-kit.mjs';
+import { copySkill, packages, templateFiles, templates } from './bot-kit.mjs';
 
-export async function packKit(kit) {
+export async function packKit(kit, skill = join(kit, 'skills/ra3-bot')) {
   const cwd = fileURLToPath(new URL('../', import.meta.url));
   await mkdir(kit, { recursive: true });
+  await copySkill(join(cwd, 'skills/ra3-bot'), skill);
   const artifacts = {};
   for (const name of packages) {
     const packed = execFileSync(process.execPath, [

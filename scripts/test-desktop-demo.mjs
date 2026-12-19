@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -43,6 +43,8 @@ async function until(label, check, timeout = 20000) {
 }
 let socket;
 try {
+  const old = JSON.stringify({ items: [], selectedId: 'allied-infantry-rush' });
+  await writeFile(join(sandbox, 'robots.json'), old);
   start(electron, [...(packageRoot ? [] : [resolve('apps/desktop')]),
     '--user-data-dir=' + sandbox, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1']);
   const devtoolsPort = await until('DevTools port', async () => {
@@ -75,6 +77,12 @@ try {
     });
   }
   await until('desktop preload', () => evaluate('!!window.ra3?.getFeed'));
+  await until('isolated legacy selection', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-infantry-rush'"));
+  assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => s.activeId)'), null);
+  assert.ok((await evaluate("window.ra3.requestBot({type:'select', id:'allied-baseline'})")).ok);
+  assert.equal(JSON.parse(await readFile(join(sandbox, 'config', 'robots.json'), 'utf8')).selectedId, 'allied-baseline');
+  assert.equal(await readFile(join(sandbox, 'robots.json'), 'utf8'), old);
+  console.log('Isolated settings migration, manual selection and legacy backup passed.');
   await evaluate(`window.demoSeen = []; window.ra3.onFeedChanged(f => {
     if (f.connection !== 'connected' || f.status.source !== 'demo') return;
     const key = f.status.gamePhase + '/' + f.status.snapshotState;

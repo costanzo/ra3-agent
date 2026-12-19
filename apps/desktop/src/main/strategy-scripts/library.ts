@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { ConfigFile } from '../config-file';
 import {
   scriptLimits,
   type ScriptActivationResult,
@@ -57,6 +56,7 @@ function sameDraft(left: ScriptDraft, right: ScriptDraft) {
 }
 
 export class ScriptLibrary {
+  private readonly file: ConfigFile;
   private data: Omit<ScriptLibrarySnapshot, 'presetError'> = { versions: [], presetId: null };
   private readError?: Error;
   private mutations: Promise<void> = Promise.resolve();
@@ -66,33 +66,36 @@ export class ScriptLibrary {
   private preset: PreparedScript | null = null;
   private presetError?: string;
 
-  constructor(
-    private readonly path: string,
-    workerPath: string,
-  ) {
+  constructor(path: string, workerPath: string) {
+    this.file = new ConfigFile(path);
     this.editing = new ScriptWorker(workerPath);
     this.live = new ScriptWorker(workerPath);
   }
 
+  static parse(text: string) {
+    const data: unknown = JSON.parse(text);
+    if (
+      !isRecord(data) ||
+      data.format !== 1 ||
+      !Array.isArray(data.versions) ||
+      !data.versions.every(isVersion) ||
+      new Set(data.versions.map(version => version.id)).size !== data.versions.length ||
+      !(
+        data.presetId === null ||
+        (typeof data.presetId === 'string' && data.versions.some(version => version.id === data.presetId))
+      )
+    ) {
+      throw new Error('Invalid strategy script library');
+    }
+    return { versions: data.versions, presetId: data.presetId };
+  }
+
   async initialize(): Promise<void> {
     try {
-      const data: unknown = JSON.parse(await readFile(this.path, 'utf8'));
-      if (
-        !isRecord(data) ||
-        data.format !== 1 ||
-        !Array.isArray(data.versions) ||
-        !data.versions.every(isVersion) ||
-        new Set(data.versions.map(version => version.id)).size !== data.versions.length ||
-        !(
-          data.presetId === null ||
-          (typeof data.presetId === 'string' && data.versions.some(version => version.id === data.presetId))
-        )
-      ) {
-        throw new Error('Invalid strategy script library');
-      }
-      this.data = { versions: data.versions, presetId: data.presetId };
-    } catch (error) {
-      if (!(isRecord(error) && error.code === 'ENOENT')) this.readError = new Error('无法读取策略脚本库');
+      const text = await this.file.read();
+      if (text !== undefined) this.data = ScriptLibrary.parse(text);
+    } catch {
+      this.readError = new Error('无法读取策略脚本库');
     }
     if (this.data.presetId) {
       try {
@@ -191,14 +194,7 @@ export class ScriptLibrary {
   }
 
   private async write(data: Omit<ScriptLibrarySnapshot, 'presetError'>) {
-    await mkdir(dirname(this.path), { recursive: true });
-    const temporary = `${this.path}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, JSON.stringify({ format: 1, ...data }), { flag: 'wx' });
-      await rename(temporary, this.path);
-      this.data = data;
-    } finally {
-      await rm(temporary, { force: true }).catch(() => {});
-    }
+    await this.file.write(JSON.stringify({ format: 1, ...data }));
+    this.data = data;
   }
 }

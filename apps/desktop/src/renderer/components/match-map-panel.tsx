@@ -1,6 +1,7 @@
 import { layerNames, overlays, paint, type Layers } from '@/lib/map-diagnostics';
 import type { Arbitration } from '@runtime/bot/scheduler';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { MapObjects, Marker } from '@/lib/map-objects';
 import { Card } from '@/components/ui/card';
 import { createMapScene, decodeMapPreview } from '@/lib/match-map-scene';
 import {
@@ -12,52 +13,10 @@ import {
 } from '../../../../../packages/sdk/src/terrain';
 import type { DesktopMatchMap, MatchMap, Snapshot } from '../../feed';
 
-const sides = { self: '己方', ally: '队友', enemy: '可见敌方' } as const;
+const sides = { self: '己方', ally: '队友', enemy: '可见敌方', remembered: '曾见敌方建筑' } as const;
 const coordinates = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 0 });
 const counts = new Intl.NumberFormat('zh-CN');
-type Side = keyof typeof sides;
-type Unit = Snapshot['units'][number];
-type Building = NonNullable<Snapshot['buildings']>[number];
-type Marker = Pick<Unit, 'name' | 'position'> & {
-  id: string;
-  kind: 'unit' | 'building';
-  side: Side;
-  owner: number;
-};
-
-function mapObjects(snapshot: Snapshot) {
-  const groups = [
-    { side: 'self' as const, owner: snapshot.player.id, data: snapshot },
-    ...(snapshot.allies ?? []).map(data => ({ side: 'ally' as const, owner: data.player.id, data })),
-    ...(snapshot.enemies ?? []).map(data => ({ side: 'enemy' as const, owner: data.playerId, data })),
-  ];
-  const markers: Marker[] = [];
-  let units = 0;
-  let buildings = 0;
-  let omitted = 0;
-  for (const { side, owner, data } of groups) {
-    const prefix = side + '/' + owner;
-    const collect = (row: Unit | Building, id: string | undefined, index: number, kind: Marker['kind']) => {
-      if (side === 'enemy' && row.localVisibility !== 'visible') return;
-      const { name, position } = row;
-      if (!position || ![position.x, position.y, position.z].every(Number.isFinite)) {
-        omitted++;
-        return;
-      }
-      markers.push({ id: prefix + '/' + kind + '/' + (id ?? index), name, position, side, owner, kind });
-      if (kind === 'unit') units++;
-      else buildings++;
-    };
-    data.units.forEach((row, index) => collect(row, row.observationId ?? row.nativeId?.toString(), index, 'unit'));
-    data.buildings?.forEach((row, index) => collect(row, row.instanceId, index, 'building'));
-    if (side !== 'enemy') {
-      omitted +=
-        Math.max(0, data.unitCount - data.units.length) +
-        Math.max(0, (data.buildingCount ?? 0) - (data.buildings?.length ?? 0));
-    }
-  }
-  return { markers, units, buildings, omitted };
-}
+const observedTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
 
 function displayBounds(terrain: MatchMap['terrain'] | undefined, snapshot: Snapshot, markers: Marker[]): MapBounds {
   const known = mapBounds({ terrain, navigationGrid: snapshot.navigationGrid });
@@ -77,20 +36,26 @@ function displayBounds(terrain: MatchMap['terrain'] | undefined, snapshot: Snaps
   return { x: left, y: bottom, width: right - left, height: top - bottom };
 }
 
-function describe({ side, owner, position: { x, y, z } }: Marker): string {
+function describe({ side, owner, position: { x, y, z }, lastSeenAt }: Marker): string {
   const position = [x, y, z].map(value => coordinates.format(value)).join(' / ');
+  if (lastSeenAt) {
+    const seen = Date.parse(lastSeenAt);
+    if (Number.isFinite(seen)) return '敌方 · 上次侦察 ' + observedTime.format(seen) + ' · ' + position;
+  }
   const affiliation = side === 'ally' ? `队友（玩家 ${owner}）` : sides[side];
   return affiliation + ' · ' + position;
 }
 
 export function MatchMapPanel({
   snapshot,
+  objects,
   source,
   waiting,
   openMap,
 }: {
   openMap?: () => void;
   snapshot: Snapshot | null;
+  objects: MapObjects;
   source: 'native' | 'demo' | undefined;
   waiting: string;
 }) {
@@ -121,10 +86,22 @@ export function MatchMapPanel({
       </Card>
     );
   }
-  return <MapViewport key={snapshot.matchId} snapshot={snapshot} map={map ?? undefined} openMap={openMap} />;
+  return (
+    <MapViewport key={snapshot.matchId} snapshot={snapshot} data={objects} map={map ?? undefined} openMap={openMap} />
+  );
 }
 
-function MapViewport({ snapshot, map, openMap }: { snapshot: Snapshot; map?: DesktopMatchMap; openMap?: () => void }) {
+function MapViewport({
+  snapshot,
+  data,
+  map,
+  openMap,
+}: {
+  snapshot: Snapshot;
+  data: MapObjects;
+  map?: DesktopMatchMap;
+  openMap?: () => void;
+}) {
   const [trace, setTrace] = useState<Arbitration>();
   const [layers, setLayers] = useState<Layers>({ resources: false, threats: false, tasks: false, sdk: false });
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -146,9 +123,8 @@ function MapViewport({ snapshot, map, openMap }: { snapshot: Snapshot; map?: Des
   }, []);
   const terrain = map?.terrain;
   const preview = map?.preview;
-  const data = useMemo(() => mapObjects(snapshot), [snapshot]);
   const stale = snapshot.freshness === 'stale';
-  const markers = stale ? noMarkers : data.markers;
+  const markers = data.markers;
   const [grid] = useState(snapshot.navigationGrid);
   const [bounds] = useState(() => displayBounds(terrain, snapshot, data.markers));
   const [tilted, setTilted] = useState(false);
@@ -254,6 +230,7 @@ function MapViewport({ snapshot, map, openMap }: { snapshot: Snapshot; map?: Des
           !stale && (
             <span className="number">
               {counts.format(data.units)} 单位 · {counts.format(data.buildings)} 建筑
+              {data.remembered > 0 && ' · 曾见敌方建筑 ' + counts.format(data.remembered)}
               {data.omitted > 0 && ' · ' + counts.format(data.omitted) + ' 条无坐标'}
             </span>
           )
@@ -320,7 +297,7 @@ function MapViewport({ snapshot, map, openMap }: { snapshot: Snapshot; map?: Des
       </div>
       <div className="match-map-legend" hidden={!!openMap}>
         <div>
-          {(Object.keys(sides) as Side[]).map(side => (
+          {(Object.keys(sides) as Marker['side'][]).map(side => (
             <span key={side}>
               <i data-side={side} aria-hidden="true" />
               {sides[side]}

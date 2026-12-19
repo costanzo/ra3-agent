@@ -2,6 +2,8 @@
 
 使用 Node.js 22.12 或更高版本与 npm。测试在本地加速运行，无需 Electron、Launcher 或游戏。每局启动独立的 Bot 子进程，使用公开 SDK 的快照、行为和调度逻辑。只运行可信的 Bot，工作进程会执行本地代码。
 
+新版 Runner 支持 `ra3-bot --print-home` 查看用户目录。默认使用 `~/.ra3-agent`，可通过环境变量 `RA3_AGENT_HOME` 指定绝对路径。批量测试省略 `--report` 时在用户目录的 `reports` 下新建报告目录。`--simulate` 和 `--record` 省略文件名时在 `recordings` 下创建新文件。显式指定的路径继续生效。
+
 ## 从独立项目开始
 
 解压后进入 `allied-baseline` 目录。项目随附 SDK、Runner、编译器和锁文件。先验证能在断网环境中完成一轮。

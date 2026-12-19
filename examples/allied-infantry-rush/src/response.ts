@@ -25,7 +25,7 @@ export function respond(
     .sort((a, b) => distance(from, a.position) - distance(from, b.position));
   const nearest = contacts[0];
   const infantry =
-    contacts.find(e => e.targetKind === 'infantry' && weapons.attack(frame, u, e)) ??
+    enemies.find(e => e.targetKind === 'infantry' && weapons.attack(frame, u, e)) ??
     contacts.find(e => e.targetKind === 'infantry');
   const healthy = !u.health || u.health.current >= rush.underFire.minHealth * u.health.max;
   const pressed = fight.lastHit - fight.since >= rush.underFire.returnFireMs;

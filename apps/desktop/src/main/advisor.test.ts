@@ -80,7 +80,11 @@ test('advisor credentials persist only in safe storage and remain bound to endpo
     await edited.save(id, target, 'replacement');
     assert.equal(edited.resolve(id).key, 'replacement');
   }
-  await profiles.save(id, config('http://127.0.0.1:1234/v1/chat/completions'));
+  // The other window replaced this profile. A stale editor must reload before writing.
+  const local = config('http://127.0.0.1:1234/v1/chat/completions');
+  await assert.rejects(profiles.save(id, local), /已在其他窗口修改/);
+  await profiles.load();
+  await profiles.save(id, local);
   assert.equal(profiles.resolve(id).key, undefined);
   secrets.isEncryptionAvailable = () => false;
   const failed = await host.request({ type: 'save', id, config: first, key });

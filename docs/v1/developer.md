@@ -16,6 +16,23 @@
 
 从独立项目开始时，按解压目录的 README 完成离线安装、构建、快速测试和回放。修改 `src/bot.ts` 后重新构建。可在桌面端「导入项目」选择含 `package.json` 的项目根目录。请保留项目依赖，单独复制依赖 SDK 的编译文件可能导致模块缺失。
 
+<a id="bot-skill"></a>
+## 给编程助手安装 ra3-bot
+
+当前版本新建的项目和独立离线包在 `.agents/skills/ra3-bot/` 附带轻量版。已有项目可以从新项目复制这个文件夹，保留自己的源码、SDK 和锁文件。用完整版可从空目录离线建项，解压后确认 `ra3-bot/SKILL.md` 和 `ra3-bot/assets/kit/artifacts.json` 同时存在。安装整个 `ra3-bot` 目录，避免重复嵌套或覆盖本地修改。
+
+| 工具 | 安装与调用 |
+| --- | --- |
+| Codex | 项目级放在 `.agents/skills/ra3-bot/`，个人级可放在 `~/.agents/skills/ra3-bot/`。打开项目后用 `$ra3-bot` |
+| Claude Code | 放在项目的 `.claude/skills/ra3-bot/` 或个人的 `~/.claude/skills/ra3-bot/`，在新会话用 `/ra3-bot` |
+| DeepSeek Harness 等 | 按具体宿主的 Agent Skills 目录约定安装。若没有自动发现功能，直接让能读本地文件、运行命令的助手读取 `ra3-bot/SKILL.md`，保留相对目录结构 |
+
+从空工作区试用完整版时，可以把下面的需求交给助手。
+
+> 使用 ra3-bot 在 ./my-bot 创建盟军双矿 Bot。开局电厂、兵营、精炼厂，之后保留 1000 资金补员。编译后离线模拟两局，报告每局的建筑、兵力和回放一致性。不要连接游戏。
+
+在项目中修改时，可以让助手对一份现有 JSONL 定位首次决策分歧。若要写桌面「策略脚本」，明确要求交付 `reinforcement` 函数和自定义测试。使用编程助手无需配置桌面「战局参谋」。
+
 ## 支持范围
 
 | 项目 | 当前范围 |

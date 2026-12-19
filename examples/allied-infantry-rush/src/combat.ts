@@ -8,7 +8,7 @@ import {
   type Snapshot,
   type Unit,
 } from '@ra3-agent/sdk';
-import { distance, harvester, rush } from './config';
+import { distance, rush } from './config';
 import { advance, ground, obstructed, occupied, underway } from './movement';
 import { nearTower, type Tower } from './towers';
 import { respond } from './response';
@@ -19,27 +19,17 @@ type Mission = 'defend' | 'rally' | 'attack';
 
 function contact(frame: Snapshot, unit: Unit, enemies: readonly Enemy[], range: number, weapons: Weapons) {
   const preferred = unit.kind === 'peacekeeper' ? 'infantry' : 'vehicle';
+  if (frame.capabilities.directAttack && (frame.source !== 'native' || unit.directAttack)) {
+    const target =
+      enemies.find(e => e.targetKind === preferred && weapons.attack(frame, unit, e)) ??
+      enemies.find(e => e.targetKind !== preferred && weapons.attack(frame, unit, e));
+    if (target) return target;
+  }
+  // With no legal shot, keep the near firing arc instead of chasing a distant threat.
   const score = (e: Enemy) => {
     const d = distance(unit.position, e.position);
     return d + (e.targetKind === preferred ? 0 : rush.contactRadius) + (d > range ? 2 * rush.contactRadius : 0);
   };
-  if (frame.source === 'native' && unit.directAttack && frame.capabilities.directAttack) {
-    const legal = enemies.filter(e => weapons.attack(frame, unit, e));
-    // Give gunners a common ordering independent of their individual positions.
-    // Finish one harvester before splitting fire across equally reachable armor.
-    if (unit.kind === 'javelin') {
-      const armor = legal
-        .filter(e => e.targetKind === 'vehicle')
-        .sort(
-          (a, b) =>
-            Number(harvester(b)) - Number(harvester(a)) ||
-            a.health!.current - b.health!.current ||
-            Number(a.id) - Number(b.id),
-        );
-      if (armor.length) return armor[0];
-    }
-    if (legal.length) return legal.sort((a, b) => score(a) - score(b))[0];
-  }
   return enemies.slice().sort((a, b) => score(a) - score(b))[0];
 }
 

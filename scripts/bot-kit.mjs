@@ -1,6 +1,6 @@
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 export const templates = ['hello-bot', 'sentry-bot', 'production-bot', 'custom-manager', 'allied-baseline', 'allied-infantry-rush'];
 export const packages = ['@ra3-agent/sdk', '@ra3-agent/runner'];
@@ -9,7 +9,7 @@ export const packages = ['@ra3-agent/sdk', '@ra3-agent/runner'];
 export function templateFiles(example) {
   if (example !== 'allied-infantry-rush') return [['bot.ts', example + '.ts']];
   return ['bot', 'config', 'construction', 'production', 'intelligence', 'scout', 'squads', 'combat', 'weapons',
-    'movement', 'towers', 'evasion', 'response', 'cleanup']
+    'movement', 'towers', 'evasion', 'response', 'cleanup', 'targeting']
     .map(name => [name + '.ts', join(example, name + '.ts')]);
 }
 
@@ -25,7 +25,20 @@ export async function installKit(kit, vendor) {
   return dependencies;
 }
 
-export async function createBot(kit, target, example) {
+// Only copy the authoring resources. A standalone skill can itself contain the entire kit.
+export async function copySkill(source, destination) {
+  const files = [
+    'SKILL.md', 'agents/openai.yaml', 'scripts/create.mjs', 'scripts/probe.mjs', 'scripts/replay.mjs',
+    'references/production.md', 'references/reinforcement.md', 'references/tactics.md', 'references/testing.md',
+  ];
+  for (const name of files) {
+    const file = join(destination, name);
+    await mkdir(dirname(file), { recursive: true });
+    await copyFile(join(source, name), file);
+  }
+}
+
+export async function createBot(kit, target, example, skill = join(kit, 'skills/ra3-bot')) {
   if (!templates.includes(example)) throw new Error('未知的 Bot 模板');
   // Reserve the name exclusively. Never merge with or clean up a pre-existing directory.
   try { await mkdir(target); }
@@ -34,6 +47,7 @@ export async function createBot(kit, target, example) {
     throw error;
   }
   const dependencies = await installKit(kit, join(target, 'vendor'));
+  await copySkill(skill, join(target, '.agents/skills/ra3-bot'));
   await mkdir(join(target, 'src'));
   for (const [source, packed] of templateFiles(example)) {
     await copyFile(join(kit, packed), join(target, 'src', source), constants.COPYFILE_EXCL);

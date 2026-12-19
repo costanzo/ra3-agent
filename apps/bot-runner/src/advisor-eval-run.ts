@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { appPaths } from '../../../scripts/app-paths.mjs';
 import { MAX_OUTPUT, PROMPT_VERSION, TIMEOUT } from '../../../packages/advisor/src/engine';
 import { RULES_VERSION } from '../../../packages/advisor/src/facts';
 import { createLlmClient, validateConfig, type LlmClient } from '../../../packages/llm/src';
@@ -9,8 +10,8 @@ import { collect, r05Inputs } from './advisor-eval-samples';
 import { grade, summarize, trial, type Price, type Trial } from './advisor-eval-score';
 
 export const usage = [
-  'advisor-eval --r05 artifacts [--group all|dev|holdout] --report 新目录',
-  'advisor-eval --file 录制.jsonl [--file 另一局.jsonl] [--at 采样秒数] --report 新目录',
+  'advisor-eval --r05 artifacts [--group all|dev|holdout] [--report 新目录]',
+  'advisor-eval --file 录制.jsonl [--file 另一局.jsonl] [--at 采样秒数] [--report 新目录]',
   'advisor-eval --grade 已填写盲评分的目录',
   '默认只评估规则。--mock 使用两个离线替身。--live --model A.json --model B.json 向选定端点发送战局摘要。',
   '模型文件含 endpoint、model、output 和可选 price。protocol 默认 responses，也可填 chat-completions 或 anthropic。',
@@ -90,7 +91,7 @@ export async function evaluate(args: string[]) {
   const group = values.group ?? 'all';
   const at = values.at === undefined ? undefined : Number(values.at);
   if (
-    !values.report ||
+    values.report === '' ||
     !!values.file === !!values.r05 ||
     (values.group && !values.r05) ||
     !['all', 'dev', 'holdout'].includes(group) ||
@@ -114,10 +115,11 @@ export async function evaluate(args: string[]) {
     throw new EvaluationError('R05 每局需要两个定时点和一个受压点，请检查录制');
   }
   if (!samples.length) throw new EvaluationError('录制没有达到取样条件，请用 --file 和 --at 指定采样秒数');
-  await mkdir(resolve(values.report, '..'), { recursive: true });
-  await mkdir(values.report);
+  const directory = values.report ?? join(appPaths().reports, 'advisor-' + Date.now());
+  await mkdir(resolve(directory, '..'), { recursive: true, mode: 0o700 });
+  await mkdir(directory);
   const save = (name: string, value: unknown) =>
-    writeFile(join(values.report!, name), JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });
+    writeFile(join(directory, name), JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });
   const trials: Trial[][] = candidates.map(() => []);
   const review = [],
     results = [];
@@ -181,7 +183,7 @@ export async function evaluate(args: string[]) {
     metrics,
     results,
   });
-  return { mode, totals, metrics };
+  return { mode, totals, metrics, directory };
 }
 
 export async function run(args: string[]) {

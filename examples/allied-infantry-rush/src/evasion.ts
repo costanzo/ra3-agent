@@ -12,8 +12,9 @@ import { clearance, maneuver, moveEnd, polar, underway } from './movement';
 import { safeRoute, type Tower } from './towers';
 
 const { dodge, harvester: miner } = rush;
+type Enemy = Snapshot['enemies'][number];
 type Sample = { point: Point; at: number };
-type Track = { from: Point; end: Point; trail: Point; miner: boolean };
+type Track = { enemy: Enemy; from: Point; end: Point; trail: Point; miner: boolean };
 type Escape = { target: Point; until: number };
 
 function laneDistance(t: Track, p: Point) {
@@ -107,7 +108,7 @@ export class Evasion {
       const recent = mining ? samples.filter(s => frame.capturedAt - s.at <= miner.trailMs) : [];
       const trail = recent[0]?.point ?? from;
       if (e.id) next.set(key, [...recent, { point: from, at: frame.capturedAt }]);
-      tracks.push({ from, end, trail, miner: mining });
+      tracks.push({ enemy: e, from, end, trail, miner: mining });
     }
     this.last = next;
     this.time = frame.capturedAt;
@@ -121,23 +122,27 @@ export class Evasion {
     this.reserved.length = 0;
     // An empty entry protects a dodge in progress from being overwritten by normal orders.
     const moves = new Map<string, Action | undefined>();
+    // A soldier waiting on a command can still need covering fire. Track every
+    // crossing, including a second vehicle if the first is out of missile range.
+    const impacts = new Map<Enemy, number>();
     const risks = [];
     for (const u of live) {
+      let risk: ReturnType<typeof threat>;
+      for (const t of tracks) {
+        const horizon = t.miner ? miner.lookAheadMs : dodge.lookAheadMs;
+        const danger = threat(u, t, travel(u, this.positions.get(u.id), elapsed, horizon));
+        if (!danger) continue;
+        // A parked miner's return lane warrants a dodge even without an imminent impact.
+        if (u.kind !== 'attack_dog' && danger.time <= horizon && danger.time < (impacts.get(t.enemy) ?? Infinity)) {
+          impacts.set(t.enemy, danger.time);
+        }
+        if (!risk || danger.time < risk.time) risk = danger;
+      }
       if (!u.available) {
         const pending = underway(u);
         if (pending) this.reserved.push(pending);
         continue;
       }
-      const risk = tracks
-        .flatMap(
-          t =>
-            threat(
-              u,
-              t,
-              travel(u, this.positions.get(u.id), elapsed, t.miner ? miner.lookAheadMs : dodge.lookAheadMs),
-            ) ?? [],
-        )
-        .sort((a, b) => a.time - b.time)[0];
       const safe = (p: Point) =>
         safeRoute(u.position, p, towers) &&
         tracks.every(t =>
@@ -198,7 +203,7 @@ export class Evasion {
       });
     }
     this.positions = new Map(live.map(u => [u.id, u.position]));
-    return moves;
+    return { moves, impacts };
   }
 
   // A safe endpoint on the other side of a mine run can still send the whole

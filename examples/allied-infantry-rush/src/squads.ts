@@ -1,5 +1,6 @@
 import type { Action, CommandResult, ManagerRegistry, Point, Snapshot } from '@ra3-agent/sdk';
-import { distance, harvester, rush } from './config';
+import { distance, rush } from './config';
+import { rankedEnemies } from './targeting';
 import { Intelligence } from './intelligence';
 import { orders } from './combat';
 import { scout } from './scout';
@@ -53,21 +54,20 @@ export class Assault {
     this.cleanup.observe(frame, !!cleanup);
     const live = frame.units.filter(u => (u.health?.current ?? 1) > 0 && !frame.manualUnits?.includes(u.id));
     this.weapons.observe(frame, live, building ? destination : undefined);
-    const escapes = this.evasion.step(frame, path, live, towers);
+    const { moves: escapes, impacts } = this.evasion.step(frame, path, live, towers);
+    const enemies = rankedEnemies(frame, live, impacts);
     const attackers: typeof live = [];
     squads.reinforce('scout');
     const dog = scout(
       frame,
       path,
       this.weapons,
+      enemies,
       live.find(u => squads.owner(u.id) === 'scout'),
       objective,
     );
     if (dog) actions.push(dog);
 
-    const enemies = frame.enemies
-      .filter(e => (e.health?.current ?? 1) > 0)
-      .map(e => (!e.targetKind && harvester(e) ? { ...e, targetKind: 'vehicle' as const } : e));
     const threats = enemies.filter(e => distance(e.position, home) <= rush.defenseRadius);
     for (const wave of this.waves) {
       const { id } = wave;

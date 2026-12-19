@@ -1,0 +1,39 @@
+---
+name: ra3-bot
+description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编写、修改和调试 TypeScript Bot、盟军开局与小队策略、桌面补员脚本。适用于 @ra3-agent/sdk、离线模拟和 JSONL 决策回放。"
+---
+
+# RA3 Bot 脚本开发
+
+先判断用户要交付什么。只在桌面「策略脚本」里写 `reinforcement(input: ProductionInputV1)` 时，直接按[补员规则](references/reinforcement.md)交付函数和测试 JSON。其余按外部 Bot 处理。战局参谋只提供建议，地图脚本和 MOD 另有工具链。
+
+## 找到可运行的起点
+
+文中 `<skill>` 是**本文件所在目录**，替换成实际路径。命令在用户工作目录执行。在 Windows PowerShell 中统一用 `npm.cmd` 替换 `npm`，避免 `npm.ps1` 丢失 `--` 后的命令行参数。只运行可信项目，Bot 子进程有本机权限。
+
+- 已有 Bot 先读 `package.json`、`src/bot.ts` 及相关模块，保留用户策略和版本。改源码，按项目脚本构建。框架内的外部示例在 `examples/<模板>/src/`。
+- 新建时按下表选模板。完整离线 Skill 有 `assets/kit/artifacts.json`，可从空工作区执行 `node "<skill>/scripts/create.mjs" ./my-bot allied-baseline`。在框架仓库也可用 `npm run create:bot -- ./my-bot allied-baseline`。两者都要指定尚不存在的目录，随后进入新项目。
+- 只有轻量 Skill 时，可用桌面「机器人 → 新建项目」、解压官方离线项目，或从 [RA3 Agent 源码](https://github.com/costanzo/ra3-agent)安装根依赖后建项。缺少 SDK 时说明缺的包或项目，避免凭空生成依赖版本。
+- 需要 Node.js 22.12+ 与 npm。标准项目已有 `vendor/`，首次安装执行 `npm install --offline --no-audit --no-fund`，有锁文件且需要干净安装时用 `npm ci --offline --no-audit --no-fund`。优先复用已安装依赖。
+
+| 用户目标 | 建议起点 |
+| --- | --- |
+| 单兵移动、到位固守 | `hello-bot` |
+| 基地遇袭、警戒 | `sentry-bot` |
+| 已有兵营，按预算补兵 | `production-bot` |
+| 可见敌军筛选、替换查询模块 | `custom-manager` |
+| 从基地车或建造场开始运营、扩张、调度 | `allied-baseline` |
+| 双兵营、累计订单、侦察和分波进攻 | `allied-infantry-rush`，保留多文件结构 |
+
+## 把战术写成决策
+
+先从需求提取**触发条件、可用对象、动作、停止或恢复条件**。例如“基地附近有敌人就回防”需要确定防区、参战兵种、手动接管时的行为、威胁解除后是否恢复原任务。沿用项目已有参数，说明自行选定的阈值。先做可触发的一条规则，再与已有任务组合。
+
+1. 只从 `@ra3-agent/sdk` 公共入口及项目自身模块导入。对照本项目 `node_modules/@ra3-agent/sdk/dist/index.d.ts` 和它导出的声明。相同的 `0.1.0` 也有不同构建，旧包可能没有武器切换或原生指定攻击。不要用类型断言伪造能力。
+2. 默认导出 `extends Bot` 的类。每局新实例，跨帧计划放在实例字段。`onStep(frame: Snapshot)` 返回 `Action`、候选数组或不返回。每轮最多 128 个候选，每份快照最多提交一条。避免在帧内做网络请求，用 `frame.capturedAt` 和 `sequence` 保持可回放。
+3. `frame.units` 用可用单位的 `id`。`createWorld(frame).self.units.available` 用 `control.id`。尊重手动接管，仅用当前可见目标。缺失值保留未知。按需求读[移动、防守与编队](references/tactics.md)或[开局、经济与调度](references/production.md)。
+4. `observe` 和 `control` 共用实例。观察时照常给预览，执行进度只凭回执或新观测更新。把 `onCommandResult` 转交原计划。`submitted` 等待，`unknown` 防止重复，`rejected` 重评，`skipped` 查原因。`confirmed` 可能仅指入队、起步或接令。
+
+## 验证并交付
+
+执行 `npm run build`。从[离线验证](references/testing.md)选能触发目标的场景，检查具体候选和至少一个应等待或降级的情况。只跑空基地模拟常常测不到单兵、警戒或补员逻辑。将改动文件、关键参数、可复现的命令、观察到的结果和未覆盖条件交给用户。默认离线，实机指挥需要用户明确要求，每局仅一个控制宿主。

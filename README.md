@@ -38,6 +38,14 @@ npm run pack:offline -- artifacts/allied-baseline.tar.gz
 
 [离线回归指南](benchmarks/README.md)说明场景配置、长局内存采样、失败复现和两版 Bot 对比。[独立项目交付](docs/v1/release.md)说明压缩包的校验、安装、回退和实机验收范围。
 
+## 让 AI 编程助手写 Bot
+
+用 [ra3-bot Skill](skills/ra3-bot/SKILL.md) 把战术需求变成可编译、可回放的 TypeScript 脚本。当前源码创建的独立项目已附带轻量版。在项目里让助手读取 `.agents/skills/ra3-bot/SKILL.md` 即可开始。
+
+> 使用 ra3-bot。改造这个盟军 Bot，有兵营后优先补齐 3 名标枪和 5 名维和，保留 600 资金。敌人进入基地 280 范围时优先召回最近的维和。离线验证资金不足和玩家接管的情况。
+
+要在空目录从零建项，在本仓库装好依赖后运行 `npm run pack:skill`。将生成的 `artifacts/skills/ra3-bot/` 整个目录[安装到 Codex、Claude Code 或其他 Harness](docs/v1/developer.md#bot-skill)。完整版包含六套模板、SDK、Runner、TypeScript 和离线测试材料。接收方只需 Node.js 22.12+ 与 npm，开发时无需游戏或源码仓库。再次打包请指定新的输出父目录，例如 `npm run pack:skill -- artifacts/next`。
+
 ## 编写第一个 Bot
 
 启动上面的演示服务。在仓库根目录执行以下 PowerShell 命令，创建一个独立项目。目标目录需要尚未存在。

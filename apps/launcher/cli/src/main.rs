@@ -1,6 +1,7 @@
 use std::{
     env,
     error::Error,
+    path::PathBuf,
     process::ExitCode,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -30,7 +31,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         None | Some("--native") => MODE_NATIVE,
         Some("--demo") => MODE_DEMO,
         Some("--help" | "-h") => {
-            println!("Usage: ra3-agent-launcher [--native | --demo]");
+            println!("Usage: ra3-agent-launcher [--native | --demo | --print-home]");
+            return Ok(());
+        }
+        Some("--print-home") if args.next().is_none() => {
+            println!("{}", agent_home()?.display());
             return Ok(());
         }
         Some(other) => return Err(format!("unknown option {other}; run with --help").into()),
@@ -55,4 +60,18 @@ fn run() -> Result<(), Box<dyn Error>> {
         0 => Ok(()),
         status => Err(format!("bridge exited with status {status}").into()),
     }
+}
+
+// Same convention as scripts/app-paths.mjs. Querying it never starts the Bridge.
+fn agent_home() -> Result<PathBuf, Box<dyn Error>> {
+    if let Some(value) = env::var_os("RA3_AGENT_HOME").filter(|s| !s.is_empty()) {
+        let path = PathBuf::from(value);
+        if !path.is_absolute() {
+            return Err("RA3_AGENT_HOME requires an absolute path".into());
+        }
+        return Ok(std::path::absolute(path)?);
+    }
+    Ok(env::home_dir()
+        .ok_or("cannot determine the home directory")?
+        .join(".ra3-agent"))
 }

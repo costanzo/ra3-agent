@@ -914,6 +914,124 @@ const truck = { ...vehicle(1650), id: '230', health: full };
 const directView = { capabilities: direct, buildings: [yard, enemyYard] };
 const report = (action: Action, status: Step['results'][number]['status']) => ({ id: 'command', action, status });
 
+test('peacekeepers and scout focus a dangerous infantry target, then switch on a new threat or refusal', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const pk = { ...nativeWave[0], position: breacher.position };
+  const dog = { ...pk, kind: 'attack_dog' as const, id: '109' };
+  const units = [pk, { ...pk, id: '101', position: { x: 1560, y: 1210 } }, dog];
+  const engineer = { ...enemyRifle, typeId: '0x20DBDFCC', position: { x: 1570, y: 1210 } };
+  const buster = { ...enemyRifle, id: '221', typeId: '0x7D0549DD', position: { x: 1570, y: 1240 } };
+  const warrior = { ...enemyRifle, id: '222', typeId: '0x0FB02C55', position: { x: 1570, y: 1280 } };
+  const hero = { ...warrior, id: '223', typeId: '0x6586A5A0', position: { x: 1570, y: 1340 } };
+  const enemies = [engineer, buster, warrior, hero];
+  const shots = await step(2, { ...directView, units, enemies });
+  assert.equal(shots.length, 3);
+  assert.ok(shots.every(a => a.type === 'attack' && a.targetId === warrior.id));
+  const feedback = shots.map(a => report(a, 'confirmed'));
+  const hidden = { ...hero, position: buster.position, targetable: false };
+  const hold = await step(3, { ...directView, units, enemies: [hidden, warrior, engineer, buster] }, feedback);
+  assert.deepEqual(hold, []);
+  const close = { ...hero, position: buster.position };
+  const switchTo = await step(4, { ...directView, units, enemies: [warrior, close] });
+  assert.equal(switchTo.length, 3);
+  assert.ok(switchTo.every(a => a.type === 'attack' && a.targetId === hero.id));
+  const [next] = await step(5, { ...directView, units: [pk], enemies: [engineer, close, buster] }, [
+    report(switchTo.find(a => a.unitId === pk.id)!, 'rejected'),
+  ]);
+  assert.ok(next.type === 'attack' && next.targetId === buster.id);
+});
+
+test('a dog threatening a teammate takes precedence when returning fire during a siege', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const pk = { ...nativeWave[0], position: breacher.position };
+  const ally = { ...pk, id: '101', available: false, position: { x: 1570, y: 1300 } };
+  const warrior = { ...enemyRifle, typeId: '0x0FB02C55', position: { x: 1570, y: 1250 } };
+  const dog = { ...enemyRifle, id: '221', typeId: '0xDDFC28DE', position: { x: 1570, y: 1320 } };
+  const view = { ...directView, enemies: [warrior, dog] };
+  const [first] = await step(2, { ...view, units: [pk] });
+  assert.ok(first.type === 'attack' && first.targetId === warrior.id);
+  const hit = { ...pk, health: { ...full, current: 80 } };
+  const [shot] = await step(3, { ...view, units: [hit, ally] }, [report(first, 'confirmed')]);
+  assert.ok(shot.type === 'attack' && shot.task?.id === 'under-fire' && shot.targetId === dog.id);
+});
+
+test('equal infantry threats share a wounded target and break ties by ID across firing positions', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const units = nativeWave.slice(0, 2).map((u, i) => ({ ...u, position: { x: 1570, y: 1200 + i * 80 } }));
+  const other = { ...enemyRifle, id: '221', position: { x: 1570, y: 1180 } };
+  const wounded = { ...other, health: { ...full, current: 30 } };
+  for (const [i, enemy] of [other, wounded].entries()) {
+    const shots = await step(2 + i, { ...directView, units, enemies: [enemy, enemyRifle] });
+    assert.equal(shots.length, 2);
+    assert.ok(shots.every(a => a.type === 'attack' && a.targetId === (i ? wounded.id : enemyRifle.id)));
+  }
+});
+
+test('safe gunners switch from a Tengu to incoming armor, then return when the crush risk passes', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const pk = { ...nativeWave[0], position: { x: 1500, y: 1200 } };
+  const gunners = nativeWave.slice(5, 7).map((u, i) => ({ ...u, position: { x: 1500, y: 1300 + i * 10 } }));
+  const parked = { ...truck, position: { x: 1500, y: 1440 }, health: { ...full, current: 5 } };
+  const tengu = { ...truck, id: '231', typeId: '0xC3986ED4', position: { x: 1640, y: 1300 } };
+  const view = (x: number) => ({
+    ...directView,
+    units: [pk, ...gunners],
+    enemies: [parked, tengu, { ...vehicle(x), id: '232', typeId: '0xCEB7DA1F', health: full }],
+  });
+  const shots = (await step(2, view(1680))).filter(a => a.type === 'attack');
+  assert.equal(shots.length, 2);
+  assert.ok(shots.every(a => a.targetId === tengu.id));
+  const cover = await step(
+    3,
+    view(1630),
+    shots.map(a => report(a, 'confirmed')),
+  );
+  assert.ok(cover.some(a => a.unitId === pk.id && a.task?.id === 'dodge'));
+  const missiles = cover.filter(a => a.type === 'attack');
+  assert.equal(missiles.length, 2);
+  assert.ok(missiles.every(a => a.targetId === '232'));
+  const resume = await step(
+    4,
+    view(1650),
+    missiles.map(a => report(a, 'confirmed')),
+  );
+  assert.equal(resume.filter(a => a.type === 'attack' && a.targetId === tengu.id).length, 2);
+});
+
+test('cover a busy teammate against the earliest reachable collision, even with two vehicles in the lane', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const units = [
+    { ...nativeWave[0], position: { x: 1500, y: 1200 }, available: false },
+    { ...nativeWave[5], position: { x: 1500, y: 1300 } },
+    { ...nativeWave[6], position: { x: 1440, y: 1300 } },
+  ];
+  const view = (tankX: number, minerX: number) => ({
+    ...directView,
+    units,
+    enemies: [
+      { ...vehicle(minerX), id: '230', health: { ...full, current: 5 } },
+      { ...vehicle(1560, 1410), id: '231', typeId: '0xC3986ED4', health: full },
+      { ...vehicle(tankX), id: '232', typeId: '0xCEB7DA1F', health: full },
+    ],
+  });
+  await step(2, view(1680, 1610));
+  // The tank reaches the danger margin in 650 ms and the nearer truck in 750 ms.
+  // The second gunner can only reach the truck and the stationary Tengu.
+  const shots = await step(3, view(1630, 1600));
+  assert.deepEqual(
+    shots.filter(a => a.type === 'attack').map(a => [a.unitId, a.targetId]),
+    [
+      ['105', '232'],
+      ['106', '230'],
+    ],
+  );
+});
+
 test('native gunners switch off lasers and focus the same harvester, then reacquire a live target', async t => {
   const step = battle(t);
   await step(1, { ...directView, units: nativeWave });

@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 
 $Project = Split-Path $PSScriptRoot
 $Desktop = Join-Path $Project 'apps/desktop'
-$Launcher = Join-Path $Project 'apps/launcher/target/release'
+$Launcher = if ($env:CARGO_TARGET_DIR) { Join-Path $env:CARGO_TARGET_DIR 'release' } else { Join-Path $Project 'apps/launcher/target/release' }
 $Output = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $Project 'artifacts/windows' }
 $Stage = Join-Path $Output 'RA3-Agent'
 $Archive = "$Stage.zip"

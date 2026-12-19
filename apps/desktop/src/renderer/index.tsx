@@ -16,6 +16,7 @@ import { AgentControls } from '@/components/agent-controls';
 import { CommandHistory } from '@/components/command-history';
 import { BotManagerPage } from '@/components/bot-manager';
 import { MatchMapPanel } from '@/components/match-map-panel';
+import { emptyMap, MatchMapTracker, type MapObjects } from '@/lib/map-objects';
 
 const phases: Record<Status['gamePhase'], string> = {
   waiting_for_game: '等待游戏',
@@ -53,8 +54,11 @@ const playerDetailViews = ['units', 'buildings', 'map'] as const;
 const enemyDetailViews = ['units', 'buildings'] as const;
 const factionNames = { allies: '盟军', soviet: '苏联', japan: '旭日帝国' } satisfies Record<Faction, string>;
 
-function useRa3Feed(): Feed {
-  const [feed, setFeed] = useState<Feed>({ connection: 'connecting' });
+function useRa3Feed() {
+  const [view, setView] = useState<{ feed: Feed; objects: MapObjects }>({
+    feed: { connection: 'connecting' },
+    objects: emptyMap,
+  });
 
   useEffect(() => {
     const api = window.ra3;
@@ -62,19 +66,21 @@ function useRa3Feed(): Feed {
 
     let active = true;
     let receivedUpdate = false;
+    const map = new MatchMapTracker();
+    const receive = (feed: Feed) => setView({ feed, objects: map.receive(feed) });
     const unsubscribe = api.onFeedChanged(nextFeed => {
       if (!active) return;
       receivedUpdate = true;
-      setFeed(nextFeed);
+      receive(nextFeed);
     });
 
     // A pushed feed takes precedence over the initial read if they overlap.
     void api.getFeed().then(
       currentFeed => {
-        if (active && !receivedUpdate) setFeed(currentFeed);
+        if (active && !receivedUpdate) receive(currentFeed);
       },
       () => {
-        if (active && !receivedUpdate) setFeed({ connection: 'disconnected' });
+        if (active && !receivedUpdate) receive({ connection: 'disconnected' });
       },
     );
 
@@ -84,7 +90,7 @@ function useRa3Feed(): Feed {
     };
   }, []);
 
-  return feed;
+  return view;
 }
 
 function useUnitRoster(): UnitRosterView | undefined {
@@ -116,7 +122,7 @@ const pages = { overview: '对局', map: '地图', bots: '机器人', settings: 
 type Page = keyof typeof pages;
 
 function MatchOverview() {
-  const feed = useRa3Feed();
+  const { feed, objects } = useRa3Feed();
   const roster = useUnitRoster();
   const battle = useBattle();
   const [page, setPage] = useState<Page>('overview');
@@ -194,6 +200,7 @@ function MatchOverview() {
                     {page === 'overview' && (
                       <MatchMapPanel
                         snapshot={snapshot}
+                        objects={objects}
                         source={source}
                         waiting={mapWaitingMessage(feed)}
                         openMap={() => navigate('map')}
@@ -226,6 +233,7 @@ function MatchOverview() {
             <MatchMapPanel
               key={status?.matchId ?? 'no-map'}
               snapshot={snapshot}
+              objects={objects}
               source={source}
               waiting={mapWaitingMessage(feed)}
             />

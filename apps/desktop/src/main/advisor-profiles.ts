@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { ConfigFile } from './config-file';
 import { createLlmClient, validateConfig, type LlmConfig } from '../../../../packages/llm/src';
 import type { ModelProfile } from '../advisor-api';
 
@@ -21,23 +21,26 @@ function binding(config: LlmConfig) {
 // The encrypted payload binds the key to its exact destination even if the surrounding JSON is edited.
 export class AdvisorProfiles {
   private items: Stored[] = [];
+  private readonly file: ConfigFile;
   constructor(
-    private readonly path: string,
+    path: string,
     private readonly secrets: Secrets,
-  ) {}
+  ) {
+    this.file = new ConfigFile(path);
+  }
 
   get list(): ModelProfile[] {
     return this.items.map(({ id, config, encrypted }) => ({ id, config, hasKey: !!encrypted }));
   }
 
   async load() {
-    const text = await readFile(this.path, 'utf8').catch(error => {
-      if (error.code === 'ENOENT') return '[]';
-      throw error;
-    });
+    this.items = AdvisorProfiles.parse((await this.file.read()) ?? '[]');
+  }
+
+  static parse(text: string): Stored[] {
     const rows: Stored[] = JSON.parse(text);
     if (!Array.isArray(rows) || rows.length > 32 || new Set(rows.map(r => r.id)).size !== rows.length) throw Error();
-    this.items = rows.map(({ id, config, encrypted }) => {
+    return rows.map(({ id, config, encrypted }) => {
       if (
         typeof id !== 'string' ||
         !/^[\da-f-]{36}$/.test(id) ||
@@ -63,9 +66,7 @@ export class AdvisorProfiles {
   }
 
   private async commit(items: Stored[]) {
-    const temp = this.path + '.tmp';
-    await writeFile(temp, JSON.stringify(items), { mode: 0o600 });
-    await rename(temp, this.path);
+    await this.file.write(JSON.stringify(items));
     this.items = items;
   }
 

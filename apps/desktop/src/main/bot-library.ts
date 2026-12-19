@@ -5,10 +5,11 @@ import { openCode, upgrade, versions } from './bot-versions';
 import { Recorder, review } from './bot-recording';
 import { randomUUID } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
-import { readFile, realpath, rename, writeFile } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { BotLibrary, BotReply, BotRequest, BotWork, LocalBot } from '../bot-api';
+import { ConfigFile } from './config-file';
 import { describeProject, isBotScript, isFile, projectEntry, runNpm, stopBuild } from './bot-project';
 
 const allied: LocalBot = { id: 'allied-baseline', name: '盟军自动对战', kind: 'example', path: '', autoReload: false };
@@ -21,6 +22,7 @@ const ok = { ok: true } as const;
 const failed = (reason: string) => ({ ok: false, reason }) as const;
 
 export class LocalBotLibrary {
+  private readonly file: ConfigFile;
   private items = [...examples];
   private selectedId = allied.id;
   private activeId: string | null = null;
@@ -40,12 +42,14 @@ export class LocalBotLibrary {
   private progress?: BenchmarkProgress;
 
   constructor(
-    private readonly file: string,
+    path: string,
     private readonly exampleDirectory: string,
     private readonly activate: (bot?: { entry: string; name: string; cwd: string }) => void,
     private readonly pause: () => void,
     private readonly change: (value: BotLibrary) => void,
-  ) {}
+  ) {
+    this.file = new ConfigFile(path);
+  }
 
   get state(): BotLibrary {
     return {
@@ -64,7 +68,7 @@ export class LocalBotLibrary {
 
   async load(commandLineEntry?: string) {
     try {
-      const saved = JSON.parse(await readFile(this.file, 'utf8'));
+      const saved = JSON.parse((await this.file.read()) ?? '{}');
       if (Array.isArray(saved.items)) this.items = [...examples, ...saved.items.filter(validSavedBot)];
       if (this.items.some(item => item.id === saved.selectedId)) this.selectedId = saved.selectedId;
     } catch {
@@ -90,14 +94,11 @@ export class LocalBotLibrary {
     }
   }
 
-  private async save() {
-    const contents = JSON.stringify(
-      { items: this.items.filter(item => item.kind !== 'example'), selectedId: this.selectedId },
-      null,
-      2,
-    );
-    await writeFile(this.file + '.tmp', contents, 'utf8');
-    await rename(this.file + '.tmp', this.file);
+  private async save(items: LocalBot[], selectedId = this.selectedId) {
+    const contents = JSON.stringify({ items: items.filter(item => item.kind !== 'example'), selectedId }, null, 2);
+    await this.file.write(contents);
+    this.items = items;
+    this.selectedId = selectedId;
   }
 
   async add(kind: 'project' | 'script', path: string): Promise<BotReply> {
@@ -107,7 +108,7 @@ export class LocalBotLibrary {
     try {
       path = await realpath(path);
       const existing = this.items.find(item => item.kind === kind && item.path === path);
-      if (existing) this.selectedId = existing.id;
+      if (existing) await this.save(this.items, existing.id);
       else {
         if (kind === 'script' && (!isBotScript(path) || !(await isFile(path)))) {
           return failed('请选择已编译的 .js、.cjs 或 .mjs 文件。');
@@ -121,10 +122,8 @@ export class LocalBotLibrary {
           autoReload: false,
           entry: project?.entry ? relative(path, project.entry) : undefined,
         };
-        this.items = [...this.items, bot];
-        this.selectedId = bot.id;
+        await this.save([...this.items, bot], bot.id);
       }
-      await this.save();
       return ok;
     } catch (error) {
       return failed(errorMessage(error));
@@ -178,16 +177,9 @@ export class LocalBotLibrary {
         case 'label-version': {
           if (bot.kind === 'example') return failed('内置示例无需命名版本。');
           const label = request.label.trim();
-          const original = this.items;
-          this.items = original.map(item =>
-            item.id === bot.id ? { ...item, versionLabel: label || undefined } : item,
+          await this.save(
+            this.items.map(item => (item.id === bot.id ? { ...item, versionLabel: label || undefined } : item)),
           );
-          try {
-            await this.save();
-          } catch (error) {
-            this.items = original;
-            throw error;
-          }
           return ok;
         }
         case 'versions':
@@ -222,22 +214,23 @@ export class LocalBotLibrary {
           );
         }
         case 'select':
-          this.selectedId = bot.id;
-          await this.save();
+          await this.save(this.items, bot.id);
           break;
         case 'remove':
           if (bot.kind === 'example') return failed('内置示例可以随时使用。');
+          await this.save(
+            this.items.filter(item => item.id !== bot.id),
+            this.selectedId === bot.id ? allied.id : this.selectedId,
+          );
           if (bot.id === this.activeId) this.stop();
-          this.items = this.items.filter(item => item.id !== bot.id);
-          if (this.selectedId === bot.id) this.selectedId = allied.id;
           this.work = Object.fromEntries(Object.entries(this.work).filter(([id]) => id !== bot.id));
-          await this.save();
           break;
         case 'watch':
           if (bot.kind === 'example') return failed('内置示例无需重载。');
-          this.items = this.items.map(item => (item.id === bot.id ? { ...item, autoReload: request.enabled } : item));
+          await this.save(
+            this.items.map(item => (item.id === bot.id ? { ...item, autoReload: request.enabled } : item)),
+          );
           this.watchActive();
-          await this.save();
           break;
         case 'install':
           if (bot.id === this.activeId) return failed('请先停止此项目。');
@@ -426,7 +419,7 @@ export class LocalBotLibrary {
   }
 }
 
-function validSavedBot(value: unknown): value is LocalBot {
+export function validSavedBot(value: unknown): value is LocalBot {
   if (!value || typeof value !== 'object') return false;
   const bot = value as Partial<LocalBot>;
   return (

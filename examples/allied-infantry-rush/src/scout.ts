@@ -3,13 +3,18 @@ import { advance } from './movement';
 import { distance } from './config';
 import type { Weapons } from './weapons';
 
-export function scout(frame: Snapshot, path: PathManager, weapons: Weapons, dog?: Unit, point?: Point) {
+export function scout(
+  frame: Snapshot,
+  path: PathManager,
+  weapons: Weapons,
+  enemies: Snapshot['enemies'],
+  dog?: Unit,
+  point?: Point,
+) {
   if (!dog?.available) return;
   if (frame.source === 'native' && dog.directAttack) {
-    const nearby = frame.enemies
-      .filter(e => e.targetKind === 'infantry')
-      .sort((a, b) => distance(a.position, dog.position) - distance(b.position, dog.position));
-    for (const enemy of nearby) {
+    for (const enemy of enemies) {
+      if (enemy.targetKind !== 'infantry') continue;
       const attack = weapons.attack(frame, dog, enemy);
       if (attack) return propose(frame, 'scout', attack, { priority: 82 });
     }

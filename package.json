@@ -15,6 +15,8 @@
     "bench": "node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs",
     "prepack:offline": "npm run build",
     "pack:offline": "node scripts/pack-offline.mjs",
+    "prepack:skill": "npm run build",
+    "pack:skill": "node scripts/pack-skill.mjs",
     "precreate:bot": "npm run build",
     "create:bot": "node scripts/create-bot.mjs"
   },

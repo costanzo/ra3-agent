@@ -110,7 +110,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .match-map-markers { overflow: hidden; pointer-events: none; }
 .match-map [data-side="self"] { --map-marker: #82bcff; }
 .match-map [data-side="ally"] { --map-marker: var(--accent); }
-.match-map [data-side="enemy"] { --map-marker: #ff9479; }
+.match-map :is([data-side="enemy"], [data-side="remembered"]) { --map-marker: #ff9479; }
 .match-map-marker {
   position: absolute;
   display: grid;
@@ -134,6 +134,15 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
   box-shadow: 0 0 0 1px #e0e8d9;
 }
 .match-map-marker[data-kind="building"]::before { width: 10px; height: 10px; border-radius: 1px; }
+.match-map-marker[data-side="remembered"]::before, .match-map-legend i[data-side="remembered"] {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--map-marker);
+  border-radius: 1px;
+  background: rgb(21 35 24 / 65%);
+  box-shadow: 0 0 0 1px #152318;
+}
+.map-preview .match-map-marker[data-side="remembered"]::before { width: 6px; height: 6px; }
 .match-map-marker:is(:hover, :focus-visible, [aria-pressed="true"]) { z-index: 1; }
 .match-map-marker:is(:hover, :focus-visible, [aria-pressed="true"])::before { box-shadow: 0 0 0 2px white; }
 .match-map-marker:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }

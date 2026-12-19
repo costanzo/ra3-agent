@@ -6,11 +6,14 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 战场地图 | 2026-12-19 [UI03 敌方建筑记忆](verification.md#ui03)桌面回放和隔离演示通过。独立预览包 `artifacts/map-visibility-01/RA3-Agent.zip` 基于 HOME01，仅更新地图渲染。下一次实机从侦察前启动，核对撤离后空心方框、重见和拆除后的原址清理。保留 UI02 及其他任务恢复位置 |
+| 编程助手 | 2026-12-19 [SKILL01 离线验证通过](verification.md#skill01)。[ra3-bot](../../skills/ra3-bot/SKILL.md) 轻量版随新项目分发。完整版 `artifacts/skill-01/ra3-bot.zip` 可从零建项。Codex 和 Claude Code 已识别，下一步按[安装说明](developer.md#bot-skill)在目标 DeepSeek Harness 版本核对发现路径。原有预览包和内测附件未改 |
+| 用户目录 | 2026-12-19 [HOME01](verification.md#home01) 已通过。开发版和打包版按[用户目录说明](../../apps/README.md#home)共用 `~/.ra3-agent`。独立预览包 `artifacts/home-01/RA3-Agent.zip` 基于 `aa3379c`，内置 RUSH08。首次正常启动时自动迁移原配置，建议先关闭旧版。其他任务仍按下方恢复位置推进 |
 | 最近更新 | 2026-12-19。[V1.2 多模型战局参谋](advisor.md)新建配置默认使用 Responses API，保留已有 Chat Completions 与 Anthropic Messages 配置。[LLM08 回环、桌面和隔离演示通过](verification.md#llm08)。更新包位于 `artifacts/advisor-v1.2-responses/RA3-Agent.zip`，原预览包和内测附件未变 |
 | 参谋下一步 | [LLM04](plan.md#advisor) 待用已授权的模型端点做真实对照和盲评。[LLM07](verification.md#llm07) 待用户 Windows 实机验证。在「设置 → 战局参谋 → 添加模型」核对 Responses 地址并填写模型 ID 和密钥，也可先选「仅本地提醒」。记录版本、时延、证据时效和切局表现，保留 RUSH07、UI02 与内测发布恢复位置 |
-| 快攻进度 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)在 [RUSH07 矿车避让](verification.md#rush07)基础上增加 [RUSH08 原生指定目标攻击](verification.md#rush08)。离线回归和隔离演示通过。使用独立预览包 `artifacts/rush-08/RA3-Agent/` 的内置快攻，原生开火待实机核对 |
+| 快攻进度 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)在 [RUSH08 指定攻击](verification.md#rush08)基础上增加 [RUSH09 威胁排序与集火](verification.md#rush09)。快攻 51 项离线通过。新版单文件为 `artifacts/rush-09/allied-infantry-rush.cjs`，RUSH08 预览包仍内置旧版 |
 | 桌面入口 | 2026-12-19 [UI01](verification.md#ui01) 桌面与演示通过。Windows 预览包已移除默认菜单栏。在「对局」点「准备对战」，进入观察后再启用自动指挥。[UI02](plan.md#battle-ui) 待下一次获授权的实机对局核对，v0.1.0 附件未变 |
-| 快攻下一步 | 用户自行按[运行说明](../../apps/README.md#双兵营快攻)在无限岛核对 RUSH08 接令后实际开火、目标掉血与改派。继续检查 RUSH04 攻塔、RUSH05 受击反应、RUSH06 清理电站和自然结算、RUSH07 矿车折返时的避让时机、移动确认和战损。记录版本摘要、出生点和升阳指挥官。[RUSH02](plan.md#rush) 初版负，[RUSH03](verification.md#rush03) 射程版 1 胜 0 负，同版十局还差 9 局。恢复时用该版归档，复查移动超时和延迟收盾 |
+| 快攻下一步 | 用户自行按[运行说明](../../apps/README.md#双兵营快攻)导入 RUSH09 单文件，在无限岛核对混合敌群中的集火、转火、实际开火与目标掉血。继续检查 RUSH04 攻塔、RUSH05 受击反应、RUSH06 清理电站和自然结算、RUSH07 矿车折返时的避让时机、移动确认和战损。记录版本摘要、出生点和升阳指挥官。[RUSH02](plan.md#rush) 初版负，[RUSH03](verification.md#rush03) 射程版 1 胜 0 负，同版十局还差 9 局。恢复时用该版归档，复查移动超时和延迟收盾 |
 | 内测基线 | 2026-12-18。**首个内测版本为 [v0.1.0](https://github.com/costanzo/ra3-agent/tree/v0.1.0)**。开发里程碑 V1.0 本地验收 47/47。[修复版双包](verification.md#rc-recovery) `b817bbd` 通过[正式实机 9/9](verification.md#r05-b817bbd)、[R05 双项专项](verification.md#r05-slope)和[发布目录复验](verification.md#pub01) |
 | 自动采矿 | 23 座精炼厂全部自动落地。18 座开局矿场各完成至少两轮，5 座补建厂中 3 座观察到返矿和增收，累计返厂 921 次。[Pool Party](r05-b817bbd-pool.md)、[Canals of Carnage](r05-b817bbd-canals.md)、[无限岛](r05-b817bbd-infinity.md)各三局自然结算，盟军九负 |
 | 最后两项 | 同一电厂订单三次被拒后，间隔 1092 ms 换址落地并清队列。训练拒绝后另一座训练营实际入队并出兵。两项均在专项 Bot 上验证，394/394 帧回放一致，未计入九局 |

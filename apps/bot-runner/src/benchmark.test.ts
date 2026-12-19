@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -15,6 +15,27 @@ import { benchmark } from '../../../packages/runtime/src/bot/benchmark';
 const entry = resolve('examples/allied-baseline/dist/bot.cjs');
 const suite = { seed: 123, repeat: 1, cases: [{ name: 'case', map: 'plain', spawn: 1, credits: 3500, frames: 150 }] };
 const config = parseSuite(suite).cases[0];
+
+test('Runner uses the shared home only for implicit destinations', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-home-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const home = join(dir, '用户目录');
+  const run = (...args: string[]) =>
+    promisify(execFile)(process.execPath, [join(__dirname, 'cli.cjs'), ...args], {
+      env: { ...process.env, RA3_AGENT_HOME: home },
+    });
+  assert.equal((await run('--print-home')).stdout.trim(), home);
+  const file = join(dir, 'suite.json');
+  await writeFile(file, JSON.stringify(suite));
+  const result = await run(entry, '--benchmark', file);
+  assert.ok(JSON.parse(result.stdout).directory.startsWith(join(home, 'reports', 'benchmark-')));
+  await run(entry, '--simulate');
+  const recordings = join(home, 'recordings');
+  assert.match((await readdir(recordings))[0], /^simulate-\d+\.jsonl$/);
+  await run(entry, '--simulate', join(dir, 'explicit.jsonl'));
+  assert.equal((await readdir(recordings)).length, 1);
+  assert.ok((await readFile(join(dir, 'explicit.jsonl'), 'utf8')).includes('snapshot'));
+});
 
 test('rejects impossible event schedules, unknown settings and unbounded workloads', () => {
   for (const override of [

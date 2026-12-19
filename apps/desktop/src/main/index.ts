@@ -8,6 +8,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'e
 import { advisorChannels, type AdvisorRequest } from '../advisor-api';
 import { AdvisorHost } from './advisor-host';
 import { AdvisorProfiles } from './advisor-profiles';
+import { desktopHome } from './app-home';
 import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
@@ -296,7 +297,21 @@ function createWindow(): void {
 void app.whenReady().then(async () => {
   if (process.platform === 'win32') Menu.setApplicationMenu(null);
   app.dock?.setIcon(iconPath);
-  const incidentDirectory = join(app.getPath('userData'), 'diagnostics');
+  let home;
+  try {
+    home = await desktopHome(
+      app.getPath('appData'),
+      app.commandLine.hasSwitch('user-data-dir') ? app.getPath('userData') : undefined,
+    );
+  } catch (error) {
+    dialog.showErrorBox('无法初始化 RA3 Agent 用户目录', error instanceof Error ? error.message : String(error));
+    app.quit();
+    return;
+  }
+  const { paths, warnings } = home;
+  process.env.RA3_AGENT_HOME = paths.root;
+  if (warnings.length) await dialog.showMessageBox({ type: 'warning', message: warnings.join('\n') });
+  const incidentDirectory = paths.diagnostics;
   diagnostics = new MatchDiagnostics(incidentDirectory, app.getVersion());
   ipcMain.handle(botChannels.diagnostics, async (event, action: unknown) => {
     const current = window;
@@ -317,7 +332,7 @@ void app.whenReady().then(async () => {
       if (action !== 'export') return { ok: false, reason: '诊断请求无效。' };
       const file = await dialog.showSaveDialog(current, {
         title: '导出故障报告',
-        defaultPath: 'ra3-diagnostics-' + Date.now() + '.json',
+        defaultPath: join(paths.diagnostics, 'ra3-diagnostics-' + Date.now() + '.json'),
         filters: [{ name: 'JSON', extensions: ['json'] }],
         properties: ['showOverwriteConfirmation'],
       });
@@ -331,13 +346,10 @@ void app.whenReady().then(async () => {
       };
     }
   });
-  scriptLibrary = new ScriptLibrary(
-    join(app.getPath('userData'), 'strategy-scripts.json'),
-    join(__dirname, 'strategy-worker.cjs'),
-  );
+  scriptLibrary = new ScriptLibrary(paths.strategyScripts, join(__dirname, 'strategy-worker.cjs'));
   await scriptLibrary.initialize();
   bots = new LocalBotLibrary(
-    join(app.getPath('userData'), 'robots.json'),
+    paths.robots,
     __dirname,
     bot =>
       agent.selectBot(
@@ -351,9 +363,9 @@ void app.whenReady().then(async () => {
     publishLibrary,
   );
   await bots.load(app.commandLine.getSwitchValue('bot') ? resolve(app.commandLine.getSwitchValue('bot')) : undefined);
-  registerBotHandlers(bots, launcher, () => window);
+  registerBotHandlers(bots, launcher, () => window, paths);
   advisor = new AdvisorHost(
-    new AdvisorProfiles(join(app.getPath('userData'), 'advisor.json'), {
+    new AdvisorProfiles(paths.advisor, {
       isEncryptionAvailable: () =>
         safeStorage.isEncryptionAvailable() &&
         (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
@@ -364,7 +376,7 @@ void app.whenReady().then(async () => {
       if (window && !window.isDestroyed()) window.webContents.send(advisorChannels.changed, state);
     },
   );
-  await advisor.load();
+  await advisor.load(home.importedAdvisor);
   ipcMain.handle(advisorChannels.get, event => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
     return advisor?.state;
@@ -377,7 +389,7 @@ void app.whenReady().then(async () => {
       try {
         const file = await dialog.showSaveDialog(window, {
           title: '导出参谋分析',
-          defaultPath: 'battle-' + Date.now() + '.json',
+          defaultPath: join(paths.reports, 'battle-' + Date.now() + '.json'),
           filters: [{ name: 'JSON', extensions: ['json'] }],
         });
         if (!file.canceled && file.filePath) await writeFile(file.filePath, report, { flag: 'wx' });

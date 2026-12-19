@@ -4,11 +4,13 @@ import type { LocalBotLibrary } from './bot-library';
 import type { BridgeLauncher } from './bridge-launcher';
 import { readBenchmarkReport } from './benchmark-report';
 import { join } from 'node:path';
+import type { AppPaths } from '../../../../scripts/app-paths.mjs';
 
 export function registerBotHandlers(
   library: LocalBotLibrary,
   launcher: BridgeLauncher,
   currentWindow: () => BrowserWindow | null,
+  paths: AppPaths,
 ) {
   const authorize = (event: IpcMainInvokeEvent) => {
     const window = currentWindow();
@@ -43,7 +45,9 @@ export function registerBotHandlers(
         const project = request.type === 'create';
         const save = await dialog.showSaveDialog(window, {
           title: project ? '选择新项目的位置和名称' : '保存到新的录制文件',
-          defaultPath: project ? 'my-ra3-bot' : request.type + '-' + Date.now() + '.jsonl',
+          defaultPath: project
+            ? join(paths.bots, 'my-ra3-bot')
+            : join(paths.recordings, request.type + '-' + Date.now() + '.jsonl'),
           filters: project ? undefined : [{ name: 'JSONL', extensions: ['jsonl'] }],
         });
         if (save.canceled || !save.filePath || window.isDestroyed()) return { ok: true };
@@ -56,6 +60,7 @@ export function registerBotHandlers(
           return { ok: false, reason: '请先停止当前 Bot 或等待其他操作。' };
         const answer = await dialog.showOpenDialog(window, {
           title: '选择测试报告的保存位置',
+          defaultPath: paths.reports,
           properties: ['openDirectory', 'createDirectory'],
         });
         if (answer.canceled || !answer.filePaths[0] || window.isDestroyed()) return { ok: true };
@@ -64,6 +69,7 @@ export function registerBotHandlers(
       if (request.type === 'open-benchmark') {
         const answer = await dialog.showOpenDialog(window, {
           title: '打开批量测试报告',
+          defaultPath: paths.reports,
           properties: ['openFile'],
           filters: [{ name: 'JSON', extensions: ['json'] }],
         });
@@ -74,6 +80,7 @@ export function registerBotHandlers(
       if (request.type === 'replay') {
         const open = await dialog.showOpenDialog(window, {
           title: '打开录制',
+          defaultPath: paths.recordings,
           properties: ['openFile'],
           filters: [{ name: 'JSONL', extensions: ['jsonl'] }],
         });
@@ -84,6 +91,7 @@ export function registerBotHandlers(
       const project = request.kind === 'project';
       const answer = await dialog.showOpenDialog(window, {
         title: project ? '导入机器人项目' : '选择机器人脚本',
+        defaultPath: paths.bots,
         properties: [project ? 'openDirectory' : 'openFile'],
         filters: project ? undefined : [{ name: 'JavaScript', extensions: ['js', 'cjs', 'mjs'] }],
       });
