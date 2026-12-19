@@ -1,5 +1,5 @@
 import { propose, type PathManager, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
-import { advance } from './combat';
+import { advance } from './movement';
 import { distance } from './config';
 
 export function scout(frame: Snapshot, path: PathManager, dog?: Unit, point?: Point) {

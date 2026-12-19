@@ -4,7 +4,7 @@ import { botChannels } from '../bot-api';
 import { LocalBotLibrary } from './bot-library';
 import { registerBotHandlers } from './bot-ipc';
 import { BridgeLauncher } from './bridge-launcher';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
@@ -210,6 +210,7 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(async () => {
+  if (process.platform === 'win32') Menu.setApplicationMenu(null);
   app.dock?.setIcon(iconPath);
   const incidentDirectory = join(app.getPath('userData'), 'diagnostics');
   diagnostics = new MatchDiagnostics(incidentDirectory, app.getVersion());

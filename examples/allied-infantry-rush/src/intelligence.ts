@@ -1,19 +1,31 @@
 import { resourceView, terrainAt, validDestination, type Point, type Snapshot } from '@ra3-agent/sdk';
 import { distance, rush } from './config';
+import { clearance } from './movement';
+import { towerOf, type Tower } from './towers';
 
 type Building = Snapshot['buildings'][number];
 
 // Visible template IDs from the Steam 1.12 building catalog. Unknown buildings remain objectives.
-const defenses = new Set(['0x89AE48EA', '0xA459EF98', '0x2D795EEA', '0xEE3E07BD', '0x69B62705',
-  '0xE980BF64', '0x4DF5F9C1', '0xFA1F6466', '0x9ED00335']);
-const production = new Set(['barracks', 'war_factory', '0x04F32965', '0xA689B39A', '0x144D8BAC',
+const power = new Set(['power_plant', '0x309480DD', '0x89B86E3D', '0x15FB0A56', '0x261BE7D9',
+  '0xCF8D9F20', '0xF0BEBD86', '0x524BBD01', '0x700FC09A', '0x15743D37']);
+const income = new Set(['refinery', 'AlliedRefinery', '0x5D02B20C', '0xD25BEE6C', '0x8ECE261C', '0xB8C56CA3',
+  '0xD28A8AB1', '0x301A7EAE', '0xC45AAEAB', '0xA6449D0A', '0x1FA7A15A']);
+const production = new Set(['barracks', 'war_factory', 'AlliedBarracks', 'SovietWarFactory', '0x04F32965', '0xA689B39A', '0x144D8BAC',
   '0x509BD329', '0x9841C73C', '0xD2F9ED39', '0x8209C058', '0x3DC8001A', '0x5B66BA3F', '0x3C9FFD45',
   '0x80D4EA1E', '0xC8AA2152', '0xC1F60C86', '0xE8B04E87', '0xD50C222E', '0x351C460D', '0x236185A4']);
-const walls = new Set(['0xF8C50039', '0xBF93CE00', '0x296799CF', '0x09435832', '0xA82CF003', '0x0895CAE6']);
+const walls = new Set(['wall', '0xF8C50039', '0xBF93CE00', '0x296799CF', '0x09435832', '0xA82CF003', '0x0895CAE6']);
 
-function rank(b: Building) {
+function rank(b: Building, towers: Tower[], front: Point) {
   const type = b.typeId ?? '';
-  return defenses.has(type) ? 0 : production.has(type) ? 1 : b.constructionYard ? 3 : walls.has(type) ? 4 : 2;
+  if (walls.has(type)) return 30;
+  const cover = towers.filter(t => distance(t.position, b.position) < t.radius);
+  const blocked = towers.some(t => clearance(front, b.position, t.position) < t.radius
+    && distance(front, t.position) >= t.radius);
+  // Take exposed supply or production first. Prefer the outside tower of a cluster.
+  if (towerOf(b)) return 10 + (cover.length - 1) * 2;
+  const value = power.has(type) && towers.length ? 0 : production.has(type) ? 2 : b.constructionYard ? 4
+    : income.has(type) ? 5 : power.has(type) ? 6 : 8;
+  return value + (cover.length ? 18 : blocked ? 7 : 0);
 }
 
 export class Intelligence {
@@ -21,18 +33,22 @@ export class Intelligence {
   private readonly inspecting = new Map<string, number>();
   private readonly visited = new Set<number>();
   private lastContact?: Point;
+  private focus?: Point;
   private base?: Point;
   private sweep = 0;
 
   // Fog alone is not evidence that a building disappeared. Require a sustained local check.
-  private inspected(frame: Snapshot, key: string, point: Point) {
-    if (!frame.units.some(u => (u.health?.current ?? 1) > 0 && distance(u.position, point) <= rush.inspectRadius)) {
+  private inspected(frame: Snapshot, key: string, point: Point, tower?: Tower) {
+    // Units stop outside a remembered tower. Recheck from the staging line instead of walking into it.
+    const radius = tower ? tower.radius + rush.tower.buffer + 40 : rush.inspectRadius;
+    if (!frame.units.some(u => (u.health?.current ?? 1) > 0 && distance(u.position, point) <= radius)) {
       this.inspecting.delete(key);
       return false;
     }
     const since = this.inspecting.get(key) ?? frame.capturedAt;
     this.inspecting.set(key, since);
-    return frame.capturedAt - since >= rush.inspectMs;
+    const nearby = frame.units.some(u => (u.health?.current ?? 1) > 0 && distance(u.position, point) <= rush.inspectRadius);
+    return frame.capturedAt - since >= rush.inspectMs * (tower && !nearby ? 2 : 1);
   }
 
   update(frame: Snapshot, home: Point) {
@@ -47,7 +63,7 @@ export class Intelligence {
       if (b.constructionYard) this.base = b.position;
     }
     for (const [key, site] of this.sites) {
-      if (!visible.has(key) && this.inspected(frame, key, site.position)) this.sites.delete(key);
+      if (!visible.has(key) && this.inspected(frame, key, site.position, towerOf(site))) this.sites.delete(key);
     }
     const enemy = frame.enemies.find(e => (e.health?.current ?? 1) > 0 && distance(e.position, home) > rush.defenseRadius);
     if (enemy) {
@@ -66,12 +82,23 @@ export class Intelligence {
     const from = dog?.position ?? home;
     const unexplored = starts.filter(s => !this.visited.has(s.slot))
       .sort((a, b) => distance(from, a) - distance(from, b))[0];
-    const target = sites.sort((a, b) => rank(a) - rank(b) || distance(home, a.position) - distance(home, b.position))[0];
+    const towers = sites.flatMap(b => towerOf(b) ?? []);
+    const fighters = frame.units.filter(u => u.kind !== 'attack_dog' && (u.health?.current ?? 1) > 0
+      && !frame.manualUnits?.includes(u.id));
+    const score = (b: Building) => {
+      const front = fighters.reduce<Point | undefined>((best, u) => !best ||
+        distance(u.position, b.position) < distance(best, b.position) ? u.position : best, undefined) ?? home;
+      const finish = b.health && b.health.current <= b.health.max * 0.25 ? 2.5 : 0;
+      const keep = this.focus && distance(this.focus, b.position) < 1 ? 0.35 : 0;
+      return rank(b, towers, front) + Math.min(1.5, distance(front, b.position) / 800) - finish - keep;
+    };
+    const target = sites.map(b => ({ b, score: score(b) })).sort((a, b) => a.score - b.score)[0]?.b;
+    this.focus = target?.position;
     if (target) {
       const likelyBase = starts.find(s => distance(s, target.position) < 500);
-      return { destination: target.position, building: true, scout: this.base ?? likelyBase ?? unexplored ?? target.position };
+      return { destination: target.position, building: true, towers, scout: this.base ?? likelyBase ?? unexplored ?? target.position };
     }
-    if (unexplored) return { destination: unexplored, building: false, scout: unexplored };
+    if (unexplored) return { destination: unexplored, building: false, towers, scout: unexplored };
 
     // Search the last base perimeter and expansion sites after losing sight of all structures.
     const center = this.base;
@@ -86,6 +113,6 @@ export class Intelligence {
       this.sweep++;
     }
     const destination = this.lastContact ?? (reachable.length ? reachable[this.sweep % reachable.length] : undefined);
-    return { destination, building: false, scout: destination };
+    return { destination, building: false, towers, scout: destination };
   }
 }

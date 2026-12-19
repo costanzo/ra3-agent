@@ -4,10 +4,13 @@ import { Intelligence } from './intelligence';
 import { orders } from './combat';
 import { scout } from './scout';
 import { Weapons } from './weapons';
+import { Evasion } from './evasion';
+import { guardTowers, siegeGroup } from './towers';
 
 export class Assault {
   private readonly intel = new Intelligence();
   private readonly weapons = new Weapons();
+  private readonly evasion = new Evasion();
   private readonly refusedStances = new Set<string>();
   private readonly waves = Array.from({ length: rush.waves }, (_, i) => ({ id: 'wave-' + (i + 1), launched: false }));
   private home?: Point;
@@ -37,9 +40,11 @@ export class Assault {
     if (!home) return actions;
 
     const squads = this.managers.get('squad'), path = this.managers.get('path');
-    const { destination, building, scout: objective } = this.intel.update(frame, home);
+    const { destination, building, towers, scout: objective } = this.intel.update(frame, home);
     const live = frame.units.filter(u => (u.health?.current ?? 1) > 0 && !frame.manualUnits?.includes(u.id));
     this.weapons.observe(frame, live);
+    const escapes = this.evasion.step(frame, path, live, towers);
+    const attackers: typeof live = [];
     squads.reinforce('scout');
     const dog = scout(frame, path, live.find(u => squads.owner(u.id) === 'scout'), objective);
     if (dog) actions.push(dog);
@@ -61,9 +66,21 @@ export class Assault {
       }
       const mission = wave.launched ? 'attack' : threats.length ? 'defend' : 'rally';
       const goal = wave.launched ? destination : home;
+      if (wave.launched) attackers.push(...members.filter(u => !escapes.has(u.id)));
       if (goal) actions.push(...orders(frame, path, id, members, home, mission, goal,
-        wave.launched && building, wave.launched ? enemies : threats, this.refusedStances, this.weapons));
+        wave.launched && building, wave.launched ? enemies : threats, this.refusedStances, this.weapons, towers));
     }
-    return actions;
+    if (!towers.length && !escapes.size) return actions;
+    const siege = siegeGroup(frame, towers, destination, attackers);
+    const plans = new Map(actions.flatMap(a => 'unitId' in a ? [[a.unitId, a] as const] : []));
+    const guarded: Action[] = [];
+    for (const u of live) {
+      if (!u.available || escapes.has(u.id)) continue;
+      const plan = guardTowers(frame, path, u, plans.get(u.id), towers, siege, this.weapons, this.refusedStances);
+      if (plan) guarded.push(plan);
+    }
+    // Aged routine proposals can tie even a priority-100 move in the shared command lane.
+    const urgent = [...escapes.values()].filter((a): a is Action => !!a);
+    return urgent.length ? [...urgent, ...guarded.filter(a => a.task?.id === 'tower-retreat')] : guarded;
   }
 }

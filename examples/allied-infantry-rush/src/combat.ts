@@ -1,6 +1,8 @@
-import { arrivalRadius, attackReason, movementFor, propose, terrainAt, unitActionReason, validDestination,
+import { arrivalRadius, attackReason, propose, unitActionReason,
   type Action, type PathManager, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
 import { distance, rush } from './config';
+import { advance, ground, occupied, underway } from './movement';
+import { nearTower, type Tower } from './towers';
 import type { Weapons } from './weapons';
 
 type Enemy = Snapshot['enemies'][number];
@@ -15,21 +17,6 @@ function contact(unit: Unit, enemies: readonly Enemy[], range: number) {
   return enemies.slice().sort((a, b) => score(a) - score(b))[0];
 }
 
-export function advance(frame: Snapshot, path: PathManager, unit: Unit, point: Point) {
-  if (!frame.capabilities.moveTo) return movementFor(frame, unit, point, (u, to) => path.nextGroundStep(u.position, to));
-  const failed = unit.movement?.state === 'failed' ? unit.movement.target : undefined;
-  const usable = (p: Point) => validDestination(frame, p) && terrainAt(frame, p).surface !== 'water'
-    && (!failed || distance(failed, p) > 30);
-  // Keep the new destination stable after the host reports a failed or obstructed approach.
-  if (!usable(point)) {
-    const offsets = [[80, 0], [-80, 0], [0, 80], [0, -80]];
-    const alternative = offsets.map(([x, y]) => ({ x: point.x + x, y: point.y + y })).find(usable);
-    if (!alternative) return;
-    point = alternative;
-  }
-  return movementFor(frame, unit, point);
-}
-
 function formation(home: Point, goal: Point, unit: Unit, index: number) {
   const length = Math.max(1, distance(home, goal));
   const dx = (goal.x - home.x) / length, dy = (goal.y - home.y) / length;
@@ -38,24 +25,26 @@ function formation(home: Point, goal: Point, unit: Unit, index: number) {
   return { x: goal.x - dx * back - dy * side, y: goal.y - dy * back + dx * side };
 }
 
-function occupied(frame: Snapshot, point: Point) {
-  return frame.enemies.some(e => (e.health?.current ?? 1) > 0 && distance(e.position, point) <= arrivalRadius);
-}
-
 // Project onto a firing arc on our side of the target. A new contact can appear
 // halfway through a long move. Merely omitting another order would not stop it.
 function firingMove(frame: Snapshot, path: PathManager, u: Unit, origin: Point, center: Point,
-  radius: number, index: number) {
+  radius: number, index: number, towers: Tower[]) {
   const angle = Math.atan2(origin.y - center.y, origin.x - center.x);
   const spread = (index - (u.kind === 'peacekeeper' ? 2 : 1.5)) * 28 / radius;
-  for (const offset of [0, 0.45, -0.45, 0.85, -0.85]) {
+  // An exposed building can still have its near firing arc covered by a neighboring tower.
+  const nearby = towers.filter(t => distance(t.position, center) >= t.radius && distance(t.position, center) < t.radius + radius);
+  const offsets = [0, 0.45, -0.45, 0.85, -0.85];
+  if (nearby.length) offsets.push(1.3, -1.3, 1.8, -1.8, 2.4, -2.4);
+  let fallback: Point | undefined;
+  for (const offset of offsets) {
     const a = angle + spread + offset;
     const p = { x: center.x + Math.cos(a) * radius, y: center.y + Math.sin(a) * radius };
-    if (distance(p, u.position) <= arrivalRadius || occupied(frame, p) || !validDestination(frame, p)
-      || terrainAt(frame, p).surface === 'water') continue;
+    if (distance(p, u.position) <= arrivalRadius || occupied(frame, p) || !ground(frame, p)) continue;
     if (u.movement?.state === 'failed' && distance(p, u.movement.target) <= arrivalRadius) continue;
+    if (nearby.some(t => distance(p, t.position) < t.radius)) { fallback ??= p; continue; }
     return advance(frame, path, u, p);
   }
+  if (fallback) return advance(frame, path, u, fallback);
 }
 
 function approachingArc(frame: Snapshot, u: Unit, center: Point, radius: number) {
@@ -66,7 +55,7 @@ function approachingArc(frame: Snapshot, u: Unit, center: Point, radius: number)
 
 export function orders(frame: Snapshot, path: PathManager, id: string, members: Unit[], home: Point,
   mission: Mission, goal: Point, building: boolean, enemies: readonly Enemy[], refusedStances: ReadonlySet<string>,
-  weapons: Weapons) {
+  weapons: Weapons, towers: Tower[]) {
   const actions: Action[] = [];
   const rear = members.filter(u => u.kind === 'javelin');
   const gap = rear.length ? Math.min(...rear.map(u => distance(u.position, goal))) : 0;
@@ -78,22 +67,26 @@ export function orders(frame: Snapshot, path: PathManager, id: string, members: 
     if (!u.available || u.kind === 'attack_dog') continue;
     const radius = rush.firingDistance[u.kind], range = radius + 15;
     const direct = frame.capabilities.directAttack;
-    const siege = !direct && u.kind === 'javelin' && visibleBuilding && distance(u.position, goal) <= rush.contactRadius;
+    const armor = enemies.some(e => e.targetKind === 'vehicle' && distance(e.position, u.position) <= range);
+    const siege = !direct && u.kind === 'javelin' && visibleBuilding && !armor
+      && distance(u.position, goal) <= rush.contactRadius;
     const target = mission === 'rally' || siege ? undefined : contact(u, mission === 'defend' ? enemies
-      : enemies.filter(e => distance(e.position, u.position) <= rush.contactRadius), range);
+      : enemies.filter(e => distance(e.position, u.position) <=
+        (u.kind === 'peacekeeper' && e.targetKind === 'vehicle' ? range : rush.contactRadius)), range);
     const center = target?.position ?? (building ? goal : undefined);
     const inRange = center && distance(u.position, center) <= range;
     const separated = !inRange && !target && mission === 'attack' && u.kind === 'peacekeeper'
       && gap - distance(u.position, goal) > rush.maxSeparation;
-    const moving = u.movement?.state === 'moving' || u.movement?.state === 'submitted';
+    const moving = !!underway(u);
     const onCourse = moving && center && approachingArc(frame, u, center, radius);
-    const stance = target && inRange ? 'hold_ground' : 'aggressive';
+    const screen = towers.some(t => nearTower(u.position, t)) && !(siege && inRange);
+    const stance = target && inRange || screen ? 'hold_ground' : 'aggressive';
     const mode = weapons.order(frame, u, !!(siege && inRange && (!moving || u.alternateMode)));
     let action: Action | undefined;
     if (direct && target?.id && target.playerId !== undefined && !attackReason(u, target)) {
       action = { type: 'attack', unitId: u.id, playerId: target.playerId, targetId: target.id };
     } else if (!separated && center && moving && !onCourse && distance(u.position, center) <= rush.contactRadius) {
-      action = firingMove(frame, path, u, u.position, center, radius, index);
+      action = firingMove(frame, path, u, u.position, center, radius, index, towers);
     } else if (mode) {
       action = mode;
     } else if (mission !== 'rally' && !direct && u.stance && u.stance !== stance && !refusedStances.has(u.id + '/' + stance)
@@ -110,7 +103,7 @@ export function orders(frame: Snapshot, path: PathManager, id: string, members: 
           y: u.position.y + (goal.y - u.position.y) * fraction });
       } else if (center) {
         const origin = distance(u.position, center) > rush.contactRadius && building && !target ? home : u.position;
-        action = firingMove(frame, path, u, origin, center, radius, index);
+        action = firingMove(frame, path, u, origin, center, radius, index, towers);
       } else {
         const point = formation(home, goal, u, index);
         if (distance(u.position, point) < 55) continue;
