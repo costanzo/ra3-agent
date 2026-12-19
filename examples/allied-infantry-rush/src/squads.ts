@@ -1,5 +1,5 @@
 import type { Action, CommandResult, ManagerRegistry, Point, Snapshot } from '@ra3-agent/sdk';
-import { distance, rush } from './config';
+import { distance, harvester, rush } from './config';
 import { Intelligence } from './intelligence';
 import { orders } from './combat';
 import { scout } from './scout';
@@ -54,7 +54,8 @@ export class Assault {
     const dog = scout(frame, path, live.find(u => squads.owner(u.id) === 'scout'), objective);
     if (dog) actions.push(dog);
 
-    const enemies = frame.enemies.filter(e => (e.health?.current ?? 1) > 0);
+    const enemies = frame.enemies.filter(e => (e.health?.current ?? 1) > 0)
+      .map(e => !e.targetKind && harvester(e) ? { ...e, targetKind: 'vehicle' as const } : e);
     const threats = enemies.filter(e => distance(e.position, home) <= rush.defenseRadius);
     for (const wave of this.waves) {
       const { id } = wave;
@@ -86,12 +87,15 @@ export class Assault {
       const push = cleanup && range && attackers.includes(u) && !this.weapons.underFire(u)
         && (u.kind === 'javelin' || cleanup.combined || !gunners)
         && !enemies.some(e => distance(e.position, u.position) <= range);
-      const plan = push ? this.cleanup.order(frame, path, u, cleanup, towers, this.weapons, this.refusedStances)
+      const combat = push ? this.cleanup.order(frame, path, u, cleanup, towers, this.weapons, this.refusedStances)
         : guardTowers(frame, path, u, plans.get(u.id), towers, siege, this.weapons, this.refusedStances);
+      const plan = this.evasion.guard(frame, path, u, combat, towers);
       if (plan && !(plan.type === 'move' && plan.target && this.cleanup.blockedPoint(u.id, plan.target))) guarded.push(plan);
     }
     // Aged routine proposals can tie even a priority-100 move in the shared command lane.
     const urgent = [...escapes.values()].filter((a): a is Action => !!a);
-    return urgent.length ? [...urgent, ...guarded.filter(a => a.task?.id === 'tower-retreat' || a.task?.id === 'under-fire')] : guarded;
+    return urgent.length ? [...urgent, ...guarded.filter(a => a.task?.id === 'tower-retreat' || a.task?.id === 'under-fire'
+      || a.task?.id === 'avoid-mine-run'
+      || a.type === 'set_mode' && !a.alternate && live.some(u => u.id === a.unitId && u.kind === 'javelin'))] : guarded;
   }
 }

@@ -6,9 +6,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)增加 [RUSH06 残局清理](verification.md#rush06)。已复现并修复塔外无限等待，补充电站和三塔的连续离线模拟，尚无新版实机结果 |
+| 最近更新 | 2026-12-19。[多模型战局参谋](advisor.md)已完成 [LLM00 方案和九局调用量测算](verification.md#llm00)。规划新增公共模型适配层与只读参谋，尚未实现或实连。保留 V1.0、快攻、桌面及内测发布进度 |
+| 参谋下一步 | 从 [LLM01](plan.md#advisor) 开始。按[接口草案](advisor.md#boundary)在根 workspace 建立私有 `packages/llm` 和离线契约测试，先验证取消、错误及能力差异。录制评测通过后再接实时桌面 |
+| 快攻进度 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)在 [RUSH06 残局清理](verification.md#rush06)基础上增加 [RUSH07 矿车避让](verification.md#rush07)。离线验证了分散侧移、停车折返和行军改道，尚无新版实机结果 |
 | 桌面入口 | 2026-12-19 [UI01](verification.md#ui01) 桌面与演示通过。Windows 预览包已移除默认菜单栏。在「对局」点「准备对战」，进入观察后再启用自动指挥。[UI02](plan.md#battle-ui) 待下一次获授权的实机对局核对，v0.1.0 附件未变 |
-| 快攻下一步 | 按[运行说明](../../apps/README.md#双兵营快攻)在无限岛验证 RUSH06 清理电站、逐塔进攻、移动超时和自然结算，保留 RUSH04 避车攻塔及 RUSH05 受击反应待验证项。记录版本摘要、出生点和升阳指挥官。[RUSH02](plan.md#rush) 初版负，[RUSH03](verification.md#rush03) 射程版 1 胜 0 负，同版十局还差 9 局。恢复时用该版归档，复查移动超时和延迟收盾 |
+| 快攻下一步 | 按[运行说明](../../apps/README.md#双兵营快攻)在无限岛验证 RUSH07 矿车折返时的避让时机、移动确认和战损，继续检查 RUSH04 攻塔、RUSH05 受击反应、RUSH06 清理电站和自然结算。记录版本摘要、出生点和升阳指挥官。[RUSH02](plan.md#rush) 初版负，[RUSH03](verification.md#rush03) 射程版 1 胜 0 负，同版十局还差 9 局。恢复时用该版归档，复查移动超时和延迟收盾 |
 | 内测基线 | 2026-12-18。**首个内测版本为 [v0.1.0](https://github.com/costanzo/ra3-agent/tree/v0.1.0)**。开发里程碑 V1.0 本地验收 47/47。[修复版双包](verification.md#rc-recovery) `b817bbd` 通过[正式实机 9/9](verification.md#r05-b817bbd)、[R05 双项专项](verification.md#r05-slope)和[发布目录复验](verification.md#pub01) |
 | 自动采矿 | 23 座精炼厂全部自动落地。18 座开局矿场各完成至少两轮，5 座补建厂中 3 座观察到返矿和增收，累计返厂 921 次。[Pool Party](r05-b817bbd-pool.md)、[Canals of Carnage](r05-b817bbd-canals.md)、[无限岛](r05-b817bbd-infinity.md)各三局自然结算，盟军九负 |
 | 最后两项 | 同一电厂订单三次被拒后，间隔 1092 ms 换址落地并清队列。训练拒绝后另一座训练营实际入队并出兵。两项均在专项 Bot 上验证，394/394 帧回放一致，未计入九局 |

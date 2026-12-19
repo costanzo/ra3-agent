@@ -10,6 +10,7 @@ import { Training } from '../../../examples/allied-infantry-rush/src/production'
 import { Intelligence } from '../../../examples/allied-infantry-rush/src/intelligence';
 import { clearance } from '../../../examples/allied-infantry-rush/src/movement';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
+import { Scheduler, unitLaneBusy } from '../../../packages/runtime/src/bot/scheduler';
 import { runMatch } from '../../../packages/runtime/src/bot/scenario';
 import { layout, parseSuite } from '../../../packages/runtime/src/bot/scenario-config';
 import { replay } from '../../../packages/runtime/src/bot/replay';
@@ -340,6 +341,98 @@ test('predict crossing motion even when the soldier is outside the current vehic
   await step(1, { units: [moving(1040)], enemies: [vehicle(1420)] });
   const [dodge] = await step(2, { units: [moving(1090)], enemies: [vehicle(1350)] });
   assert.ok(dodge.type === 'move' && dodge.task?.id === 'dodge' && dodge.target && dodge.target.y < 1090);
+});
+
+for (const { interval, returning } of [{ interval: 200, returning: false }, { interval: 250, returning: false },
+  { interval: 200, returning: true }]) test('a whole wave clears a ' + (returning ? 'returning' : 'charging') +
+  ' harvester with one order every ' + interval + ' ms', async t => {
+  const step = battle(t), scheduler = new Scheduler();
+  await step(1, { units: wave, capturedAt: 0, buildings: [yard, base] });
+  // In the return case the wave reaches the crossing just as the truck stops.
+  if (returning) for (let n = 2; n <= 7; n++) {
+    await step(n, { units: wave, capturedAt: (n - 1) * 400, enemies: [vehicle(1210 + (n - 2) * 20)] });
+  }
+  const units: Unit[] = wave.map((u, i) => ({ ...u, position: { x: 1200 + 12 * (i % 3), y: 1188 + 12 * Math.floor(i / 3) } }));
+  const exits = new Map<string, number>();
+  let closest = Infinity, lastExitMs = 0;
+  // Synthetic motion at 50 units/s, 100 for the straight charge. Proximity
+  // measures exposure only. No engine collision, damage or automatic fire.
+  for (let n = 0; n <= 100; n++) {
+    const car = vehicle(returning ? 1330 - 2.5 * Math.max(0, n - 18) : 1550 - 5 * n);
+    const capturedAt = (returning ? 2800 : 50) + n * 50;
+    const actions = await step(n + 8, { units, capturedAt, enemies: [car], buildings: [yard, base] });
+    const busy = (n - 1) * 50 % interval !== 0;
+    const chosen = scheduler.choose(actions, actions.map(a => a.unitId), actions.map(() => busy ? unitLaneBusy : undefined),
+      capturedAt).find(c => c.selected)?.action;
+    for (const [i, u] of units.entries()) {
+      closest = Math.min(closest, distance(u.position, car.position));
+      if (chosen && 'unitId' in chosen && chosen.unitId === u.id) {
+        if (chosen.type === 'move' && chosen.target) {
+          if (chosen.task?.id === 'dodge' && !exits.has(u.id)) {
+            exits.set(u.id, chosen.target.y - 1200);
+            lastExitMs = n * 50;
+          }
+          units[i] = { ...u, movement: { state: 'moving', target: chosen.target } };
+        }
+        if (chosen.type === 'set_stance') units[i] = { ...u, stance: chosen.stance };
+      }
+      const movement = units[i].movement;
+      if (movement?.state !== 'moving') continue;
+      const p = movement.target, d = distance(p, u.position);
+      const position = { x: u.position.x + (p.x - u.position.x) * 2.5 / d, y: u.position.y + (p.y - u.position.y) * 2.5 / d };
+      units[i] = { ...units[i], position, movement: { target: p, state: d <= 32.5 ? 'arrived' : 'moving' } };
+    }
+  }
+  t.diagnostic('Minimum distance ' + closest.toFixed(1) + ', issued dodges to ' + exits.size + ' units by ' + lastExitMs + ' ms');
+  assert.ok(closest > rush.dodge.halfWidth);
+  assert.equal(exits.size, wave.length);
+  assert.ok(Math.min(...exits.values()) < -100 && Math.max(...exits.values()) > 100);
+});
+
+test('harvester turns back after unloading, remembered only while continuously observed', async t => {
+  const step = battle(t);
+  const units = [unit('pk', 'peacekeeper', { x: 1200, y: 1200 })];
+  const check = async (n: number, x: number) =>
+    (await step(n, { units, enemies: [vehicle(x)] })).some(a => a.task?.id === 'dodge');
+  await check(1, 1200);
+  await check(2, 1280);
+  assert.equal(await check(3, 1360), false); // Still travelling away.
+  assert.ok(await check(4, 1360));
+  assert.ok(await check(5, 1320));
+  await step(6, { units, enemies: [] });
+  assert.equal(await check(7, 1300), false);
+});
+
+test('detour around a parked harvester on both outstanding and new building approaches', async t => {
+  const step = battle(t);
+  await step(1, { units: wave, buildings: [yard, base] });
+  const from = { x: 1200, y: 1200 }, car = vehicle(1400);
+  const units = [{ ...wave[0], position: from, movement: { state: 'moving' as const, target } },
+    { ...wave[1], position: from }];
+  const moves = await step(2, { units, buildings: [yard, base], enemies: [car] });
+  assert.deepEqual(moves.map(a => a.task?.id), ['avoid-mine-run', 'flank-mine-run']);
+  for (const move of moves) {
+    assert.ok(move.type === 'move' && move.target && clearance(from, move.target, car.position) >= rush.harvester.buffer);
+  }
+  const clear = await step(3, { units, buildings: [yard, base] });
+  assert.ok(clear.some(a => a.task?.source === 'wave-1/attack'));
+});
+
+test('early warning is specific to harvesters, safe gunners can restore missiles during a dodge', async t => {
+  const step = battle(t);
+  await step(1, { units: wave, buildings: [yard, base] });
+  const units = [unit('pk0', 'peacekeeper', { x: 1200, y: 1200 }),
+    { ...unit('j0', 'javelin', { x: 1500, y: 1350 }), alternateMode: true }];
+  const frame = (n: number, x: number, typeId: string) =>
+    step(n, { units, buildings: [yard, base], enemies: [{ ...vehicle(x), typeId, targetKind: undefined }] });
+  await frame(2, 1550, '0x92CDE50F');
+  const result = await frame(3, 1500, '0x92CDE50F');
+  assert.ok(result.some(a => a.unitId === 'pk0' && a.task?.id === 'dodge'));
+  assert.ok(result.some(a => a.unitId === 'j0' && a.type === 'set_mode' && !a.alternate));
+  await step(4, { units, enemies: [] });
+  await step(5, { units, enemies: [{ ...vehicle(1550), typeId: 'tank' }] });
+  const ordinary = await step(6, { units, enemies: [{ ...vehicle(1500), typeId: 'tank' }] });
+  assert.ok(!ordinary.some(a => a.task?.id === 'dodge'));
 });
 
 test('exposed power with defenses, production without, finish weak targets, ignore walls and AA cover', () => {

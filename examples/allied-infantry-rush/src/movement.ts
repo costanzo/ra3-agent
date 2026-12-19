@@ -1,6 +1,6 @@
 import { arrivalRadius, movementFor, terrainAt, unitActionReason, validDestination,
   type Action, type PathManager, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
-import { distance, rush } from './config';
+import { distance, harvester, rush } from './config';
 
 export function ground(frame: Snapshot, p: Point) {
   return validDestination(frame, p) && terrainAt(frame, p).surface !== 'water';
@@ -33,7 +33,9 @@ export function clearance(from: Point, to: Point, p: Point) {
 export function clearRetreat(enemies: Snapshot['enemies'], from: Point, to: Point, partial = false) {
   return enemies.every(e => {
     if ((e.health?.current ?? 1) <= 0) return true;
-    const margin = e.targetKind === 'vehicle' ? rush.dodge.halfWidth : arrivalRadius;
+    // A short emergency exit between towers may not reach the full harvester margin.
+    const margin = harvester(e) ? (partial ? rush.dodge.halfWidth : rush.harvester.halfWidth)
+      : e.targetKind === 'vehicle' ? rush.dodge.halfWidth : arrivalRadius;
     const start = distance(from, e.position);
     const exit = partial ? Math.min(margin, start + arrivalRadius) : margin;
     return distance(to, e.position) > exit && clearance(from, to, e.position) >= Math.min(start, margin) - 0.01;
