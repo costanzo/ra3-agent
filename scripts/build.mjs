@@ -10,6 +10,11 @@ await build({
 await build({
   ...common, entryPoints: {
     'bot-worker': 'packages/runtime/src/bot/worker.ts',
+    'advisor-eval': 'apps/bot-runner/src/advisor-eval.ts',
+    'llm.test': 'apps/bot-runner/src/llm.test.ts',
+    'advisor-engine.test': 'apps/bot-runner/src/advisor-engine.test.ts',
+    'advisor-facts.test': 'apps/bot-runner/src/advisor-facts.test.ts',
+    'advisor-eval.test': 'apps/bot-runner/src/advisor-eval.test.ts',
     'benchmark.test': 'apps/bot-runner/src/benchmark.test.ts',
     'runner.test': 'apps/bot-runner/src/runner.test.ts',
     'world.test': 'apps/bot-runner/src/world.test.ts',

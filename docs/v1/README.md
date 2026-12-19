@@ -6,8 +6,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最近更新 | 2026-12-19。[多模型战局参谋](advisor.md)已完成 [LLM00 方案和九局调用量测算](verification.md#llm00)。规划新增公共模型适配层与只读参谋，尚未实现或实连。保留 V1.0、快攻、桌面及内测发布进度 |
-| 参谋下一步 | 从 [LLM01](plan.md#advisor) 开始。按[接口草案](advisor.md#boundary)在根 workspace 建立私有 `packages/llm` 和离线契约测试，先验证取消、错误及能力差异。录制评测通过后再接实时桌面 |
+| 最近更新 | 2026-12-19。[V1.2 多模型战局参谋](advisor.md)已实现公共适配、双模型录制评测、本地提醒和桌面实时建议。[框架、桌面与隔离演示通过](verification.md#llm07)。预览包位于 `artifacts/advisor-v1.2/RA3-Agent.zip`，原内测附件未变 |
+| 参谋下一步 | [LLM04](plan.md#advisor) 待用已授权的模型端点做真实对照和盲评。[LLM07](verification.md#llm07) 待用户 Windows 实机验证。先在「设置 → 战局参谋」选「仅本地提醒」，需要模型时添加配置。记录版本、时延、证据时效和切局表现，保留 RUSH07、UI02 与内测发布恢复位置 |
 | 快攻进度 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)在 [RUSH06 残局清理](verification.md#rush06)基础上增加 [RUSH07 矿车避让](verification.md#rush07)。离线验证了分散侧移、停车折返和行军改道，尚无新版实机结果 |
 | 桌面入口 | 2026-12-19 [UI01](verification.md#ui01) 桌面与演示通过。Windows 预览包已移除默认菜单栏。在「对局」点「准备对战」，进入观察后再启用自动指挥。[UI02](plan.md#battle-ui) 待下一次获授权的实机对局核对，v0.1.0 附件未变 |
 | 快攻下一步 | 按[运行说明](../../apps/README.md#双兵营快攻)在无限岛验证 RUSH07 矿车折返时的避让时机、移动确认和战损，继续检查 RUSH04 攻塔、RUSH05 受击反应、RUSH06 清理电站和自然结算。记录版本摘要、出生点和升阳指挥官。[RUSH02](plan.md#rush) 初版负，[RUSH03](verification.md#rush03) 射程版 1 胜 0 负，同版十局还差 9 局。恢复时用该版归档，复查移动超时和延迟收盾 |

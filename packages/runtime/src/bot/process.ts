@@ -15,8 +15,10 @@ export class BotProcess {
   constructor(private readonly entry: string, private readonly timeoutMs = 1000, private readonly cwd?: string) {}
 
   private start() {
+    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' } as NodeJS.ProcessEnv;
+    for (const key of Object.keys(env)) if (/^RA3_ADVISOR_KEY_/i.test(key)) delete env[key];
     const child = fork(join(__dirname, 'bot-worker.cjs'), [resolve(this.entry)], {
-      cwd: this.cwd, execArgv: [], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      cwd: this.cwd, execArgv: [], env,
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     });
     this.exited = new Promise(resolve => child.once('close', () => resolve()));

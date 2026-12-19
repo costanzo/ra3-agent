@@ -7,7 +7,7 @@
   "scripts": {
     "generate:contract": "openapi-typescript ../../contracts/openapi.yaml -o ../../contracts/generated/openapi.d.ts",
     "build": "npm --prefix ../.. run build && tsc --noEmit && node scripts/build.mjs && tailwindcss -i src/renderer/styles.css -o dist/renderer/styles.css",
-    "test:workbench": "esbuild src/main/workbench.test.ts --bundle --platform=node --outfile=dist/main/workbench.test.cjs && node --test dist/main/workbench.test.cjs",
+    "test:workbench": "esbuild src/main/workbench.test.ts src/main/advisor.test.ts src/main/advisor-worker.ts --bundle --platform=node --outdir=dist/main --out-extension:.js=.cjs && node --test dist/main/workbench.test.cjs dist/main/advisor.test.cjs",
     "test:agent": "esbuild src/main/agent/agent.test.ts --bundle --platform=node --outfile=dist/tests/agent.test.cjs && node --test dist/tests/agent.test.cjs",
     "start": "electron ."
   },

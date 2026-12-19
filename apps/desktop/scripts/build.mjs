@@ -18,6 +18,7 @@ const portraitUrls = Object.fromEntries(portraitFiles.map(file => [basename(file
 await build({
   entryPoints: {
     'main/index': 'src/main/index.ts',
+    'main/advisor-worker': 'src/main/advisor-worker.ts',
     'main/bot-worker': '../../packages/runtime/src/bot/worker.ts',
     'main/hello-bot': '../../examples/hello-bot/src/bot.ts',
     'main/allied-baseline': '../../examples/allied-baseline/src/bot.ts',

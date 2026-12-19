@@ -10,6 +10,7 @@ import { ProtocolPanel } from '@/components/protocol-panel';
 import { UnitControlPanel } from '@/components/unit-control-panel';
 import { ObjectPortrait } from '@/components/object-portrait';
 import { BattleBar, BattleSetup, Settings } from '@/components/battle';
+import { AdvisorPanel } from '@/components/advisor';
 import { useBattle } from '@/lib/use-battle';
 import { AgentControls } from '@/components/agent-controls';
 import { CommandHistory } from '@/components/command-history';
@@ -164,6 +165,7 @@ function MatchOverview() {
                   waiting={mapWaitingMessage(feed)} openMap={() => navigate('map')} />}
               </div>
               <div className="battle-updates">
+                {status.matchId && <AdvisorPanel key={status.matchId} matchId={status.matchId} />}
                 <CommandHistory />
                 {battle.active && <AgentControls roster={currentRoster} status={battle.agent} />}
               </div>

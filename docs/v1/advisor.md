@@ -1,10 +1,47 @@
-# 多模型战局参谋 · 接入计划与评估
+# V1.2 多模型战局参谋
 
 [当前交接](README.md) · [任务与验收](plan.md#advisor) · [九局调用量测算](verification.md#llm00)
 
-2026-12-19，LLM00 规划。首版面向单机遭遇战，回答三个问题。哪里正在失利？有哪些可见证据？下一步优先做什么？同一段战局可以交给不同模型比较，实时使用时只向玩家选定的一个端点请求建议。以下包名、接口和指标都是拟议设计。
+2026-12-19，桌面和评测工具已实现。[离线、演示及待验证范围](verification.md#llm07)。参谋只读，无需运行 Bot。实时分析只使用当前选中的一个端点，录制对照可比较两个模型。V1.2 是功能里程碑，内测发布和 SDK 包版本保持不变。
 
-**建议先做录制对照，再接桌面。** 先用 27 个固定时点比较两种模型和本地规则，检查模型能否在风险提示之外给出有依据、来得及执行的建议。参谋只读，关闭、无密钥或模型失败时，原有游戏采集、Bot 和手动操作照常工作。
+## 桌面使用
+
+1. 在「设置 → 战局参谋」选择「仅本地提醒」即可查看战局摘要、供电、训练空闲和区域威胁。每次启动默认关闭。参谋不控制游戏，Bot 与人工操作照常使用。
+2. 要调用模型，点「添加模型」。可选 DeepSeek、OpenAI、Claude、本地服务或自定义。核对完整 POST 地址，填服务商实际提供的模型 ID，按模型能力选文本、JSON 或 JSON Schema。文本模式仍要求模型按提示输出 JSON。兼容服务的地址要包含接口路径，如 `http://127.0.0.1:11434/v1/chat/completions`。
+3. **保存并启用后将向所选端点发送战局摘要，可能产生费用。** 远程端点要求 HTTPS 和密钥，本机回环可用 HTTP 和免鉴权服务。密钥由 Electron 主进程调用系统安全存储加密，保存在应用数据目录的 `advisor.json`。修改协议或地址需要重新填写密钥。选中已有模型后点「启用模型」才会切换。
+4. 在「对局」页查看地图旁的提醒。展开「战局摘要」查看本地观测，点「立即分析」可手动触发。自动分析从首份有效快照起计时，满 60 秒或矿区持续受压时请求。两轮间隔至少 10 秒。每局限制 40 次请求和 100,000 token 预算，缺用量时按估算扣减。每轮限时 8 秒，临时故障最多重试一次，不转投其他端点。模型建议最长展示 30 秒，依据失效时提前移除。
+5. 展开建议可查依据和来源帧。「战局摘要 → 导出本局分析」保存本次连续观察期间的有效模型结果、来源、耗时与版本，文件需使用新名称。若需复核，先导出再切换模型或退出。过期、断线、切局和关闭时清空视图与本段记录。游戏录制格式不变。
+
+## 录制评测
+
+在仓库根目录完成 `npm.cmd run build` 后运行。每次选择尚不存在的报告目录。以下前两条命令无需密钥或网络。
+
+```powershell
+npm.cmd run advisor:eval -- --file path/to/native.jsonl --at 90 --report artifacts/advisor-single
+npm.cmd run advisor:eval -- --r05 artifacts --mock --report artifacts/advisor-mock
+```
+
+`--file` 可重复，`--at` 为相对首帧的采样秒数。省略则取下文三个时点。`--r05 artifacts` 依赖本机九局原始录制，不包含在仓库和预览包。可加 `--group dev` 或 `--group holdout` 分组运行。默认只计算规则，`--mock` 生成两组模拟回答。
+
+真实对照需显式指定 `--live` 和两个配置文件。示例配置如下，替换地址与模型名后使用。第二份若使用 Claude，将协议改为 `anthropic`，地址改为 `https://api.anthropic.com/v1/messages`，选择 `text` 或已验证的 `schema`。
+
+```json
+{
+  "protocol": "chat-completions",
+  "endpoint": "https://api.deepseek.com/chat/completions",
+  "model": "YOUR_MODEL_ID",
+  "output": "json"
+}
+```
+
+HTTPS 密钥仅由当次评测进程按顺序读取环境变量 `RA3_ADVISOR_KEY_1` 和 `RA3_ADVISOR_KEY_2`。不要在配置中写密钥。可选 `price` 对象包括 `currency`（三位大写货币代码）、`inputPerMillion` 和 `outputPerMillion`（各自每百万 token 的单价）。价格或用量缺失时费用为未知。
+
+```powershell
+npm.cmd run advisor:eval -- --r05 artifacts --live --model a.json --model b.json --report artifacts/advisor-pair
+npm.cmd run advisor:eval -- --grade artifacts/advisor-pair
+```
+
+第一条会发送选定时点的摘要。先盲审 `review.json`，为每个有效回答填写事实准确、优先级合适、可执行、误报、重复、严重错误六个布尔值，以及 `versusRules`（`better`、`same`、`worse`）和原因 `reason`。第二条本地读取评分与 `report.json` 解盲。报告含规则与提示词版本、延迟、过期率、失败原因和用量。只有实连的完整 27 个时点及 9 个保留样本才计算达标标记。
 
 <a id="boundary"></a>
 ## 公共适配层与战局分析的边界
@@ -16,11 +53,11 @@
 | 录制评测入口 | 顺序读 JSONL、固定评测样本、比较规则与模型、导出脱敏报告 | 无密钥、无网络也能完成本地回归。实连评测单独启用 |
 | Electron 宿主 | 管理配置与凭据、接收实时帧、隔离分析任务、通过受限 IPC 显示建议 | 不等待推理，不把密钥、原始响应或任意请求能力交给 Bot 和渲染进程 |
 
-两个包先作为仓库共享的私有 TypeScript workspace。落地时登记[根清单](../../package.json)与锁文件，在[框架构建](../../scripts/build.mjs)显式加入测试入口，在[桌面构建](../../apps/desktop/scripts/build.mjs)加入分析进程。保持 SDK、Bot API、Bridge HTTP 契约和现有离线包兼容。
+仓库共享两个私有 TypeScript workspace。入口见[公共客户端](../../packages/llm/src/index.ts)、[战局事实](../../packages/advisor/src/facts.ts)、[实时调度](../../packages/advisor/src/session.ts)、[评测](../../apps/bot-runner/src/advisor-eval-run.ts)和[桌面宿主](../../apps/desktop/src/main/advisor-host.ts)。SDK、Bot API 和 Bridge HTTP 契约保持兼容。
 
 ### 以协议为单位复用适配器
 
-配置档案保存 `id / protocol / endpoint / model / credentialRef / capabilities`。宿主选定档案，创建绑定该配置的客户端。一个协议可对应多个服务商，每个服务商可配置多个模型。能力按端点和模型确认，未验证的可选功能默认关闭。
+配置保留 ID、协议、端点、模型、输出模式与可选加密凭据。宿主选定档案，创建绑定该配置的客户端。一个协议可对应多个服务商，每个服务商可配置多个模型。按实际端点和模型选择支持的输出模式。
 
 | 目标 | 首期验证内容 |
 | --- | --- |
@@ -30,7 +67,7 @@
 
 新增兼容端点先跑配置和响应测试。新增协议只增加适配器、注册项和测试。支持清单记录实际端点、模型 ID、验证日期及能力，区分模拟通过、实连通过和待验证。首期保留扩展点，流式输出和工具调用另行验收。
 
-拟议的最小调用接口如下。
+最小调用接口见[公共契约](../../packages/llm/src/contracts.ts)。
 
 ```ts
 type Message = { role: 'system' | 'user' | 'assistant'; text: string }
@@ -79,7 +116,7 @@ interface LlmClient {
 **进入实时开发的建议条件**是至少一个模型通过可靠性检查，在保留样本中优于规则的次数多于劣于规则的次数，且没有误导玩家的严重事实错误。两种协议的实连结果分别记录。若建议只是复述告警，先改事实摘要和提示词。九局均来自同版盟军战败记录，结论只用于筛选方案，胜率提升需要独立对照。
 
 <a id="estimate"></a>
-## 工程量与范围
+## LLM00 初始工程量估算与范围
 
 按一名熟悉仓库的开发者估算，含编码、测试和文档，假设端点和凭据可用。外部服务开通、等待实机和反复策略调优另计。
 

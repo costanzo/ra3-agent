@@ -2,10 +2,11 @@
   "name": "ra3-agent-framework",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["packages/sdk", "packages/runtime", "apps/bot-runner"],
+  "workspaces": ["packages/sdk", "packages/runtime", "packages/llm", "packages/advisor", "apps/bot-runner"],
   "scripts": {
     "build": "openapi-typescript contracts/openapi.yaml -o contracts/generated/openapi.d.ts && tsc -p packages/sdk && tsc --noEmit && node scripts/build.mjs",
     "test": "npm run build && node --test apps/bot-runner/dist/*.test.cjs",
+    "advisor:eval": "node apps/bot-runner/dist/advisor-eval.cjs",
     "bench": "node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs",
     "prepack:offline": "npm run build",
     "pack:offline": "node scripts/pack-offline.mjs",

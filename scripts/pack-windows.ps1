@@ -28,7 +28,7 @@ foreach ($Entry in 'icon.png', 'preload.cjs', 'renderer', 'kit', 'benchmarks') {
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/$Entry") -Destination $Dist.FullName -Recurse
 }
 $Main = New-Item -ItemType Directory -Path (Join-Path $Dist.FullName 'main')
-foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'allied-baseline.cjs', 'allied-infantry-rush.cjs', 'hello-bot.cjs', 'strategy-worker.cjs') {
+foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'advisor-worker.cjs', 'allied-baseline.cjs', 'allied-infantry-rush.cjs', 'hello-bot.cjs', 'strategy-worker.cjs') {
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/main/$Entry") -Destination $Main.FullName
 }
 '{"name":"ra3-agent-desktop","productName":"RA3 Agent","main":"dist/main/index.cjs"}' |

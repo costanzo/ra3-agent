@@ -1406,3 +1406,25 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 | 无限岛 | 902 / 2402 / 4365 | 902 / 2401 / 4725 | 902 / 2402 / 3729 |
 
 本次只完成方案评估。未请求模型、外发数据或运行游戏，未测模型质量、真实费用及实机表现。下一步为 [LLM01](plan.md#advisor)。
+
+<a id="llm07"></a>
+## LLM01–07 · 2026-12-19 V1.2 多模型战局参谋
+
+[使用与评测说明](advisor.md) · [任务状态](plan.md#advisor)
+
+按用户要求完成可离线开发的全部功能。基线为 `18e90be` 加本次工作区变更。模型实连与游戏实机是两个独立的待验证项。
+
+| 范围 | 本机结果 |
+| --- | --- |
+| Windows 目标构建 | Rust 工作区格式、锁定依赖检查、离线 release 构建通过。未改 Rust 源码、Bridge HTTP 契约和游戏命令 |
+| 框架 | `npm.cmd test` 165/165。[双协议契约](../../apps/bot-runner/src/llm.test.ts)、[观测与录制](../../apps/bot-runner/src/advisor-facts.test.ts)、[调度与失效](../../apps/bot-runner/src/advisor-engine.test.ts)、[离线评测](../../apps/bot-runner/src/advisor-eval.test.ts)均通过。模拟端点覆盖限流、超时、取消、重定向、截断、拒绝、无效证据和用量缺失 |
+| 九局重算 | `npm.cmd run advisor:eval -- --r05 artifacts --mock --report artifacts/advisor-check/verified-eval`。54,679 个输入，跳过 2 条失效决策。33 个受压触发时点，模拟请求 108 次。[27 个时点](#llm-samples)与 LLM00 一致。两组替身各 27/27，生成 `report.json`、`review.json`。模拟通过只说明数据链路可用 |
+| Electron | 桌面构建、Agent 56/56、工作台 13/13。[参谋宿主测试](../../apps/desktop/src/main/advisor.test.ts)含安全存储替身、篡改地址后拒绝复用密钥、禁用和纯本地零请求、回环 HTTP、切模型中止、迟到丢弃、报告隔离和断流清理 |
+| 演示窗口 | 原生启动器占用 38133，未停止或接管。仅在 `artifacts/advisor-check/` 复制件中将 Bridge 和桌面连接改到 38297，使用独立临时配置启动 `--demo`。不启动 Bot 时，通过设置保存回环端点，在对局手动分析，看到 1 次请求、423 个模拟 token、来源帧、供电依据和摘要。经过菜单、载入、有效快照、过期、退局和新局，旧建议已清空 |
+| Bot 并行演示 | 在相同隔离环境运行[桌面演示回归](../../scripts/test-desktop-demo.mjs)的本地副本，附加启用本地参谋的断言。盟军 Bot 从观察进入自动指挥时摘要有内容且模型请求数为零。地图暂停、第二局恢复观察、单独停止 Bot 和关闭演示通过 |
+| 渲染复查 | 检查 1046 × 723 和 646 × 467 内容区，设置及建议均无横向溢出，Impeccable 检测无结果。复核匿名精炼厂仅显示类型及方位。截图保存在本机 `artifacts/advisor-editor.png`、`advisor-summary.png`、`advisor-advice-small.png` |
+| 单独预览包 | `artifacts/advisor-v1.2/RA3-Agent.zip`，SHA-256 为 `687075bb85b2d306a523a1b16eacbc731f73a89941a06319a06359f105e1d219`。11 个包内文档链接已核对，归档中的主进程、参谋线程、preload、渲染脚本和样式均与当前正常端口构建逐项匹配。未替换既有发布附件 |
+
+首次框架与桌面打包在受限环境访问用户临时目录与 npm 缓存时失败，正常权限下重跑通过。构建与回归日志在 `artifacts/advisor-check/`，含 `framework-verified.log`、`desktop-verified.log`、`agent.log` 和 `workbench-verified.log`。
+
+**待验证。** LLM04 尚无真实模型评分、延迟与费用。未调用外部服务或发送录制。LLM07 待用户实机验证正常端口下的对局、建议有效期、Bot 与手动操作、关闭和换局。实机时可在「战局摘要」内导出有效模型建议，保留对应观测用于复核。

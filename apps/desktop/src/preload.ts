@@ -6,8 +6,16 @@ import { strategyScriptChannels } from './strategy-script';
 import { unitRosterChannels, type UnitRosterView } from './unit-roster';
 
 import { botChannels, type BotLibrary } from './bot-api';
+import { advisorChannels, type AdvisorState } from './advisor-api';
 
 const api: DesktopApi = {
+  getAdvisor: () => ipcRenderer.invoke(advisorChannels.get),
+  requestAdvisor: request => ipcRenderer.invoke(advisorChannels.request, request),
+  onAdvisorChanged(callback) {
+    const receive = (_event: Electron.IpcRendererEvent, state: AdvisorState) => callback(state);
+    ipcRenderer.on(advisorChannels.changed, receive);
+    return () => ipcRenderer.removeListener(advisorChannels.changed, receive);
+  },
   matchDiagnostics: action => ipcRenderer.invoke(botChannels.diagnostics, action),
   getBotLibrary: () => ipcRenderer.invoke(botChannels.get),
   requestBot: request => ipcRenderer.invoke(botChannels.request, request),

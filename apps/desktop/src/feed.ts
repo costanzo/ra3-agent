@@ -9,8 +9,12 @@ import type { OpeningPlan } from './opening-plan';
 import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 
 import type { BotLibrary, BotReply, BotRequest } from './bot-api';
+import type { AdvisorReply, AdvisorRequest, AdvisorState } from './advisor-api';
 
 export interface DesktopApi {
+  getAdvisor(): Promise<AdvisorState>;
+  requestAdvisor(request: AdvisorRequest): Promise<AdvisorReply>;
+  onAdvisorChanged(callback: (state: AdvisorState) => void): () => void;
   matchDiagnostics(action: 'export' | 'open'): Promise<BotReply>;
   getBotLibrary(): Promise<BotLibrary>;
   onBotLibraryChanged(callback: (library: BotLibrary) => void): () => void;

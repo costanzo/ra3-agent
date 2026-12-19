@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Feed } from '../../feed';
 import { battleStatus, botName, canTakeControl, type Battle } from '@/lib/use-battle';
 import { BackgroundSound } from './background-sound';
+import { AdvisorSettings } from './advisor';
 
 type Props = { battle: Battle; feed: Feed };
 type Mode = 'native' | 'demo';
@@ -161,6 +162,7 @@ export function Settings({ feed, battle }: Props) {
       <h2>游戏声音</h2>
       <BackgroundSound key={sound?.state === 'ready' ? sound.sessionId : feed.connection} sound={sound} connection={feed.connection} />
     </section>
+    <AdvisorSettings />
     <section className="bot-health">
       <h2>实机诊断</h2>
       <div className="bot-filters">

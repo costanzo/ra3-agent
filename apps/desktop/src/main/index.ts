@@ -1,10 +1,13 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { botChannels } from '../bot-api';
 import { LocalBotLibrary } from './bot-library';
 import { registerBotHandlers } from './bot-ipc';
 import { BridgeLauncher } from './bridge-launcher';
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'electron';
+import { advisorChannels, type AdvisorRequest } from '../advisor-api';
+import { AdvisorHost } from './advisor-host';
+import { AdvisorProfiles } from './advisor-profiles';
 import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
@@ -28,6 +31,7 @@ const iconPath = join(__dirname, '../icon.png');
 let window: BrowserWindow | null = null;
 let scriptLibrary: ScriptLibrary | undefined;
 let diagnostics: MatchDiagnostics | undefined;
+let advisor: AdvisorHost | undefined;
 const nativeAvailable = process.platform === 'win32';
 const commands = new CommandGate();
 const journal = new CommandJournal(change => {
@@ -45,6 +49,7 @@ const client: BridgeClient = new BridgeClient((feed, pollMs) => {
   roster.receive(feed, frame.world !== null, nativeAvailable);
   if (feed.connection === 'connected') journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
   agent.receive(frame);
+  advisor?.receive(frame);
   syncAgentSquad();
   if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
 });
@@ -202,6 +207,7 @@ function createWindow(): void {
   current.on('closed', () => {
     if (window === current) {
       window = null;
+      advisor?.close();
       agent.setMode('paused', null);
     }
   });
@@ -247,6 +253,33 @@ void app.whenReady().then(async () => {
     publishLibrary);
   await bots.load(app.commandLine.getSwitchValue('bot') ? resolve(app.commandLine.getSwitchValue('bot')) : undefined);
   registerBotHandlers(bots, launcher, () => window);
+  advisor = new AdvisorHost(new AdvisorProfiles(join(app.getPath('userData'), 'advisor.json'), {
+    isEncryptionAvailable: () => safeStorage.isEncryptionAvailable()
+      && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+    encryptString: value => safeStorage.encryptString(value),
+    decryptString: value => safeStorage.decryptString(value),
+  }), state => {
+    if (window && !window.isDestroyed()) window.webContents.send(advisorChannels.changed, state);
+  });
+  await advisor.load();
+  ipcMain.handle(advisorChannels.get, event => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    return advisor?.state;
+  });
+  ipcMain.handle(advisorChannels.request, async (event, request: AdvisorRequest) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    if (request?.type === 'export' && advisor && window) {
+      const report = advisor.report(request.matchId);
+      if (!report) return { ok: false, reason: '本局尚无分析记录。' };
+      try {
+        const file = await dialog.showSaveDialog(window, { title: '导出参谋分析', defaultPath: 'battle-' + Date.now() + '.json',
+          filters: [{ name: 'JSON', extensions: ['json'] }] });
+        if (!file.canceled && file.filePath) await writeFile(file.filePath, report, { flag: 'wx' });
+        return { ok: true, state: advisor.state };
+      } catch { return { ok: false, reason: '请用新文件名保存分析记录。' }; }
+    }
+    return advisor?.request(request);
+  });
   registerScriptHandlers(scriptLibrary, agent,
     event => event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame,
     activeFrame);
@@ -401,6 +434,7 @@ void app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
+  advisor?.close();
   bots?.close();
   agent.close();
   client.stop();

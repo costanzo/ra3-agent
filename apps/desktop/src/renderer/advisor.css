@@ -1,0 +1,60 @@
+.advisor-choices, .advisor-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+.advisor-choices { grid-template-columns: minmax(0, 1fr) auto; }
+.advisor-choices select:only-child { grid-column: 1 / -1; }
+.advisor-form {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.advisor-wide { grid-column: 1 / -1; }
+.advisor-form label { display: grid; gap: 7px; font-weight: 550; }
+.advisor-settings :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid #47513e;
+  border-radius: 8px;
+  padding: 0 10px;
+  min-height: 39px;
+}
+.advisor-settings select, .advisor-panel summary { cursor: pointer; }
+.advisor-settings :is(input, select):hover:enabled { border-color: var(--muted); }
+.advisor-settings :is(input, select):focus-visible, .advisor-panel summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.advisor-settings input::placeholder { color: var(--muted); }
+.advisor-settings .bot-text-button:disabled { cursor: default; }
+.advisor-panel {
+  margin-bottom: 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 13px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.advisor-panel h2 { margin: 0; font-size: 15px; }
+.advisor-panel p { margin: 5px 0 0; }
+.advisor-panel article { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.advisor-panel strong span { margin-right: 9px; color: var(--accent); }
+.advisor-panel :is(summary, details, .advisor-meta, [role=status]) { font-size: 13px; color: var(--muted); }
+.advisor-panel summary { margin-top: 6px; width: fit-content; }
+.advisor-panel summary:hover { color: var(--text); }
+.advisor-summary { margin-top: 10px; }
+.advisor-summary button { margin-top: 10px; }
+.advisor-panel .advisor-meta { font-variant-numeric: tabular-nums; }
+.advisor-settings p[role=alert], .advisor-panel .advisor-failure,
+.advisor-panel [data-priority=critical] strong span { color: var(--warn); }
+@media (max-width: 620px) {
+  .advisor-choices, .advisor-form { grid-template-columns: 1fr; }
+}
