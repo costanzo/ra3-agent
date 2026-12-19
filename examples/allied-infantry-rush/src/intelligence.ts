@@ -15,6 +15,10 @@ const production = new Set(['barracks', 'war_factory', 'AlliedBarracks', 'Soviet
   '0x80D4EA1E', '0xC8AA2152', '0xC1F60C86', '0xE8B04E87', '0xD50C222E', '0x351C460D', '0x236185A4']);
 const walls = new Set(['wall', '0xF8C50039', '0xBF93CE00', '0x296799CF', '0x09435832', '0xA82CF003', '0x0895CAE6']);
 
+function siteKey(b: Building) {
+  return b.playerId + '/' + (b.id ?? [b.position.x, b.position.y].join(','));
+}
+
 function rank(b: Building, towers: Tower[], front: Point) {
   const type = b.typeId ?? '';
   if (walls.has(type)) return 30;
@@ -33,7 +37,11 @@ export class Intelligence {
   private readonly inspecting = new Map<string, number>();
   private readonly visited = new Set<number>();
   private lastContact?: Point;
-  private focus?: Point;
+  private focus?: Building;
+  private readonly deferred = new Set<string>();
+  private quietSince?: number;
+  private committed = false;
+  private combined = false;
   private base?: Point;
   private sweep = 0;
 
@@ -51,11 +59,11 @@ export class Intelligence {
     return frame.capturedAt - since >= rush.inspectMs * (tower && !nearby ? 2 : 1);
   }
 
-  update(frame: Snapshot, home: Point) {
+  update(frame: Snapshot, home: Point, finished = false) {
     const visible = new Set<string>();
     for (const b of frame.buildings) {
       if (b.ownership !== 'enemy') continue;
-      const key = b.playerId + '/' + (b.id ?? [b.position.x, b.position.y].join(','));
+      const key = siteKey(b);
       this.inspecting.delete(key);
       if ((b.health?.current ?? 1) <= 0) { this.sites.delete(key); continue; }
       visible.add(key);
@@ -85,18 +93,26 @@ export class Intelligence {
     const towers = sites.flatMap(b => towerOf(b) ?? []);
     const fighters = frame.units.filter(u => u.kind !== 'attack_dog' && (u.health?.current ?? 1) > 0
       && !frame.manualUnits?.includes(u.id));
+    const noProduction = !sites.some(b => b.constructionYard || production.has(b.typeId ?? ''));
+    const closing = finished || noProduction && !!this.base;
+    const nearby = sites.some(b => fighters.some(u => distance(u.position, b.position) <= rush.defenseRadius));
+    const monitor = fighters.length > 0 && (finished || nearby && noProduction)
+      && (towers.length > 0 || sites.some(b => b.health));
     const score = (b: Building) => {
       const front = fighters.reduce<Point | undefined>((best, u) => !best ||
         distance(u.position, b.position) < distance(best, b.position) ? u.position : best, undefined) ?? home;
       const finish = b.health && b.health.current <= b.health.max * 0.25 ? 2.5 : 0;
-      const keep = this.focus && distance(this.focus, b.position) < 1 ? 0.35 : 0;
-      return rank(b, towers, front) + Math.min(1.5, distance(front, b.position) / 800) - finish - keep;
+      const keep = this.focus && siteKey(this.focus) === siteKey(b) ? 0.35 : 0;
+      // Supply can be the only way to break a ring of defenses. Prefer it even under cover.
+      const priority = noProduction && towers.length && power.has(b.typeId ?? '') ? -4 : rank(b, towers, front);
+      return priority + Math.min(1.5, distance(front, b.position) / 800) - finish - keep;
     };
-    const target = sites.map(b => ({ b, score: score(b) })).sort((a, b) => a.score - b.score)[0]?.b;
-    this.focus = target?.position;
+    const ranked = sites.map(b => ({ b, score: score(b) })).sort((a, b) => a.score - b.score).map(row => row.b);
+    const { target, cleanup } = this.select(frame, ranked, monitor, closing);
     if (target) {
       const likelyBase = starts.find(s => distance(s, target.position) < 500);
-      return { destination: target.position, building: true, towers, scout: this.base ?? likelyBase ?? unexplored ?? target.position };
+      return { destination: target.position, building: true, towers, cleanup,
+        scout: this.base ?? likelyBase ?? unexplored ?? target.position };
     }
     if (unexplored) return { destination: unexplored, building: false, towers, scout: unexplored };
 
@@ -114,5 +130,42 @@ export class Intelligence {
     }
     const destination = this.lastContact ?? (reachable.length ? reachable[this.sweep % reachable.length] : undefined);
     return { destination, building: false, towers, scout: destination };
+  }
+
+  // Receiving a move confirmation does not mean that the building is actually taking damage.
+  private select(frame: Snapshot, ranked: Building[], monitor: boolean, closing: boolean) {
+    const now = frame.capturedAt;
+    const previous = this.focus;
+    const current = previous && ranked.find(b => siteKey(b) === siteKey(previous));
+    const hit = current?.health && previous?.health && current.health.current < previous.health.current;
+    if (!current || !monitor || hit) {
+      this.quietSince = now;
+      this.deferred.clear();
+      if (!current || !monitor) this.committed = this.combined = false;
+    }
+    const quiet = now - (this.quietSince ??= now);
+    const wait = rush.cleanup.waitMs * (closing ? 1 : 2);
+    if (current && monitor && quiet >= wait) this.committed = true;
+    if (this.committed && quiet >= wait + rush.cleanup.retryMs) this.combined = true;
+    // Keep the current firing position while damage is observed. A blocked site goes to
+    // the back of the list, never out of memory, so even the last tower is revisited.
+    const rotate = current && ranked.length > 1 && quiet >= wait + rush.cleanup.rotateMs;
+    if (rotate) {
+      this.deferred.add(siteKey(current));
+      if (ranked.every(b => this.deferred.has(siteKey(b)))) {
+        this.deferred.clear();
+        this.deferred.add(siteKey(current));
+      }
+    }
+    const target = current && !rotate && (hit || this.committed) ? current
+      : ranked.find(b => !this.deferred.has(siteKey(b))) ?? ranked[0];
+    if (target !== current) {
+      this.quietSince = now;
+      this.committed = this.combined = false;
+    }
+    this.focus = target;
+    const cleanup = target && this.committed
+      ? { target, combined: this.combined, attempt: Math.max(0, Math.floor((quiet - wait) / rush.cleanup.retryMs)) } : undefined;
+    return { target, cleanup };
   }
 }

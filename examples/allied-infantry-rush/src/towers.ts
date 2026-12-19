@@ -1,7 +1,7 @@
 import { arrivalRadius, propose, unitActionReason, type Action, type PathManager, type Point,
   type Snapshot, type Unit } from '@ra3-agent/sdk';
 import { distance, rush } from './config';
-import { clearance, maneuver, moveEnd, polar, underway } from './movement';
+import { clearance, clearRetreat, maneuver, moveEnd, polar, underway } from './movement';
 import type { Weapons } from './weapons';
 
 export type Tower = { position: Point; radius: number };
@@ -69,8 +69,25 @@ function waypoint(frame: Snapshot, path: PathManager, u: Unit, risk: Tower, zone
   if (flank) options.sort((a, b) => distance(a, toward) - distance(b, toward));
   for (const p of options) {
     if (flank && distance(p, toward) >= distance(from, toward)) continue;
-    const action = maneuver(frame, path, u, p, end => safeRoute(from, end, zones));
+    const action = maneuver(frame, path, u, p, end => safeRoute(from, end, zones)
+      && (!!toward || clearRetreat(frame.enemies, from, end)));
     if (action) return action;
+  }
+  // Pinned between towers and a vehicle, a short leg may be the only clear exit.
+  // Keep increasing the distance to every tower already in range, then replan.
+  if (!toward && distance(from, risk.position) < risk.radius) {
+    const free = (p: Point) => safeRoute(from, p, zones) && clearRetreat(frame.enemies, from, p, true);
+    const directions = Array.from({ length: 24 }, (_, i) => angle + i * Math.PI / 12);
+    for (const t of zones) {
+      const away = Math.atan2(from.y - t.position.y, from.x - t.position.x);
+      directions.push(away + Math.PI / 2, away - Math.PI / 2);
+    }
+    for (const step of [rush.underFire.fallBack, 85, 60, arrivalRadius + 15]) {
+      for (const a of directions) {
+        const move = maneuver(frame, path, u, polar(from, a, step), free);
+        if (move) return move;
+      }
+    }
   }
 }
 
@@ -87,13 +104,16 @@ export function guardTowers(frame: Snapshot, path: PathManager, u: Unit, plan: A
     .sort((a, b) => distance(from, a.position) - distance(from, b.position))[0];
 
   if (risk && (urgent || blocked(next))) {
-    if (urgent && plan && next && !blocked(next) && zones.every(t => distance(next, t.position) >= t.radius)) {
+    if (urgent && plan && next && !blocked(next) && clearRetreat(frame.enemies, from, next)
+      && zones.every(t => distance(next, t.position) >= t.radius)) {
       return propose(frame, 'tower-retreat', plan, { priority: 95 });
     }
     const toward = !urgent ? next : undefined;
     const waiting = !urgent && distance(from, risk.position) <= risk.radius + rush.tower.buffer + arrivalRadius
       && (!toward || distance(toward, risk.position) < risk.radius);
-    const escaping = old && !blocked(old) && zones.every(t => distance(old, t.position) >= t.radius);
+    // A previous move away from the tower may still lead straight into a new enemy.
+    const escaping = old && !blocked(old) && clearRetreat(frame.enemies, from, old)
+      && zones.every(t => distance(old, t.position) >= t.radius);
     if (!waiting && !escaping) {
       const move = waypoint(frame, path, u, risk, zones, toward);
       if (move) return propose(frame, urgent ? 'tower-retreat' : 'tower-stage', move, { priority: urgent ? 95 : 65 });

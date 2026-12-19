@@ -9,7 +9,7 @@ export const packages = ['@ra3-agent/sdk', '@ra3-agent/runner'];
 export function templateFiles(example) {
   if (example !== 'allied-infantry-rush') return [['bot.ts', example + '.ts']];
   return ['bot', 'config', 'construction', 'production', 'intelligence', 'scout', 'squads', 'combat', 'weapons',
-    'movement', 'towers', 'evasion']
+    'movement', 'towers', 'evasion', 'response', 'cleanup']
     .map(name => [name + '.ts', join(example, name + '.ts')]);
 }
 

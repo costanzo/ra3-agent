@@ -1,8 +1,9 @@
 import { arrivalRadius, attackReason, propose, unitActionReason,
   type Action, type PathManager, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
 import { distance, rush } from './config';
-import { advance, ground, occupied, underway } from './movement';
+import { advance, ground, obstructed, occupied, underway } from './movement';
 import { nearTower, type Tower } from './towers';
+import { respond } from './response';
 import type { Weapons } from './weapons';
 
 type Enemy = Snapshot['enemies'][number];
@@ -40,7 +41,7 @@ function firingMove(frame: Snapshot, path: PathManager, u: Unit, origin: Point, 
     const a = angle + spread + offset;
     const p = { x: center.x + Math.cos(a) * radius, y: center.y + Math.sin(a) * radius };
     if (distance(p, u.position) <= arrivalRadius || occupied(frame, p) || !ground(frame, p)) continue;
-    if (u.movement?.state === 'failed' && distance(p, u.movement.target) <= arrivalRadius) continue;
+    if (obstructed(u, p)) continue;
     if (nearby.some(t => distance(p, t.position) < t.radius)) { fallback ??= p; continue; }
     return advance(frame, path, u, p);
   }
@@ -65,6 +66,14 @@ export function orders(frame: Snapshot, path: PathManager, id: string, members: 
   for (const u of members) {
     const index = slots[u.kind]++;
     if (!u.available || u.kind === 'attack_dog') continue;
+    const hit = mission === 'attack' && u.kind === 'peacekeeper' && weapons.underFire(u);
+    if (hit) {
+      const action = respond(frame, path, u, hit, enemies, towers, weapons, refusedStances);
+      if (action && !unitActionReason(frame, action)) {
+        actions.push(propose(frame, 'under-fire', action, { source: id + '/under-fire', priority: 94 }));
+      }
+      continue;
+    }
     const radius = rush.firingDistance[u.kind], range = radius + 15;
     const direct = frame.capabilities.directAttack;
     const armor = enemies.some(e => e.targetKind === 'vehicle' && distance(e.position, u.position) <= range);

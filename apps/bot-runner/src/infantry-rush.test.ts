@@ -53,6 +53,234 @@ const tower = { ...base, id: 'vx', typeId: '0x89AE48EA', constructionYard: false
 const vehicle = (x: number, y = 1200) =>
   ({ id: 'car', playerId: 2, typeId: '0x92CDE50F', position: { x, y }, targetKind: 'vehicle' as const });
 
+const plant = { ...tower, id: 'power', typeId: '0x309480DD', position: { x: 1710, y: 1320 },
+  health: { current: 1000, max: 1000 } };
+const battery = [tower, { ...tower, id: 'east', position: { x: 1830, y: 1290 } },
+  { ...tower, id: 'north', position: { x: 1650, y: 1430 } }];
+const remnants = [yard, ...battery, plant];
+const survivors = wave.slice(0, 7).map(u => ({ ...u, position: { x: 1285, y: 1200 },
+  stance: 'hold_ground' as const, alternateMode: false }));
+
+test('after the yard falls, two surviving javelins break a stalemate at a covered power plant', async t => {
+  const step = battle(t);
+  await step(1, { units: wave, buildings: [yard, base] });
+  const destroyed = { ...base, health: { current: 0, max: 4000 } };
+  await step(2, { units: survivors, buildings: [...remnants, destroyed] });
+  const moves = (await step(16, { units: survivors, buildings: remnants })).filter(a => a.type === 'move');
+  assert.equal(moves.length, 2);
+  assert.ok(distance(moves[0].target!, moves[1].target!) > 30);
+  for (const move of moves) {
+    assert.ok(move.target && move.unitId.startsWith('j'));
+    assert.ok(Math.abs(distance(move.target, plant.position) - rush.firingDistance.javelin) < 1);
+  }
+  const placed = survivors.map(u => ({ ...u, position: moves.find(m => m.unitId === u.id)?.target ?? u.position }));
+  const locks = await step(17, { units: placed, buildings: remnants });
+  assert.equal(locks.filter(a => a.type === 'set_mode' && a.alternate).length, 2);
+  const firing = placed.map(u => u.kind === 'javelin' ? { ...u, alternateMode: true, stance: 'aggressive' as const } : u);
+  for (const n of [18, 26, 34, 42]) {
+    const damaged = { ...plant, health: { current: 1000 - n * 20, max: 1000 } };
+    const actions = await step(n, { units: firing, buildings: [yard, ...battery, damaged] });
+    assert.ok(!actions.some(a => a.unitId.startsWith('j')), 'do not interrupt a damaging shot');
+  }
+  const cleared = { ...plant, health: { current: 0, max: 1000 } };
+  await step(43, { units: survivors, buildings: [yard, ...battery, cleared] });
+  const next = await step(57, { units: survivors, buildings: [yard, ...battery] });
+  assert.ok(next.some(a => a.type === 'move' && a.target && a.task?.id === 'cleanup'
+    && battery.some(b => Math.abs(distance(a.target!, b.position) - rush.firingDistance.javelin) < 1)));
+});
+
+test('one order per frame can carry a small remnant through the plant and every remaining tower', async t => {
+  const step = battle(t);
+  await step(1, { units: wave, buildings: [yard, base] });
+  const units: Unit[] = survivors.map(u => ({ ...u }));
+  const sites = [plant, ...battery].map(b => ({ ...b, health: { current: 300, max: 300 } }));
+  const destroyed = { ...base, health: { current: 0, max: 4000 } };
+  const cleared: string[] = [];
+  for (let n = 2; n <= 160 && cleared.length < sites.length; n++) {
+    const candidates = await step(n, { units, buildings: [yard, destroyed, ...sites] });
+    const action = candidates.slice().sort((a, b) => (b.task?.priority ?? 0) - (a.task?.priority ?? 0))[0];
+    if (action) {
+      const index = units.findIndex(u => u.id === action.unitId);
+      if (action.type === 'move' && action.target) units[index] = { ...units[index], position: action.target };
+      if (action.type === 'set_mode') units[index] = { ...units[index], alternateMode: action.alternate };
+      if (action.type === 'set_stance') units[index] = { ...units[index], stance: action.stance };
+    }
+    // Synthetic damage only after a gunner is in position, aggressive and locked.
+    for (const gunner of units.filter(u => u.kind === 'javelin' && u.stance === 'aggressive' && u.alternateMode)) {
+      const b = sites.find(b => b.health.current > 0 && distance(b.position, gunner.position) <= 195);
+      if (!b) continue;
+      b.health.current -= 50;
+      if (b.health.current === 0) cleared.push(b.id);
+    }
+  }
+  assert.equal(cleared[0], 'power');
+  assert.deepEqual(cleared.sort(), sites.map(b => b.id).sort());
+});
+
+test('without reinforcements, even a lone peacekeeper engages the last tower and still retreats under fire', async t => {
+  const step = battle(t);
+  const economy = { ...snapshot(1).economy, credits: 0 };
+  const last = { ...survivors[0], health: { current: 120, max: 150 } };
+  const view = { buildings: [yard, tower], economy, units: [last] };
+  await step(1, view);
+  await step(2, view);
+  const [push] = await step(16, view);
+  assert.ok(push?.type === 'move' && push.target && push.task?.id === 'cleanup');
+  assert.ok(Math.abs(distance(push.target, tower.position) - rush.firingDistance.peacekeeper) < 1);
+  const near = { ...last, position: push.target };
+  const [attack] = await step(17, { ...view, units: [near] });
+  assert.ok(attack?.type === 'set_stance' && attack.stance === 'aggressive');
+  const [retreat] = await step(18, { ...view, units: [{ ...near, health: { current: 80, max: 150 } }] });
+  assert.ok(retreat?.type === 'move' && retreat.target && distance(retreat.target, tower.position) > rush.tower.radius);
+  assert.deepEqual(await step(19, { ...view, manualUnits: [last.id] }), []);
+});
+
+test('a blocked objective gets a new angle, support and a different target before trying it again', async t => {
+  const step = battle(t);
+  await step(1, { units: wave, buildings: [yard, { ...base, position: { x: 1950, y: 1180 } }] });
+  const buildings = [...remnants, { ...base, health: { current: 0, max: 4000 } }];
+  await step(2, { units: survivors, buildings });
+  const initial = await step(16, { units: survivors, buildings });
+  const gunner = initial.find(a => a.type === 'move' && a.unitId === 'j0');
+  assert.ok(gunner?.type === 'move' && gunner.target);
+  const atPlant = survivors.map(u => u.id === 'j0' ? { ...u, position: gunner.target! } : u);
+  const flank = await step(28, { units: atPlant, buildings });
+  assert.ok(flank.some(a => a.type === 'move' && a.target && a.unitId === 'j0' && distance(a.target, gunner.target!) > 60));
+  assert.ok(flank.some(a => a.type === 'move' && a.unitId === 'pk0' && a.task?.id === 'cleanup'));
+  await step(52, { units: survivors, buildings });
+  const alternative = await step(66, { units: survivors, buildings });
+  assert.ok(alternative.some(a => a.type === 'move' && a.target && a.unitId === 'j0'
+    && battery.some(b => Math.abs(distance(b.position, a.target!) - 180) < 1)));
+  const dead = battery.map(b => ({ ...b, health: { current: 0, max: 1000 } }));
+  const retry = await step(67, { units: survivors, buildings: [yard, plant, ...dead] });
+  assert.ok(retry.some(a => a.type === 'set_stance' && a.stance === 'aggressive'));
+  const final = await step(68, { units: survivors.map(u => ({ ...u, stance: 'aggressive' })), buildings: [yard, plant] });
+  assert.ok(final.some(a => a.type === 'move' && a.target && Math.abs(distance(a.target, plant.position) - 180) < 1));
+});
+
+test('stuck approaches change immediately and repeated timeouts rule out both failed landing points', async t => {
+  const bot = new BotProcess(entry);
+  t.after(() => bot.end());
+  const view = { buildings: [yard, tower], units: survivors.slice(5), economy: { ...snapshot(1).economy, credits: 0 } };
+  const move = async (n: number, results: Step['results'] = [], units: Unit[] = view.units) => {
+    const result = await bot.step({ snapshot: snapshot(n, { ...view, units }), results });
+    return result.actions.find(a => a.type === 'move' && a.unitId === 'j0');
+  };
+  await move(1);
+  await move(2);
+  const a = await move(16);
+  assert.ok(a?.type === 'move' && a.target);
+  const b = await move(17, [], [{ ...view.units[0], movement: { state: 'stuck', target: a.target } }, view.units[1]]);
+  assert.ok(b?.type === 'move' && b.target && distance(a.target, b.target) > 30);
+  const c = await move(18, [a, b].map((action, i) => ({ action, id: String(i), status: 'unknown', reason: 'observation_timeout' })));
+  assert.ok(c?.type === 'move' && c.target && distance(a.target, c.target) > 30 && distance(b.target, c.target) > 30);
+});
+
+const gunman = { id: 'rifle', playerId: 2, position: { x: 1570, y: 1300 }, targetKind: 'infantry',
+  health: { current: 100, max: 100 } } as const;
+const breacher = { ...unit('pk0', 'peacekeeper', { x: 1570, y: 1200 }), health: { current: 100, max: 100 } };
+
+async function siegeBattle(t: TestContext) {
+  const step = battle(t);
+  const buildings = [yard, base];
+  await step(1, { units: wave, buildings });
+  assert.deepEqual(await step(2, { units: [breacher], buildings }), []);
+  return async (n: number, hp: number, changes: Partial<Unit> = {}, extra: Partial<Snapshot> = {}) =>
+    step(n, { buildings, units: [{ ...breacher, health: { current: hp, max: 100 }, ...changes }], ...extra });
+}
+
+test('native building fire is interrupted even in hold ground, lower the shield and fight from a new position', async t => {
+  const step = await siegeBattle(t);
+  const view = { enemies: [gunman] };
+  const [shift] = await step(3, 85, { alternateMode: true, stance: 'hold_ground',
+    movement: { state: 'moving', target } }, view);
+  assert.ok(shift.type === 'move' && shift.target && shift.task?.id === 'under-fire');
+  const position = shift.target;
+  assert.ok(distance(position, target) > distance(breacher.position, target));
+  assert.ok(distance(position, gunman.position) <= 125 && distance(position, gunman.position) >= 65);
+  const [lower] = await step(4, 85, { position, alternateMode: true }, view);
+  assert.ok(lower.type === 'set_mode' && !lower.alternate);
+  const [hold] = await step(5, 85, { position, alternateMode: false }, view);
+  assert.ok(hold.type === 'set_stance' && hold.stance === 'hold_ground');
+  const [retreat] = await step(6, 75, { position, alternateMode: false, stance: 'hold_ground' }, view);
+  assert.ok(retreat.type === 'move' && retreat.target &&
+    distance(retreat.target, gunman.position) > distance(position, gunman.position));
+});
+
+test('with direct attack, return fire immediately instead of raising a shield or attacking a building', async t => {
+  const step = await siegeBattle(t);
+  const view = { enemies: [gunman], capabilities: { ...snapshot(1).capabilities, directAttack: true } };
+  const [shot] = await step(3, 80, { alternateMode: false }, view);
+  assert.ok(shot.type === 'attack' && shot.targetId === gunman.id && shot.task?.priority === 94);
+  const [escape] = await step(4, 35, {}, view);
+  assert.ok(escape.type === 'move' && escape.target && distance(escape.target, gunman.position) > 100);
+});
+
+test('unseen damage without a shield reading survives a busy frame and interrupts siege until quiet', async t => {
+  const step = await siegeBattle(t);
+  assert.deepEqual(await step(3, 85, { available: false }), []);
+  const [withdraw] = await step(4, 85);
+  assert.ok(withdraw.type === 'move' && withdraw.target && withdraw.target.x < breacher.position.x);
+  const position = withdraw.target;
+  const going = await step(5, 85, { movement: { state: 'moving', target: position } });
+  assert.ok(going.every(a => a.type !== 'move'));
+  assert.deepEqual(await step(6, 85, { position, stance: 'hold_ground' }), []);
+  const [resume] = await step(9, 85, { position });
+  assert.ok(resume.type === 'move' && resume.target && resume.task?.source === 'wave-1/attack');
+  assert.ok(Math.abs(distance(resume.target, target) - rush.firingDistance.peacekeeper) < 1);
+});
+
+test('withdraw from ranged threats without entering a tower or retrying a failed spot, dodge still wins', async t => {
+  const step = await siegeBattle(t);
+  const danger = { ...tower, position: { x: 1190, y: 1200 } };
+  const car = vehicle(1790);
+  const view = { buildings: [yard, base, danger], enemies: [car] };
+  const [escape] = await step(3, 80, { alternateMode: false }, view);
+  assert.ok(escape.type === 'move' && escape.target && escape.task?.id === 'under-fire');
+  assert.ok(distance(escape.target, car.position) > distance(breacher.position, car.position));
+  assert.ok(clearance(breacher.position, escape.target, danger.position) >= rush.tower.radius);
+  const [alternate] = await step(4, 80, { movement: { state: 'failed', target: escape.target } }, view);
+  assert.ok(alternate.type === 'move' && alternate.target && distance(alternate.target, escape.target) > 30);
+  const [dodge] = await step(5, 60, {}, { ...view, enemies: [vehicle(1710)] });
+  assert.ok(dodge.type === 'move' && dodge.task?.id === 'dodge');
+  assert.deepEqual(await step(6, 45, {}, { manualUnits: ['pk0'] }), []);
+});
+
+test('a hit only pulls the affected peacekeeper off a building, leaving the javelins on laser lock', async t => {
+  const step = battle(t);
+  const buildings = [yard, base];
+  await step(1, { units: wave, buildings });
+  const units = wave.map(u => ({ ...u, position: u.kind === 'javelin' ? { x: 1500, y: 1200 } : breacher.position,
+    alternateMode: u.kind === 'javelin', health: { current: 100, max: 100 } }));
+  await step(2, { units, buildings });
+  const result = await step(3, { buildings, units: units.map(u => u.id === 'pk0'
+    ? { ...u, health: { current: 80, max: 100 } } : u) });
+  assert.deepEqual(result.map(a => [a.unitId, a.type]), [['pk0', 'move']]);
+});
+
+test('a move out of tower range must be redirected if the destination is now occupied', async t => {
+  const step = await siegeBattle(t);
+  const danger = { ...tower, position: { x: 1562, y: 1378 } };
+  const car = vehicle(1625, 1015);
+  const [move] = await step(3, 85, { movement: { state: 'moving', target: { x: 1661, y: 1042 } } },
+    { buildings: [yard, base, danger], enemies: [car] });
+  assert.ok(move.type === 'move' && move.target && move.task?.id === 'tower-retreat');
+  assert.ok(distance(move.target, danger.position) > rush.tower.radius);
+  assert.ok(clearance(breacher.position, move.target, car.position) >= rush.dodge.halfWidth);
+});
+
+test('pinned beside a vehicle and a newly placed tower, take a short exit clear of a second tower', async t => {
+  const step = await siegeBattle(t);
+  const far = { ...tower, id: 'far', position: { x: 1544, y: 1589 } };
+  const near = { ...tower, position: { x: 1586, y: 1207 } };
+  const car = vehicle(1549, 1190);
+  const [move] = await step(3, 20, {}, { buildings: [yard, near, far], enemies: [car] });
+  assert.ok(move?.type === 'move' && move.target);
+  assert.ok(distance(move.target, car.position) > distance(breacher.position, car.position) + 30);
+  assert.ok(distance(move.target, near.position) > distance(breacher.position, near.position));
+  assert.ok(clearance(breacher.position, move.target, far.position) >= rush.tower.radius);
+});
+
 test('approaching armor redirects only the threatened fighters, preserves the dodge, then resumes', async t => {
   const step = battle(t);
   await step(1, { units: wave });
