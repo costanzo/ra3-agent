@@ -10,8 +10,9 @@ import { CommandGate } from '../../../packages/runtime/src/core/command-executor
 import { configureAgent } from '../../../packages/runtime/src';
 import { externalProfile } from '../../../packages/runtime/src/bot/manager';
 import { benchmark } from '../../../packages/runtime/src/bot/benchmark';
+import { describeScript } from '../../../packages/runtime/src/bot/script';
 
-function live(entry: string, control: boolean, record?: string) {
+function live(entry: string, name: string, control: boolean, record?: string) {
   const output = record ? openSync(record, 'wx') : undefined;
   const profile = externalProfile(
     entry,
@@ -20,6 +21,7 @@ function live(entry: string, control: boolean, record?: string) {
       : step => {
           writeFileSync(output, JSON.stringify(step) + '\n');
         },
+    { name, cwd: process.cwd() },
   );
   const gate = new CommandGate();
   const native = process.platform === 'win32';
@@ -27,6 +29,7 @@ function live(entry: string, control: boolean, record?: string) {
     intent => gate.agent(() => sendIntent(client, intent, Date.now(), native)),
     status => {
       const { matchId, mode, reason, bot } = status;
+      if (mode === 'paused') client.cancelPendingSoundEnable();
       console.log(JSON.stringify({ matchId, mode, reason, bot }));
       if (bot?.error) {
         process.exitCode = 1;
@@ -42,7 +45,7 @@ function live(entry: string, control: boolean, record?: string) {
     agent.receive(frame);
     if (control && frame.world && frame.matchId !== enabled && agent.status.canControl) {
       enabled = frame.matchId;
-      agent.setMode('control', frame.matchId);
+      if (agent.setMode('control', frame.matchId).mode === 'control') client.enableBackgroundSoundWhenReady();
     }
   });
   let stopped = false;
@@ -125,6 +128,7 @@ async function main() {
   }
   if (values.compare !== undefined || values.report !== undefined)
     throw new Error('--compare 和 --report 仅用于 --benchmark');
+  const { label } = await describeScript(positionals[0]);
   if (values.simulate !== undefined) {
     if (values.control || values.replay !== undefined || values.record !== undefined)
       throw new Error('模拟仅支持离线决策');
@@ -148,6 +152,7 @@ async function main() {
   }
   live(
     positionals[0],
+    label,
     values.control ?? false,
     values.record === undefined ? undefined : recording(values.record, 'record'),
   );

@@ -101,13 +101,14 @@ Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次
 
 ## HTTP 与 Electron
 
-Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Cache-Control: no-store`。Windows 原生请求通道限制同一时刻执行一个游戏操作。原生对局按对象 ID 和世界坐标执行指令，不模拟鼠标或键盘。暂不支持的动作明确返回失败。操作期间持续核对游戏与对局身份。[HTTP 路由](apps/launcher/bridge/src/api/http.rs) · [窗口响应检测](apps/launcher/game/src/platform/windows/input.rs)
+Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Cache-Control: no-store`。Windows 原生单位和生产指令共用一个执行名额，镜头定位独立限为一次一个请求，繁忙时拒绝排队。原生对局按对象 ID 和世界坐标执行指令，不模拟鼠标或键盘。暂不支持的动作明确返回失败。操作期间持续核对游戏与对局身份。[HTTP 路由](apps/launcher/bridge/src/api/http.rs) · [窗口响应检测](apps/launcher/game/src/platform/windows/input.rs)
 
 | 接口 | 响应 |
 | --- | --- |
 | `GET /v1/status` | 返回 `200`，包含数据来源、构建及兼容状态、对局阶段、快照状态、当前对局 ID、已识别的本地玩家 ID，以及可用的本地玩家金额。 |
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
 | `GET /sound`、`PUT /sound` | 读取失焦音频状态，或使用当前 `sessionId` 更新后台声音设置。 |
+| `POST /v1/camera` | 预览功能。按 `matchId` 和 `target: {x, y}` 校验当前单机遭遇战的新鲜快照、地图和坐标。按游戏镜头边界限制中心，读取游戏计算出的视角中心后确认。成功回显请求，无法确认时返回 `command_unconfirmed`。不经过 Bot 指挥、选中或手动接管逻辑。[原生实现](apps/launcher/game/src/profiles/steam_tuc_112/camera.rs) |
 | `POST /v1/move` | 使用己方单位的 `nativeId` 和绝对世界坐标 `target`，兼容 `direction`。Bridge 使用同一份新鲜快照关联的地形对目标高度做双线性插值。Game 验证 Steam 1.12 的引擎入口和单机遭遇战模式。首次执行时安装命令回调，随游戏进程结束释放。回调在模拟线程重新核对单位归属，执行限时指令并确认引擎调用。 |
 | `POST /v1/command` | 与 `/v1/move` 共用处理函数，仅接受 `unitMove`。 |
 | `POST /v1/build` | 与 `/v1/production` 共用处理函数，按建筑实例和类型 ID 处理生产与放置。 |

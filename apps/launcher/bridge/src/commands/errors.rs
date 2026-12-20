@@ -55,8 +55,15 @@ pub enum Reason {
 #[cfg(windows)]
 impl From<ra3_agent_game::InputError> for Failure {
     fn from(error: ra3_agent_game::InputError) -> Self {
+        Self::new(error.into())
+    }
+}
+
+#[cfg(windows)]
+impl From<ra3_agent_game::InputError> for Reason {
+    fn from(error: ra3_agent_game::InputError) -> Self {
         use ra3_agent_game::InputError;
-        let reason = match error {
+        match error {
             InputError::MatchChanged => Reason::MatchChanged,
             InputError::InputBusy => Reason::InputBusy,
             InputError::InputUnavailable => Reason::InputUnavailable,
@@ -66,8 +73,7 @@ impl From<ra3_agent_game::InputError> for Failure {
             InputError::CommandRejected => Reason::CommandRejected,
             InputError::CommandUnconfirmed => Reason::CommandUnconfirmed,
             InputError::TargetUnavailable => Reason::TargetUnavailable,
-        };
-        Self::new(reason)
+        }
     }
 }
 

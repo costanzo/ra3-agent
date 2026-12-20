@@ -121,7 +121,7 @@ pub enum Movement {
     Destination { target: MoveTarget },
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MoveTarget {
     pub x: f32,

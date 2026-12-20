@@ -10,7 +10,8 @@
     "build": "npm --prefix ../.. run build && tsc --noEmit && node scripts/build.mjs && tailwindcss -i src/renderer/styles.css -o dist/renderer/styles.css",
     "test:workbench": "esbuild src/main/workbench.test.ts src/main/app-home.test.ts src/main/advisor.test.ts src/main/advisor-worker.ts --bundle --platform=node --outdir=dist/main --out-extension:.js=.cjs && node --test dist/main/workbench.test.cjs dist/main/app-home.test.cjs dist/main/advisor.test.cjs",
     "test:agent": "esbuild src/main/agent/agent.test.ts --bundle --platform=node --outfile=dist/tests/agent.test.cjs && node --test dist/tests/agent.test.cjs",
-    "start": "electron ."
+    "test:battle": "esbuild src/renderer/lib/*.test.ts --bundle --platform=node --outdir=dist/tests --out-extension:.js=.cjs && node --test dist/tests/battle-report.test.cjs dist/tests/field-order.test.cjs dist/tests/field-chat.test.cjs dist/tests/map-label.test.cjs dist/tests/map-camera.test.cjs",
+    "start": "node scripts/start.mjs"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",
@@ -21,11 +22,13 @@
     "electron": "45.5.0",
     "esbuild": "^0.28.2",
     "openapi-typescript": "^7.13.0",
+    "resedit": "^3.1.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
   },
   "dependencies": {
     "clsx": "^2.1.1",
+    "lucide-react": "0.577.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.1",

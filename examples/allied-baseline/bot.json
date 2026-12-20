@@ -1,0 +1,14 @@
+{
+  "$schema": "../../contracts/bot.schema.json",
+  "id": "ra3-agent.allied-baseline",
+  "name": "盟军自动对战",
+  "version": "0.1.0",
+  "description": "发展经济，组织侦察与防守。",
+  "author": "RA3 Agent",
+  "faction": "allies",
+  "tags": [
+    "运营",
+    "防守"
+  ],
+  "apiVersion": 1
+}

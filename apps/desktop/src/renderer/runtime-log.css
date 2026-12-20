@@ -1,0 +1,88 @@
+.runtime-log {
+  width: 100%;
+  min-width: 0;
+  max-width: 1024px;
+  margin: 16px auto;
+  font-size: 14px;
+}
+.runtime-toolbar,
+.runtime-toolbar > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.runtime-toolbar {
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.runtime-toolbar button {
+  border: none;
+  padding-inline: 12px;
+  min-height: 36px;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 550;
+}
+.runtime-toolbar button:hover,
+.runtime-toolbar button[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--row-hover);
+}
+.runtime-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: clamp(200px, 100dvh - 380px, 70dvh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.runtime-lines li {
+  display: grid;
+  grid-template-columns: 64px 48px minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: clamp(14px, 2vw, 28px);
+  padding: 13px 4px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.runtime-lines li + li {
+  border-top: 1px solid var(--line);
+}
+.runtime-lines :is(time, [data-kind]),
+.runtime-detail > summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+.runtime-lines [data-kind='指令'] {
+  color: var(--accent);
+}
+.runtime-lines [data-warning='true'],
+.runtime-log [role='alert'] {
+  color: var(--warn);
+}
+.runtime-detail {
+  border-top: 1px solid var(--line);
+}
+.runtime-detail > summary {
+  padding: 14px 4px;
+  cursor: pointer;
+}
+.runtime-detail > summary:hover,
+.runtime-detail[open] > summary {
+  color: var(--text);
+}
+.runtime-lines:focus-visible,
+.runtime-detail > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

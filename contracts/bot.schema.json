@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RA3 Agent 机器人",
+  "type": "object",
+  "required": ["id", "name", "version", "description"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": { "type": "string", "description": "稳定标识，更新版本时保持不变", "maxLength": 128, "pattern": "^[a-zA-Z0-9][\\w.-]*$" },
+    "name": { "type": "string", "description": "展示名称", "maxLength": 100, "pattern": "\\S" },
+    "version": {
+      "type": "string",
+      "description": "机器人版本，例如 1.2.0 或 1.2.0-beta.1",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "description": { "type": "string", "description": "一句话说明策略", "maxLength": 500, "pattern": "\\S" },
+    "author": { "type": "string", "maxLength": 100, "pattern": "\\S" },
+    "faction": { "enum": ["allies", "soviet", "japan", "any"] },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "maxLength": 32, "pattern": "\\S" },
+      "maxItems": 16,
+      "uniqueItems": true
+    },
+    "apiVersion": { "type": "integer", "minimum": 1, "description": "Bot API 版本，当前宿主支持 1" },
+    "homepage": { "type": "string", "format": "uri", "pattern": "^https?://", "maxLength": 512 }
+  },
+  "additionalProperties": false
+}

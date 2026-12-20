@@ -1,6 +1,7 @@
 use std::{
     env,
     error::Error,
+    ffi::OsStr,
     path::PathBuf,
     process::ExitCode,
     sync::atomic::{AtomicBool, Ordering},
@@ -25,10 +26,20 @@ fn main() -> ExitCode {
     }
 }
 
+fn desktop_mode(value: Option<&OsStr>) -> Result<u32, &'static str> {
+    match value {
+        None => Ok(MODE_NATIVE),
+        Some(mode) if mode == "native" => Ok(MODE_NATIVE),
+        Some(mode) if mode == "demo" => Ok(MODE_DEMO),
+        Some(_) => Err("RA3_AGENT_DESKTOP_MODE must be native or demo"),
+    }
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let mode = match args.next().as_deref() {
-        None | Some("--native") => MODE_NATIVE,
+        None => desktop_mode(env::var_os("RA3_AGENT_DESKTOP_MODE").as_deref())?,
+        Some("--native") => MODE_NATIVE,
         Some("--demo") => MODE_DEMO,
         Some("--help" | "-h") => {
             println!("Usage: ra3-agent-launcher [--native | --demo | --print-home]");
@@ -74,4 +85,27 @@ fn agent_home() -> Result<PathBuf, Box<dyn Error>> {
     Ok(env::home_dir()
         .ok_or("cannot determine the home directory")?
         .join(".ra3-agent"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standalone_launch_defaults_to_native() {
+        assert_eq!(desktop_mode(None), Ok(MODE_NATIVE));
+    }
+
+    #[test]
+    fn desktop_selection_maps_to_bridge_mode() {
+        assert_eq!(desktop_mode(Some(OsStr::new("native"))), Ok(MODE_NATIVE));
+        assert_eq!(desktop_mode(Some(OsStr::new("demo"))), Ok(MODE_DEMO));
+    }
+
+    #[test]
+    fn invalid_desktop_selection_does_not_fall_back_to_native() {
+        for value in ["", "Demo", "--demo", "unknown"] {
+            assert!(desktop_mode(Some(OsStr::new(value))).is_err());
+        }
+    }
 }

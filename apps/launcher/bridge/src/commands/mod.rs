@@ -6,7 +6,7 @@ pub(crate) mod validation;
 
 pub(crate) use dispatcher::Controls;
 #[cfg(windows)]
-pub(crate) use dispatcher::{InputRequest, Request};
+pub(crate) use dispatcher::{CameraRequest, InputRequest, Request};
 pub(crate) use errors::{Failure, Reason};
 pub(crate) use service::CommandService;
 

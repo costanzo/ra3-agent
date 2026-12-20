@@ -2,6 +2,8 @@ export type * from '@runtime/feed';
 import type {
   Feed,
   DesktopMatchMap,
+  CameraFocus,
+  CameraFailure,
   SoundFailure,
   SoundSettings,
   ProductionOrder,
@@ -40,6 +42,7 @@ export interface DesktopApi {
   requestBot(request: BotRequest): Promise<BotReply>;
   getFeed(): Promise<Feed>;
   getMatchMap(matchId: string): Promise<DesktopMatchMap | null>;
+  focusCamera(request: CameraFocus): Promise<CameraFailure | null>;
   onFeedChanged(callback: (feed: Feed) => void): () => void;
   getUnitRoster(): Promise<UnitRosterView>;
   onUnitRosterChanged(callback: (roster: UnitRosterView) => void): () => void;
@@ -69,6 +72,7 @@ export interface DesktopApi {
 export const feedChannels = {
   get: 'ra3:feed:get',
   map: 'ra3:map:get',
+  camera: 'ra3:camera:focus',
   changed: 'ra3:feed:changed',
   sound: 'ra3:sound:set',
   production: 'ra3:production:order',

@@ -1,6 +1,7 @@
 use super::Reason;
 use crate::{
     api::{
+        control::CameraFocus,
         hud,
         production::{self, Action, QueueState},
         telemetry::{
@@ -11,6 +12,21 @@ use crate::{
 };
 use ra3_agent_game::ProductionOrder;
 use uuid::Uuid;
+
+pub(crate) fn validate_camera(state: &GameState, focus: CameraFocus) -> Result<(), Reason> {
+    state
+        .with_fresh_snapshot(focus.match_id, |_, terrain| {
+            let map = terrain.ok_or(Reason::SnapshotUnavailable)?;
+            let point = focus.target;
+            if !(0.0..=map.width as f32).contains(&point.x)
+                || !(0.0..=map.height as f32).contains(&point.y)
+            {
+                return Err(Reason::InvalidPoint);
+            }
+            Ok(())
+        })
+        .map_err(Reason::from)?
+}
 
 pub(crate) fn prepare_hud(
     state: &GameState,

@@ -1,5 +1,7 @@
 #[cfg(windows)]
 pub(crate) mod build_info;
+#[cfg(windows)]
+pub(crate) mod camera;
 pub(super) mod capabilities;
 #[cfg(windows)]
 pub(crate) mod commands;

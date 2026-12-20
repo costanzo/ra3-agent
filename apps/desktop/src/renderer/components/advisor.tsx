@@ -341,7 +341,7 @@ function AdviceRow({ item, source }: { item: AdvisorView['alerts'][number]; sour
   );
 }
 
-export function AdvisorPanel({ matchId }: { matchId: string }) {
+export function AdvisorPanel({ matchId, fresh }: { matchId: string; fresh: boolean }) {
   const { state, busy, error, send } = useAdvisor();
   const view = state?.view?.matchId === matchId ? state.view : undefined;
   const [remaining, setRemaining] = useState(0);
@@ -359,12 +359,12 @@ export function AdvisorPanel({ matchId }: { matchId: string }) {
     }, 500);
     return () => clearInterval(timer);
   }, [last]);
-  if (!state || (state.active === 'off' && !state.error)) return null;
+  if (!state || (state.active === 'off' && !state.error) || !fresh) return null;
   const model = state.profiles.find(p => p.id === state.active)?.config.model;
   return (
-    <section className="advisor-panel" aria-label="战局参谋">
+    <section className="advisor-panel" aria-label="分析与提醒">
       <div className="setting-row">
-        <h2>战局参谋</h2>
+        <strong>{model ? '模型分析' : '本地提醒'}</strong>
         {model && (
           <button
             className="agent-button"

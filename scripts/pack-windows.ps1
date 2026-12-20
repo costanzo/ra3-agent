@@ -10,21 +10,17 @@ $Archive = "$Stage.zip"
 if ((Test-Path $Stage) -or (Test-Path $Archive) -or (Test-Path "$Archive.sha256")) {
     throw 'The Windows package already exists. Move the previous artifact before building again.'
 }
-$Electron = Join-Path $Desktop 'node_modules/electron'
-# Electron 45 installs its runtime on first use. A clean CI build only bundles the app.
-node (Join-Path $Electron 'install.js')
-if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $Electron 'dist/electron.exe') -PathType Leaf)) {
-    throw 'Failed to install the Windows Electron runtime.'
-}
 New-Item -ItemType Directory -Path $Output -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $Electron 'dist') -Destination $Stage -Recurse
-Rename-Item -LiteralPath (Join-Path $Stage 'electron.exe') -NewName 'RA3-Agent.exe'
+node (Join-Path $Desktop 'scripts/windows-runtime.mjs') $Stage
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $Stage 'RA3-Agent.exe') -PathType Leaf)) {
+    throw 'Failed to prepare the Windows runtime.'
+}
 $ResourceApp = Join-Path $Stage 'resources/app'
 $ResourceLauncher = Join-Path $Stage 'resources/launcher'
 New-Item -ItemType Directory -Path $ResourceApp, $ResourceLauncher | Out-Null
 # Local dist can also contain test profiles, screenshots and recordings.
 $Dist = New-Item -ItemType Directory -Path (Join-Path $ResourceApp 'dist')
-foreach ($Entry in 'icon.png', 'preload.cjs', 'renderer', 'kit', 'benchmarks') {
+foreach ($Entry in 'icon.png', 'icon.ico', 'preload.cjs', 'renderer', 'kit', 'benchmarks') {
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/$Entry") -Destination $Dist.FullName -Recurse
 }
 $Main = New-Item -ItemType Directory -Path (Join-Path $Dist.FullName 'main')
@@ -40,9 +36,10 @@ Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-infantry-rush.cjs')
 node (Join-Path $PSScriptRoot 'distribution-docs.mjs') --windows $Stage
 if ($LASTEXITCODE -ne 0) { throw 'Invalid package documentation.' }
 @'
-Run RA3-Agent.exe. On the Match page, select Demo and prepare the match to try without the game.
+Run RA3-Agent.exe. To try without the game, enable Demo Mode in Settings > Game and Launcher.
+In the Battle Center, select a bot and prepare the match. Use End Demo in the bottom bar to stop the bot and the demo.
 For project builds and npm installs, install Node.js 22.12+ and npm on PATH.
-For native mode, start the supported Steam TUC 1.12 Windows build, then select native mode and prepare the match.
+To play the game, turn off Demo Mode in Settings, start the supported Steam TUC 1.12 Windows build and prepare the match.
 Keep this directory together. This is a portable CI test build.
 '@ | Set-Content -LiteralPath (Join-Path $Stage 'README.txt') -Encoding utf8
 git -C $Project rev-parse HEAD | Set-Content -LiteralPath (Join-Path $Stage 'revision.txt') -Encoding utf8

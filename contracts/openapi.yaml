@@ -127,6 +127,36 @@ paths:
               schema: { type: string, format: binary }
         '204':
           description: The preview is unavailable or the match is no longer active.
+  /v1/camera:
+    post:
+      operationId: focusCamera
+      summary: Center the local player's camera on a world position in a native skirmish.
+      description: Requires a fresh snapshot and terrain from the same match. Does not select units or issue unit orders.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CameraFocus'
+      responses:
+        '200':
+          description: The projected camera center was confirmed. The response echoes the original target, even if the game constrained the viewport at the map edges.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraFocus'
+        '400':
+          $ref: '#/components/responses/CameraFailure'
+        '403':
+          $ref: '#/components/responses/CameraFailure'
+        '409':
+          $ref: '#/components/responses/CameraFailure'
+        '501':
+          $ref: '#/components/responses/CameraFailure'
+        '502':
+          $ref: '#/components/responses/CameraFailure'
+        '503':
+          $ref: '#/components/responses/CameraFailure'
   /sound:
     get:
       operationId: getSound
@@ -359,6 +389,12 @@ paths:
           $ref: '#/components/responses/UnitOrderFailure'
 components:
   responses:
+    CameraFailure:
+      description: Camera positioning was rejected or could not be confirmed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CameraFailure'
     SoundFailure:
       description: The request could not update the sound setting.
       content:
@@ -711,6 +747,28 @@ components:
         reason:
           type: string
           enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full, tech_locked, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
+    CameraFocus:
+      type: object
+      additionalProperties: false
+      required: [matchId, target]
+      properties:
+        matchId: { type: string, format: uuid }
+        target:
+          type: object
+          additionalProperties: false
+          required: [x, y]
+          description: World coordinates within the current map's width and height.
+          properties:
+            x: { type: number, minimum: 0, maximum: 163840 }
+            y: { type: number, minimum: 0, maximum: 163840 }
+    CameraFailure:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     MoveTarget:
       type: object
       additionalProperties: false

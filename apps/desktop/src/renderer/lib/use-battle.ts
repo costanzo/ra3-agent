@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { AgentMode, AgentStatus } from '../../agent-api';
-import type { BotLibrary, BotReply, BotRequest, LocalBot } from '../../bot-api';
+import type { BotLibrary, BotReply, BotRequest } from '../../bot-api';
 import type { Feed } from '../../feed';
 
-export function botName(item: LocalBot) {
-  return item.name + (item.versionLabel ? ' · ' + item.versionLabel : '');
-}
+export { botLabel as botName } from '../../bot-label';
 
 export function battleStatus(feed: Feed, agent?: AgentStatus) {
   if (feed.connection === 'connecting') return '正在连接启动器';
@@ -45,8 +43,9 @@ export function canTakeControl(feed: Feed, agent?: AgentStatus) {
   );
 }
 
-export function useBattle() {
+export function useBattle(feed: Feed) {
   const [library, setLibrary] = useState<BotLibrary>();
+  const [demo, setDemo] = useState(() => localStorage.getItem('desktop-demo') === 'true');
   const [agent, setAgent] = useState<AgentStatus>();
   const [pending, setPending] = useState<BotRequest['type']>();
   const [changingMode, setChangingMode] = useState(false);
@@ -121,6 +120,11 @@ export function useBattle() {
 
   const selected = library?.items.find(item => item.id === library.selectedId);
   const active = library?.items.find(item => item.id === library.activeId);
+  const busy = !!pending || !!library?.busy || changingMode;
+  const connectedMode = feed.connection === 'connected' ? feed.status.source : library?.ownedLauncher;
+  const launchMode: 'demo' | 'native' =
+    connectedMode ?? (demo || library?.nativeAvailable === false ? 'demo' : 'native');
+  const canSwitchMode = !!library?.nativeAvailable && !busy && !connectedMode && feed.connection === 'disconnected';
   return {
     agent,
     library,
@@ -130,7 +134,14 @@ export function useBattle() {
     request,
     changeMode,
     changingMode,
-    busy: !!pending || !!library?.busy || changingMode,
+    busy,
+    launchMode,
+    canSwitchMode,
+    setDemoMode(enabled: boolean) {
+      if (!canSwitchMode) return;
+      localStorage.setItem('desktop-demo', String(enabled));
+      setDemo(enabled);
+    },
     error,
     clearError: () => setError(''),
   };

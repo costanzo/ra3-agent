@@ -5,6 +5,7 @@ import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createBot } from './bot-kit.mjs';
+import { readProjectMetadata } from './bot-metadata.mjs';
 import { packKit } from './pack-kit.mjs';
 import { writeDocs } from './distribution-docs.mjs';
 
@@ -17,6 +18,9 @@ const root = join(temp, name);
 try {
   await packKit(kit);
   await createBot(kit, root, name);
+  // This archive distributes the official example, not a newly authored fork.
+  const metadata = await readProjectMetadata(join('examples', name));
+  await writeFile(join(root, 'bot.json'), JSON.stringify({ $schema: './bot.schema.json', ...metadata }, null, 2) + '\n');
   await cp('benchmarks', join(root, 'benchmarks'), { recursive: true });
   await copyFile('LICENSE', join(root, 'LICENSE'));
   await copyFile(join(kit, 'custom-manager.ts'), join(root, 'custom-manager.ts'));

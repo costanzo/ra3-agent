@@ -1,0 +1,620 @@
+.desktop-battle {
+  --gutter: clamp(16px, 2.1vw, 36px);
+  --space: clamp(16px, 1.65vw, 28px);
+  --events: clamp(126px, 22dvh, 260px);
+}
+.desktop-battle .workspace-body,
+.desktop-battle main,
+.match-view,
+.battle-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.desktop-battle .workspace-body {
+  min-height: 100dvh;
+}
+.desktop-battle main,
+.match-view,
+.battle-stage {
+  flex: 1;
+}
+.desktop-battle main {
+  width: 100%;
+  padding: 0;
+  max-width: none;
+}
+.desktop-battle .battle-error {
+  margin: 8px auto;
+}
+.battle-stage {
+  width: min(100%, 1760px);
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding: 0 var(--gutter) 16px;
+}
+.battle-nav {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto 1fr;
+  padding-inline: var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+.battle-nav button.return-home {
+  justify-self: start;
+  padding: 6px 0;
+}
+.battle-nav button.connection {
+  justify-self: end;
+}
+.battle-nav nav {
+  display: flex;
+  gap: 24px;
+}
+.battle-nav nav button {
+  height: 54px;
+  color: var(--muted);
+  font-weight: 550;
+  padding: 0 4px;
+  border-bottom: 2px solid transparent;
+}
+.battle-nav button:hover {
+  color: var(--text);
+}
+.battle-nav nav [aria-current] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.desktop-battle .battle-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  min-height: 44px;
+  padding: 9px var(--gutter);
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+.battle-bar > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.battle-bar > span[data-warning='false'] {
+  color: var(--accent);
+}
+.stale-note {
+  color: var(--warn);
+  font-size: 13px;
+  margin: 8px 0 0;
+}
+.stale-note ~ .command-board {
+  --events: clamp(105px, 22dvh - 28px, 230px);
+}
+.field-resources,
+.field-resources > div,
+.field-resources h1,
+.field-resources time,
+.field-resources dl,
+.field-resources dl > div,
+.field-resources dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.field-resources {
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-block: clamp(12px, 2.1dvh, 24px);
+  font-variant-numeric: tabular-nums;
+}
+.field-resources h1 {
+  font-size: 18px;
+  margin: 0;
+  min-width: 0;
+}
+.field-resources > div {
+  min-width: 0;
+  max-width: 100%;
+}
+.field-resources .map-name {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  overflow-wrap: anywhere;
+  max-width: 27vw;
+}
+.field-resources .map-name small {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.field-resources time {
+  flex-shrink: 0;
+  margin-left: 6px;
+}
+.field-resources dl {
+  gap: clamp(16px, 2.6vw, 64px);
+  margin: 0;
+}
+.field-resources time,
+.field-resources dt,
+.field-resources dd span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  gap: 6px;
+}
+.field-resources dt svg {
+  width: 16px;
+  height: 16px;
+}
+.field-resources dd {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0;
+}
+.credit-change,
+.command-board h2 svg {
+  color: var(--accent);
+}
+.field-resources [data-negative='true'],
+.broadcasts [data-negative='true'] {
+  color: var(--warn);
+}
+.command-board {
+  flex: 1 0 0;
+  min-height: calc(326px + var(--events) + var(--space));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(212px, 18vw, 292px) clamp(300px, 27vw, 432px);
+  grid-template-rows: minmax(326px, 1fr) var(--events);
+  grid-template-areas: 'map groups advisor' 'events events advisor';
+  gap: var(--space);
+}
+.command-board > * {
+  min-width: 0;
+  min-height: 0;
+}
+.command-board h2 {
+  font-size: 16px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.tactical-map {
+  grid-area: map;
+  position: relative;
+}
+.tactical-map .match-map {
+  box-sizing: border-box;
+  height: 100%;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-radius: 12px;
+}
+.tactical-map .match-map-viewport {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.command-board[data-expanded='false'] .match-map-meta {
+  position: absolute;
+  z-index: 4;
+  right: 12px;
+  top: 12px;
+  padding: 0;
+}
+.command-board[data-expanded='false'] .match-map-meta > span {
+  display: none;
+}
+.zoom-map {
+  border: none;
+  color: #ecede4;
+  background: #101d1bda;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  cursor: pointer;
+}
+.zoom-map:hover {
+  color: #c7e48b;
+  background: #101d1b;
+}
+.command-board[data-expanded='true'] {
+  display: block;
+  min-height: 440px;
+}
+.command-board[data-expanded='true'] .tactical-map {
+  height: 100%;
+}
+.close-map {
+  position: absolute;
+  top: 7px;
+  right: 12px;
+}
+.command-board[data-expanded='true'] .match-map-meta {
+  padding-right: 100px;
+  min-height: 30px;
+}
+.map-group {
+  pointer-events: auto;
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  font: 700 13px system-ui;
+  cursor: pointer;
+  background: #c7e48b;
+  color: #202c14;
+  border: 2px solid #22341d;
+  border-radius: 50%;
+  padding: 0;
+}
+.map-group:hover,
+.map-group[aria-pressed='true'] {
+  background: #f1ffc8;
+  outline: 1px solid #c7e48b;
+  outline-offset: 4px;
+  z-index: 2;
+}
+.map-selection,
+.match-map .match-map-legend.map-key {
+  position: absolute;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 550;
+  background: #101d1bda;
+  color: #ecede4;
+  border: 0;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.map-selection {
+  top: 12px;
+  max-width: calc(100% - 155px);
+}
+.map-selection b {
+  color: #c7e48b;
+}
+.match-map .match-map-legend.map-key {
+  bottom: 12px;
+  gap: 14px;
+}
+.field-groups,
+.field-advisor,
+.broadcasts {
+  display: flex;
+  flex-direction: column;
+}
+.field-groups {
+  grid-area: groups;
+  gap: 10px;
+}
+.field-groups h2 button {
+  display: none;
+}
+.group-rows,
+.field-chat,
+.broadcasts ol {
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.group-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+}
+.group-rows button {
+  font: inherit;
+  display: flex;
+  align-items: center;
+  flex: 1 0 auto;
+  max-height: 86px;
+  gap: 9px;
+  background: none;
+  cursor: pointer;
+  padding: 6px 9px;
+  text-align: left;
+  min-width: 0;
+  color: var(--text);
+  border: none;
+  border-radius: 8px;
+  outline-offset: -2px;
+  overflow-wrap: anywhere;
+}
+.group-rows button:hover {
+  background: var(--panel);
+}
+.group-rows button[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--accent);
+}
+.group-rows button > span:nth-child(2) {
+  min-width: 0;
+}
+.group-rows button strong,
+.group-rows button small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.group-rows button span:last-child {
+  font-size: 13px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.group-rows small,
+.field-chat small,
+.field-confirm p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.group-index {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 21px;
+  height: 21px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+}
+[aria-pressed='true'] > .group-index {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--canvas);
+}
+.group-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.group-actions button.agent-button,
+.field-advisor button.agent-button {
+  min-height: 33px;
+}
+.broadcasts {
+  grid-area: events;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  gap: 6px;
+}
+.broadcasts ol {
+  margin: 0;
+  padding: 0;
+}
+.broadcasts li {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 50px 62px 1fr;
+  gap: 14px;
+  align-items: baseline;
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+.broadcasts time {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--muted);
+}
+.broadcasts li > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.field-advisor {
+  grid-area: advisor;
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 0 clamp(14px, 1.4vw, 24px) 15px;
+}
+.field-advisor header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding-block: 14px;
+}
+.field-advisor header button {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 2px;
+}
+.field-advisor header button:hover {
+  color: var(--text);
+}
+.field-chat {
+  flex: 1;
+  min-height: 60px;
+  overflow-wrap: anywhere;
+  padding: 12px 2px;
+}
+.field-chat .advisor-panel {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin: 0 0 10px;
+}
+.field-chat p {
+  line-height: 1.7;
+  margin: 4px 0 0;
+}
+.chat-line + .chat-line {
+  margin-top: 16px;
+}
+.chat-line[data-self='true'] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.chat-line[data-self='true'] p {
+  background: var(--selected);
+  padding: 7px 11px;
+  border-radius: 9px;
+  max-width: 90%;
+  white-space: pre-line;
+}
+.field-confirm {
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.field-confirm p {
+  margin: 5px 0;
+}
+.field-confirm button + button {
+  margin-left: 8px;
+}
+.field-suggestions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0 12px;
+}
+.field-suggestions button.agent-button {
+  padding: 5px 8px;
+}
+.field-composer {
+  padding: 11px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.field-composer:focus-within {
+  border-color: var(--accent);
+}
+.field-composer textarea {
+  width: 100%;
+  resize: none;
+  display: block;
+  box-sizing: border-box;
+  font: inherit;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  margin-bottom: 5px;
+  padding: 0;
+}
+.field-composer textarea::placeholder {
+  color: var(--muted);
+}
+.field-composer > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.field-composer button.agent-button[data-tone='primary'] {
+  margin-left: auto;
+  padding: 0;
+  min-width: 32px;
+  display: grid;
+  place-items: center;
+}
+@media (min-width: 960px) {
+  .desktop-battle:has(.command-board:not([hidden])) .workspace-body {
+    height: 100dvh;
+  }
+}
+@media (max-height: 800px) {
+  .field-groups {
+    gap: 6px;
+  }
+  .broadcasts {
+    padding-top: 9px;
+    gap: 4px;
+  }
+  .broadcasts li {
+    padding-block: 4px;
+  }
+}
+@media (max-width: 959px) {
+  .field-resources dl {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .field-resources .map-name {
+    max-width: none;
+  }
+  .command-board {
+    flex: auto;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 32%);
+    grid-template-rows: clamp(285px, min(46vw, 100dvh - 210px), 450px) clamp(384px, 100dvh - 94px, 460px);
+    grid-template-areas: 'map groups' 'advisor events';
+  }
+  .field-groups h2 button {
+    display: block;
+    color: var(--accent);
+    margin-left: auto;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 4px;
+  }
+  .broadcasts li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .command-board[data-expanded='true'] .tactical-map {
+    height: max(410px, 100dvh - 222px);
+  }
+}
+@media (max-width: 760px) {
+  .battle-nav nav {
+    gap: 8px;
+  }
+  .battle-nav {
+    font-size: 13px;
+  }
+  .field-resources dt svg {
+    display: none;
+  }
+  .field-resources dd {
+    font-size: 16px;
+  }
+  .desktop-battle .battle-bar {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding-block: 6px;
+  }
+  .desktop-battle .battle-bar .agent-actions {
+    gap: 5px;
+  }
+  .desktop-battle .battle-bar button.agent-button {
+    padding-inline: 8px;
+  }
+  .field-advisor header {
+    padding-block: 9px;
+  }
+  .field-confirm {
+    padding-block: 6px;
+  }
+}

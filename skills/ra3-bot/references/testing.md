@@ -2,6 +2,17 @@
 
 在独立 Bot 项目根目录运行。`<skill>` 换成正在使用的 Skill 目录。Windows PowerShell 用 `npm.cmd` 替换以下所有 `npm`，例如 `npm.cmd --silent start -- --replay cases.jsonl`。先读项目清单确认 `start` 会把参数转交给 `ra3-bot dist/bot.js`。每次修改源码后先 `npm run build`。录制文件和报告目录使用新路径。
 
+## 单文件打包
+
+新建的独立项目用 `npm run build` 生成本地入口 `dist/bot.js`。它仍依赖项目里的 SDK 和其他模块。交付单文件时，确认 `package.json` 提供 `bundle`，再运行以下命令。第二条只读文件头，核对 `id`、名称、描述和版本与 `bot.json` 一致。
+
+```sh
+npm run bundle
+node --input-type=module -e "import { readScriptMetadata } from './vendor/bot-metadata.mjs'; console.log(await readScriptMetadata('dist/bot.cjs'))"
+```
+
+将 `dist/bot.cjs` 单独复制到项目外的新目录，使用下文的回放摘要脚本，传入复制后的脚本路径和合适的录制，核对实际决策。若元数据为空，检查打包流程是否保留文件头。旧项目没有 `bundle` 时，可向新模板迁移源码及自定义依赖，并保留原机器人标识。框架仓库则用根目录的 `npm run build` 生成 `examples/<模板>/dist/bot.cjs`。
+
 ## 单兵、威胁和补员
 
 ```sh

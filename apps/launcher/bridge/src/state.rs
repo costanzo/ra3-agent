@@ -438,6 +438,62 @@ mod tests {
         ));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn camera_requires_fresh_terrain_from_the_requested_match_and_bounded_xy() {
+        use crate::{
+            api::{control::CameraFocus, unit_command::MoveTarget},
+            commands::{Reason, validation::validate_camera},
+        };
+        let state = GameState::new(Source::Native);
+        state.begin_match(1, 2, None);
+        let match_id = state.match_id().unwrap();
+        let validate = |x, y| {
+            validate_camera(
+                &state,
+                CameraFocus {
+                    match_id,
+                    target: MoveTarget { x, y },
+                },
+            )
+        };
+        state.publish(1, sample());
+        assert!(matches!(validate(1., 1.), Err(Reason::SnapshotUnavailable)));
+        state.set_match_terrain(
+            1,
+            ra3_agent_game::MapTerrain {
+                name: "sample".into(),
+                width: 100,
+                height: 80,
+                step: 100,
+                columns: 2,
+                rows: 2,
+                water_height: Some(3.),
+                elevations: vec![0.; 4],
+                preview: None,
+                landmarks: None,
+            },
+        );
+        validate(0., 0.).unwrap();
+        validate(100., 80.).unwrap();
+        for (x, y) in [
+            (-1., 0.),
+            (101., 0.),
+            (0., 81.),
+            (f32::NAN, 3.),
+            (1., f32::INFINITY),
+        ] {
+            assert!(matches!(validate(x, y), Err(Reason::InvalidPoint)));
+        }
+        assert_eq!(state.snapshot().ok().unwrap().sequence, 1);
+        state.invalidate_snapshot();
+        assert!(matches!(validate(1., 1.), Err(Reason::SnapshotUnavailable)));
+        state.begin_match(2, 2, None);
+        assert!(matches!(validate(1., 1.), Err(Reason::MatchChanged)));
+        state.disconnect();
+        assert!(matches!(validate(1., 1.), Err(Reason::MatchChanged)));
+    }
+
     #[test]
     fn unresponsive_game_invalidates_commands_without_ending_the_match() {
         let state = GameState::new(Source::Native);

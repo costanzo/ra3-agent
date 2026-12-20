@@ -3,6 +3,10 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "./battle.css";
 @import "./advisor.css";
+@import "./workspace.css";
+@import "./command-center.css";
+@import "./field-data.css";
+@import "./runtime-log.css";
 @source "./";
 
 @theme inline {
@@ -18,7 +22,7 @@
   color-scheme: dark;
   font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   color: var(--text);
-  background: #111410;
+  background: var(--canvas, #111410);
   --text: #ecede4;
   --muted: #a5ab9c;
   --panel: #191e17;
@@ -30,15 +34,6 @@
 
 body { margin: 0; }
 [hidden] { display: none !important; }
-
-.topbar {
-  min-height: 60px;
-  padding: 0 max(28px, calc((100vw - 1100px) / 2));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-}
 
 .brand { font-size: 22px; font-weight: 750; letter-spacing: -0.035em; }
 .brand span { color: var(--muted); font-weight: 560; }
@@ -109,7 +104,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .match-map-stage .match-map-flat-preview { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); cursor: default; }
 .match-map-markers { overflow: hidden; pointer-events: none; }
 .match-map [data-side="self"] { --map-marker: #82bcff; }
-.match-map [data-side="ally"] { --map-marker: var(--accent); }
+.match-map [data-side="ally"] { --map-marker: #c7e48b; }
 .match-map :is([data-side="enemy"], [data-side="remembered"]) { --map-marker: #ff9479; }
 .match-map-marker {
   position: absolute;
@@ -142,7 +137,6 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
   background: rgb(21 35 24 / 65%);
   box-shadow: 0 0 0 1px #152318;
 }
-.map-preview .match-map-marker[data-side="remembered"]::before { width: 6px; height: 6px; }
 .match-map-marker:is(:hover, :focus-visible, [aria-pressed="true"]) { z-index: 1; }
 .match-map-marker:is(:hover, :focus-visible, [aria-pressed="true"])::before { box-shadow: 0 0 0 2px white; }
 .match-map-marker:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
@@ -227,6 +221,9 @@ h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .bot-heading { align-items: flex-start; }
 .bot-heading > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .bot-heading h2, .bot-empty h2 { margin: 0; font-size: 19px; font-weight: 650; }
+.bot-description { max-width: 70ch; font-size: 14px; line-height: 1.55; user-select: text; }
+.bot-description p { margin: 6px 0 0; }
+.bot-description .bot-meta { margin-top: 3px; font-size: 13px; color: var(--muted); }
 .bot-empty p { color: var(--muted); }
 .bot-activity { color: var(--muted); font-size: 13px; padding-top: 3px; }
 .bot-activity[data-control="true"] { color: var(--accent); }
@@ -578,7 +575,7 @@ p.placement-hint { margin-top: 10px; }
   padding-inline: 6px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #111410;
+  background: var(--canvas, #111410);
   color: var(--text);
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -803,7 +800,6 @@ p.placement-hint { margin-top: 10px; }
 }
 
 @media (max-width: 720px) {
-  .topbar { padding: 0 20px; }
   main { padding: 26px 20px; }
   .metrics div { padding-inline: 12px; }
   .unit-group-trigger { padding-inline: 12px; }
@@ -870,8 +866,7 @@ p.placement-hint { margin-top: 10px; }
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--text);
-  background: #111410;
-  color-scheme: dark;
+  background: var(--canvas, #111410);
   font: inherit;
 }
 .strategy-editor :is(input, select) { min-height: 34px; }

@@ -1,0 +1,510 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ArrowLeft,
+  ArrowUp,
+  Banknote,
+  Building2,
+  Clock3,
+  Eye,
+  Flag,
+  HardHat,
+  Headset,
+  Map as MapIcon,
+  Radio,
+  Settings2,
+  ShieldMinus,
+  Swords,
+  TrendingUp,
+  Users,
+  UserPlus,
+  Zap,
+} from 'lucide-react';
+import type { Feed, Snapshot, Status } from '../../feed';
+import type { UnitRosterView } from '../../unit-roster';
+import type { MapObjects } from '@/lib/map-objects';
+import { battleGroups, type BattleGroup, type BattleReport, type BattleEvent } from '@/lib/battle-report';
+import { executeOrder, planOrder, tasks, type FieldOrder, type OrderContext } from '@/lib/field-order';
+import { fieldReply } from '@/lib/field-chat';
+import { canTakeControl, type Battle } from '@/lib/use-battle';
+import { AdvisorPanel } from './advisor';
+import { FieldData } from './field-data';
+import { RuntimeLog } from './runtime-log';
+import { MatchMapPanel } from './match-map-panel';
+import { MapName } from './map-name';
+import { clock } from './workspace';
+
+type Props = {
+  matchId: string;
+  feed: Feed;
+  status: Status;
+  snapshot: Snapshot | null;
+  roster?: UnitRosterView;
+  objects: MapObjects;
+  report: BattleReport;
+  battle: Battle;
+  visible: boolean;
+  waiting: string;
+  mapName: string;
+  onMapName: (name: string) => void;
+  back: () => void;
+  settings: () => void;
+  connection: ReactNode;
+};
+const number = (value?: number | null) => value?.toLocaleString('zh-CN') ?? '—';
+function Resources({ mapName, status, report, snapshot }: Props) {
+  const credit = snapshot?.player.credits ?? status.localPlayerCredits;
+  const power = snapshot?.player.power;
+  const delta = report.netCredits;
+  return (
+    <div className="field-resources">
+      <div>
+        <h1>
+          <MapIcon size={17} />
+          <MapName value={mapName} bilingual />
+        </h1>
+        <time title="本局观测时长">
+          <Clock3 size={15} />
+          {clock(report.elapsed)}
+        </time>
+      </div>
+      <dl>
+        <div>
+          <dt>
+            <Banknote />
+            资金
+          </dt>
+          <dd id="credits">{number(credit)}</dd>
+        </div>
+        <div title="最近 60 秒内的资金净变化，包含收入和支出">
+          <dt>
+            <TrendingUp />
+            {report.windowSeconds ? '近 ' + report.windowSeconds + ' 秒' : ''}净变化
+          </dt>
+          <dd data-negative={delta != null && delta < 0} className="credit-change">
+            {delta != null && delta > 0 ? '+' : ''}
+            {number(delta)}
+          </dd>
+        </div>
+        <div title="耗电 / 供电">
+          <dt>
+            <Zap />
+            电力
+          </dt>
+          <dd id="power" data-negative={power && power.consumed > power.generated}>
+            {number(power?.consumed)}
+            <span> / {number(power?.generated)}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>
+            <Users />
+            单位
+          </dt>
+          <dd id="unit-count">{number(snapshot?.unitCount)}</dd>
+        </div>
+        <div>
+          <dt>
+            <Building2 />
+            建筑
+          </dt>
+          <dd>{number(snapshot?.buildingCount)}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+const icons = {
+  观测: Radio,
+  生产: UserPlus,
+  消灭: Swords,
+  建造: HardHat,
+  占领: Flag,
+  损失: ShieldMinus,
+  新增: UserPlus,
+  减少: ShieldMinus,
+  发现: Eye,
+  视野: Eye,
+  电力: Zap,
+};
+function Broadcasts({ items }: { items: BattleEvent[] }) {
+  return (
+    <section className="broadcasts" aria-label="战场播报">
+      <h2>
+        <Radio size={17} />
+        战场播报
+      </h2>
+      <ol tabIndex={0} aria-label="最新事件" aria-live="polite" aria-relevant="additions">
+        {items.map(({ time, id, text, kind }) => {
+          const Icon = icons[kind];
+          return (
+            <li key={id}>
+              <time>{clock(time)}</time>
+              <span data-negative={kind === '损失' || kind === '减少'}>
+                <Icon size={15} />
+                {kind}
+              </span>
+              {text}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+type ChatLine = { time: number; from: '我' | '本地参谋' | '手动指令'; text: string };
+type Proposal = { order: FieldOrder; name: string };
+const tabs = { command: '指挥中心', data: '战场数据', logs: '运行日志' };
+type Tab = keyof typeof tabs;
+
+export function BattleScreen(props: Props) {
+  const { matchId, feed, battle, roster, report, snapshot, status, objects, waiting, visible } = props;
+  const { agent } = battle;
+  const [tab, setTab] = useState<Tab>('command');
+  const [large, expand] = useState(false);
+  const [selected, select] = useState<string>();
+  const [draft, edit] = useState('');
+  const [lines, update] = useState<ChatLine[]>([]);
+  const [pending, propose] = useState<Proposal>();
+  const [sending, setSending] = useState(false);
+  const messages = useRef<HTMLDivElement>(null);
+  const selectedRow = useRef<HTMLButtonElement>(null);
+  const advisor = useRef<HTMLElement>(null);
+  const mapButton = useRef<HTMLButtonElement>(null);
+  const groups = useMemo(() => battleGroups(snapshot, roster, agent), [snapshot, roster, agent]);
+  const active = groups.find(g => g.id === selected) ?? groups[0];
+  const stale = snapshot?.freshness === 'stale' || status.snapshotState === 'stale';
+  const fresh = !!snapshot && !stale && status.snapshotState === 'fresh';
+  const authorized = agent?.mode === 'control' && canTakeControl(feed, agent) && !battle.busy && !agent.bot?.error;
+  const context = useRef<OrderContext | null>(null);
+  const canIssue = fresh && visible && tab === 'command' && !large;
+  const batch = useRef(0);
+  // An interrupted batch must not resume after a brief pause, stale sample or bot switch.
+  useLayoutEffect(
+    () => () => {
+      batch.current++;
+    },
+    [canIssue, authorized, battle.active?.id],
+  );
+  useLayoutEffect(() => {
+    context.current = canIssue && authorized ? { feed, agent, groups } : null;
+    return () => {
+      context.current = null;
+    };
+  });
+  const previousMode = useRef(agent?.mode);
+  useLayoutEffect(() => {
+    if (
+      !fresh ||
+      agent?.mode === 'paused' ||
+      agent?.matchId !== matchId ||
+      agent.bot?.error ||
+      (previousMode.current === 'control' && agent.mode !== 'control')
+    )
+      propose(undefined);
+    previousMode.current = agent?.mode;
+  }, [fresh, agent?.mode, agent?.matchId, agent?.bot?.error, matchId]);
+  useLayoutEffect(() => {
+    propose(undefined);
+  }, [battle.active?.id]);
+  useLayoutEffect(() => {
+    const row = selectedRow.current;
+    const list = row?.parentElement;
+    if (!row || !list || !canIssue) return;
+    const ensureVisible = () => {
+      const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      if (top < 0) list.scrollTop += top;
+      else if (top + row.offsetHeight > list.clientHeight) list.scrollTop += top + row.offsetHeight - list.clientHeight;
+    };
+    const observer = new ResizeObserver(ensureVisible);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [active?.id, canIssue]);
+  useEffect(() => {
+    if (!visible) expand(false);
+    if (!large) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeMap();
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [large, visible]);
+  useLayoutEffect(() => {
+    const el = messages.current;
+    if (!el || !canIssue) return;
+    el.scrollTop = el.scrollHeight;
+  }, [lines, pending, canIssue]);
+  function closeMap() {
+    expand(false);
+    requestAnimationFrame(() => mapButton.current?.focus());
+  }
+  function changeGroup(id: string) {
+    if (pending && id !== pending.order.groupId) propose(undefined);
+    select(id);
+  }
+  function append(from: ChatLine['from'], text: string) {
+    update(prev => [...prev.slice(-99), { from, text, time: report.elapsed }]);
+  }
+  function showAdvisor() {
+    if (window.matchMedia('(max-width: 959px), (max-height: 620px)').matches)
+      advisor.current?.scrollIntoView({ block: 'end' });
+  }
+  function prepare(group: BattleGroup, task: string) {
+    changeGroup(group.id);
+    const plan = planOrder(feed, group, task);
+    if (typeof plan === 'string' || agent?.mode === 'paused' || agent?.matchId !== matchId) {
+      propose(undefined);
+      append('手动指令', typeof plan === 'string' ? plan : '请先恢复观察，再拟定指令。');
+    } else {
+      propose({ name: group.name, order: plan });
+    }
+    showAdvisor();
+  }
+  function ask(question?: string) {
+    const text = (question ?? draft).trim();
+    if (!text || !snapshot || !canIssue || sending) return;
+    if (question === undefined) edit('');
+    append('我', text);
+    const response = fieldReply(text, snapshot, report, groups, active);
+    if ('answer' in response) {
+      propose(undefined);
+      append('本地参谋', response.answer);
+    } else prepare(response.group, response.task);
+  }
+  async function confirm() {
+    if (!pending || sending || !context.current || active?.id !== pending.order.groupId) return;
+    const { name, order } = pending;
+    setSending(true);
+    propose(undefined);
+    try {
+      const token = batch.current;
+      const result = await executeOrder(order, () => (token === batch.current ? context.current : null));
+      append('手动指令', name + ' · ' + result);
+    } finally {
+      setSending(false);
+    }
+  }
+  const viewMap = visible && tab === 'command';
+  return (
+    <>
+      <header className="battle-nav">
+        <button className="return-home" onClick={props.back}>
+          <ArrowLeft size={16} />
+          对战中心
+        </button>
+        <nav aria-label="对战导航">
+          {(Object.keys(tabs) as Tab[]).map(id => (
+            <button
+              key={id}
+              aria-current={id === tab ? 'page' : undefined}
+              onClick={() => {
+                setTab(id);
+                expand(false);
+                window.scrollTo(0, 0);
+              }}
+            >
+              {tabs[id]}
+            </button>
+          ))}
+        </nav>
+        {props.connection}
+      </header>
+      <div className="battle-stage">
+        {stale && (
+          <p className="stale-note" role="alert">
+            快照已过期，当前显示上次观测。等待新快照后才能指挥。
+          </p>
+        )}
+        <span className="sr-only" id="phase">
+          {stale ? '快照已过期' : fresh ? '对局中' : waiting}
+        </span>
+        {tab !== 'logs' && <Resources {...props} />}
+        <div hidden={tab !== 'command'} className="command-board" data-expanded={large}>
+          <div className="tactical-map">
+            {viewMap && (
+              <MatchMapPanel
+                snapshot={snapshot}
+                objects={objects}
+                source={status.source}
+                cameraEnabled={fresh && status.source === 'native'}
+                waiting={waiting}
+                openMap={large ? undefined : () => expand(true)}
+                groups={groups}
+                selectedGroup={active?.id}
+                selectGroup={changeGroup}
+                onMapName={props.onMapName}
+                expandRef={mapButton}
+              />
+            )}
+            {large && (
+              <button className="agent-button close-map" onClick={closeMap} autoFocus>
+                收起地图
+              </button>
+            )}
+          </div>
+          <section hidden={large} className="field-groups" aria-label="我方编组">
+            <h2>
+              我方编组
+              <button className="bot-text-button" onClick={showAdvisor}>
+                查看参谋
+              </button>
+            </h2>
+            <div className="group-rows">
+              {!groups.length && <p className="workspace-muted">{snapshot ? '暂无已识别单位' : waiting}</p>}
+              {groups.map((group, index) => (
+                <button
+                  key={group.id}
+                  ref={group === active ? selectedRow : null}
+                  aria-pressed={group === active}
+                  onClick={() => changeGroup(group.id)}
+                >
+                  <span className="group-index">{index + 1}</span>
+                  <span>
+                    <strong>{group.name}</strong>
+                    <small>
+                      {group.squad ? group.unit : '按兵种'} × {group.count}
+                    </small>
+                  </span>
+                  <span>{group.task}</span>
+                </button>
+              ))}
+            </div>
+            <div className="group-actions" role="group" aria-label="编组指令">
+              {tasks.map(task => (
+                <button
+                  key={task}
+                  className="agent-button"
+                  disabled={!fresh || !active || sending}
+                  onClick={() => {
+                    if (!active) return;
+                    append('我', active.name + ' · ' + task);
+                    prepare(active, task);
+                  }}
+                >
+                  {task}
+                </button>
+              ))}
+            </div>
+          </section>
+          {!large && <Broadcasts items={report.events} />}
+          <section ref={advisor} hidden={large} className="field-advisor" aria-label="战局参谋">
+            <header>
+              <h2>
+                <Headset size={18} />
+                战局参谋
+              </h2>
+              <button onClick={props.settings} aria-label="配置战局参谋" title="配置战局参谋">
+                本地问答 <Settings2 size={16} />
+              </button>
+            </header>
+            <div className="field-chat" ref={messages} tabIndex={0}>
+              <AdvisorPanel matchId={matchId} fresh={fresh} />
+              {!lines.length && (
+                <p className="chat-intro">
+                  {fresh
+                    ? '选择地图上的编号或编组，可以查询当前任务、核对兵力或拟定手动指令。'
+                    : stale
+                      ? '等待新的战场快照。'
+                      : waiting}
+                </p>
+              )}
+              <div role="log" aria-label="参谋对话">
+                {lines.map((line, i) => (
+                  <div key={i} data-self={line.from === '我'} className="chat-line">
+                    <small>
+                      {line.from}　{clock(line.time)}
+                    </small>
+                    <p>{line.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {pending && (
+              <div className="field-confirm" role="group" aria-label="待确认指令">
+                <strong>
+                  {pending.name} × {pending.order.count} · {pending.order.task}
+                </strong>
+                <p>{pending.order.description}。手动接管后，机器人不再调度这些单位。</p>
+                {!authorized && <p>先点「{battle.active ? '启用自动指挥' : '小队自动指挥'}」，再确认下达。</p>}
+                <button
+                  className="agent-button"
+                  data-tone="primary"
+                  disabled={!canIssue || !authorized || active?.id !== pending.order.groupId}
+                  onClick={() => void confirm()}
+                >
+                  确认下达
+                </button>
+                <button
+                  className="agent-button"
+                  onClick={() => {
+                    propose(undefined);
+                    append('手动指令', '已取消指令。');
+                  }}
+                >
+                  取消
+                </button>
+              </div>
+            )}
+            {sending && <p role="status">正在逐个提交指令…</p>}
+            {!pending && !sending && (
+              <div className="field-suggestions">
+                {['局势如何', '敌方动向', '经济状况'].map(q => (
+                  <button key={q} className="agent-button" disabled={!fresh} onClick={() => ask(q)}>
+                    {q}
+                  </button>
+                ))}
+              </div>
+            )}
+            <form
+              className="field-composer"
+              onSubmit={e => {
+                e.preventDefault();
+                ask();
+              }}
+            >
+              <textarea
+                aria-label="向参谋提问或下令"
+                rows={2}
+                disabled={!fresh || sending}
+                maxLength={500}
+                value={draft}
+                placeholder={stale ? '快照过期，等待恢复' : '提问或下令，如「让 1 组坚守阵地」'}
+                onChange={e => edit(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    ask();
+                  }
+                }}
+              />
+              <div>
+                {active && (
+                  <>
+                    <span className="group-index">{groups.indexOf(active) + 1}</span>
+                    <span>{active.name}</span>
+                  </>
+                )}
+                <button
+                  type="submit"
+                  title="发送 (Enter)"
+                  aria-label="发送"
+                  className="agent-button"
+                  data-tone="primary"
+                  disabled={!fresh || sending || !draft.trim()}
+                >
+                  <ArrowUp size={18} />
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+        <div hidden={tab !== 'data'}>
+          <FieldData status={status} snapshot={snapshot} waiting={waiting} roster={roster} />
+        </div>
+        <div hidden={tab !== 'logs'}>
+          <RuntimeLog feed={feed} battle={battle} roster={roster} />
+        </div>
+      </div>
+    </>
+  );
+}

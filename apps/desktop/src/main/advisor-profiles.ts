@@ -37,7 +37,7 @@ export class AdvisorProfiles {
     this.items = AdvisorProfiles.parse((await this.file.read()) ?? '[]');
   }
 
-  static parse(text: string): Stored[] {
+  private static parse(text: string): Stored[] {
     const rows: Stored[] = JSON.parse(text);
     if (!Array.isArray(rows) || rows.length > 32 || new Set(rows.map(r => r.id)).size !== rows.length) throw Error();
     return rows.map(({ id, config, encrypted }) => {

@@ -1,8 +1,15 @@
 use super::unit_command::{Direction, MoveTarget};
 use crate::commands::Input;
 use ra3_agent_game::UnitOrder;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CameraFocus {
+    pub match_id: Uuid,
+    pub target: MoveTarget,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

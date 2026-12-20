@@ -72,7 +72,7 @@ export class ScriptLibrary {
     this.live = new ScriptWorker(workerPath);
   }
 
-  static parse(text: string) {
+  private static parse(text: string) {
     const data: unknown = JSON.parse(text);
     if (
       !isRecord(data) ||

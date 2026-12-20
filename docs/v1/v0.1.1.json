@@ -1,0 +1,15 @@
+{
+  "version": "v0.1.1",
+  "prerelease": true,
+  "revision": "1f56c78b6e8e72994fcc5b90eb8177072cf23354",
+  "workingTree": true,
+  "sourceManifestSha256": "31bbfe9af904e6e0453ba88aa3e5bdb672b83ef0d52a85e32a4bbb70c9f28fd8",
+  "desktopVersion": "0.1.1",
+  "botApiVersion": 1,
+  "sdkVersion": "0.1.0",
+  "runnerVersion": "0.1.0",
+  "sha256": {
+    "RA3-Agent.zip": "cadb32027caca78ca5aedb4acf29d2cd95d338665e6a4e4b85c730e64fe484d9",
+    "allied-baseline.tar.gz": "acf8862f6f0d991f87dfe48199c0ecc94c22bc652e0721cd32ccb3e235cdadf6"
+  }
+}

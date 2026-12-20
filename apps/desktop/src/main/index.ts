@@ -10,11 +10,12 @@ import { AdvisorHost } from './advisor-host';
 import { AdvisorProfiles } from './advisor-profiles';
 import { desktopHome } from './app-home';
 import { MatchDiagnostics } from './match-diagnostics';
-import { agentChannels } from '../agent-api';
+import { agentChannels, type AgentMode } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
 import { parseOpeningPlan } from '../opening-plan';
 import {
   feedChannels,
+  type CameraFocus,
   type Feed,
   type HudOrder,
   type HudOrderResult,
@@ -43,7 +44,8 @@ import { ScriptLibrary } from './strategy-scripts/library';
 import { MatchRoster } from './match-roster';
 import { unitRosterChannels } from '../unit-roster';
 
-const iconPath = join(__dirname, '../icon.png');
+if (process.platform === 'win32') app.setAppUserModelId('com.costanzo.ra3-agent');
+const iconPath = join(__dirname, process.platform === 'win32' ? '../icon.ico' : '../icon.png');
 
 let window: BrowserWindow | null = null;
 let scriptLibrary: ScriptLibrary | undefined;
@@ -72,6 +74,7 @@ const client: BridgeClient = new BridgeClient((feed, pollMs) => {
   if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
 });
 const createAgent = configureAgent(agentProfiles, app.commandLine.getSwitchValue('agent-strategy') || undefined);
+let lastMode: AgentMode = 'paused';
 const agent = createAgent(
   intent =>
     commands.agent(() =>
@@ -80,6 +83,11 @@ const agent = createAgent(
         : sendIntent(client, intent, Date.now(), nativeAvailable),
     ),
   status => {
+    if (status.mode !== lastMode) {
+      lastMode = status.mode;
+      if (status.mode === 'control') client.enableBackgroundSoundWhenReady();
+      if (status.mode === 'paused') client.cancelPendingSoundEnable();
+    }
     diagnostics?.agent(status);
     syncAgentSquad();
     if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
@@ -297,20 +305,15 @@ function createWindow(): void {
 void app.whenReady().then(async () => {
   if (process.platform === 'win32') Menu.setApplicationMenu(null);
   app.dock?.setIcon(iconPath);
-  let home;
+  let paths;
   try {
-    home = await desktopHome(
-      app.getPath('appData'),
-      app.commandLine.hasSwitch('user-data-dir') ? app.getPath('userData') : undefined,
-    );
+    paths = await desktopHome(app.commandLine.hasSwitch('user-data-dir') ? app.getPath('userData') : undefined);
   } catch (error) {
     dialog.showErrorBox('无法初始化 RA3 Agent 用户目录', error instanceof Error ? error.message : String(error));
     app.quit();
     return;
   }
-  const { paths, warnings } = home;
   process.env.RA3_AGENT_HOME = paths.root;
-  if (warnings.length) await dialog.showMessageBox({ type: 'warning', message: warnings.join('\n') });
   const incidentDirectory = paths.diagnostics;
   diagnostics = new MatchDiagnostics(incidentDirectory, app.getVersion());
   ipcMain.handle(botChannels.diagnostics, async (event, action: unknown) => {
@@ -351,12 +354,15 @@ void app.whenReady().then(async () => {
   bots = new LocalBotLibrary(
     paths.robots,
     __dirname,
-    bot =>
+    bot => {
       agent.selectBot(
         bot ? externalProfile(bot.entry, bots?.recorder.write, bot) : undefined,
         activeFrame(),
         bot?.name,
-      ),
+      );
+      if (bot) client.enableBackgroundSoundWhenReady();
+      else client.cancelPendingSoundEnable();
+    },
     () => {
       agent.setMode('paused', null);
     },
@@ -376,7 +382,7 @@ void app.whenReady().then(async () => {
       if (window && !window.isDestroyed()) window.webContents.send(advisorChannels.changed, state);
     },
   );
-  await advisor.load(home.importedAdvisor);
+  await advisor.load();
   ipcMain.handle(advisorChannels.get, event => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
     return advisor?.state;
@@ -416,6 +422,18 @@ void app.whenReady().then(async () => {
       return null;
     }
     return client.getMatchMap(matchId);
+  });
+  ipcMain.handle(feedChannels.camera, (event, request?: CameraFocus) => {
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof request?.matchId !== 'string' ||
+      !Number.isFinite(request.target?.x) ||
+      !Number.isFinite(request.target?.y)
+    ) {
+      return 'invalid_request';
+    }
+    return client.focusCamera(request);
   });
   ipcMain.handle(unitRosterChannels.get, event => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {

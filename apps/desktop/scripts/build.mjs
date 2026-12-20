@@ -1,4 +1,4 @@
-import { cp, copyFile, mkdir, readdir } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readdir, readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { packKit } from '../../../scripts/pack-kit.mjs';
 import { build } from 'esbuild';
@@ -20,9 +20,6 @@ await build({
     'main/index': 'src/main/index.ts',
     'main/advisor-worker': 'src/main/advisor-worker.ts',
     'main/bot-worker': '../../packages/runtime/src/bot/worker.ts',
-    'main/hello-bot': '../../examples/hello-bot/src/bot.ts',
-    'main/allied-baseline': '../../examples/allied-baseline/src/bot.ts',
-    'main/allied-infantry-rush': '../../examples/allied-infantry-rush/src/bot.ts',
     'main/strategy-worker': 'src/main/strategy-scripts/worker.ts',
     preload: 'src/preload.ts',
   },
@@ -44,14 +41,20 @@ await build({
   define: {
     'process.env.NODE_ENV': '"production"',
     __PORTRAIT_URLS__: JSON.stringify(portraitUrls),
+    __DESKTOP_VERSION__: JSON.stringify(JSON.parse(await readFile('package.json','utf8')).version),
   },
   minify: true,
 });
 
 await Promise.all([...portraitDirectories, 'faction-icons'].map(directory => mkdir(`dist/renderer/${directory}`, { recursive: true })));
 await Promise.all([
+  ...['hello-bot', 'allied-baseline', 'allied-infantry-rush'].map(name =>
+    copyFile(`../../examples/${name}/dist/bot.cjs`, `dist/main/${name}.cjs`)),
   copyFile('assets/icon.png', 'dist/icon.png'),
+  copyFile('assets/icon.ico', 'dist/icon.ico'),
+  copyFile('../../design/public/r3.svg', 'dist/renderer/r3.svg'),
   copyFile('src/renderer/index.html', 'dist/renderer/index.html'),
+  copyFile('src/renderer/terrain.svg', 'dist/renderer/terrain.svg'),
   ...[...portraitFiles, ...factionIcons].map(file => copyFile(`assets/${file}`, `dist/renderer/${file}`)),
 ]);
 

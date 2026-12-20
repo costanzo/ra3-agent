@@ -1416,6 +1416,58 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 - Windows 包内 11 个文档链接及压缩包 SHA-256 校验通过。未运行真实游戏，UI02 待实机复核，不计入 RUSH02。
 - 同日按用户反馈移除 Windows 默认菜单栏。基于 `7d13ba5` 单独构建并更新本地预览包，工作区桌面构建也通过。Electron 实测应用菜单为空，默认窗口内容区从 1046 × 697 增至 1046 × 723，小窗口为 646 × 494，均无横向溢出。仅核对窗口，未启用机器人或发令。
 
+<a id="ui12"></a>
+## UI12 · 2026-12-20 首页策略卡片与机器人来源
+
+- [对战中心](../../apps/desktop/src/renderer/components/workspace.tsx)的策略卡片只保留示意图、机器人名称、版本和已有简介。点击卡片按机器人 ID 打开[详情](../../apps/desktop/src/renderer/components/bot-manager.tsx)，来源分为内置、本地项目和导入脚本。自动重载仍在详情里设置，入局后仍先观察。
+- Windows Electron 离屏检查了深浅色、1046 × 723、881 × 670 和 646 × 493。窄窗口图文并排。点击示意图、点击简介、Tab 聚焦后按 Enter 或空格都能进入详情。核对了同名的内置与导入版本、无元数据的项目和长名称。截图在本地 `artifacts/ui12-check/`。
+- [演示回归](../../scripts/test-desktop-demo.mjs)覆盖三类来源、未启动时查看详情、运行与选中机器人不同的场景。查看运行中的机器人后仍保持自动指挥。菜单、载入、快照过期、退局与下一局恢复观察通过。默认端口有实机服务，本次使用临时用户目录和独立端口 39181 的演示副本，未操作真实游戏。实机复核沿用 UI02。
+- 桌面构建、对战 19/19、Agent 56/56、工作台 25/25、Rust 格式和锁定依赖检查通过。Impeccable 扫描本次改动的五个渲染文件无报告项。
+
+<a id="ui11"></a>
+## UI11 · 2026-12-20 地图编组编号移动时的抖动
+
+- [地图组件](../../apps/desktop/src/renderer/components/match-map-panel.tsx)原先直接将小数坐标写入按钮，移动时字形与圆框有时在不同帧跨过像素边界。现按屏幕像素比对齐编号中心，引线终点共用该坐标。单位投影、避让判定和整枚标记换位的规则不变。
+- Windows Electron 45.5.0 加载无限岛离线地形，按同一模拟轨迹比较 100%、125%、150%、175%、200% 缩放，每档 36 帧。数字相对圆框的单轴位移变化从约 1 个物理像素降至 0.01 个以内，引线终点与编号中心一致。逐帧对比见本地 `artifacts/map-jitter-check/frames.png`，源码复测数据见同目录 `*-current.json`。
+- 桌面构建、对战测试 19/19、Rust 格式及锁定依赖检查通过。[隔离演示](../../scripts/test-desktop-demo.mjs)新增小地图和放大地图的可见编号坐标检查。使用当前渲染构建、临时用户目录和 SOUND01 的独立演示 Bridge（38473），菜单、入局、快照过期、退局及切局通过。未操作实机，下次 UI02 在连续移动时复核两种地图尺寸下的相对位置。
+
+<a id="ui10"></a>
+## UI10 · 2026-12-20 R3 字标与 Windows 应用图标
+
+- [设计规范](../../DESIGN.md#品牌标志)和[设计原型](../../design/public/r3.svg)共用 R3 字标。查看 Electron 与原型的深色、浅色、收起侧栏和窄窗口截图，核对桌面 27 和 22 px、原型 28 px、原型库 20 px。截图保存在本地 `artifacts/ui10-check/`。
+- Windows 下 `npm --prefix apps/desktop start` 与打包脚本通过[运行时准备脚本](../../apps/desktop/scripts/windows-runtime.mjs)生成独立的 `RA3-Agent.exe`。原始 Electron 依赖保持不变。实际进程名为 `RA3-Agent`，文件描述和产品名为 `RA3 Agent`。从窗口读取的 24、48 px 图标与系统从 EXE 提取的图标均为 R3。开发版和打包版 EXE 的 10 组图标数据逐一与 ICO 匹配。未获任务管理器窗口访问权限，列表显示待目视核对。
+- Rust 格式与锁定依赖检查、桌面端和设计原型构建通过。桌面 Agent 测试 56 项、原型测试 34 项通过。预览包 `artifacts/ui10/RA3-Agent.zip` 的 SHA-256 为 `a381793a3ce485d2a48af945b7464766854f2e4663bdb6ec545eff498eed2969`。未连接真实游戏，保留 UI02、UI03 和 LLM07 的验证位置。
+- `node scripts/test-desktop-demo.mjs` 在开发版与 ZIP 全新解压目录均通过，覆盖侧栏图标、入局、快照过期、换局和退出。直接运行打包暂存目录时，两次在「结束演示」后读到 `latest.interrupted === true`，预期为 `false`。三个目录的 EXE 摘要一致。后续复查 UI09 时核对断连事件与停止请求完成的先后顺序，本次未调整退局逻辑。
+
+<a id="ui09"></a>
+## UI09 · 2026-12-20 演示设置与中途退出
+
+- [桌面端](../../apps/README.md#准备对战)在「设置 → 游戏与启动器」保存演示开关。Windows 默认实机，其他平台固定演示。已连接时以当前数据源为准，断开后可以切换。桌面只向自己启动的子进程传递 `RA3_AGENT_DESKTOP_MODE`，不传模式参数。独立启动器仍兼容原命令行。更新时请使用随包的新启动器。
+- `cargo fmt --check`、锁定依赖的 Rust workspace 检查与 Release 构建通过，CLI 模式测试 3 项通过。Electron 构建、`test:battle` 16 项、`test:agent` 56 项通过。实际窗口检查 1046 × 723、646 × 493，重新载入后保留选择。截图在本地 `.impeccable/review/ui09/`。
+- `node scripts/test-desktop-demo.mjs` 在临时用户目录通过。切换偏好不会直接启动服务。核对启动后锁定开关、过期与换局、单独停止机器人、再次启动观察、从运行日志结束演示并回到首页，记录显示已结束。另核对从设置单独启动演示、不运行机器人时仍可从底栏退出。未连接真实游戏，保留 UI02、UI03 与 LLM07 的验证位置。
+
+- 本地 Windows 包 `artifacts/ui09/RA3-Agent.zip` 的 SHA-256 为 `6040b0b35c34497325420b09e5a5f2e774daccc50e602f914aaae29f544554f0`。已核对随附启动器、渲染脚本和包内链接，`node scripts/test-desktop-demo.mjs artifacts/ui09/RA3-Agent` 通过同一组演示回归。
+
+<a id="ui08"></a>
+## UI08 · 2026-12-20 桌面地图名
+
+- [地图名称表](../../apps/desktop/src/renderer/lib/map-label.ts)的 70 个多人地图编号与 Steam TUC 1.12 本地语言表 `artifacts/r01-map-probe/localized-map-names.txt` 的英文名逐项核对。中文采用项目译名。原始编号继续用于地图数据、存储和检索。
+- Electron 构建、`test:battle` 16 项、Prettier 和 Impeccable 检查通过。开发版与 `artifacts/ui08/RA3-Agent.zip` 中的桌面代码均用无限岛快照离线回放。核对双语标题、放大地图、窄窗口、较长译名与历史搜索。打包代码另用模拟响应核对过期、恢复、退局及下一局的演示标签。截图在 `.impeccable/review/ui08/`。
+- 本次 38133 端口已有服务，未访问该服务、启动另一套 `--demo` 或连接实机。下次 UI02 实机验证时核对游戏选图菜单与桌面标题。
+
+<a id="ui07"></a>
+## UI07 · 2026-12-20 Electron 工作台和指挥中心
+
+[桌面操作说明](../../apps/README.md#准备对战) · [Web 原型](../../design/README.md#试用指挥中心)
+
+- **数据与操作范围**。对战中心使用现有机器人库、脚本配置和启动器。战术示意图只出现在准备页。入局后从主进程接收快照、名册、地图、指令和机器人状态，按最长 60 秒的连续采样计算资金净变化。敌方明细只列当前可见对象，失去视野单独播报。对战记录在本机保留最近 30 局摘要，每局至多 50 条战场事件。录制和逐帧回放仍在机器人工作台。
+- **指挥权限**。本地问答只识别玩家明确输入的单组指令。使用原有人工 IPC，先启用指挥再确认，逐个核对原成员、身份、快照时效与权限。手动接管会让机器人停止调度相应单位。模型分析只读，回复不进入指令解析。
+- **构建和单测**。`npm.cmd --prefix apps/desktop run build`、`test:battle` 13 项、`test:agent` 56 项、`test:workbench` 23 项通过。Rust workspace 的格式检查、锁定依赖检查和 Release 构建通过。
+- **隔离演示**。`node scripts/test-desktop-demo.mjs` 使用临时用户目录和本地 `--demo`。检查折叠侧栏、菜单、载入、选组、跨页草稿、可见敌军、筛选日志。仅观察时拟令，启用自动指挥后手动确认「坚守阵地」，收到 1/1 受理记录，运行日志显示手动来源。再拟令后撤回控制，待确认项清空。地图暂停、过期禁用及隐藏标记、退局、新局恢复观察、记录摘要、单独停机器人及关闭演示通过。
+- **窗口检查**。在实际 Electron 中检查深浅色、646 × 493、980 × 500、1046 × 723 和 1440 × 900 内容区。最窄窗口的编组操作和底栏同屏，参谋与播报在下一行。常规窗口首屏同时显示地图、资源、编组、播报和参谋。截图在本地 `.impeccable/review/ui07/`。Impeccable 扫描无报告项。
+- **本地 Windows 预览版**。`scripts/pack-windows.ps1 -OutputDirectory artifacts/ui07` 生成 `RA3-Agent.zip`，SHA-256 为 `157fd016df12596b4316e0ac3d35e1009a3123ad1a5887d3faf8a05fb514e601`。包内链接与摘要校验通过，`node scripts/test-desktop-demo.mjs artifacts/ui07/RA3-Agent` 通过同一组演示回归。包中 revision 记录构建时的基线提交，另含本次工作区改动。未更新发布附件。
+- **待验证**。本轮没有进入真实游戏或连接外部模型。UI02 仍需核对实机绑定、接管与退出，UI03 验证敌方建筑离开视野后的记忆和清理，LLM07 独立验证真实模型。
+
 <a id="ui06"></a>
 ## UI06 · 2026-12-20 指挥中心原型
 
@@ -1533,11 +1585,19 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 <a id="home01"></a>
 ## HOME01 · 用户目录统一
 
+2026-12-20，Windows x64。按全新项目要求移除跨目录配置导入。桌面端在[当前用户目录](../../apps/README.md#home)创建工作目录，首次只生成 `config/settings.json`。不扫描其他位置，不读写导入标记。
+
+- [目录测试](../../apps/desktop/src/main/app-home.test.ts)覆盖空目录初始化、忽略根目录同名文件、保留已有设置、并发保存冲突、显式目录优先级和自定义路径。工作台 `npm --prefix apps/desktop run test:workbench` 通过 25/25。
+- Rust 格式检查、锁定依赖工作区检查和桌面构建通过。[隔离演示](../../scripts/test-desktop-demo.mjs)直接使用临时目录的 `config/robots.json`，验证选择保存、菜单、载入、对局、快照过期、退局和新局。Windows 与离线项目的分发文档各核验 12 个包内链接。
+- 未运行真实游戏或重新发布压缩包。下一次打包后复核空目录首次启动和重新打开时的选择。
+
+### 2026-12-19 预览包历史记录
+
 2026-12-19，Windows x64。新版桌面端与命令行共用[用户目录](../../apps/README.md#home)，支持 `RA3_AGENT_HOME`，桌面显式 `--user-data-dir` 优先。本次只在临时目录做迁移验证。默认用户目录由新版桌面端首次正常启动时初始化，旧文件保留。
 
 | 验证 | 结果 |
 | --- | --- |
-| 路径与旧配置 | [共享路径](../../scripts/app-paths.mjs)、[迁移测试](../../apps/desktop/src/main/app-home.test.ts)通过。用本机两个旧机器人配置的副本合并出 3 条外部记录，保留最近的快攻选择和已失效的旧基线路径。二次启动结果一致。覆盖重复路径、脚本版本、损坏来源、已有配置保护、并发写入冲突、加密凭据和自定义目录 |
+| 路径与旧配置 | 当时的[共享路径](../../scripts/app-paths.mjs)与导入测试通过。用本机两个旧机器人配置的副本合并出 3 条外部记录，保留最近的快攻选择和已失效的旧基线路径。二次启动结果一致。覆盖重复路径、脚本版本、损坏来源、已有配置保护、并发写入冲突、加密凭据和自定义目录 |
 | 命令行与构建 | Rust 格式、锁定依赖工作区检查、独立目标目录 release 构建及桌面构建通过。Launcher 和 Runner 的 `--print-home` 在默认值、含空格的自定义路径下一致。离线创建项目、模拟录制、批量测试和参谋规则评测均验证默认输出路径，显式路径仍可用 |
 | 自动化 | 基于 `aa3379c` 仅叠加 HOME01 的副本通过框架 178/178、桌面工作台 18/18、Agent 56/56。含并行任务的工作区通过框架 183/183、Agent 56/56。更新模板后重建，工作台改用系统临时目录重试通过 19/19。日志见 `artifacts/home-01/` 的 `isolated-*.log`、`workspace-*.log` 和 `workspace-retry.log` |
 | Electron 与演示 | 开发版与解压副本使用临时用户目录和本地端口 38373。验证旧配置导入、修改选择、原文件保持不变、先观察、暂停、菜单、载入、有效和过期快照、退局、下一局恢复观察及独立停止。开发版保存测试用占位密钥，打包版重新打开同一临时目录后恢复机器人选择，参谋保持关闭，手动选择后解密成功。见 `demo.log`、`recheck.log`、`cross-pack.log` |
@@ -1560,3 +1620,70 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 | 回归 | 含并行开发改动的工作区通过 Rust 格式和锁定依赖离线检查、桌面构建、框架 183/183、桌面 Agent 56/56、工作台 19/19。日志在 `artifacts/skill-01/` 的 `framework.log`、`desktop-agent.log` 和 `workbench-replay.log`。独立离线包解压后和 Windows 文档暂存目录各通过 12 个链接检查 |
 
 本次验证了项目级发现、离线编写、构建和决策。没有请求外部模型、实机发令或改动历史附件。本机未找到 DeepSeek Harness，下一步在目标版本核对发现与调用，记录实际安装路径。
+
+<a id="meta01"></a>
+## META01 · 机器人元数据和单文件打包
+
+2026-12-20，Windows x64。按用户要求将机器人信息放入 [bot.json](../../examples/allied-infantry-rush/bot.json)。[六个模板](../../scripts/bot-kit.mjs)共用 [Schema](../../contracts/bot.schema.json) 和 [静态文件头读写](../../scripts/bot-metadata.mjs)。独立项目保留 `npm run build` 开发入口，新增 `npm run bundle` 交付入口。使用方法见 [SDK 指南](../../packages/sdk/README.md#机器人元数据与单文件分发) 和 [Skill](../../skills/ra3-bot/SKILL.md)。
+
+| 验证 | 本机结果 |
+| --- | --- |
+| 框架与桌面 | `npm.cmd test` 188/188，桌面构建通过，`test:workbench` 25/25、`test:agent` 56/56、`test:battle` 16/16。Rust 格式、锁定依赖工作区检查和 release 编译通过。日志在 `artifacts/meta-01/` |
+| 兼容与刷新 | [文件头测试](../../scripts/bot-metadata.test.mjs)覆盖 BOM、解释器行、注释结束符、重复构建、残缺与超限内容。[工作台测试](../../apps/desktop/src/main/workbench.test.ts)核对旧项目和旧脚本回退、重复导入、选中、恢复、重载、同一元数据 ID 的多个副本、本地标签和 API 不兼容。Windows 文件监听实测脚本与项目均可从 v1.0.0 重载到 v1.2.0 |
+| Electron | 检查 1060×760 和 660×530 实际窗口，含已改名脚本及长文本。截图见 `artifacts/meta-01/` 的 `home.png`、`manager.png`、`script.png`、`narrow.png` 和 `long.png`。源码版与解压版均通过 [隔离演示](../../scripts/test-desktop-demo.mjs)，在选择器、预览、详情、运行状态和历史记录核对名称与版本，覆盖菜单、加载、新鲜快照、过期、退局与切局 |
+| 编程助手 | 完整包 `artifacts/meta-01/skill/ra3-bot.zip`，SHA-256 为 `80264817d436a2b75f844aa1970821168c496d5dca12e75963ea43337c7c84e2`。解压后通过 Skill 校验。空 npm 缓存离线建项，普通入口和独立脚本信息一致。Node 22.13.0 在特定中文目录复现 [R02 路径问题](#r02-candidate)，同目录 Node 24.24.0 构建通过。单文件移出项目改名后，报告仍显示「双兵营 演练 v0.1.0」，快攻 2/2、轻量 Skill 回放 1200/1200 帧一致 |
+| 交付样本 | `artifacts/meta-01/release/` 下的 `RA3-Agent.zip` 与 `allied-baseline.tar.gz` 解压后各通过 12 个包内链接检查。独立项目离线安装后 `npm run bundle` 通过，快速测试 3/3。官方 `allied-infantry-rush.cjs` 两局 1200 帧均达标。报告在同目录的 `smoke/`、`infantry-rush/` |
+
+预览包基于当时工作区，包含并行的桌面调整。保留旧内测附件，未启动真实游戏。下一次获授权的实机对局仍按 UI02、RUSH09 的既有口径核对操作和战果。DeepSeek Harness 发现路径仍按 SKILL01 单独验证。
+
+<a id="sound01"></a>
+## SOUND01 · 启动机器人时打开后台声音
+
+2026-12-20，Windows x64。复用[后台声音](../../apps/README.md#后台声音)开关和当前声音会话。桌面端在机器人启动成功和进入自动指挥时各检查一次。独立 Runner 仅在进入自动指挥时检查。
+
+- [Bridge 客户端测试](../../apps/bot-runner/src/runner.test.ts)覆盖音频延迟就绪、取消等待、按新会话开启、已开启时跳过、合并并发请求和启动器忙时不循环写入。桌面构建和框架 189/189、工作台 25/25、Agent 56/56、对战 19/19 通过。
+- [隔离演示](../../scripts/test-desktop-demo.mjs)使用临时用户目录和独立端口 38473。准备对战后核对 `/sound` 与 Electron 状态，手动关闭后观察期间保持关闭，进入自动指挥时开启。停止保留开关，关闭后重新启动观察再次开启。菜单、载入、快照过期、退局和下一局通过。独立 Runner 观察时保持关闭，`--control` 接管时开启，手动关闭后保持关闭。
+- 日志在 `artifacts/sound-01/` 的 `framework-final.log`、`demo.log` 和 `runner-demo.log`。Rust 工作区锁定依赖检查通过，演示副本格式检查通过。当前工作区的格式差异仅涉及并行开发的 CAM01。
+
+演示只验证开关状态。待 UI02 实机在游戏后台声音关闭时启动机器人，切换到其他窗口确认听到游戏声音，再手动关闭并确认游戏失焦时静音。
+
+<a id="cam01"></a>
+## CAM01 · 双击地图定位游戏镜头
+
+2026-12-20，Windows x64。按用户要求增加[对战地图双击](../../apps/desktop/src/renderer/components/match-map-panel.tsx)。[地形取点](../../apps/desktop/src/renderer/lib/match-map-scene.ts)使用当前镜头与地形或水面的交点，平面预览按图像实际范围换算坐标。单位、建筑和编组使用其标记的世界坐标。仅观察时也可定位。通过独立 IPC 直接提交 `POST /v1/camera`，不等待战况轮询，不发送单位指令，不模拟键鼠。
+
+[Game 实现](../../apps/launcher/game/src/profiles/steam_tuc_112/camera.rs)仅适用于项目已校验的 Steam TUC 1.12 单机遭遇战。静态核对了本地镜头书签、视角边界和更新逻辑，实际读到匹配的视图结构。原生实现写入镜头中心 XY，独立读取游戏计算出的视角中心。常规帧未刷新时，尝试临时请求视角更新并清理。160 ms 是确认窗口，不能据此推断实测时延。
+
+| 验证 | 结果 |
+| --- | --- |
+| 构建与测试 | Rust 格式、锁定依赖工作区检查和 release 编译通过。Rust 57/57，框架 189/189，Electron 构建和对战测试 19/19。原生测试使用合成内存，覆盖边界、未刷新、取消、相机跟随、构建布局及对局变化保护 |
+| 桌面 | 使用「无限岛」录制的 2 个出生点和 10 个矿点离线做了 144 次投影与反查。隔离 Electron 以录制或测试数据完成 29 项检查、19 次模拟镜头请求。检查小图、大图、平移、缩放、斜视、二维预览、标记取点、拖动防误触、过期和换局，窗口尺寸 1360×850、1060×760、660×530。证据在 `artifacts/camera-01/desktop/report.json` 和同目录截图 |
+| 演示 | 隔离端口 38957 运行 `--demo`，菜单、载入、对局、过期、退局和新局通过。演示镜头请求在 IPC 和 HTTP 层均返回不支持。证据在 `artifacts/camera-01/demo/demo.log` |
+| 原生退局保护 | 开始时的对局 `9a907abe-2dc1-40a6-9422-c97ad674d833` 已结束。原服务与独立 38942 验证副本均为 `loading` 且无对局 ID。向副本提交旧对局 ID 返回 409 和 `match_changed`，核对镜头坐标未变。证据在 `artifacts/camera-01/left-match-final.log` |
+| 预览包 | 工作区版含并行的 SOUND01 等改动，未覆盖旧包。独立目录 `artifacts/camera-01/preview/RA3-Agent.zip`，SHA-256 为 `56b3e34dd6cd6c21ebe3017071d246f89c2f4299deb97fd9ecba5aff810850a0`。已核对包内链接、压缩包完整性及渲染、preload、主进程与 DLL 的镜头入口 |
+
+### 实机镜头验证
+
+用户手动开启「无限岛」单机遭遇战，原服务对局 ID 为 `9bb598c0-0f45-478e-b328-ddf372737c69`，本地玩家 2。保留原有 38133 服务和桌面窗口，使用仅更换端口的独立 Bridge 副本验证。每次启动副本会分配独立的对局 ID。首次沙箱不允许写入游戏，确认视角未动。后续在授权的本机环境验证，游戏失焦，全程只发镜头请求。
+
+| 项目 | 实测结果 |
+| --- | --- |
+| 地图中心 | 基地 (1390.145, 1587.575) → 地图中心 (2650, 1900) → 基地。两次请求至读回确认分别为 22.00、40.05 ms。日志 `artifacts/camera-01/native-01.log` |
+| 边缘和矿点 | 请求 (0, 0) 后按视角边界停在 (312.422, 312.422)，恢复基地，再移到矿点 (1886.557, 1359.063)，停留 16 秒无回弹，最后恢复。四次 HTTP 200，用时 83.79、78.52、77.48、50.49 ms。通过游戏窗口目视核对建造场、矿点和恢复后的建造场。日志 `artifacts/camera-01/native-02.log` |
+| Electron 双击 | 隐藏 Electron 测试窗口加载包内渲染代码、实际快照与地形，使用隔离 IPC 适配器和项目 BridgeClient，仅允许提交镜头请求。双击地图中心附近，目标 (2652.510, 1902.596) 与引擎计算出的视角中心吻合。第二次松开至 IPC 约 4.93 ms，至客户端确认共 45.53 ms，单次采样，未测显示器出帧。随后恢复基地，HTTP 耗时 16.65 ms。日志 `artifacts/camera-01/electron-native-01.log` |
+
+验证结束时视角中心和投影中心均已回到原始基地，临时刷新标记为零。不同地形下游戏会自行调整镜头高度。独立 Bridge 与测试窗口已退出。另对包内渲染代码复测上述 29 项隔离检查，见 `artifacts/camera-01/preview-check/report.json`。下次在 UI02 复核正常启动的便携版、已选中单位时连续定位，以及和机器人同时发令的表现。本轮未下达部队指令或开启自动指挥。
+
+<a id="pub03"></a>
+## PUB03 · v0.1.1 本地内测包
+
+2026-12-20，Windows x64、Node.js 22.13.0、npm 10.9.2。按用户要求打包最新工作区。[版本清单](v0.1.1.json) 的 `revision` 是基础提交，含未提交改动。冻结目录 `artifacts/v0.1.1-rc2/final/` 的 `inputs.sha256` 覆盖 488 份构建输入。仅在打包副本设置桌面版 0.1.1、便携程序版本、随包构建信息和启动说明。SDK、Runner 和原生 crate 保留 0.1.0。
+
+| 项目 | 结果 |
+| --- | --- |
+| 编译与回归 | Rust 格式、锁定依赖检查、Release 构建、57 项测试通过。框架 189/189、发布工具 11/11。见 `artifacts/v0.1.1/logs/`。用户目录更新后重建桌面端，Agent 56/56、战场 19/19、工作台 25/25。桌面和最终包日志在 `artifacts/v0.1.1-rc2/logs/` |
+| 便携版 | 从最终 ZIP 解压，运行 `scripts/test-desktop-demo.mjs`，核对保存选择、菜单、加载、观察、指挥、暂停、过期禁用、退局、换局与结束演示。见 `demo-final.log`。另用全新临时目录启动发布副本，配置目录只有 `settings.json`，展示三个内置机器人，默认选中盟军自动对战、无活动机器人、连接断开。首次快速退出有 GPU 日志，等待首页加载后复测正常，见 `first-screen.log` |
+| 离线项目 | 两包各 12 个本地链接有效，四个依赖归档逐一比对一致。空缓存离线安装、构建、单文件打包、快速测试 3/3、恢复事件 6/6、回放 207/207 帧一致。用解压出的 Runner 运行 ZIP 内双兵营快攻 2/2、自动对战 120/120，恢复事件 440/440。见 `verify-offline-final.log`、`fast-final.log` 和 `stress-final.log` |
+| 发布复核 | `node scripts/stage-release.mjs --check docs/v1/v0.1.1.json artifacts/releases/v0.1.1` 通过，五项文件齐全，独立复算 `SHA256SUMS` 四项均一致。v0.1.0 仍通过原清单校验 |
+
+本轮没有签名、创建 Git 标签、上传附件、接入外部模型或操作真实游戏。下一步沿 UI02 用同一便携版复核 CAM01、SOUND01、UI03 和 RUSH09；原版实机记录继续单独保留。

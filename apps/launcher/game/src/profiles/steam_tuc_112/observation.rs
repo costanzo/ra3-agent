@@ -213,22 +213,22 @@ fn read_map_path(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
 
-    const IMAGE: usize = 0x500000;
+    pub const IMAGE: usize = 0x500000;
     const WORLD: usize = 0x1100000;
     const CONTEXT: usize = 0x1300000;
     const PLAYER: usize = 0x1400000;
     const PATH: usize = 0x1500ffe;
 
-    fn put_word(memory: &mut BTreeMap<usize, u8>, address: usize, value: u32) {
+    pub fn put_word(memory: &mut BTreeMap<usize, u8>, address: usize, value: u32) {
         memory.extend((address..).zip(value.to_le_bytes()));
     }
 
-    fn fixture() -> BTreeMap<usize, u8> {
+    pub fn fixture() -> BTreeMap<usize, u8> {
         let mut memory = BTreeMap::new();
         for (address, value) in [
             (IMAGE + GAME_LOGIC, WORLD as u32),
@@ -247,7 +247,7 @@ mod tests {
         memory
     }
 
-    fn read(memory: &BTreeMap<usize, u8>, address: usize, bytes: &mut [u8]) -> io::Result<()> {
+    pub fn read(memory: &BTreeMap<usize, u8>, address: usize, bytes: &mut [u8]) -> io::Result<()> {
         for (offset, byte) in bytes.iter_mut().enumerate() {
             *byte = *memory
                 .get(&(address + offset))

@@ -26,6 +26,7 @@ const api: DesktopApi = {
   },
   getFeed: () => ipcRenderer.invoke(feedChannels.get),
   getMatchMap: matchId => ipcRenderer.invoke(feedChannels.map, matchId),
+  focusCamera: request => ipcRenderer.invoke(feedChannels.camera, request),
   getUnitRoster: () => ipcRenderer.invoke(unitRosterChannels.get),
   onUnitRosterChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, roster: UnitRosterView) => callback(roster);

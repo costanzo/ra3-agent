@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Layers,
   Link2,
   Maximize2,
   Minimize2,
@@ -114,7 +113,7 @@ export default function Studio() {
             <Link to="/play" title="返回工作台" aria-label="返回工作台" className="p-1 hover:text-primary">
               <ArrowLeft className="size-4" />
             </Link>
-            <Layers aria-hidden className="size-5 text-primary" />
+            <i aria-hidden="true" className="brand-mark size-5" />
             <strong className="text-[15px] font-semibold">
               <span className="hidden lg:inline">RA3 Agent </span>原型库
             </strong>

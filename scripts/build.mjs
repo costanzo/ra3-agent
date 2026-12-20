@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
 import { readdir } from 'node:fs/promises';
+import { metadataBanner, readProjectMetadata } from './bot-metadata.mjs';
 
 const output = 'apps/bot-runner/dist';
 const common = { bundle: true, platform: 'node', target: 'node22', format: 'cjs' };
@@ -29,9 +30,12 @@ await build({
 });
 for (const item of await readdir('examples', { withFileTypes: true })) {
   if (!item.isDirectory()) continue;
-  const name = item.name;
+  const root = 'examples/' + item.name;
+  const metadata = await readProjectMetadata(root);
   await build({
-    ...common, entryPoints: ['examples/' + name + '/src/bot.ts'],
-    outfile: 'examples/' + name + '/dist/bot.cjs', packages: 'external',
+    ...common, entryPoints: [root + '/src/bot.ts'],
+    alias: { '@ra3-agent/sdk': './packages/sdk/src/index.ts' },
+    outfile: root + '/dist/bot.cjs',
+    banner: metadata && { js: metadataBanner(metadata) },
   });
 }

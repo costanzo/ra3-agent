@@ -15,6 +15,12 @@
   --color-warning: #f0c28a;
 }
 
+.brand-mark {
+  flex: none;
+  background-color: var(--color-primary);
+  mask: url('/r3.svg') center / contain no-repeat;
+}
+
 @layer base {
   body {
     background: var(--color-background);

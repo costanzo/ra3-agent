@@ -1,17 +1,62 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { autoReinforcement, compose, nextStep, opening, sentry } from '../../../packages/sdk/src';
 import { configureAgent } from '../../../packages/runtime/src';
+import { BridgeClient } from '../../../packages/runtime/src/bridge-client';
+import type { SoundSettings, SoundStatus } from '../../../packages/runtime/src/feed';
 import { readFrame } from '../../../packages/runtime/src/adapters/bridge-adapter';
 import type { Intent, ReadyFrame, StrategyProfile } from '../../../packages/runtime/src/core/contracts';
 import { BotManager, externalProfile } from '../../../packages/runtime/src/bot/manager';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
 import type { Decision, Step } from '../../../packages/runtime/src/bot/protocol';
 import type { Action } from '../../../packages/sdk/src';
+
+test('bot sound waits for audio, respects cancellation and only enables once per request', async t => {
+  let sound: SoundStatus = { state: 'unavailable', reason: 'waiting_for_game' };
+  const writes: SoundSettings[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    if (url.endsWith('/v1/status')) return Response.json({ source: 'demo', gamePhase: 'menu' });
+    if (options.method === 'PUT') {
+      writes.push(JSON.parse(String(options.body)));
+      return Response.json({ reason: 'busy' }, { status: 409 });
+    }
+    return Response.json(sound);
+  });
+  const events = new EventEmitter();
+  const client = new BridgeClient(() => events.emit('poll'));
+  t.after(() => client.stop());
+  client.enableBackgroundSoundWhenReady();
+  client.start();
+  await once(events, 'poll');
+  client.cancelPendingSoundEnable();
+  sound = { state: 'ready', sessionId: 'one', backgroundEnabled: false, output: 'muted' };
+  await once(events, 'poll');
+  assert.equal(writes.length, 0);
+
+  sound = { state: 'unavailable', reason: 'audio_not_ready' };
+  await once(events, 'poll');
+  client.enableBackgroundSoundWhenReady();
+  sound = { state: 'ready', sessionId: 'two', backgroundEnabled: false, output: 'unmuted' };
+  await once(events, 'poll');
+  assert.deepEqual(writes, [{ sessionId: 'two', backgroundEnabled: true }]);
+  await once(events, 'poll');
+  assert.equal(writes.length, 1);
+
+  sound = { ...sound, backgroundEnabled: true, output: 'fading_in' };
+  await once(events, 'poll');
+  client.enableBackgroundSoundWhenReady();
+  sound = { ...sound, backgroundEnabled: false, output: 'muted' };
+  await once(events, 'poll');
+  assert.equal(writes.length, 1);
+  client.enableBackgroundSoundWhenReady();
+  client.enableBackgroundSoundWhenReady();
+  assert.equal(writes.length, 2);
+});
 
 function frame(sequence: number, matchId = 'a'): ReadyFrame {
   return {

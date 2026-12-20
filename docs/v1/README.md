@@ -6,14 +6,20 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 界面原型 | 2026-12-20 [UI06 指挥中心离线验证通过](verification.md#ui06)。从 [工作台](../../design/README.md) 的对战中心模拟入局，试用地图选组、参谋拟令、战场数据和运行日志。下一步评审指挥流程，再定移植范围。[UI05 工作台](verification.md#ui05)和 UI04 原型库均保留，UI02、UI03 仍待实机验证 |
+| 最新本地包 | 2026-12-20 [PUB03 · v0.1.1 内测版](verification.md#pub03) 位于 `artifacts/releases/v0.1.1/`，可直接运行 `artifacts/portable/v0.1.1/RA3-Agent/RA3-Agent.exe`。包含 `1f56c78` 上的未提交改动，已验解压演示和离线项目。未创建标签或线上 Release。下一步按 UI02 使用本包配套的启动器复核真实对局。[发布说明](v0.1.1.md) · [清单](v0.1.1.json) |
+| 镜头定位 | 2026-12-20 [CAM01 双击定位](verification.md#cam01) 在「无限岛」实机验证游戏失焦时跳转、边缘限位、矿点停留和基地恢复。预览包 `artifacts/camera-01/preview/RA3-Agent.zip`。切换版本时需配套更新启动器。下一次 UI02 复核便携版连续双击和已选中部队时的表现，保留 UI03 与 SOUND01 恢复位置 |
+| 后台声音 | 2026-12-20 [SOUND01](verification.md#sound01) 桌面启动机器人或启用自动指挥时会按需打开游戏后台声音。独立 Runner 在 `--control` 进入指挥时检查。下次按 UI02 实机切到其他窗口，核对声音持续播放和手动关闭。 |
+| 桌面标志 | 2026-12-20 [UI10 R3 字标](verification.md#ui10)。工作台与原型共用 SVG。Windows 开发版和预览包均以带内嵌图标的 `RA3-Agent.exe` 启动。窗口与 EXE 图标已核对，任务管理器列表仍待目视确认。预览包在 `artifacts/ui10/RA3-Agent.zip` |
+| 桌面工作台 | 2026-12-20 [UI09 演示设置与退出](verification.md#ui09)。从「设置 → 游戏与启动器」开启演示模式，在对战页底栏结束演示。保留 [UI08 地图名称](verification.md#ui08)、[UI07 桌面迁移](verification.md#ui07)与 [UI04–UI06 Web 原型](../../design/README.md)。下一步沿 UI02、UI03 核对真实对局，LLM07 另验真实模型 |
+| 地图编组 | 2026-12-20 [UI11 编号抖动](verification.md#ui11)已在源码修复，五档缩放和隔离演示通过。下次 UI02 实机在小地图和放大地图上观察连续移动时数字与圆框是否同步。 |
 | 战场地图 | 2026-12-19 [UI03 敌方建筑记忆](verification.md#ui03)桌面回放和隔离演示通过。独立预览包 `artifacts/map-visibility-01/RA3-Agent.zip` 基于 HOME01，仅更新地图渲染。下一次实机从侦察前启动，核对撤离后空心方框、重见和拆除后的原址清理。保留 UI02 及其他任务恢复位置 |
-| 编程助手 | 2026-12-19 [SKILL01 离线验证通过](verification.md#skill01)。[ra3-bot](../../skills/ra3-bot/SKILL.md) 轻量版随新项目分发。完整版 `artifacts/skill-01/ra3-bot.zip` 可从零建项。Codex 和 Claude Code 已识别，下一步按[安装说明](developer.md#bot-skill)在目标 DeepSeek Harness 版本核对发现路径。原有预览包和内测附件未改 |
-| 用户目录 | 2026-12-19 [HOME01](verification.md#home01) 已通过。开发版和打包版按[用户目录说明](../../apps/README.md#home)共用 `~/.ra3-agent`。独立预览包 `artifacts/home-01/RA3-Agent.zip` 基于 `aa3379c`，内置 RUSH08。首次正常启动时自动迁移原配置，建议先关闭旧版。其他任务仍按下方恢复位置推进 |
+| 机器人元数据 | 2026-12-20 [META01](verification.md#meta01) 已接入六个模板、Electron 和 Runner。编辑 [bot.json](../../examples/allied-infantry-rush/bot.json) 后在独立项目运行 `npm run bundle`，按[开发者指南](developer.md#命名和分享机器人)导入 `dist/bot.cjs`。独立预览包 `artifacts/meta-01/release/RA3-Agent.zip`。下次实机沿 UI02、RUSH09 核对，保留原验收版本及内测附件 |
+| 编程助手 | [SKILL01](verification.md#skill01) 和 [META01](verification.md#meta01) 离线验证通过。[ra3-bot](../../skills/ra3-bot/SKILL.md) 轻量版随新项目分发。新版完整版 `artifacts/meta-01/skill/ra3-bot.zip` 可从零建项。Codex 和 Claude Code 已识别旧版，下一步按[安装说明](developer.md#bot-skill)在目标 DeepSeek Harness 版本核对发现路径。旧版 `artifacts/skill-01/ra3-bot.zip` 保留 |
+| 用户目录 | 2026-12-20 [HOME01](verification.md#home01) 已更新。桌面端只读取[当前用户目录](../../apps/README.md#home)下的 `config/`，空目录首次启动时只创建默认配置 `settings.json`。工作台、隔离演示和 [v0.1.1 首次启动](verification.md#pub03)复核通过。其他任务保留原恢复位置 |
 | 最近更新 | 2026-12-19。[V1.2 多模型战局参谋](advisor.md)新建配置默认使用 Responses API，保留已有 Chat Completions 与 Anthropic Messages 配置。[LLM08 回环、桌面和隔离演示通过](verification.md#llm08)。更新包位于 `artifacts/advisor-v1.2-responses/RA3-Agent.zip`，原预览包和内测附件未变 |
 | 参谋下一步 | [LLM04](plan.md#advisor) 待用已授权的模型端点做真实对照和盲评。[LLM07](verification.md#llm07) 待用户 Windows 实机验证。在「设置 → 战局参谋 → 添加模型」核对 Responses 地址并填写模型 ID 和密钥，也可先选「仅本地提醒」。记录版本、时延、证据时效和切局表现，保留 RUSH07、UI02 与内测发布恢复位置 |
 | 快攻进度 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)在 [RUSH08 指定攻击](verification.md#rush08)基础上增加 [RUSH09 威胁排序与集火](verification.md#rush09)。快攻 51 项离线通过。新版单文件为 `artifacts/rush-09/allied-infantry-rush.cjs`，RUSH08 预览包仍内置旧版 |
-| 桌面入口 | 2026-12-19 [UI01](verification.md#ui01) 桌面与演示通过。Windows 预览包已移除默认菜单栏。在「对局」点「准备对战」，进入观察后再启用自动指挥。[UI02](plan.md#battle-ui) 待下一次获授权的实机对局核对，v0.1.0 附件未变 |
+| 桌面入口 | 2026-12-20 [UI12 策略卡片](verification.md#ui12)可直接打开对应机器人详情，查看来源。点「准备对战」仍沿用 [UI01](verification.md#ui01) 的流程，先观察，再启用自动指挥。手动编组指令还需确认，会接管对应单位。[UI02](plan.md#battle-ui) 待下一次获授权的实机对局核对，v0.1.0 附件未变 |
 | 快攻下一步 | 用户自行按[运行说明](../../apps/README.md#双兵营快攻)导入 RUSH09 单文件，在无限岛核对混合敌群中的集火、转火、实际开火与目标掉血。继续检查 RUSH04 攻塔、RUSH05 受击反应、RUSH06 清理电站和自然结算、RUSH07 矿车折返时的避让时机、移动确认和战损。记录版本摘要、出生点和升阳指挥官。[RUSH02](plan.md#rush) 初版负，[RUSH03](verification.md#rush03) 射程版 1 胜 0 负，同版十局还差 9 局。恢复时用该版归档，复查移动超时和延迟收盾 |
 | 内测基线 | 2026-12-18。**首个内测版本为 [v0.1.0](https://github.com/costanzo/ra3-agent/tree/v0.1.0)**。开发里程碑 V1.0 本地验收 47/47。[修复版双包](verification.md#rc-recovery) `b817bbd` 通过[正式实机 9/9](verification.md#r05-b817bbd)、[R05 双项专项](verification.md#r05-slope)和[发布目录复验](verification.md#pub01) |
 | 自动采矿 | 23 座精炼厂全部自动落地。18 座开局矿场各完成至少两轮，5 座补建厂中 3 座观察到返矿和增收，累计返厂 921 次。[Pool Party](r05-b817bbd-pool.md)、[Canals of Carnage](r05-b817bbd-canals.md)、[无限岛](r05-b817bbd-infinity.md)各三局自然结算，盟军九负 |

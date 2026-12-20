@@ -1,30 +1,34 @@
 import { benchmark } from '@runtime/bot/benchmark';
 import type { BenchmarkProgress, BenchmarkPreset } from '../bot-api';
 import { createBot, templates } from '../../../../scripts/bot-kit.mjs';
+import { readScriptMetadata } from '../../../../scripts/bot-metadata.mjs';
+import { apiVersion } from '../../../../packages/sdk/src';
+import { botLabel } from '../bot-label';
 import { openCode, upgrade, versions } from './bot-versions';
 import { Recorder, review } from './bot-recording';
 import { randomUUID } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
-import { realpath } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { BotLibrary, BotReply, BotRequest, BotWork, LocalBot } from '../bot-api';
 import { ConfigFile } from './config-file';
 import { describeProject, isBotScript, isFile, projectEntry, runNpm, stopBuild } from './bot-project';
 
-const allied: LocalBot = { id: 'allied-baseline', name: '盟军自动对战', kind: 'example', path: '', autoReload: false };
-const examples: LocalBot[] = [
-  allied,
-  { id: 'allied-infantry-rush', name: '盟军双兵营快攻', kind: 'example', path: '', autoReload: false },
-  { id: 'hello-bot', name: '单兵移动教学', kind: 'example', path: '', autoReload: false },
-];
+const examples = ['allied-baseline', 'allied-infantry-rush', 'hello-bot'];
 const ok = { ok: true } as const;
 const failed = (reason: string) => ({ ok: false, reason }) as const;
+const exampleBots = (): LocalBot[] =>
+  examples.map(id => ({ id, name: id, kind: 'example', path: '', autoReload: false }));
+
+function checkApi(declared: unknown) {
+  if (declared !== undefined && declared !== apiVersion) throw new Error('机器人 API 与宿主不兼容，请检查版本。');
+}
 
 export class LocalBotLibrary {
   private readonly file: ConfigFile;
-  private items = [...examples];
-  private selectedId = allied.id;
+  private items = exampleBots();
+  private selectedId = examples[0];
   private activeId: string | null = null;
   private entry?: string;
   private work: BotLibrary['work'] = {};
@@ -37,6 +41,7 @@ export class LocalBotLibrary {
   private stoppedGeneration = 0;
   readonly recorder = new Recorder(() => this.publish());
   private readonly kit = join(__dirname, '../kit');
+  private templateNames?: Record<string, string>;
   offline = false;
   private batch?: AbortController;
   private progress?: BenchmarkProgress;
@@ -54,6 +59,7 @@ export class LocalBotLibrary {
   get state(): BotLibrary {
     return {
       templates,
+      templateNames: this.templateNames,
       benchmark: this.progress,
       nativeAvailable: process.platform === 'win32',
       recording: this.recorder.path,
@@ -68,16 +74,67 @@ export class LocalBotLibrary {
 
   async load(commandLineEntry?: string) {
     try {
+      const kit = JSON.parse(await readFile(join(this.kit, 'artifacts.json'), 'utf8'));
+      this.templateNames = Object.fromEntries(
+        templates.map(id => {
+          const name = kit.templates?.[id]?.name;
+          return [id, typeof name === 'string' && name.trim() ? name : id];
+        }),
+      );
+    } catch {
+      // Older kits can still be identified by their template IDs.
+      this.templateNames = undefined;
+    }
+    try {
       const saved = JSON.parse((await this.file.read()) ?? '{}');
-      if (Array.isArray(saved.items)) this.items = [...examples, ...saved.items.filter(validSavedBot)];
+      if (Array.isArray(saved.items)) this.items = [...exampleBots(), ...saved.items.filter(validSavedBot)];
       if (this.items.some(item => item.id === saved.selectedId)) this.selectedId = saved.selectedId;
     } catch {
       // A first launch has no library.
     }
+    this.items = await Promise.all(this.items.map(item => this.refresh(item)));
     if (commandLineEntry) {
       const bot = await this.add('script', commandLineEntry);
       if (bot.ok && this.selectedId) await this.run({ type: 'start', id: this.selectedId });
     }
+  }
+
+  private async refresh(item: LocalBot): Promise<LocalBot> {
+    // The running version only changes on reload, even if a new build is already on disk.
+    if (item.id === this.activeId) return item;
+    try {
+      return (await this.inspect(item)).bot;
+    } catch {
+      // Keep missing or temporarily broken files selectable for removal.
+      return { ...item, metadata: undefined };
+    }
+  }
+
+  private async inspect(bot: LocalBot, forRun = false) {
+    if (bot.kind === 'project') {
+      const project = await describeProject(bot.path);
+      const entry = forRun ? await projectEntry(bot.path, project) : project.entry;
+      return {
+        bot: {
+          ...bot,
+          name: project.name,
+          metadata: project.metadata,
+          entry: entry && relative(bot.path, entry),
+        },
+        entry,
+        declared: project.declared,
+      };
+    }
+    const entry = bot.kind === 'example' ? join(this.exampleDirectory, bot.id + '.cjs') : bot.path;
+    if (!isBotScript(entry) || !(await isFile(entry))) {
+      throw new Error(forRun ? '入口文件已移动或删除。请重新导入 Bot。' : '请选择已编译的 .js、.cjs 或 .mjs 文件。');
+    }
+    const metadata = await readScriptMetadata(entry);
+    return {
+      bot: { ...bot, name: metadata?.name ?? basename(entry), metadata },
+      entry,
+      declared: metadata?.apiVersion,
+    };
   }
 
   private publish() {
@@ -95,7 +152,8 @@ export class LocalBotLibrary {
   }
 
   private async save(items: LocalBot[], selectedId = this.selectedId) {
-    const contents = JSON.stringify({ items: items.filter(item => item.kind !== 'example'), selectedId }, null, 2);
+    const saved = items.filter(item => item.kind !== 'example').map(({ metadata, ...item }) => item);
+    const contents = JSON.stringify({ items: saved, selectedId }, null, 2);
     await this.file.write(contents);
     this.items = items;
     this.selectedId = selectedId;
@@ -108,22 +166,11 @@ export class LocalBotLibrary {
     try {
       path = await realpath(path);
       const existing = this.items.find(item => item.kind === kind && item.path === path);
-      if (existing) await this.save(this.items, existing.id);
-      else {
-        if (kind === 'script' && (!isBotScript(path) || !(await isFile(path)))) {
-          return failed('请选择已编译的 .js、.cjs 或 .mjs 文件。');
-        }
-        const project = kind === 'project' ? await describeProject(path) : undefined;
-        const bot = {
-          id: randomUUID(),
-          name: project?.name ?? basename(path),
-          path,
-          kind,
-          autoReload: false,
-          entry: project?.entry ? relative(path, project.entry) : undefined,
-        };
-        await this.save([...this.items, bot], bot.id);
-      }
+      const { bot } = await this.inspect(
+        existing ?? { id: randomUUID(), name: basename(path), path, kind, autoReload: false },
+      );
+      const items = existing ? this.items.map(item => (item === existing ? bot : item)) : [...this.items, bot];
+      await this.save(items, bot.id);
       return ok;
     } catch (error) {
       return failed(errorMessage(error));
@@ -205,7 +252,7 @@ export class LocalBotLibrary {
           if (!path || this.activeId) return failed('请先停止当前 Bot。');
           this.offline = true;
           this.pause();
-          const entry = await this.prepare(bot);
+          const { entry } = await this.prepare(bot);
           return await review(
             entry,
             path,
@@ -213,14 +260,19 @@ export class LocalBotLibrary {
             request.type === 'simulate',
           );
         }
-        case 'select':
-          await this.save(this.items, bot.id);
+        case 'select': {
+          const current = await this.refresh(bot);
+          await this.save(
+            this.items.map(item => (item === bot ? current : item)),
+            bot.id,
+          );
           break;
+        }
         case 'remove':
           if (bot.kind === 'example') return failed('内置示例可以随时使用。');
           await this.save(
             this.items.filter(item => item.id !== bot.id),
-            this.selectedId === bot.id ? allied.id : this.selectedId,
+            this.selectedId === bot.id ? examples[0] : this.selectedId,
           );
           if (bot.id === this.activeId) this.stop();
           this.work = Object.fromEntries(Object.entries(this.work).filter(([id]) => id !== bot.id));
@@ -276,40 +328,44 @@ export class LocalBotLibrary {
     this.pause();
     this.progress = { completed: 0, total: 0 };
     this.publish();
-    const entry = await this.prepare(bot);
+    const { entry, bot: candidate } = await this.prepare(bot);
     controller.signal.throwIfAborted();
     const compare = baseline && (await this.prepare(baseline));
     controller.signal.throwIfAborted();
-    const label = (item: LocalBot) => (item.versionLabel ? item.name + ' · ' + item.versionLabel : item.name);
-    const versions = { candidate: label(bot), baseline: baseline && label(baseline) };
-    const { report } = await benchmark(entry, join(__dirname, '../benchmarks', preset + '.json'), path, compare, {
-      cwd: bot.kind === 'project' ? bot.path : dirname(entry),
-      compareCwd: baseline?.kind === 'project' ? baseline.path : compare && dirname(compare),
-      label: versions.candidate,
-      compareLabel: versions.baseline,
-      signal: controller.signal,
-      progress: (completed, total) => {
-        this.progress = { completed, total };
-        this.publish();
+    const versions = { candidate: botLabel(candidate), baseline: compare && botLabel(compare.bot) };
+    const { report } = await benchmark(
+      entry,
+      join(__dirname, '../benchmarks', preset + '.json'),
+      path,
+      compare?.entry,
+      {
+        cwd: bot.kind === 'project' ? bot.path : dirname(entry),
+        compareCwd: baseline?.kind === 'project' ? baseline.path : compare && dirname(compare.entry),
+        label: versions.candidate,
+        compareLabel: versions.baseline,
+        signal: controller.signal,
+        progress: (completed, total) => {
+          this.progress = { completed, total };
+          this.publish();
+        },
       },
-    });
+    );
     return { ok: true, file: join(path, 'report.json'), report: { ...report, versions } };
   }
 
   private async prepare(bot: LocalBot) {
-    let entry = bot.kind === 'example' ? join(this.exampleDirectory, bot.id + '.cjs') : bot.path;
-    if (bot.kind === 'project') {
-      await this.npm(bot, 'build');
-      entry = await projectEntry(bot.path);
-      this.setWork(bot.id, { phase: 'ready', entry: relative(bot.path, entry) });
-    }
-    if (!(await isFile(entry))) throw new Error('入口文件已移动或删除。请重新导入 Bot。');
-    return entry;
+    if (bot.kind === 'project') await this.npm(bot, 'build');
+    const { bot: current, entry, declared } = await this.inspect(bot, true);
+    if (!entry) throw new Error('入口文件已移动或删除。请重新导入 Bot。');
+    checkApi(declared);
+    this.items = this.items.map(item => (item === bot ? current : item));
+    if (bot.kind === 'project') this.setWork(bot.id, { phase: 'ready', entry: current.entry });
+    return { entry, bot: current };
   }
 
   private async start(bot: LocalBot, generation: number, recordPath?: string) {
     if (this.activeId === bot.id) this.pause();
-    const entry = await this.prepare(bot);
+    const { entry, bot: current } = await this.prepare(bot);
     if (this.closed || generation !== this.stoppedGeneration) {
       this.setWork(bot.id, { phase: 'ready', message: '操作已取消。' });
       return;
@@ -318,7 +374,7 @@ export class LocalBotLibrary {
     if (recordPath) this.recorder.start(recordPath);
     this.activeId = bot.id;
     this.entry = entry;
-    this.activate({ entry, name: bot.name, cwd: bot.kind === 'project' ? bot.path : dirname(entry) });
+    this.activate({ entry, name: botLabel(current), cwd: bot.kind === 'project' ? bot.path : dirname(entry) });
     this.setWork(bot.id, {
       phase: 'ready',
       message: undefined,
@@ -329,8 +385,8 @@ export class LocalBotLibrary {
 
   private async npm(bot: LocalBot, task: 'build' | 'install') {
     if (task === 'build') {
-      await describeProject(bot.path);
-      if (!(await versions(bot.path, this.kit)).compatible) throw new Error('项目 API 与宿主不兼容，请检查版本。');
+      const { declared } = await describeProject(bot.path);
+      checkApi(declared);
     }
     this.setWork(bot.id, { phase: task === 'build' ? 'building' : 'installing', lines: [], message: undefined });
     const { child, result } = runNpm(bot.path, task, line =>
@@ -419,12 +475,12 @@ export class LocalBotLibrary {
   }
 }
 
-export function validSavedBot(value: unknown): value is LocalBot {
+function validSavedBot(value: unknown): value is LocalBot {
   if (!value || typeof value !== 'object') return false;
   const bot = value as Partial<LocalBot>;
   return (
     typeof bot.id === 'string' &&
-    !examples.some(example => example.id === bot.id) &&
+    !examples.includes(bot.id) &&
     typeof bot.name === 'string' &&
     typeof bot.path === 'string' &&
     isAbsolute(bot.path) &&

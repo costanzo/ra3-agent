@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="#c7e48b">
+  <title>RA3 Agent</title>
+  <style>@media (prefers-color-scheme: light) { svg { fill: #416524 } }</style>
+  <path fill-rule="evenodd" d="
+    M24 14H75C86 14 95 24 95 36C95 48 87 59 78 63L93 86H64L49 65H40L34 86H5Z
+    M36 27 42 35H61Q64 35 63 38L61 44Q60 47 57 47H38L30 56H64
+    C71 56 76 48 70 43C79 39 74 27 66 27Z"/>
+</svg>

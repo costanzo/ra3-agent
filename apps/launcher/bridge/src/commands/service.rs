@@ -1,6 +1,7 @@
 use super::{Controls, Failure, Input, errors};
 use crate::{
     api::{
+        control::CameraFocus,
         hud,
         orders::{Error, Receipt},
         production, sound, unit_command,
@@ -33,6 +34,14 @@ impl CommandService {
 
     pub(crate) async fn execute(&self, match_id: Uuid, input: Input) -> Result<(), Failure> {
         self.controls.execute(match_id, input).await
+    }
+
+    pub(crate) async fn focus_camera(&self, focus: CameraFocus) -> Result<CameraFocus, Error> {
+        self.controls
+            .focus_camera(focus)
+            .await
+            .map_err(errors::command_error)?;
+        Ok(focus)
     }
 
     pub(crate) async fn set_sound(

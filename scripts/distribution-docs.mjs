@@ -35,16 +35,17 @@ export async function writeDocs(root, windows = false) {
     .replaceAll('../../examples/allied-baseline/src/bot.ts', windows ? kit + 'allied-baseline.ts' : 'src/bot.ts')
     .replaceAll('../../examples/custom-manager/src/bot.ts', windows ? kit + 'custom-manager.ts' : 'custom-manager.ts')
     .replaceAll('../../docs/v1/verification.md#move06', 'Guide.md#move06')
-    .replaceAll('../../apps/README.md#版本与迁移', 'Guide.md#migration');
+    .replaceAll('../../apps/README.md#版本与依赖', 'Guide.md#dependencies');
   await copyFile(source('docs/v1/developer.md'), join(root, 'Guide.md'));
   await writeFile(join(root, 'SDK.md'), sdk);
   const intro = windows ? [
-    '解压后双击 `RA3-Agent.exe`，在「对局」选择模式并点「准备对战」。保留整个目录。',
+    '完整解压后双击 `RA3-Agent.exe`。Windows 默认关闭演示模式。想在没有游戏时试用，请先在「设置 → 游戏与启动器」打开「演示模式」。回到「对战中心」选机器人并点「准备对战」。',
+    '点底栏「结束演示」会停止机器人和本应用启动的演示，返回「对战中心」。要切回实机，再到「设置 → 游戏与启动器」关闭「演示模式」。',
     '## 用户目录',
-    '开发版和 Windows 版共用 `%USERPROFILE%\\.ra3-agent`。首次运行会合并旧的机器人、策略脚本和参谋配置到 `config`，旧文件保留。机器人项目、录制、报告和诊断分别默认放在 `bots`、`recordings`、`reports` 和 `diagnostics`。可通过 `RA3_AGENT_HOME` 指定独立的绝对路径，独立目录不导入默认用户的旧配置。模型密钥仍由系统安全存储保护。',
+    '开发版和 Windows 版共用 `%USERPROFILE%\\.ra3-agent`。桌面端从该目录的 `config` 读取配置。机器人项目、录制、报告和诊断分别默认放在 `bots`、`recordings`、`reports` 和 `diagnostics`。可通过 `RA3_AGENT_HOME` 指定独立的绝对路径。模型密钥由系统安全存储保护。',
     '## 战局参谋',
-    '在「设置」选择「仅本地提醒」，或点「添加模型」填写完整接口地址、模型 ID 和密钥。新模型默认使用 OpenAI Responses API，也可选 Chat Completions 和 Anthropic Messages。已有配置保留原协议。更换协议或地址后请重新填写密钥。本地回环服务可免密钥，远程需 HTTPS。启用模型会发送战局摘要，可能产生费用。重启后默认关闭。',
-    '进入对局即可查看本地提醒和战局摘要，无需启动机器人。启用模型后可点「立即分析」，或等待定时与矿区受压触发。展开建议查看依据。需要保留结果时，请在退局或切换模型前从「战局摘要」导出本局分析。参谋只提供建议。',
+    '在「设置 → 战局参谋」选择「仅本地提醒」，或点「添加模型」填写完整接口地址、模型 ID 和密钥。新模型默认使用 OpenAI Responses API，也可选 Chat Completions 和 Anthropic Messages。已有配置保留原协议。更换协议或地址后请重新填写密钥。本地回环服务可免密钥，远程需 HTTPS。启用模型会发送战局摘要，可能产生费用。重启后默认关闭。',
+    '进入对局即可查看本地提醒和战局摘要，无需启动机器人。启用模型后可点「立即分析」，或等待定时与矿区受压触发。展开建议查看依据。需要保留结果时，请在退局或切换模型前从「战局摘要」导出本局分析。模型只提供建议。指挥中心的本地问答可以根据玩家输入拟令，需先启用指挥并手动确认，机器人会让出相应单位。',
   ].join('\n\n')
     : await readFile(source('benchmarks/README.md'), 'utf8');
   const skill = (windows ? kit : '.agents/') + 'skills/ra3-bot/SKILL.md';

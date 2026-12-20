@@ -7,7 +7,6 @@ import {
   History as HistoryIcon,
   Layers,
   Play,
-  Radar,
   Settings as SettingsIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -35,7 +34,7 @@ function AppLayout() {
     <div className="workspace" data-collapsed={collapsed}>
       <aside className="sidebar">
         <Link className="brand" to="/play" aria-label="RA3 Agent 首页">
-          <Radar aria-hidden className="size-7 text-primary" />
+          <i aria-hidden="true" className="brand-mark size-7" />
           <span>
             RA3 <span className="text-muted-foreground">Agent</span>
           </span>

@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { installKit, packages } from '../../../../scripts/bot-kit.mjs';
 import { apiVersion } from '../../../../packages/sdk/src';
 import type { Versions } from '../bot-api';
-import { isFile } from './bot-project';
+import { describeProject, isFile } from './bot-project';
 
 const json = async (file: string) => JSON.parse(await readFile(file, 'utf8'));
 const exists = async (file: string) =>
@@ -16,14 +16,13 @@ const exists = async (file: string) =>
   });
 
 export async function versions(root: string, kit: string): Promise<Versions> {
-  const manifest = await json(join(root, 'package.json'));
+  const { declared, dependencies } = await describeProject(root);
   const artifacts = await json(join(kit, 'artifacts.json'));
-  const declared = manifest.ra3Bot?.apiVersion;
   const compatible = declared === undefined || declared === apiVersion;
   const rows = await Promise.all(
     packages.map(async name => {
       const installed = await json(join(root, 'node_modules', name, 'package.json')).catch(() => undefined);
-      const dependency = manifest.dependencies?.[name];
+      const dependency = dependencies?.[name];
       const managed = typeof dependency === 'string' && /^file:vendor\/(?:kit-[\w-]+\/)?[\w.-]+\.tgz$/.test(dependency);
       const current = typeof installed?.version === 'string' ? installed.version : undefined;
       const archive = managed ? await readFile(join(root, dependency.slice(5))).catch(() => undefined) : undefined;

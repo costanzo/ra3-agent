@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 
-export async function readOptional(path: string) {
+async function readOptional(path: string) {
   try {
     return await readFile(path, 'utf8');
   } catch (error) {

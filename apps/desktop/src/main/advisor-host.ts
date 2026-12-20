@@ -25,24 +25,11 @@ export class AdvisorHost {
     private readonly workerFile = join(__dirname, 'advisor-worker.cjs'),
   ) {}
 
-  async load(verifyImportedKeys = false) {
+  async load() {
     try {
       await this.profiles.load();
     } catch {
       this.error = '无法读取参谋配置，请检查本机的 advisor.json。';
-      return;
-    }
-    if (!verifyImportedKeys) return;
-    // An old Electron profile can use a different OS key. Never activate a model
-    // or replace an unreadable credential during migration.
-    for (const profile of this.profiles.list) {
-      if (!profile.hasKey) continue;
-      try {
-        this.profiles.resolve(profile.id);
-      } catch {
-        this.error = '无法读取模型密钥，请在战局参谋中重新填写。';
-        break;
-      }
     }
   }
 

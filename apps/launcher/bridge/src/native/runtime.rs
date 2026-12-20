@@ -9,6 +9,7 @@ use tokio::{
     task::spawn_blocking,
     time::{MissedTickBehavior, interval},
 };
+use uuid::Uuid;
 
 use super::{
     mapping::{building, player_telemetry, rgb_hex, unit_telemetry},
@@ -23,7 +24,7 @@ use crate::{
             Telemetry, Visibility, WindowState,
         },
     },
-    commands::{Failure, Input, InputRequest, Reason, Request, validation},
+    commands::{CameraRequest, Failure, Input, InputRequest, Reason, Request, validation},
     runtime::CAPTURE_INTERVAL,
     state::GameState,
 };
@@ -42,6 +43,7 @@ pub async fn run(state: Arc<GameState>, mut requests: mpsc::Receiver<Request>) {
         capture = spawn_blocking(move || {
             match request {
                 Some(Request::Input(request)) => capture.control(state, request),
+                Some(Request::Camera(request)) => capture.focus_camera(state, request),
                 Some(Request::Sound { settings, reply }) => {
                     if !reply.is_closed() {
                         let _ = reply.send(capture.sound.set(
@@ -75,6 +77,52 @@ struct NativeRuntime {
 }
 
 impl NativeRuntime {
+    fn active_game(
+        &self,
+        state: &GameState,
+        match_id: Uuid,
+    ) -> Result<(&GameInspection, &LocalMatch), Reason> {
+        let (game, current) = self
+            .inspection
+            .as_ref()
+            .zip(self.current_match.as_ref())
+            .filter(|_| state.match_id() == Some(match_id))
+            .ok_or(Reason::MatchChanged)?;
+        if game.window_unresponsive() {
+            state.invalidate_snapshot();
+            return Err(Reason::SnapshotUnavailable);
+        }
+        Ok((game, current))
+    }
+
+    fn focus_camera(&self, state: Arc<GameState>, request: CameraRequest) {
+        let CameraRequest {
+            focus,
+            reply,
+            permit,
+        } = request;
+        if reply.is_closed() {
+            return;
+        }
+        let (game, current) = match self.active_game(&state, focus.match_id) {
+            Ok((game, current)) => (game.clone(), current.clone()),
+            Err(reason) => {
+                let _ = reply.send(Err(reason));
+                return;
+            }
+        };
+        spawn_blocking(move || {
+            let _permit = permit;
+            let validate = || validation::validate_camera(&state, focus);
+            let result = validate().and_then(|()| {
+                let active = || !reply.is_closed() && validate().is_ok();
+                game.focus_camera(&current, focus.target.x, focus.target.y, active)?;
+                validate()
+            });
+            let _ = reply.send(result);
+        });
+    }
+
     fn control(&self, state: Arc<GameState>, request: InputRequest) {
         let InputRequest {
             match_id,
@@ -85,20 +133,13 @@ impl NativeRuntime {
         if reply.is_closed() {
             return;
         }
-        let Some((game, current)) = self
-            .inspection
-            .as_ref()
-            .zip(self.current_match.as_ref())
-            .filter(|_| state.match_id() == Some(match_id))
-        else {
-            let _ = reply.send(Err(Failure::new(Reason::MatchChanged)));
-            return;
+        let (game, current) = match self.active_game(&state, match_id) {
+            Ok(context) => context,
+            Err(reason) => {
+                let _ = reply.send(Err(Failure::new(reason)));
+                return;
+            }
         };
-        if game.window_unresponsive() {
-            state.invalidate_snapshot();
-            let _ = reply.send(Err(Failure::new(Reason::SnapshotUnavailable)));
-            return;
-        }
         match input {
             Input::Hud(action) => {
                 let container = match validation::prepare_hud(&state, match_id, action) {

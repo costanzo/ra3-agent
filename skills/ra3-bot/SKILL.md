@@ -1,6 +1,6 @@
 ---
 name: ra3-bot
-description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编写、修改和调试 TypeScript Bot、盟军开局与小队策略、桌面补员脚本。适用于 @ra3-agent/sdk、离线模拟和 JSONL 决策回放。"
+description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编写、修改和调试 TypeScript Bot、盟军开局与小队策略、桌面补员脚本。适用于 @ra3-agent/sdk、bot.json 元数据、单文件打包、离线模拟和 JSONL 决策回放。"
 ---
 
 # RA3 Bot 脚本开发
@@ -11,7 +11,7 @@ description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编
 
 文中 `<skill>` 是**本文件所在目录**，替换成实际路径。命令在用户工作目录执行。在 Windows PowerShell 中统一用 `npm.cmd` 替换 `npm`，避免 `npm.ps1` 丢失 `--` 后的命令行参数。只运行可信项目，Bot 子进程有本机权限。
 
-- 已有 Bot 先读 `package.json`、`src/bot.ts` 及相关模块，保留用户策略和版本。改源码，按项目脚本构建。框架内的外部示例在 `examples/<模板>/src/`。
+- 已有 Bot 先读 `package.json`、项目根的 `bot.json`（如有）、`src/bot.ts` 及相关模块，保留用户策略和版本。框架内的示例在 `examples/<模板>/`。
 - 新建时按下表选模板。完整离线 Skill 有 `assets/kit/artifacts.json`，可从空工作区执行 `node "<skill>/scripts/create.mjs" ./my-bot allied-baseline`。在框架仓库也可用 `npm run create:bot -- ./my-bot allied-baseline`。两者都要指定尚不存在的目录，随后进入新项目。
 - 只有轻量 Skill 时，可用桌面「机器人 → 新建项目」、解压官方离线项目，或从 [RA3 Agent 源码](https://github.com/costanzo/ra3-agent)安装根依赖后建项。缺少 SDK 时说明缺的包或项目，避免凭空生成依赖版本。
 - 需要 Node.js 22.12+ 与 npm。标准项目已有 `vendor/`，首次安装执行 `npm install --offline --no-audit --no-fund`，有锁文件且需要干净安装时用 `npm ci --offline --no-audit --no-fund`。优先复用已安装依赖。
@@ -24,6 +24,12 @@ description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编
 | 可见敌军筛选、替换查询模块 | `custom-manager` |
 | 从基地车或建造场开始运营、扩张、调度 | `allied-baseline` |
 | 双兵营、累计订单、侦察和分波进攻 | `allied-infantry-rush`，保留多文件结构 |
+
+## 维护机器人信息
+
+新项目在根目录的 `bot.json` 维护展示信息，按本地 `bot.schema.json` 校验。沿用生成的 `id`，同一机器人改名或升级时保持不变。填写 `name`、`description` 和策略版本 `version`，策略改变时同步描述。按需维护 `faction`、`tags`、`author`、`homepage`，避免沿用模板作者。仅在 SDK 接口迁移时调整 `apiVersion`。旧项目沿用原有构建和 `package.json` 配置，添加元数据时也要接入构建步骤。
+
+构建会把信息写入入口的 `RA3Bot` 文件头。不要手改编译产物。用户需要可分享的单文件时，按[打包验证](references/testing.md#单文件打包)交付 `dist/bot.cjs`。
 
 ## 把战术写成决策
 

@@ -11,7 +11,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::{
-    control::MoveUnitCommand,
+    control::{CameraFocus, MoveUnitCommand},
     hud,
     orders::{Error, Receipt},
     production, sound,
@@ -41,6 +41,7 @@ pub fn router(game: Arc<GameState>, commands: CommandService) -> Router {
         .route("/v1/snapshot", get(snapshot))
         .route("/v1/map", get(match_map))
         .route("/v1/map/{match_id}/preview", get(map_preview))
+        .route("/v1/camera", post(focus_camera))
         .route("/sound", get(get_sound).put(set_sound))
         .route("/v1/command", post(move_unit))
         .route("/v1/move", post(move_unit))
@@ -85,6 +86,21 @@ async fn map_preview(State(state): State<HttpState>, Path(match_id): Path<Uuid>)
         IntoResponse::into_response,
     );
     ([(header::CACHE_CONTROL, "no-store")], response).into_response()
+}
+
+async fn focus_camera(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    payload: Result<Json<CameraFocus>, JsonRejection>,
+) -> Response {
+    let result = if !is_local_host(&headers) {
+        Err(Error::InvalidHost)
+    } else if let Ok(Json(focus)) = payload {
+        state.commands.focus_camera(focus).await
+    } else {
+        Err(Error::InvalidRequest)
+    };
+    command_result(result)
 }
 
 async fn get_sound(State(state): State<HttpState>) -> impl IntoResponse {
@@ -208,6 +224,10 @@ fn order_response<T>(
 }
 
 fn order_result(result: Result<Receipt, Error>) -> Response {
+    command_result(result)
+}
+
+fn command_result(result: Result<impl Serialize, Error>) -> Response {
     let response = match result {
         Ok(receipt) => Json(receipt).into_response(),
         Err(reason) => {
@@ -280,4 +300,101 @@ fn failure_response(failure: Failure) -> Response {
         Reason::NotContained | Reason::TechLocked => StatusCode::CONFLICT,
     };
     (status, Json(failure)).into_response()
+}
+
+#[cfg(test)]
+mod camera_tests {
+    use super::*;
+    use crate::{api::telemetry::Source, commands::Controls, demo::DemoBackend};
+    use axum::body::to_bytes;
+
+    const FOCUS: &[u8] =
+        br#"{"matchId":"00000000-0000-0000-0000-000000000000","target":{"x":42.5,"y":73.0}}"#;
+
+    async fn request(state: HttpState, host: &str, body: &[u8]) -> (StatusCode, String) {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, host.parse().unwrap());
+        let response = focus_camera(State(state), headers, Json::from_bytes(body)).await;
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let status = response.status();
+        let data = to_bytes(response.into_body(), 1024).await.unwrap();
+        (status, String::from_utf8(data.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn camera_requires_local_host_strict_world_coordinates_and_native_source() {
+        let game = Arc::new(GameState::new(Source::Demo));
+        let demo = Arc::new(DemoBackend::new(game.clone()));
+        let state = HttpState {
+            commands: CommandService::new(game.clone(), Controls::default(), Some(demo)),
+            game,
+        };
+        assert_eq!(
+            request(state.clone(), "other.host", FOCUS).await,
+            (StatusCode::FORBIDDEN, r#"{"reason":"invalid_host"}"#.into())
+        );
+        for target in [r#"{"x":4}"#, r#"{"x":4,"y":5,"z":6}"#, r#"{"x":"4","y":5}"#] {
+            let payload = format!(r#"{{"matchId":"{}","target":{target}}}"#, Uuid::nil());
+            assert_eq!(
+                request(state.clone(), ADDR, payload.as_bytes()).await,
+                (
+                    StatusCode::BAD_REQUEST,
+                    r#"{"reason":"invalid_request"}"#.into()
+                )
+            );
+        }
+        assert_eq!(
+            request(state, ADDR, FOCUS).await,
+            (
+                StatusCode::NOT_IMPLEMENTED,
+                r#"{"reason":"unsupported_source"}"#.into()
+            )
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn camera_and_unit_can_be_in_flight_together_without_a_camera_backlog() {
+        use crate::commands::Request;
+        use ra3_agent_game::UnitOrder;
+
+        let game = Arc::new(GameState::new(Source::Native));
+        let (controls, mut requests) = Controls::native();
+        let state = HttpState {
+            commands: CommandService::new(game.clone(), controls.clone(), None),
+            game,
+        };
+        let order = Input::Unit {
+            unit_id: 17,
+            order: UnitOrder::Move([100, 0]),
+        };
+        // Poll both sends before reading the dispatch queue. No real game is involved.
+        let (camera, unit, ()) = tokio::join!(biased;
+            request(state.clone(), ADDR, FOCUS),
+            controls.execute(Uuid::nil(), order),
+            async {
+                let Request::Camera(camera) = requests.try_recv().unwrap() else { panic!() };
+                let Request::Input(unit) = requests.try_recv().unwrap() else { panic!() };
+                assert_eq!(camera.focus.target.x, 42.5);
+                assert!(matches!(unit.input, Input::Unit { unit_id: 17, .. }));
+                assert_eq!(
+                    request(state.clone(), ADDR, FOCUS).await,
+                    (StatusCode::CONFLICT, r#"{"reason":"input_busy"}"#.into())
+                );
+                camera.reply.send(Ok(())).unwrap();
+                assert!(unit.reply.send(Ok(())).is_ok());
+            }
+        );
+        assert!(unit.is_ok());
+        assert_eq!(camera.0, StatusCode::OK);
+        assert_eq!(camera.1.as_bytes(), FOCUS);
+        drop(requests);
+        assert_eq!(
+            request(state, ADDR, FOCUS).await,
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                r#"{"reason":"command_unavailable"}"#.into()
+            )
+        );
+    }
 }

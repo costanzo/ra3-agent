@@ -4,11 +4,12 @@ import { LocalBotLibrary } from './bot-library';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { createBot, templates } from '../../../../scripts/bot-kit.mjs';
+import { metadataBanner, readProjectMetadata, readScriptMetadata } from '../../../../scripts/bot-metadata.mjs';
 import { collect, draw, measure } from '../../../../packages/sdk/src/debug';
 import type { Snapshot as BotSnapshot } from '../../../../packages/sdk/src';
 import { overlays } from '../renderer/lib/map-diagnostics';
@@ -44,6 +45,17 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
     return library;
   };
   const first = await load();
+  for (const id of templates) {
+    const source = await readProjectMetadata(resolve('../../examples', id));
+    assert.ok(source);
+    assert.equal(first.state.templateNames?.[id], source.name);
+  }
+  for (const item of first.state.items) {
+    const source = await readProjectMetadata(resolve('../../examples', item.id));
+    assert.ok(source);
+    assert.deepEqual(item.metadata, source);
+    assert.equal(item.name, source.name);
+  }
   assert.equal(first.state.selectedId, 'allied-baseline');
   assert.equal(first.state.activeId, null);
   assert.deepEqual(started, []);
@@ -79,6 +91,121 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   assert.equal(recovered.state.selectedId, 'allied-baseline');
   assert.deepEqual(recovered.state.items, first.state.items);
   assert.equal(started.length, 3);
+});
+
+test('script metadata refreshes on import, restart and reload without executing the entry or changing local IDs', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-script-metadata-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const config = join(dir, 'robots.json');
+  const script = join(dir, '自定义.cjs');
+  const copy = join(dir, 'second.js');
+  const starts: string[] = [];
+  const open = async () => {
+    const library = new LocalBotLibrary(
+      config,
+      resolve('dist/main'),
+      bot => {
+        if (bot) starts.push(bot.name);
+      },
+      () => {},
+      () => {},
+    );
+    t.after(() => library.close());
+    await library.load();
+    return library;
+  };
+  const meta = { id: 'test.bot', name: '快速进攻', description: '双兵营', version: '1.0.0', apiVersion: 1 };
+  const source = () => metadataBanner(meta) + '\nthrow new Error("must never run in the desktop process");';
+  await writeFile(script, source());
+  await writeFile(copy, source());
+  const library = await open();
+  assert.ok((await library.add('script', script)).ok);
+  const id = library.state.selectedId!;
+  assert.notEqual(id, meta.id);
+  assert.deepEqual(library.state.items.find(item => item.id === id)?.metadata, meta);
+  assert.ok((await library.run({ type: 'label-version', id, label: '训练' })).ok);
+  assert.ok((await library.add('script', copy)).ok);
+  assert.notEqual(library.state.selectedId, id);
+  meta.name = '集火';
+  await writeFile(script, source());
+  assert.ok((await library.run({ type: 'select', id })).ok);
+  assert.equal(library.state.items.find(item => item.id === id)?.name, meta.name);
+  meta.version = '1.0.1';
+  await writeFile(script, source());
+  assert.ok((await library.add('script', script)).ok);
+  assert.equal(library.state.selectedId, id);
+  assert.equal(library.state.items.find(item => item.id === id)?.name, '集火');
+  assert.equal(library.state.items.find(item => item.id === id)?.metadata?.version, '1.0.1');
+  assert.equal(library.state.items.filter(item => item.metadata?.id === meta.id).length, 2);
+  assert.equal(JSON.parse(await readFile(config, 'utf8')).items[0].metadata, undefined);
+
+  meta.version = '1.1.0';
+  await writeFile(script, source());
+  const restored = await open();
+  const item = () => restored.state.items.find(item => item.id === id)!;
+  assert.deepEqual(item().metadata, meta);
+  assert.deepEqual(starts, []);
+  assert.ok((await restored.run({ type: 'start', id })).ok);
+  meta.version = '1.2.0';
+  await writeFile(script, source());
+  assert.ok((await restored.run({ type: 'select', id })).ok);
+  assert.equal(item().metadata?.version, '1.1.0');
+  assert.ok((await restored.run({ type: 'reload', id })).ok);
+  assert.deepEqual(item().metadata, meta);
+  assert.deepEqual(starts, ['集火 v1.1.0 · 训练', '集火 v1.2.0 · 训练']);
+  meta.apiVersion = 99;
+  await writeFile(script, source());
+  const incompatible = await restored.run({ type: 'reload', id });
+  assert.ok(!incompatible.ok && incompatible.reason.includes('不兼容'));
+  assert.equal(starts.length, 2);
+  await writeFile(script, '/* ==RA3Bot== {bad} ==/RA3Bot== */');
+  assert.ok((await restored.run({ type: 'reload', id })).ok);
+  assert.equal(item().metadata, undefined);
+  assert.equal(starts.at(-1), '自定义.cjs · 训练');
+});
+
+test('projects prefer bot.json, detect incompatible APIs and fall back to legacy package fields', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-project-metadata-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const config = join(dir, 'robots.json');
+  const starts: string[] = [];
+  const library = new LocalBotLibrary(
+    config,
+    resolve('dist/main'),
+    bot => {
+      if (bot) starts.push(bot.name);
+    },
+    () => {},
+    () => {},
+  );
+  t.after(() => library.close());
+  const legacy = {
+    name: 'legacy',
+    ra3Bot: { displayName: '旧名称', entry: 'bot.js', apiVersion: 99 },
+    scripts: { build: 'node build.cjs' },
+  };
+  await writeFile(join(dir, 'package.json'), JSON.stringify(legacy));
+  await writeFile(join(dir, 'build.cjs'), "require('node:fs').writeFileSync('bot.js', '');");
+  assert.ok((await library.add('project', dir)).ok);
+  const id = library.state.selectedId!;
+  const item = () => library.state.items.find(item => item.id === id)!;
+  assert.equal(item().name, '旧名称');
+  assert.equal((await versions(dir, kit)).compatible, false);
+  assert.equal((await library.run({ type: 'start', id })).ok, false);
+  const file = join(dir, 'bot.json');
+  await writeFile(file, '{}');
+  assert.equal((await library.add('project', dir)).ok, false);
+  const meta = { id: 'test.project', name: '新名称', description: '首次构建', version: '2.0.0', apiVersion: 1 };
+  await writeFile(file, JSON.stringify(meta));
+  assert.ok((await library.add('project', dir)).ok);
+  assert.equal(library.state.selectedId, id);
+  assert.equal(item().name, meta.name);
+  assert.equal((await versions(dir, kit)).compatible, true);
+  meta.version = '2.1.0';
+  await writeFile(file, JSON.stringify(meta));
+  assert.ok((await library.run({ type: 'start', id })).ok);
+  assert.deepEqual(item().metadata, meta);
+  assert.deepEqual(starts, ['新名称 v2.1.0']);
 });
 
 test('portable skill creates a project offline and its examples make the documented decisions', async t => {
@@ -144,7 +271,7 @@ test('portable skill creates a project offline and its examples make the documen
   );
 });
 
-test('standalone templates, offline installation, migration, replay and recovery', async t => {
+test('standalone templates, offline installation, dependency updates, replay and recovery', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'ra3-workbench-'));
   t.after(() => rm(temp, { recursive: true }));
   for (const template of templates) {
@@ -165,13 +292,20 @@ test('standalone templates, offline installation, migration, replay and recovery
     await npm(root, 'install');
     await npm(root, 'build');
     const entry = await projectEntry(root);
+    const metadata = await readProjectMetadata(root);
+    assert.ok(metadata);
+    assert.deepEqual(await readScriptMetadata(entry), metadata);
     assert.equal((await versions(root, kit)).upgradable, false);
     if (template === 'allied-infantry-rush') {
+      await promisify(execFile)(process.execPath, ['vendor/bot-kit-build.mjs', '--bundle'], { cwd: root });
+      const bundled = join(temp, 'renamed.cjs');
+      await copyFile(join(root, 'dist/bot.cjs'), bundled);
+      assert.deepEqual(await readScriptMetadata(bundled), metadata);
       const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
       const suite = resolve('dist/benchmarks/infantry-rush.json');
       const run = await promisify(execFile)(
         process.execPath,
-        [runner, entry, '--benchmark', suite, '--report', 'result'],
+        [runner, bundled, '--benchmark', suite, '--report', 'result'],
         { cwd: root },
       );
       assert.equal(JSON.parse(run.stdout).candidate.passed, 2);
@@ -183,10 +317,11 @@ test('standalone templates, offline installation, migration, replay and recovery
     const lock = join(root, 'package-lock.json');
     const oldLock = await readFile(lock, 'utf8');
     const manifest = JSON.parse(await readFile(pkg, 'utf8'));
-    manifest.ra3Bot.apiVersion = 99;
-    await writeFile(pkg, JSON.stringify(manifest));
+    const botFile = join(root, 'bot.json');
+    const botConfig = await readFile(botFile, 'utf8');
+    await writeFile(botFile, JSON.stringify({ ...JSON.parse(botConfig), apiVersion: 99 }));
     assert.equal((await versions(root, kit)).compatible, false);
-    manifest.ra3Bot.apiVersion = 1;
+    await writeFile(botFile, botConfig);
     manifest.dependencies['@ra3-agent/sdk'] = 'file:vendor/old.tgz';
     const old = JSON.stringify(manifest);
     await writeFile(pkg, old);
@@ -512,6 +647,8 @@ test('desktop strategy labels persist and the same benchmark report can be opene
   t.after(() => reopened.close());
   await reopened.load();
   assert.equal(reopened.state.items.find(item => item.id === candidate)?.versionLabel, '新开局');
+  const published = { id: 'demo.baseline', name: '原版', description: '对照组', version: '1.0.0' };
+  await writeFile(b, metadataBanner(published) + '\n' + script);
   const result = await library.run(
     { type: 'benchmark', id: candidate, baseline, preset: 'smoke' },
     join(dir, 'report'),
@@ -522,6 +659,7 @@ test('desktop strategy labels persist and the same benchmark report can be opene
   assert.equal(result.report.comparison?.changed, 0);
   const report = await readBenchmarkReport(result.file);
   assert.equal(report.versions?.candidate, 'candidate.cjs · 新开局');
+  assert.equal(report.versions?.baseline, '原版 v1.0.0');
   assert.deepEqual(report.scenarios, JSON.parse(JSON.stringify(result.report.scenarios)));
   assert.equal(library.state.benchmark, undefined);
   assert.equal(library.offline, false);

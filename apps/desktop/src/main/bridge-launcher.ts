@@ -60,8 +60,9 @@ export class BridgeLauncher {
       const existing = this.connected(mode);
       if (existing) return existing;
 
-      const child = spawn(path, ['--' + mode], {
+      const child = spawn(path, {
         cwd: dirname(path),
+        env: { ...process.env, RA3_AGENT_DESKTOP_MODE: mode },
         windowsHide: true,
         stdio: ['ignore', 'ignore', 'pipe'],
       });

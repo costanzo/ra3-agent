@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { placementCandidates, validTerrain } from '@ra3-agent/sdk';
+import { metadataBanner } from '../../../scripts/bot-metadata.mjs';
 import { layout, parseSuite } from '../../../packages/runtime/src/bot/scenario-config';
 import { runMatch } from '../../../packages/runtime/src/bot/scenario';
 import { replay } from '../../../packages/runtime/src/bot/replay';
@@ -28,13 +29,42 @@ test('Runner uses the shared home only for implicit destinations', async t => {
   const file = join(dir, 'suite.json');
   await writeFile(file, JSON.stringify(suite));
   const result = await run(entry, '--benchmark', file);
-  assert.ok(JSON.parse(result.stdout).directory.startsWith(join(home, 'reports', 'benchmark-')));
+  const { directory } = JSON.parse(result.stdout);
+  assert.ok(directory.startsWith(join(home, 'reports', 'benchmark-')));
+  const bot = JSON.parse(await readFile('examples/allied-baseline/bot.json', 'utf8'));
+  const [candidate] = JSON.parse(await readFile(join(directory, 'report.json'), 'utf8')).bots;
+  assert.equal(candidate.label, `${bot.name} v${bot.version}`);
+  assert.equal(candidate.entry, entry);
+  assert.equal(candidate.metadata.id, bot.id);
+  assert.ok((await readFile(join(directory, 'report.md'), 'utf8')).includes(candidate.label));
   await run(entry, '--simulate');
   const recordings = join(home, 'recordings');
   assert.match((await readdir(recordings))[0], /^simulate-\d+\.jsonl$/);
   await run(entry, '--simulate', join(dir, 'explicit.jsonl'));
   assert.equal((await readdir(recordings)).length, 1);
   assert.ok((await readFile(join(dir, 'explicit.jsonl'), 'utf8')).includes('snapshot'));
+});
+
+test('Runner rejects an incompatible metadata declaration before executing or creating output', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-meta-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'renamed.cjs');
+  const banner = metadataBanner({
+    id: 'test.newer',
+    name: '新版',
+    description: 'API 检查',
+    version: '1.0.0',
+    apiVersion: 2,
+  });
+  await writeFile(file, banner + '\nthrow Error("should not run")');
+  await assert.rejects(
+    promisify(execFile)(process.execPath, [join(__dirname, 'cli.cjs'), file, '--simulate', join(dir, 'out.jsonl')]),
+    /新版 v1\.0\.0 需要 Bot API v2/,
+  );
+  const configPath = join(dir, 'suite.json');
+  await writeFile(configPath, JSON.stringify(suite));
+  await assert.rejects(benchmark(entry, configPath, join(dir, 'result'), file), /需要 Bot API v2/);
+  assert.deepEqual((await readdir(dir)).sort(), ['renamed.cjs', 'suite.json']);
 });
 
 test('rejects impossible event schedules, unknown settings and unbounded workloads', () => {
@@ -128,12 +158,15 @@ test('comparison is paired and deterministic, records progress and never overwri
   const configPath = join(dir, 'suite.json');
   const output = join(dir, 'result');
   await writeFile(configPath, JSON.stringify({ ...suite, repeat: 2, recordFirst: true }));
-  const result = await benchmark(entry, configPath, output, entry);
+  const result = await benchmark(entry, configPath, output, entry, { compareLabel: '本地 | 对照' });
   assert.ok(result.passed);
   assert.equal(result.candidate.games, 2);
   assert.equal(result.candidate.decisionMs.samples, 300);
   assert.ok(result.candidate.workerPeakBytes > 0);
   const report = JSON.parse(await readFile(join(output, 'report.json'), 'utf8'));
+  assert.equal(report.bots[1].label, '本地 | 对照');
+  assert.equal(report.bots[1].metadata.id, report.bots[0].metadata.id);
+  assert.ok((await readFile(join(output, 'report.md'), 'utf8')).includes('本地 \\| 对照'));
   assert.equal(report.comparison.changed, 0);
   const lines = (await readFile(join(output, 'games.jsonl'), 'utf8'))
     .trim()
@@ -194,6 +227,8 @@ test('a failing cleanup is recorded, the next Bot starts fresh, CLI fails withou
   await assert.rejects(command('--control'), /仅支持离线/);
   await assert.rejects(command('--compare', entry), { code: 1 });
   const report = JSON.parse(await readFile(join(output, 'report.json'), 'utf8'));
+  assert.equal(report.bots[0].label, 'bot.cjs');
+  assert.equal(report.bots[0].metadata, undefined);
   assert.equal(report.candidate.errors, 1);
   assert.equal(report.candidate.missed, 1);
   assert.equal(report.comparison.regressions, 2);

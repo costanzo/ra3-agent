@@ -1,4 +1,5 @@
 import type { BenchmarkReport } from '@runtime/bot/benchmark';
+import type { BotMetadata } from '../../../scripts/bot-metadata.mjs';
 
 export type BenchmarkSummary = Pick<
   BenchmarkReport,
@@ -25,6 +26,7 @@ export interface Versions {
 export interface LocalBot {
   id: string;
   name: string;
+  metadata?: BotMetadata;
   path: string;
   kind: 'example' | 'project' | 'script';
   autoReload: boolean;
@@ -51,6 +53,7 @@ export interface BotLibrary {
   ownedLauncher?: 'demo' | 'native';
   launcherPath?: string;
   templates: readonly string[];
+  templateNames?: Record<string, string>;
   benchmark?: BenchmarkProgress;
 }
 

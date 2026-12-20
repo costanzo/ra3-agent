@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { botLabel } from '../../bot-label';
 import {
   benchmarkPresets,
   type BenchmarkPreset,
@@ -206,8 +207,7 @@ export function BenchmarkPanel({
               .filter(item => item.id !== selected.id)
               .map(item => (
                 <option key={item.id} value={item.id}>
-                  {item.name}
-                  {item.versionLabel ? ' · ' + item.versionLabel : ''}
+                  {botLabel(item)}
                 </option>
               ))}
           </select>

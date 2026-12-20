@@ -5,13 +5,16 @@ import {
   Color,
   LineBasicMaterial,
   LineLoop,
+  LineSegments,
   Mesh,
   MeshBasicMaterial,
   MOUSE,
   OrthographicCamera,
   PlaneGeometry,
+  Raycaster,
   Scene,
   TOUCH,
+  Vector2,
   Vector3,
   WebGLRenderer,
   MathUtils,
@@ -24,7 +27,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import type { MatchMap, Snapshot } from '../../feed';
 import { MOVE_STEP as gridCellSize } from '../../../../../packages/sdk/src/navigation';
-import { cellCenter, type MapBounds } from '../../../../../packages/sdk/src/terrain';
+import { cellCenter, mapToWorld, type MapBounds } from '../../../../../packages/sdk/src/terrain';
 
 type Terrain = MatchMap['terrain'];
 type Grid = NonNullable<Snapshot['navigationGrid']>;
@@ -79,8 +82,9 @@ function terrainMesh(terrain: Terrain, texture?: DataTexture) {
   return new Mesh(geometry, new MeshBasicMaterial(texture ? { map: texture } : { vertexColors: true }));
 }
 
-function addSurface(scene: Scene, bounds: MapBounds, terrain?: Terrain, grid?: Grid, texture?: DataTexture): void {
-  if (terrain) scene.add(terrainMesh(terrain, texture));
+export function mapSurfaces(bounds: MapBounds, terrain?: Terrain, texture?: DataTexture): Mesh[] {
+  const surfaces: Mesh[] = [];
+  if (terrain) surfaces.push(terrainMesh(terrain, texture));
   const level = terrain?.waterHeight ?? 0;
   if (!terrain || (!texture && terrain.waterHeight != null)) {
     const floor = new Mesh(
@@ -89,9 +93,28 @@ function addSurface(scene: Scene, bounds: MapBounds, terrain?: Terrain, grid?: G
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(bounds.x + bounds.width / 2, level, -bounds.y - bounds.height / 2);
-    scene.add(floor);
+    surfaces.push(floor);
   }
+  return surfaces;
+}
 
+// Only the visible ground and water can be picked. Grid lines and diagnostics are decoration.
+export function pickMapPoint(
+  bounds: MapBounds,
+  x: number,
+  y: number,
+  view?: { camera: OrthographicCamera; surfaces: Mesh[] },
+) {
+  if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
+  if (!view) return mapToWorld(bounds, { x, y });
+  const ray = new Raycaster();
+  ray.setFromCamera(new Vector2(2 * x - 1, 1 - 2 * y), view.camera);
+  const hit = ray.intersectObjects(view.surfaces, false)[0];
+  if (hit) return { x: hit.point.x, y: -hit.point.z };
+}
+
+function addGrid(scene: Scene, bounds: MapBounds, terrain?: Terrain, grid?: Grid): void {
+  const level = terrain?.waterHeight ?? 0;
   const { x, y, width, height } = bounds;
   const corners = [
     [x, y],
@@ -107,6 +130,18 @@ function addSurface(scene: Scene, bounds: MapBounds, terrain?: Terrain, grid?: G
   );
 
   if (grid && !terrain) {
+    const lines: Vector3[] = [];
+    const interval = gridCellSize * 4;
+    for (let dx = interval; dx < width; dx += interval)
+      lines.push(new Vector3(x + dx, 1, -y), new Vector3(x + dx, 1, -y - height));
+    for (let dy = interval; dy < height; dy += interval)
+      lines.push(new Vector3(x, 1, -y - dy), new Vector3(x + width, 1, -y - dy));
+    scene.add(
+      new LineSegments(
+        new BufferGeometry().setFromPoints(lines),
+        new LineBasicMaterial({ color: '#8bad92', transparent: true, opacity: 0.2 }),
+      ),
+    );
     const geometry = new BoxGeometry(gridCellSize, 32, gridCellSize);
     const material = new MeshBasicMaterial({ color: '#18281d' });
     grid.rows.forEach((row, y) => {
@@ -135,7 +170,9 @@ export function createMapScene(
 
   const scene = new Scene();
   scene.background = new Color('#1d302f');
-  addSurface(scene, bounds, terrain, grid, texture);
+  const surfaces = mapSurfaces(bounds, terrain, texture);
+  scene.add(...surfaces);
+  addGrid(scene, bounds, terrain, grid);
 
   const center = new Vector3(bounds.x + bounds.width / 2, 100, -bounds.y - bounds.height / 2);
   const extent = Math.max(bounds.width, bounds.height);
@@ -186,6 +223,9 @@ export function createMapScene(
 
   return {
     reset,
+    pick(x: number, y: number) {
+      return pickMapPoint(bounds, x, y, { camera, surfaces });
+    },
     setTilt(next: boolean) {
       tilted = next;
       reset();
@@ -203,7 +243,7 @@ export function createMapScene(
       const geometries = new Set<BufferGeometry>();
       const materials = new Set<Material>();
       scene.traverse((child: Object3D) => {
-        if (child instanceof Mesh || child instanceof LineLoop) {
+        if (child instanceof Mesh || child instanceof LineLoop || child instanceof LineSegments) {
           geometries.add(child.geometry);
           for (const material of [child.material].flat()) materials.add(material);
         }

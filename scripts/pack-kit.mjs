@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { copySkill, packages, templateFiles, templates } from './bot-kit.mjs';
+import { buildPackages, buildScripts, copySkill, packages, templateFiles, templates } from './bot-kit.mjs';
+import { readProjectMetadata } from './bot-metadata.mjs';
 
 export async function packKit(kit, skill = join(kit, 'skills/ra3-bot')) {
   const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -16,12 +17,23 @@ export async function packKit(kit, skill = join(kit, 'skills/ra3-bot')) {
     const [{ filename, version, shasum }] = JSON.parse(packed);
     artifacts[name] = { filename, version, shasum };
   }
-  // Use the compiler already installed by the root lockfile. New projects can install offline.
-  const [{ filename }] = JSON.parse(execFileSync(process.execPath, [
-    process.env.npm_execpath, 'pack', './node_modules/typescript', '--json', '--pack-destination', kit,
-  ], { cwd, encoding: 'utf8' }));
-  artifacts.typescript = { filename };
+  // The compiler and portable bundler work offline, including on a different OS.
+  for (const name of buildPackages) {
+    const [{ filename }] = JSON.parse(execFileSync(process.execPath, [
+      process.env.npm_execpath, 'pack', './node_modules/' + name, '--json', '--pack-destination', kit,
+    ], { cwd, encoding: 'utf8' }));
+    artifacts[name] = { filename };
+  }
+  await copyFile(join(cwd, 'contracts/bot.schema.json'), join(kit, 'bot.schema.json'));
+  for (const file of buildScripts) {
+    await copyFile(join(cwd, 'scripts', file), join(kit, file));
+  }
+  artifacts.templates = {};
   for (const template of templates) {
+    const metadata = await readProjectMetadata(join(cwd, 'examples', template));
+    if (!metadata) throw new Error('模板缺少 bot.json，' + template);
+    const { name, description, faction, tags, apiVersion } = metadata;
+    artifacts.templates[template] = { name, description, faction, tags, apiVersion };
     for (const [source, packed] of templateFiles(template)) {
       await mkdir(dirname(join(kit, packed)), { recursive: true });
       await copyFile(join(cwd, 'examples', template, 'src', source), join(kit, packed));

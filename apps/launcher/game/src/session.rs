@@ -6,7 +6,7 @@ use crate::{
     },
     profiles::steam_tuc_112::{
         build_info::{self, BuildSupport},
-        commands, observation,
+        camera, commands, observation,
         sound::Sound,
         terrain,
     },
@@ -104,6 +104,33 @@ impl GameInspection {
             return Ok(Sound::read(base, &read)?.map(|sound| sound.status));
         }
         Ok(Some(sound.status))
+    }
+
+    /// Center the local view without changing selection or issuing a simulation order.
+    pub fn focus_camera(
+        &self,
+        expected: &LocalMatch,
+        x: f32,
+        y: f32,
+        active: impl Fn() -> bool,
+    ) -> Result<(), InputError> {
+        let game = self
+            .readable_game
+            .as_ref()
+            .ok_or(InputError::MatchChanged)?;
+        let (process, base) = open_game(
+            game,
+            PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION,
+        )
+        .map_err(|_| InputError::InputUnavailable)?;
+        camera::focus(
+            base,
+            expected,
+            [x, y],
+            active,
+            |address, bytes| read_memory(&process, address, bytes),
+            |address, bytes| write_memory(&process, address, bytes),
+        )
     }
 
     pub fn order_unit(

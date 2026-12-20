@@ -10,6 +10,24 @@ import type { BotRequest, LocalBot } from '../../bot-api';
 import type { Feed } from '../../feed';
 
 const modeNames: Record<AgentMode, string> = { observe: '仅观察', control: '自动指挥', paused: '已暂停' };
+const factions: Record<string, string> = { allies: '盟军', soviet: '苏联', japan: '旭日帝国', any: '全阵营' };
+const botSources: Record<LocalBot['kind'], string> = { example: '内置', project: '本地项目', script: '导入脚本' };
+
+function BotDetails({ bot }: { bot: LocalBot }) {
+  const { metadata } = bot;
+  const details = [
+    '机器人来源 ' + botSources[bot.kind],
+    metadata?.faction && factions[metadata.faction],
+    ...(metadata?.tags ?? []),
+    metadata?.author && '作者 ' + metadata.author,
+  ].filter(Boolean);
+  return (
+    <div className="bot-description">
+      {metadata?.description && <p>{metadata.description}</p>}
+      <p className="bot-meta">{details.join(' · ')}</p>
+    </div>
+  );
+}
 
 export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle }) {
   const { library, agent, selected, active, busy, pending } = battle;
@@ -110,7 +128,9 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
               <div className="bot-filters">
                 <select aria-label="项目模板" value={template} onChange={e => setTemplate(e.target.value)}>
                   {library?.templates.map(name => (
-                    <option key={name}>{name}</option>
+                    <option key={name} value={name}>
+                      {library.templateNames?.[name] ?? name}
+                    </option>
                   ))}
                 </select>
                 <button
@@ -168,19 +188,8 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
                   disabled={busy}
                   onClick={() => select(item.id)}
                 >
-                  <strong>
-                    {item.name}
-                    {item.versionLabel ? ' · ' + item.versionLabel : ''}
-                  </strong>
-                  <span>
-                    {item.id === active?.id
-                      ? '运行中'
-                      : item.kind === 'example'
-                        ? '内置示例'
-                        : item.kind === 'project'
-                          ? '本地项目'
-                          : '脚本'}
-                  </span>
+                  <strong>{botName(item)}</strong>
+                  <span>{item.id === active?.id ? '运行中' : botSources[item.kind]}</span>
                 </button>
               </li>
             ))}
@@ -196,10 +205,8 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
             <>
               <header className="bot-heading">
                 <div>
-                  <h2>
-                    {selected.name}
-                    {selected.versionLabel ? ' · ' + selected.versionLabel : ''}
-                  </h2>
+                  <h2>{botName(selected)}</h2>
+                  <BotDetails bot={selected} />
                   {selected.path && (
                     <p className="bot-path" title={selected.path}>
                       {selected.path}
@@ -224,7 +231,7 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
                 <p className="bot-active-hint">
                   当前运行{' '}
                   <button type="button" className="bot-text-button" disabled={busy} onClick={() => select(active.id)}>
-                    {active.name}
+                    {botName(active)}
                   </button>
                 </p>
               )}
@@ -378,7 +385,7 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
                       }}
                     >
                       <label>
-                        策略版本名称
+                        本地版本标签
                         <input
                           name="version"
                           type="text"
@@ -388,7 +395,7 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
                         />
                       </label>
                       <button className="agent-button" disabled={busy}>
-                        保存名称
+                        保存标签
                       </button>
                     </form>
                     {versions && (
@@ -396,7 +403,7 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
                         <p>
                           宿主 API v{versions.host} ·{' '}
                           {versions.declared ? '项目 API v' + versions.declared : '旧项目，加载时校验 API'}
-                          {!versions.compatible && ' · 不兼容，请先迁移项目'}
+                          {!versions.compatible && ' · API 版本不兼容'}
                         </p>
                         {versions.rows.map(row => (
                           <p key={row.name}>

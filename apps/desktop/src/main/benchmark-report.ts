@@ -84,7 +84,8 @@ export async function readBenchmarkReport(path: string): Promise<BenchmarkSummar
   }
   const label = (role: 'candidate' | 'baseline') => {
     const bot = Array.isArray(report.bots) ? report.bots.find(item => record(item) && item.role === role) : undefined;
-    return typeof bot?.label === 'string' ? bot.label.slice(0, 160) : undefined;
+    // Leave room for a 100-code-point name, release version and local label.
+    return typeof bot?.label === 'string' ? bot.label.slice(0, 384) : undefined;
   };
   return {
     passed: report.passed,

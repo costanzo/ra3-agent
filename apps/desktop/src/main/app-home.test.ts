@@ -1,24 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { agentHome, appPaths } from '../../../../scripts/app-paths.mjs';
-import { desktopHome, initializeHome } from './app-home';
-import { AdvisorProfiles } from './advisor-profiles';
-import { AdvisorHost } from './advisor-host';
+import { desktopHome } from './app-home';
 import { LocalBotLibrary } from './bot-library';
-import { ScriptLibrary } from './strategy-scripts/library';
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-home-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const dev = join(dir, 'ra3-agent-desktop');
-  const release = join(dir, 'RA3 Agent');
-  await mkdir(dev);
-  await mkdir(release);
-  const paths = appPaths(join(dir, '用户 目录'));
-  return { dir, paths, dev, release };
+  return dir;
 }
 
 const json = async (file: string) => JSON.parse(await readFile(file, 'utf8'));
@@ -31,96 +23,34 @@ const library = (file: string) =>
     () => {},
   );
 
-test('migration merges both libraries, keeps the latest selection and never reimports a removed bot', async t => {
-  const { paths, dev, release } = await fixture(t);
-  const bot = { id: 'rush', name: 'Rush', kind: 'script', path: join(dev, 'bot.cjs'), autoReload: true };
-  const other = { ...bot, id: 'other', path: join(dev, 'other.cjs') };
-  const old = join(dev, 'robots.json');
-  await writeFile(
-    old,
-    JSON.stringify({ items: [{ ...bot, id: 'duplicate', autoReload: false }, other], selectedId: 'hello-bot' }),
-  );
-  await utimes(old, 1, 1);
-  const current = JSON.stringify({ items: [bot], selectedId: bot.id });
-  await writeFile(join(release, 'robots.json'), current);
-  const version = { id: 'a', name: 'a', apiVersion: 1, source: 'example', tests: '', savedAt: 1, revision: 1 };
-  await writeFile(
-    join(dev, 'strategy-scripts.json'),
-    JSON.stringify({ format: 1, presetId: 'a', versions: [version] }),
-  );
-  await utimes(join(dev, 'strategy-scripts.json'), 1, 1);
-  const next = { ...version, id: 'b', savedAt: 2, revision: 2 };
-  await writeFile(
-    join(release, 'strategy-scripts.json'),
-    JSON.stringify({ format: 1, presetId: null, versions: [next, version] }),
-  );
-  assert.deepEqual((await initializeHome(paths, [dev, release])).warnings, []);
+test('a new home creates the working directories and only an empty settings file', async t => {
+  const dir = await fixture(t);
+  const paths = await desktopHome(join(dir, '用户 目录'));
+  assert.deepEqual(await readdir(paths.config), ['settings.json']);
   assert.deepEqual(await json(paths.settings), {});
-  assert.deepEqual(await json(paths.robots), { items: [bot, other], selectedId: 'rush' });
-  assert.deepEqual(ScriptLibrary.parse(await readFile(paths.strategyScripts, 'utf8')), {
-    presetId: null,
-    versions: [next, version],
-  });
-  assert.equal(await readFile(join(release, 'robots.json'), 'utf8'), current);
-  const first = library(paths.robots);
-  await first.load();
-  assert.equal(first.state.selectedId, 'rush');
-  assert.equal(first.state.activeId, null);
-  assert.ok((await first.run({ type: 'remove', id: bot.id })).ok);
-  first.close();
-  await unlink(paths.strategyScripts);
-  await initializeHome(paths, [release, dev]);
-  assert.deepEqual((await json(paths.robots)).items, [other]);
-  await assert.rejects(stat(paths.strategyScripts), { code: 'ENOENT' });
+  for (const path of [paths.bots, paths.recordings, paths.reports, paths.diagnostics, paths.logs, paths.cache]) {
+    assert.ok((await stat(path)).isDirectory());
+  }
 });
 
-test('only validated profiles and opaque credentials migrate, with no automatic model activation', async t => {
-  const { paths, dev, release } = await fixture(t);
-  const config = {
-    protocol: 'responses' as const,
-    endpoint: 'https://example.org/v1/responses',
-    model: 'test',
-    output: 'json' as const,
-  };
-  const secrets = {
-    isEncryptionAvailable: () => true,
-    encryptString: () => Buffer.from('opaque'),
-    decryptString: () => 'responses\n' + config.endpoint + '\nprivate-key',
-  };
-  const profiles = new AdvisorProfiles(join(dev, 'advisor.json'), secrets);
-  const id = await profiles.save(undefined, config, 'private-key');
-  await writeFile(join(release, 'advisor.json'), '{broken');
-  const { warnings, importedAdvisor } = await initializeHome(paths, [release, dev]);
-  assert.equal(warnings.length, 1);
-  assert.equal(importedAdvisor, true);
-  assert.equal((await initializeHome(paths, [release, dev])).importedAdvisor, false);
-  assert.doesNotMatch(await readFile(paths.advisor, 'utf8'), /private-key/);
-  const saved = new AdvisorProfiles(paths.advisor, secrets);
-  await saved.load();
-  assert.equal(saved.resolve(id).key, 'private-key');
-  const host = new AdvisorHost(
-    new AdvisorProfiles(paths.advisor, {
-      ...secrets,
-      decryptString: () => {
-        throw Error();
-      },
-    }),
-    () => {},
-  );
-  await host.load(importedAdvisor);
-  assert.equal(host.state.active, 'off');
-  assert.match(host.state.error!, /重新填写/);
-  assert.equal(host.state.profiles[0].id, id);
-  assert.doesNotMatch(JSON.stringify(host.state), /private-key|opaque/);
-  host.close();
+test('a home reads robot preferences only from its config directory', async t => {
+  const root = await fixture(t);
+  const outside = join(root, 'robots.json');
+  const contents = JSON.stringify({ selectedId: 'hello-bot', items: [] });
+  await writeFile(outside, contents);
+  const paths = await desktopHome(root);
+  const bots = library(paths.robots);
+  t.after(() => bots.close());
+  await bots.load();
+  assert.equal(bots.state.selectedId, 'allied-baseline');
+  assert.deepEqual(await readdir(paths.config), ['settings.json']);
+  assert.equal(await readFile(outside, 'utf8'), contents);
 });
 
-test('existing preferences survive migration and conflicting saves leave both disk and selection intact', async t => {
-  const { paths, dev } = await fixture(t);
-  await mkdir(paths.config, { recursive: true });
+test('existing preferences survive startup and conflicting saves leave both disk and selection intact', async t => {
+  const paths = await desktopHome(await fixture(t));
   await writeFile(paths.robots, JSON.stringify({ selectedId: 'hello-bot', items: [] }));
-  await writeFile(join(dev, 'robots.json'), JSON.stringify({ selectedId: 'allied-baseline', items: [] }));
-  await initializeHome(paths, [dev]);
+  await desktopHome(paths.root);
   const first = library(paths.robots);
   const second = library(paths.robots);
   await Promise.all([first.load(), second.load()]);
@@ -134,12 +64,12 @@ test('existing preferences survive migration and conflicting saves leave both di
   second.close();
 });
 
-test('explicit profiles isolate legacy data and support custom output directories', async t => {
-  const { dir, paths, dev } = await fixture(t);
+test('explicit profiles take precedence over the environment and support custom output directories', async t => {
+  const dir = await fixture(t);
+  const paths = appPaths(join(dir, '用户 目录'));
   assert.equal(agentHome(''), join(homedir(), '.ra3-agent'));
   assert.throws(() => agentHome('relative'));
   if (process.platform === 'win32') assert.throws(() => agentHome('\\rooted'));
-  await writeFile(join(dev, 'robots.json'), JSON.stringify({ selectedId: 'hello-bot', items: [] }));
   const previous = process.env.RA3_AGENT_HOME;
   process.env.RA3_AGENT_HOME = paths.root;
   t.after(() => {
@@ -147,17 +77,14 @@ test('explicit profiles isolate legacy data and support custom output directorie
     else process.env.RA3_AGENT_HOME = previous;
   });
   const sandbox = join(dir, 'demo');
-  await mkdir(sandbox);
-  await writeFile(join(sandbox, 'robots.json'), JSON.stringify({ selectedId: 'allied-infantry-rush', items: [] }));
-  const isolated = await desktopHome(dir, sandbox);
-  assert.equal((await json(isolated.paths.robots)).selectedId, 'allied-infantry-rush');
+  assert.deepEqual(await desktopHome(sandbox), appPaths(sandbox));
   await assert.rejects(stat(paths.root), { code: 'ENOENT' });
-  assert.deepEqual((await desktopHome(dir)).paths, paths);
-  await assert.rejects(stat(paths.robots), { code: 'ENOENT' });
+  assert.deepEqual(await desktopHome(), paths);
   const recordingsDirectory = join(dir, '我的录像');
   await writeFile(paths.settings, JSON.stringify({ recordingsDirectory }));
-  const custom = await desktopHome(dir);
-  assert.equal(custom.paths.recordings, recordingsDirectory);
+  const custom = await desktopHome();
+  assert.equal(custom.recordings, recordingsDirectory);
+  assert.deepEqual(await json(paths.settings), { recordingsDirectory });
   assert.ok((await stat(recordingsDirectory)).isDirectory());
   await writeFile(paths.settings, JSON.stringify({ botsDirectory: '../relative' }));
   assert.throws(() => appPaths(), /botsDirectory/);

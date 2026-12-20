@@ -1,6 +1,8 @@
 import type { DesktopMatchMap, MatchMap } from './feed';
 import { validTerrain } from '../../sdk/src/terrain';
 import type {
+  CameraFailure,
+  CameraFocus,
   Feed,
   HudOrder,
   HudOrderReason,
@@ -34,6 +36,8 @@ export class BridgeClient {
   private controller?: AbortController;
   private stopped = false;
   private soundRevision = 0;
+  private waitingForSound = false;
+  private enablingSoundFor?: string;
   private mapRequest?: { matchId: string; result: Promise<MatchMap | null>; map?: MatchMap; retryAt: number };
 
   constructor(private readonly onChange: (feed: Feed, pollMs?: number) => void) {}
@@ -93,6 +97,51 @@ export class BridgeClient {
     return current === this.mapRequest ? { ...map, preview } : null;
   }
 
+  async focusCamera({ matchId, target: { x, y } }: CameraFocus): Promise<CameraFailure | null> {
+    const feed = this.current;
+    if (this.stopped || feed.connection !== 'connected') return 'request_failed';
+    if (feed.status.source !== 'native') return 'unsupported_source';
+    if (feed.status.gamePhase !== 'in_match' || feed.status.matchId !== matchId) return 'match_changed';
+    const map = this.matchMap;
+    if (
+      feed.status.snapshotState !== 'fresh' ||
+      feed.snapshot?.matchId !== matchId ||
+      feed.snapshot.freshness !== 'fresh' ||
+      map?.matchId !== matchId
+    )
+      return 'snapshot_unavailable';
+    if (!(x >= 0 && x <= map.terrain.width && y >= 0 && y <= map.terrain.height)) return 'invalid_point';
+
+    try {
+      const response = await fetch(`${BRIDGE_URL}/v1/camera`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matchId, target: { x, y } }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (response.status === 404 || response.status === 405) return 'unsupported_source';
+      if (!response.headers.get('content-type')?.startsWith('application/json')) return 'request_failed';
+      if (response.status === 200) {
+        const result = (await response.json()) as CameraFocus;
+        if (
+          result.matchId === matchId &&
+          Number.isFinite(result.target?.x) &&
+          Number.isFinite(result.target?.y) &&
+          Math.fround(result.target.x) === Math.fround(x) &&
+          Math.fround(result.target.y) === Math.fround(y)
+        )
+          return null;
+      } else {
+        const { reason } = (await response.json()) as { reason?: CameraFailure };
+        if (typeof reason === 'string') return reason;
+      }
+    } catch {
+      // Never retry an old camera target after the player has moved on.
+    }
+    return 'request_failed';
+  }
+
   async orderProduction(order: ProductionOrder): Promise<ProductionResult> {
     return this.sendOrder<ProductionReason>('/v1/production', order, COMMAND_TIMEOUT_MS);
   }
@@ -105,7 +154,27 @@ export class BridgeClient {
     return this.sendOrder<UnitOrderReason>('/v1/unit-command', order);
   }
 
+  // A bot can start before the game does. Consume the request on the first
+  // ready reading so later polls won't undo a manual change.
+  enableBackgroundSoundWhenReady(): void {
+    if (this.stopped) return;
+    const sound = this.current.connection === 'connected' ? this.current.sound : null;
+    this.waitingForSound = sound?.state !== 'ready';
+    if (sound?.state !== 'ready' || sound.backgroundEnabled !== false || this.enablingSoundFor === sound.sessionId)
+      return;
+    const { sessionId } = sound;
+    this.enablingSoundFor = sessionId;
+    void this.setBackgroundSound({ sessionId, backgroundEnabled: true }).finally(() => {
+      if (this.enablingSoundFor === sessionId) this.enablingSoundFor = undefined;
+    });
+  }
+
+  cancelPendingSoundEnable(): void {
+    this.waitingForSound = false;
+  }
+
   async setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null> {
+    this.waitingForSound = false;
     try {
       const response = await fetch(`${BRIDGE_URL}/sound`, {
         method: 'PUT',
@@ -213,6 +282,7 @@ export class BridgeClient {
         this.current = feed;
         this.refreshMap(feed);
         this.onChange(feed, Math.round(performance.now() - started));
+        if (this.waitingForSound) this.enableBackgroundSoundWhenReady();
       }
     } finally {
       this.controller = undefined;

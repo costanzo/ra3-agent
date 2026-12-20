@@ -3,6 +3,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'nod
 import { basename, join, resolve } from 'node:path';
 import { runMatch } from './scenario';
 import { parseSuite, type ScenarioConfig } from './scenario-config';
+import { describeScript } from './script';
 
 const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
@@ -134,7 +135,9 @@ function totals(rows: Row[], times: Distribution) {
   };
 }
 
-function summaryLine(label: string, summary: ReturnType<typeof totals>) {
+function summaryLine(role: string, name: string, summary: ReturnType<typeof totals>) {
+  // Names and local version labels can contain table separators or Markdown.
+  const label = role + ' · ' + name.replace(/[\r\n]/g, ' ').replace(/[\\|`*_~[\]<>&]/g, '\\$&');
   const { games, passed, completion, errors, missed, recovered, events, workerPeakBytes, decisionMs: ms } = summary;
   return `| ${label} | ${passed}/${games} (${(completion * 100).toFixed(1)}%) | ${missed} | ${errors} | ${recovered}/${events} | ${ms.samples} | ${ms.p50 ?? '—'} | ${ms.p95 ?? '—'} | ${ms.p99 ?? '—'} | ${ms.max ?? '—'} | ${mib(workerPeakBytes)} |`;
 }
@@ -163,12 +166,20 @@ export async function benchmark(
   const files = { candidate: entry, baseline: compare ?? entry };
   const workingDirectories = { candidate: options.cwd, baseline: options.compareCwd };
   const total = roles.length * suite.repeat * suite.cases.length;
-  const bots = roles.map(role => ({
-    role,
-    entry: resolve(files[role]),
-    sha256: sha256(files[role]),
-    label: role === 'candidate' ? options.label : options.compareLabel,
-  }));
+  const bots = await Promise.all(
+    roles.map(async role => {
+      const file = resolve(files[role]);
+      const { label, metadata } = await describeScript(file);
+      return {
+        role,
+        entry: file,
+        sha256: sha256(file),
+        label: (role === 'candidate' ? options.label : options.compareLabel) ?? label,
+        metadata,
+      };
+    }),
+  );
+  options.signal?.throwIfAborted();
   const metadata = {
     schema: 1,
     started: new Date().toISOString(),
@@ -292,11 +303,11 @@ export async function benchmark(
     '',
     '| 版本 | 达标 | 未达标 | 异常 | 恢复事件 | 决策帧 | P50 ms | P95 ms | P99 ms | 最大 ms | 单个 Bot 峰值 MiB |',
     '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
-    summaryLine('候选', candidate),
+    summaryLine('候选', bots[0].label, candidate),
   ];
   if (baseline && comparison) {
     lines.push(
-      summaryLine('对照', baseline),
+      summaryLine('对照', bots[1].label, baseline),
       '',
       `配对 ${pairs.length} 局，决策不同或不可比较 ${comparison.changed} 局。达标转失败 ${comparison.regressions} 局，失败转达标 ${comparison.improvements} 局。`,
     );

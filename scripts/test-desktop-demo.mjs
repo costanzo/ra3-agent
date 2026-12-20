@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -9,9 +9,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 const port = 38133;
 const address = 'http://127.0.0.1:' + port;
 const packageRoot = process.argv[2] && resolve(process.argv[2]);
-const electron = packageRoot ? join(packageRoot, 'RA3-Agent.exe')
-  : process.platform === 'win32' ? resolve('apps/desktop/node_modules/electron/dist/electron.exe')
-  : resolve('apps/desktop/node_modules/.bin/electron');
+async function desktopExecutable() {
+  if (packageRoot) return join(packageRoot, 'RA3-Agent.exe');
+  if (process.platform !== 'win32') return resolve('apps/desktop/node_modules/.bin/electron');
+  const { prepareWindowsRuntime } = await import('../apps/desktop/scripts/windows-runtime.mjs');
+  return prepareWindowsRuntime();
+}
 
 async function read(path) {
   return fetch(address + path, { signal: AbortSignal.timeout(600) })
@@ -43,9 +46,22 @@ async function until(label, check, timeout = 20000) {
 }
 let socket;
 try {
-  const old = JSON.stringify({ items: [], selectedId: 'allied-infantry-rush' });
-  await writeFile(join(sandbox, 'robots.json'), old);
-  start(electron, [...(packageRoot ? [] : [resolve('apps/desktop')]),
+  const script = join(sandbox, 'demo.cjs');
+  await writeFile(script, 'module.exports = {};');
+  await writeFile(join(sandbox, 'package.json'), JSON.stringify({
+    name: 'demo-project', scripts: { build: 'echo build' },
+  }));
+  const config = join(sandbox, 'config');
+  const robots = join(config, 'robots.json');
+  await mkdir(config);
+  await writeFile(robots, JSON.stringify({
+    items: [
+      { id: 'demo-project', name: 'demo-project', kind: 'project', path: sandbox, autoReload: true },
+      { id: 'demo-script', name: 'demo.cjs', kind: 'script', path: script, autoReload: false },
+    ],
+    selectedId: 'allied-infantry-rush',
+  }));
+  start(await desktopExecutable(), [...(packageRoot ? [] : [resolve('apps/desktop')]),
     '--user-data-dir=' + sandbox, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1']);
   const devtoolsPort = await until('DevTools port', async () => {
     const file = await readFile(join(sandbox, 'DevToolsActivePort'), 'utf8').catch(() => '');
@@ -77,33 +93,106 @@ try {
     });
   }
   await until('desktop preload', () => evaluate('!!window.ra3?.getFeed'));
-  await until('isolated legacy selection', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-infantry-rush'"));
+  await until('R3 sidebar logo', () => evaluate(`(() => {
+    const mark = document.querySelector('.brand-mark');
+    return !!mark?.getBoundingClientRect().width && getComputedStyle(mark).maskImage.includes('r3.svg');
+  })()`));
+  await until('saved bot selection', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-infantry-rush'"));
   assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => s.activeId)'), null);
   assert.ok((await evaluate("window.ra3.requestBot({type:'select', id:'allied-baseline'})")).ok);
-  assert.equal(JSON.parse(await readFile(join(sandbox, 'config', 'robots.json'), 'utf8')).selectedId, 'allied-baseline');
-  assert.equal(await readFile(join(sandbox, 'robots.json'), 'utf8'), old);
-  console.log('Isolated settings migration, manual selection and legacy backup passed.');
+  assert.equal(JSON.parse(await readFile(robots, 'utf8')).selectedId, 'allied-baseline');
+  console.log('Saved bot selection and manual selection persisted in the isolated profile.');
   await evaluate(`window.demoSeen = []; window.ra3.onFeedChanged(f => {
     if (f.connection !== 'connected' || f.status.source !== 'demo') return;
     const key = f.status.gamePhase + '/' + f.status.snapshotState;
     const last = window.demoSeen.at(-1);
     if (!last || last[0] !== key || last[1] !== f.status.matchId) window.demoSeen.push([key, f.status.matchId]);
   }); true`);
+  const shown = selector => until(selector, () => evaluate(
+    `!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`));
   const click = label => until(label, () => evaluate(`(() => {
+    const label = ${JSON.stringify(label)};
     const control = [...document.querySelectorAll('button,label')].find(element =>
-      element.getClientRects().length && !element.disabled && element.innerText.trim() === ${JSON.stringify(label)});
+      element.getClientRects().length && !element.disabled &&
+      (element.innerText.trim() === label || element.getAttribute('aria-label') === label));
     if (!control) return false;
     control.click();
     return true;
   })()`));
   await until('default Allied bot', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-baseline'"));
-  await click('演示模式');
-  assert.equal(await evaluate("document.querySelector('input[name=mode]:checked').value"), 'demo');
+  const metadata = await evaluate("window.ra3.getBotLibrary().then(s => s.items.find(i => i.id === s.selectedId).metadata)");
+  const label = metadata.name + ' v' + metadata.version;
+  assert.equal(await evaluate("document.querySelector('#battle-bot').selectedOptions[0].textContent"), label);
+  assert.equal(await evaluate("document.querySelector('.home-preview p').textContent"), metadata.description);
+  async function openPreview(name, source, description = '') {
+    await shown('.home-preview button:enabled');
+    assert.equal(await evaluate("document.querySelector('.home-preview figcaption').textContent"), name + description);
+    assert.ok(await evaluate(`(() => {
+      const map = document.querySelector('.home-preview > div');
+      map.scrollIntoView({ block: 'center' });
+      const { x, y, width, height } = map.getBoundingClientRect();
+      const target = document.elementFromPoint(x + width / 2, y + height / 2);
+      if (!target?.closest('.home-preview button')) return false;
+      target.click();
+      return true;
+    })()`), 'The tactical map should open robot details');
+    await shown('.bot-heading .bot-meta');
+    assert.equal(await evaluate("document.querySelector('.bot-heading h2').textContent"), name);
+    assert.ok((await evaluate("document.querySelector('.bot-meta').textContent")).includes('机器人来源 ' + source));
+  }
+  await openPreview(label, '内置', metadata.description);
+  assert.equal(await evaluate("document.querySelector('.bot-description p').textContent"), metadata.description);
+  await click('对战中心');
+  for (const [id, name, source] of [
+    ['demo-project', 'demo-project', '本地项目'],
+    ['demo-script', 'demo.cjs', '导入脚本'],
+  ]) {
+    assert.ok((await evaluate(`window.ra3.requestBot({type:'select', id:'${id}'})`)).ok);
+    await until(name, () => evaluate(`document.querySelector('#battle-bot')?.value === '${id}'`));
+    await openPreview(name, source);
+    await click('对战中心');
+  }
+  assert.ok((await evaluate("window.ra3.requestBot({type:'select', id:'allied-baseline'})")).ok);
+  await until('restore Allied bot', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-baseline'"));
+  assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => s.activeId)'), null);
+  console.log('Preview opens the correct built-in, project and script details without starting a bot.');
+  await click('收起侧边栏');
+  await shown('.app-sidebar[data-collapsed=true]');
+  assert.equal(await evaluate("localStorage.getItem('desktop-nav')"), 'compact');
+  await click('展开侧边栏');
+  await shown('.app-sidebar[data-collapsed=false]');
+  assert.equal(await evaluate("document.querySelector('.setup input[name=mode]') === null"), true);
+  const nativeAvailable = await evaluate('window.ra3.getBotLibrary().then(s => s.nativeAvailable)');
+  await click('设置');
+  if (nativeAvailable) {
+    await shown('.demo-switch:enabled[aria-checked=false]');
+    await evaluate("document.querySelector('.demo-switch').click()");
+    assert.equal(await evaluate("localStorage.getItem('desktop-demo')"), 'true');
+  }
+  await shown('.demo-switch[aria-checked=true]');
+  assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => !!s.ownedLauncher)'), false);
+  await click('对战中心');
+  await until('demo selected on home', () => evaluate(
+    "document.querySelector('.setup-footer')?.innerText.includes('演示模式已开启')"));
   await click('准备对战');
   await until('demo started from home', () => evaluate(
     "window.ra3.getBotLibrary().then(s => s.ownedLauncher === 'demo' && s.activeId === 'allied-baseline')"));
   const demo = await read('/v1/status');
   assert.equal(demo?.source, 'demo');
+  const checkSound = enabled => until('background sound ' + (enabled ? 'on' : 'off'), async () => {
+    const sound = await read('/sound');
+    return sound?.state === 'ready' && sound.backgroundEnabled === enabled &&
+      await evaluate(`window.ra3.getFeed().then(f => f.sound?.backgroundEnabled === ${enabled})`);
+  });
+  const disableSound = async () => {
+    await click('演示已连接');
+    await shown('.demo-switch:disabled[aria-checked=true]');
+    await shown('.sound-button[aria-pressed=true]');
+    await evaluate("document.querySelector('.sound-button').click()");
+    await checkSound(false);
+    await click('返回对战');
+  };
+  await checkSound(true);
   const matchId = '00000000-0000-0000-0000-000000000000';
   const point = { x: 100, y: 100 };
   for (const [path, payload] of [
@@ -123,20 +212,112 @@ try {
   console.log('Legacy pixel orders rejected by command, build and HUD endpoints.');
   const mode = () => evaluate('window.ra3.getAgentStatus().then(s => s.mode)');
   await until('first decision', () => evaluate('window.ra3.getAgentStatus().then(s => s.bot?.sequence !== undefined)'));
+  assert.equal(await evaluate('window.ra3.getAgentStatus().then(s => s.bot?.name)'), label);
   assert.equal(await mode(), 'observe');
   assert.equal((await read('/v1/status'))?.source, 'demo');
+  await shown('.broadcasts li');
+  await disableSound();
+  assert.equal(await evaluate("document.querySelector('.battle-nav nav [aria-current=page]').innerText"), '指挥中心');
+  await shown('.group-rows button:nth-child(2)');
+  await evaluate("document.querySelector('.group-rows button:nth-child(2)').click()");
+  await until('group selection on map and in advisor', () => evaluate(`
+    !!document.querySelector('.group-rows button:nth-child(2)[aria-pressed=true]') &&
+    document.querySelector('.map-group[aria-pressed=true]')?.firstChild.textContent === '2' &&
+    document.querySelector('.field-composer .group-index')?.textContent === '2'`));
+  const checkGroupPixels = async () => {
+    const centers = await evaluate(`[...document.querySelectorAll('.map-group:not([hidden])')].map(({ style }) =>
+      [style.left, style.top].map(value => parseFloat(value) * window.devicePixelRatio))`);
+    assert.ok(centers.length, 'Expected visible group markers');
+    for (const pixel of centers.flat()) {
+      // CSSOM serializes fractional CSS pixels with limited precision.
+      assert.ok(Math.abs(pixel - Math.round(pixel)) < 0.01, 'Group marker between device pixels at ' + pixel);
+    }
+  };
+  await checkGroupPixels();
+  await click('局势如何');
+  await until('local advisor reply', () => evaluate(`
+    /我方.*个单位/.test(document.querySelector('.chat-line[data-self=false] p')?.textContent)`));
+  await evaluate(`(() => {
+    const input = document.querySelector('.field-composer textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '跨页草稿');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const checkDraft = async () => {
+    await shown('.chat-line[data-self=false]');
+    assert.equal(await evaluate("document.querySelector('.field-composer textarea').value"), '跨页草稿');
+  };
+  await click('战场数据');
+  await shown('.field-data [aria-label="我方单位"] .unit-group-trigger');
+  await shown('.field-enemies .unit-group-trigger');
+  assert.equal(await evaluate("document.querySelector('.field-enemies .units h2 .number').textContent"), '2');
+  await click('建筑');
+  await shown('.field-data [aria-label="我方建筑"] .unit-group-trigger');
+  const buildings = await evaluate("document.querySelector('.field-enemies').textContent");
+  assert.match(buildings, /帝国建造场/);
+  assert.doesNotMatch(buildings, /瞬息发电机/);
+  await click('运行日志');
+  await click('采集');
+  await shown('.runtime-lines [data-kind="采集"]');
+  assert.equal(await evaluate(`document.querySelectorAll('.runtime-lines [data-kind]:not([data-kind="采集"])').length`), 0);
+  await click('指挥中心');
+  await checkDraft();
+  assert.equal(await mode(), 'observe');
+  console.log('Sidebar, group selection, local advisor, visible enemy data and log filter passed.');
+  const verifyDemo = async () => {
+    assert.equal(await evaluate("window.ra3.getFeed().then(f => f.status?.source)"), 'demo');
+    assert.equal((await read('/v1/status'))?.source, 'demo');
+  };
+  await verifyDemo();
+  await evaluate("document.querySelector('.group-rows button').click()");
+  await click('坚守阵地');
+  await shown('.field-confirm button:disabled');
+  assert.equal((await read('/sound'))?.backgroundEnabled, false);
   await click('启用自动指挥');
   await until('control enabled', async () => await mode() === 'control');
-  await click('机器人');
+  await checkSound(true);
+  console.log('Bot startup, manual sound override and sound on entering control passed.');
+  await shown('.field-confirm button:enabled[data-tone=primary]');
+  await verifyDemo();
+  await click('确认下达');
+  await until('manual receipt', () => evaluate(
+    "document.querySelector('.field-chat').textContent.includes('「坚守阵地」已受理 1/1')"));
   await click('运行日志');
-  await click('地图');
-  await until('visible map', () => evaluate("!!document.querySelector('main > section .match-map-viewport')?.getClientRects().length"));
+  await click('指令');
+  await until('manual command in the log', () => evaluate(
+    "document.querySelector('.runtime-lines')?.textContent.includes('手动')"));
+  await click('指挥中心');
+  await click('停止开火');
+  await shown('.field-confirm');
+  await click('仅观察');
+  await until('proposal withdrawn', () => evaluate(
+    "window.ra3.getAgentStatus().then(s => s.mode === 'observe' && !document.querySelector('.field-confirm'))"));
+  await verifyDemo();
+  await click('启用自动指挥');
+  await until('control restored', async () => await mode() === 'control');
+  console.log('Observation guard, manual handoff, receipt, log and proposal withdrawal passed.');
+  assert.ok((await evaluate("window.ra3.requestBot({type:'select', id:'hello-bot'})")).ok);
+  await click('对战中心');
+  await openPreview(label, '内置', metadata.description);
+  assert.ok(await evaluate(
+    "window.ra3.getBotLibrary().then(s => s.selectedId === s.activeId && s.activeId === 'allied-baseline')"));
+  assert.equal(await mode(), 'control');
+  await click('运行日志');
+  await click('返回对战');
+  await checkDraft();
+  await click('打开地图');
+  await shown('.command-board[data-expanded=true] .match-map-viewport');
+  await checkGroupPixels();
   await click('暂停');
   await until('paused from map', async () => await mode() === 'paused');
+  await click('收起地图');
+  await click('对战中心');
   await click('机器人');
   await until('preserved log tab', () => evaluate(`document.querySelector('.bot-tabs [aria-pressed="true"]')?.innerText === '运行日志'`));
-  await click('对局');
+  await click('返回对战');
   console.log('Allied setup, observe before control, map pause and persistent diagnostics passed.');
+  await until('stale controls', () => evaluate(`
+    !!document.querySelector('.stale-note') && document.querySelector('.field-composer textarea')?.disabled &&
+    !document.querySelector('.map-group, .field-confirm, .group-actions button:enabled, .field-data .unit-action-button, .field-data .building-trigger')`), 45000);
   const phases = await until('demo lifecycle', async () => {
     const seen = await evaluate('window.demoSeen');
     const fresh = seen.filter(([key]) => key === 'in_match/fresh');
@@ -149,16 +330,44 @@ try {
   assert.ok(stale > first);
   assert.equal(phases[stale][1], phases[first][1]);
   assert.ok(phases.slice(stale + 1).some(([key, match]) => key === 'menu/pending' && match === null));
-  console.log('Demo menu, loading, fresh snapshot, stale snapshot, exit and new match passed.');
   await until('new match observes only', async () => await mode() === 'observe');
+  await shown('.field-composer textarea:enabled');
+  assert.equal(await evaluate("document.querySelector('.field-composer textarea').value"), '');
+  assert.equal(await evaluate("document.querySelectorAll('.chat-line, .field-confirm').length"), 0);
+  const records = await evaluate("localStorage.getItem('desktop-observations')");
+  assert.equal(JSON.parse(records)[0].id, phases[first][1]);
+  assert.equal(JSON.parse(records)[0].bot, label);
+  assert.doesNotMatch(records, /跨页草稿/);
+  console.log('Demo menu, loading, stale controls, exit, saved summary and clean new match passed.');
   await click('停止机器人');
   await until('bot stopped without closing demo', () => evaluate(
     "window.ra3.getBotLibrary().then(s => s.ownedLauncher === 'demo' && !s.activeId)"));
-  await click('设置');
+  assert.equal((await read('/sound'))?.backgroundEnabled, true);
+  await disableSound();
+  await click('选择机器人');
+  await click('启动观察');
+  await until('running bot before exit', () => evaluate(
+    "window.ra3.getBotLibrary().then(s => s.activeId === 'allied-baseline')"));
+  await checkSound(true);
+  await click('运行日志');
+  await verifyDemo();
   await click('结束演示');
   await until('demo disconnected', () => evaluate(
     "Promise.all([window.ra3.getBotLibrary(), window.ra3.getFeed()]).then(([s, f]) => !s.ownedLauncher && f.connection === 'disconnected')"));
-  console.log('Independent bot stop and managed demo exit passed.');
+  await shown('#battle-bot:enabled');
+  assert.equal(await evaluate("window.ra3.getBotLibrary().then(s => !!s.activeId)"), false);
+  const latest = await evaluate("JSON.parse(localStorage.getItem('desktop-observations'))[0]");
+  assert.equal(latest.interrupted, false);
+  await click('设置');
+  await shown('.demo-switch[aria-checked=true]');
+  if (nativeAvailable) {
+    await shown('.demo-switch:enabled');
+    await evaluate("document.querySelector('.demo-switch').click()");
+    await shown('.demo-switch[aria-checked=false]');
+    assert.equal(await evaluate("localStorage.getItem('desktop-demo')"), 'false');
+    assert.equal(await evaluate("document.querySelector('.settings').innerText.includes('连接实机')"), true);
+  }
+  console.log('Independent bot stop, mid-match demo exit, saved preference and mode switch passed.');
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' }));

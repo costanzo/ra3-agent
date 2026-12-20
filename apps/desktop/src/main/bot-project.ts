@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { readProjectMetadata } from '../../../../scripts/bot-metadata.mjs';
 
 const extensions = new Set(['.js', '.cjs', '.mjs']);
 
@@ -18,7 +19,8 @@ export async function describeProject(root: string) {
     name?: unknown;
     main?: unknown;
     scripts?: { build?: unknown };
-    ra3Bot?: { entry?: unknown; displayName?: unknown };
+    dependencies?: Record<string, unknown>;
+    ra3Bot?: { entry?: unknown; displayName?: unknown; apiVersion?: unknown };
   };
   try {
     data = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
@@ -37,17 +39,24 @@ export async function describeProject(root: string) {
       throw new Error('Bot 入口必须是项目内的 .js、.cjs 或 .mjs 文件。请检查 package.json 的 ra3Bot.entry。');
     }
   }
-  const name =
-    typeof data.ra3Bot?.displayName === 'string'
-      ? data.ra3Bot.displayName.slice(0, 100)
+  const metadata = await readProjectMetadata(root);
+  const fallback =
+    typeof data.ra3Bot?.displayName === 'string' && data.ra3Bot.displayName.trim()
+      ? data.ra3Bot.displayName.trim().slice(0, 100)
       : typeof data.name === 'string' && data.name.trim()
         ? data.name.trim().slice(0, 100)
         : basename(root);
-  return { entry, name };
+  return {
+    entry,
+    name: metadata?.name ?? fallback,
+    metadata,
+    declared: metadata?.apiVersion ?? data.ra3Bot?.apiVersion,
+    dependencies: data.dependencies,
+  };
 }
 
-export async function projectEntry(root: string) {
-  const { entry } = await describeProject(root);
+export async function projectEntry(root: string, project?: Awaited<ReturnType<typeof describeProject>>) {
+  const { entry } = project ?? (await describeProject(root));
   if (entry && (await isFile(entry))) return entry;
   if (!entry) {
     for (const name of ['bot.js', 'bot.cjs', 'bot.mjs']) {

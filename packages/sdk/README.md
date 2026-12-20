@@ -4,7 +4,7 @@
 
 ## 创建与启动
 
-在 RA3 Agent 仓库根目录运行。创建命令会构建当前源码，把 SDK、运行器和 TypeScript 编译器的 npm 包放入新项目的 `vendor/`，并生成项目清单、TypeScript 配置和 `src/bot.ts`。整个项目可以复制到其他目录。
+在 RA3 Agent 仓库根目录运行。创建命令会构建当前源码，把 SDK、运行器、TypeScript 和 esbuild-wasm 的 npm 包放入新项目的 `vendor/`，并生成 `bot.json`、项目清单、TypeScript 配置和 `src/bot.ts`。整个项目可以复制到其他目录。
 
 ```powershell
 npm ci
@@ -27,9 +27,31 @@ npm run dev
 
 也可在仓库根目录执行 `npm run build` 后直接运行示例，例如 `node apps/bot-runner/dist/cli.cjs examples/sentry-bot/dist/bot.cjs`。
 
+## 机器人元数据与单文件分发
+
+新建的独立项目在根目录生成 `bot.json` 和 `bot.schema.json`。默认名称来自项目目录，每个新项目都有独立的 `id`。发布同一个机器人的新版本时保留原 `id`，修改 `version` 和策略说明。可以直接在编辑器里修改以下示例。
+
+```json
+{
+  "$schema": "./bot.schema.json",
+  "id": "example.base-guard",
+  "name": "基地卫队",
+  "version": "1.2.0",
+  "description": "巡逻矿区，发现敌方步兵时回防基地。",
+  "faction": "allies",
+  "tags": ["防守", "巡逻"],
+  "apiVersion": 1
+}
+```
+
+- 必填项为 `id`、`name`、`version`、`description`。标识以英文字母或数字开头，可含点、连字符和下划线。版本使用三段数字，可带预发布和构建后缀，例如 `1.2.0-beta.1`。
+- 可选项为 `author`、`homepage`、`tags`、`faction`、`apiVersion`。阵营可填 `allies`、`soviet`、`japan` 或 `any`。当前 Bot API 是 `1`，与策略版本、npm 包版本分别维护。描述和名称使用单行文本，文件上限为 16 KiB。
+- 在生成的项目中运行 `npm run build`，本地入口 `dist/bot.js` 依赖项目的 SDK 和其他模块。**分享单文件**时运行 `npm run bundle`，只需分发 `dist/bot.cjs`。默认模板会把 SDK 和策略模块打入文件，自行读取的外部资源仍需另行提供。改过元数据后也要重新打包。
+- 两种构建都会在入口开头生成带有 `==RA3Bot==` 标记的 JSON 注释。桌面端和 Runner 只读取文件头即可显示名称与版本。元数据由脚本作者提供，运行前仍需确认来源可信。
+
 ## 在 Electron 中运行
 
-在「对局概览」打开「机器人管理」。点「导入项目」选择含 `package.json` 的目录。项目需要提供 `scripts.build`，默认入口为 `dist/bot.js`、`dist/bot.cjs` 或 `dist/bot.mjs`，也可以通过 `package.json` 的 `ra3Bot.entry` 或 `main` 指定项目内的 JavaScript 文件。若已有编译产物，点「选择脚本」直接导入。
+在「机器人」点「导入项目」选择含 `package.json` 的目录。项目需要提供 `scripts.build`，默认入口为 `dist/bot.js`、`dist/bot.cjs` 或 `dist/bot.mjs`，也可以通过 `package.json` 的 `ra3Bot.entry` 或 `main` 指定项目内的 JavaScript 文件。若已有编译产物，点「导入脚本」直接导入。
 
 初次运行项目时可点击「安装依赖」，再点「构建并观察」。编译日志和 Bot 的 `context.log()` 输出在「运行日志」中。点击「重新加载」可应用代码改动，也可勾选「文件变更时重新加载」。每次加载都会回到观察模式，自动指挥由玩家在当前对局中开启。应用会保存最近选择的项目和重载设置。
 
@@ -113,7 +135,7 @@ export default class WatchBot extends Bot {
 
 `units.count` 和 `buildings.count` 只统计明细。本地及队友的 `unitCount/buildingCount` 为采集总数，`unitsComplete/buildingsComplete` 表示明细是否齐全。敌方不提供总数和完整性。旧录制缺少 `roster` 时按对象恢复已知玩家，名单、总数或血量未知时不推断为零。驻留、超出明细上限或失去视野均可能造成观测变化。
 
-更多用法见 [custom-manager](../../examples/custom-manager/src/bot.ts) 和 [allied-baseline](../../examples/allied-baseline/src/bot.ts)。已有独立项目如使用旧的 `vendor/` 包，请先用当前仓库生成新项目并迁移源码，以便获得新增导出。
+更多用法见 [custom-manager](../../examples/custom-manager/src/bot.ts) 和 [allied-baseline](../../examples/allied-baseline/src/bot.ts)。
 
 ## 事件与 Manager
 
@@ -458,7 +480,7 @@ npm.cmd start -- --replay session.jsonl
 
 宿主只允许一个决策在运行。计算期间新快照合并到最新一份，超过一秒采样时间差的候选失效。首轮加载和决策合计限时三秒，后续每次限时一秒。暂停、切换模式、手动接管、观测过期或切局均使旧决策失效。
 
-当前 npm 包版本为 0.1.0，宿主检查 `Bot.apiVersion === 1`。升级时可以用新版仓库创建新模板，迁移自己的 `src/` 并重新编译。
+当前 npm 包版本为 0.1.0，宿主检查 `Bot.apiVersion === 1`。
 
 
 <a id="offline"></a>
@@ -502,4 +524,4 @@ export default class Inspector extends Bot {
 }
 ```
 
-`draw` 使用本帧世界坐标，每帧上限 64 项，路径最多 128 点，文字最多 80 字符。桌面「对局地图」中勾选「SDK 绘图」可见。默认采集 Manager 更新、onStep、compose 和 ActionManager 子行为耗时。用 `measure` 标记自定义的同步或异步逻辑，嵌套计时存在重叠，不应相加。耗时和图形不参与决策一致性比较。项目迁移步骤见[桌面指南](../../apps/README.md#版本与迁移)。
+`draw` 使用本帧世界坐标，每帧上限 64 项，路径最多 128 点，文字最多 80 字符。桌面「对局地图」中勾选「SDK 绘图」可见。默认采集 Manager 更新、onStep、compose 和 ActionManager 子行为耗时。用 `measure` 标记自定义的同步或异步逻辑，嵌套计时存在重叠，不应相加。耗时和图形不参与决策一致性比较。依赖更新见[桌面指南](../../apps/README.md#版本与依赖)。
