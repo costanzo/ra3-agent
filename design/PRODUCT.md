@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-TypeScript、React、Vite、shadcn/ui、Tailwind CSS 和 Zustand。
+TypeScript、React、React Router、Vite、shadcn/ui、Tailwind CSS 和 Zustand。
 
 ## Users
 
@@ -16,7 +16,7 @@ TypeScript、React、Vite、shadcn/ui、Tailwind CSS 和 Zustand。
 
 ## Product Purpose
 
-在同一组场景里比较不同方案。首个对象是对局页，重点是准备、观察、接管和快照过期时的操作。
+验证从选择机器人和配置方案、启动对战到复盘的完整流程。工作台按对战中心、机器人、对战记录、设置和独立对战页组织。原型库支持在同一组场景里比较不同布局。
 
 ## Operating Context
 
@@ -25,4 +25,4 @@ TypeScript、React、Vite、shadcn/ui、Tailwind CSS 和 Zustand。
 
 ## Capabilities and Constraints
 
-原型使用模拟数据。定稿后由桌面端接入真实数据、权限检查和操作。原型不启动游戏，不发送指令，不作为实机验证证据。
+通用设置由应用管理，每个机器人可以有多套配置方案。对战会话跨页面保持，接管需要主动授权。原型仅用模拟数据，不启动游戏，不发送指令，不连接模型。定稿后由桌面端接入真实数据、权限检查和操作。

@@ -1,4 +1,5 @@
-import { create } from 'zustand';
+import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { formatRoute, parseRoute, type Prototype, type Route } from './route';
 
 const entries = import.meta.glob<Prototype>('../prototypes/*/index.ts', { eager: true, import: 'default' });
@@ -7,48 +8,35 @@ if (!catalog.length || new Set(catalog.map(entry => entry.id)).size !== catalog.
   throw new Error('请至少注册一个原型，并使用唯一的原型 ID。');
 }
 
-type Studio = {
-  route: Route;
-  focused: boolean;
-  revision: number;
-  navigate: (patch: Partial<Route>) => void;
-  reset: () => void;
-  focus: (focused: boolean) => void;
-};
-
-function readRoute() {
-  const route = parseRoute(catalog, location.hash);
-  const hash = formatRoute(route);
-  if (location.hash !== hash) history.replaceState(null, '', hash);
-  return route;
+// Product and studio share one HashRouter. The studio never rewrites a product URL.
+export function studioRoute(path: string) {
+  return parseRoute(catalog, path.replace(/^#?\/studio\/?/, ''));
 }
 
-export const useStudio = create<Studio>((set, get) => ({
-  route: readRoute(),
-  focused: false,
-  revision: 0,
-  navigate(patch) {
-    const { route } = get();
-    const next =
-      patch.prototype && patch.prototype !== route.prototype
-        ? parseRoute(catalog, '#/' + patch.prototype)
-        : { ...route, ...patch };
-    // hashchange is asynchronous. A second edit must see the first one immediately.
-    location.hash = formatRoute(next);
-    set({ route: next });
-  },
-  reset() {
-    const { route, revision } = get();
+export function studioPath(route: Route, patch: Partial<Route>) {
+  const next =
+    patch.prototype && patch.prototype !== route.prototype
+      ? parseRoute(catalog, patch.prototype)
+      : { ...route, ...patch };
+  return '/studio' + formatRoute(next).slice(1);
+}
+
+export function useStudio() {
+  const { pathname, search } = useLocation();
+  const go = useNavigate();
+  const route = studioRoute(pathname + search);
+  const [focused, focus] = useState(false);
+  const [revision, revise] = useState(0);
+
+  function navigate(patch: Partial<Route>) {
+    // The hash already reflects the last edit even when React has not rendered it yet.
+    go(studioPath(studioRoute(location.hash), patch));
+  }
+
+  function reset() {
     const current = catalog.find(entry => entry.id === route.prototype)!;
-    get().navigate({ scene: current.scenes[0].id, params: {} });
-    set({ revision: revision + 1 });
-  },
-  focus: focused => set({ focused }),
-}));
-
-function syncRoute() {
-  if (formatRoute(useStudio.getState().route) === location.hash) return;
-  useStudio.setState({ route: readRoute() });
+    navigate({ scene: current.scenes[0].id, params: {} });
+    revise(value => value + 1);
+  }
+  return { route, focused, revision, navigate, reset, focus };
 }
-window.addEventListener('hashchange', syncRoute);
-if (import.meta.hot) import.meta.hot.dispose(() => window.removeEventListener('hashchange', syncRoute));

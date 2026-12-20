@@ -87,7 +87,51 @@ function Setup({ state, scene, bot, bots, selectBot, act }: Props) {
   );
 }
 
-function Summary({ snapshot, stale }: { snapshot: Snapshot; stale: boolean }) {
+export function Roster({
+  snapshot,
+  selected,
+  select,
+}: {
+  snapshot: Snapshot;
+  selected: number;
+  select: (index: number) => void;
+}) {
+  return (
+    <section className={styles.roster}>
+      <h2 className="mb-3 text-[17px] font-semibold">我方部队</h2>
+      <Table aria-label="我方部队">
+        <TableHeader>
+          <TableRow className="text-[13px] hover:bg-transparent">
+            <TableHead>单位</TableHead>
+            <TableHead className="text-right">数量</TableHead>
+            <TableHead className="text-right">当前任务</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {snapshot.units.map((unit, i) => (
+            <TableRow key={unit.name} data-state={selected === i ? 'selected' : undefined}>
+              <TableCell>
+                <button
+                  className={cn('flex items-center gap-2 text-left', selected === i && 'text-primary')}
+                  aria-pressed={selected === i}
+                  onClick={() => select(i)}
+                  title={'定位' + unit.name}
+                >
+                  <span className={styles.index}>{i + 1}</span>
+                  {unit.name}
+                </button>
+              </TableCell>
+              <TableCell className="text-right font-medium">{unit.count}</TableCell>
+              <TableCell className="text-right text-muted-foreground">{unit.task}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </section>
+  );
+}
+
+export function Summary({ snapshot, stale }: { snapshot: Snapshot; stale: boolean }) {
   return (
     <header className={styles.summary}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -161,37 +205,7 @@ function Match({ state, scene, bot, layout, act, snapshot }: Props & { snapshot:
         <section className={styles.map} aria-label="战场示意图">
           <Battlefield units={snapshot.units} selected={selected} select={select} />
         </section>
-        <section className={styles.roster}>
-          <h2 className="mb-3 text-[17px] font-semibold">我方部队</h2>
-          <Table aria-label="我方部队">
-            <TableHeader>
-              <TableRow className="text-[13px] hover:bg-transparent">
-                <TableHead>单位</TableHead>
-                <TableHead className="text-right">数量</TableHead>
-                <TableHead className="text-right">当前任务</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {snapshot.units.map((unit, i) => (
-                <TableRow key={unit.name} data-state={selected === i ? 'selected' : undefined}>
-                  <TableCell>
-                    <button
-                      className={cn('flex items-center gap-2 text-left', selected === i && 'text-primary')}
-                      aria-pressed={selected === i}
-                      onClick={() => select(i)}
-                      title={'定位' + unit.name}
-                    >
-                      <span className={styles.index}>{i + 1}</span>
-                      {unit.name}
-                    </button>
-                  </TableCell>
-                  <TableCell className="text-right font-medium">{unit.count}</TableCell>
-                  <TableCell className="text-right text-muted-foreground">{unit.task}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </section>
+        <Roster snapshot={snapshot} selected={selected} select={select} />
       </div>
     </section>
   );

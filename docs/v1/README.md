@@ -6,7 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 界面原型 | 2026-12-20 [UI04 离线验证通过](verification.md#ui04)。在 [design/](../../design/README.md) 用同一场景比较「地图优先」与「部队优先」。下一步评审准备、观察、接管和过期，记录选定方案再移植。桌面界面未改，UI02、UI03 实机恢复位置保留 |
+| 界面原型 | 2026-12-20 [UI06 指挥中心离线验证通过](verification.md#ui06)。从 [工作台](../../design/README.md) 的对战中心模拟入局，试用地图选组、参谋拟令、战场数据和运行日志。下一步评审指挥流程，再定移植范围。[UI05 工作台](verification.md#ui05)和 UI04 原型库均保留，UI02、UI03 仍待实机验证 |
 | 战场地图 | 2026-12-19 [UI03 敌方建筑记忆](verification.md#ui03)桌面回放和隔离演示通过。独立预览包 `artifacts/map-visibility-01/RA3-Agent.zip` 基于 HOME01，仅更新地图渲染。下一次实机从侦察前启动，核对撤离后空心方框、重见和拆除后的原址清理。保留 UI02 及其他任务恢复位置 |
 | 编程助手 | 2026-12-19 [SKILL01 离线验证通过](verification.md#skill01)。[ra3-bot](../../skills/ra3-bot/SKILL.md) 轻量版随新项目分发。完整版 `artifacts/skill-01/ra3-bot.zip` 可从零建项。Codex 和 Claude Code 已识别，下一步按[安装说明](developer.md#bot-skill)在目标 DeepSeek Harness 版本核对发现路径。原有预览包和内测附件未改 |
 | 用户目录 | 2026-12-19 [HOME01](verification.md#home01) 已通过。开发版和打包版按[用户目录说明](../../apps/README.md#home)共用 `~/.ra3-agent`。独立预览包 `artifacts/home-01/RA3-Agent.zip` 基于 `aa3379c`，内置 RUSH08。首次正常启动时自动迁移原配置，建议先关闭旧版。其他任务仍按下方恢复位置推进 |

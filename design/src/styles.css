@@ -1,4 +1,5 @@
 @import 'tailwindcss' source('./');
+@import './workbench/workbench.css';
 
 @theme {
   --font-sans: system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;

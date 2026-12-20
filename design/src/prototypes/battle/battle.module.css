@@ -137,7 +137,7 @@
   place-items: center;
   width: clamp(32px, 7cqw, 48px);
   aspect-ratio: 1;
-  color: var(--color-primary-foreground);
+  color: #202c14;
   font-size: 13px;
   font-weight: 700;
   border-radius: 50%;
@@ -149,7 +149,7 @@
   display: grid;
   place-items: center;
   border-radius: inherit;
-  background: var(--color-primary);
+  background: #c7e48b;
   border: 2px solid #22341d;
   transition:
     background-color 150ms,
@@ -163,7 +163,7 @@
 }
 
 .marker[aria-pressed='true'] {
-  outline: 1px solid var(--color-primary);
+  outline: 1px solid #c7e48b;
   z-index: 1;
 }
 
@@ -175,7 +175,7 @@
   position: absolute;
   bottom: calc(100% + 5px);
   padding: 5px 9px;
-  color: var(--color-foreground);
+  color: #ecede4;
   background: #141f17;
   border-radius: 5px;
   font-size: 13px;

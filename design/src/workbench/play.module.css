@@ -1,0 +1,219 @@
+.launch {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.82fr) minmax(0, 1fr);
+  gap: clamp(32px, 5vw, 78px);
+  align-items: center;
+}
+
+.form {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+
+.label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  font-weight: 550;
+}
+
+.label a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted-foreground);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.label a:hover {
+  color: var(--color-primary);
+}
+.choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.choice svg {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  left: 15px;
+  pointer-events: none;
+  color: var(--color-muted-foreground);
+}
+.choice svg:last-child {
+  left: auto;
+  right: 15px;
+  width: 16px;
+}
+.choice select {
+  width: 100%;
+  appearance: none;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  font-size: 15px;
+  padding: 0 44px;
+  height: 48px;
+  border-radius: 8px;
+  text-overflow: ellipsis;
+}
+.choice select:hover {
+  border-color: var(--color-muted-foreground);
+}
+.modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  border-radius: 9px;
+  background: var(--color-card);
+  padding: 4px;
+  border: 1px solid var(--color-border);
+}
+.modes label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  cursor: pointer;
+  color: var(--color-muted-foreground);
+  border-radius: 6px;
+}
+.modes label:has(:checked) {
+  background: var(--selected);
+  color: var(--color-primary);
+  font-weight: 550;
+}
+.modes label:has(:focus-visible) {
+  outline: 2px solid var(--color-primary);
+}
+.modes label:hover {
+  color: var(--color-foreground);
+}
+.modes svg {
+  width: 17px;
+  height: 17px;
+}
+.plan {
+  overflow: hidden;
+  background: var(--color-card);
+  border-radius: 12px;
+}
+
+.map {
+  position: relative;
+  aspect-ratio: 2;
+  background: #193b40 url('../prototypes/battle/terrain.svg') no-repeat center/cover;
+  overflow: hidden;
+}
+
+.map svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 100%;
+}
+.map span {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  background: #15271e;
+  color: #ecede4;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.target {
+  transition: transform 220ms ease-out;
+}
+.plan figcaption {
+  padding: 20px 24px 24px;
+}
+.plan dt {
+  color: var(--color-muted-foreground);
+  font-size: 13px;
+}
+.plan dd {
+  margin-top: 4px;
+  font-weight: 550;
+}
+.recent {
+  margin-top: 44px;
+}
+.record {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 60px 1.6fr 1.2fr 1fr 64px 105px 16px;
+  gap: 16px;
+  padding: 16px 0;
+  color: var(--color-muted-foreground);
+}
+.record strong {
+  color: var(--color-foreground);
+}
+.record:hover strong,
+.record:hover svg {
+  color: var(--color-primary);
+}
+@media (max-width: 1060px) {
+  .launch {
+    gap: 28px;
+  }
+  .plan figcaption {
+    padding: 18px;
+  }
+  .plan dl {
+    column-gap: 18px;
+  }
+  .record {
+    gap: 10px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 760px) {
+  .launch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plan {
+    display: grid;
+    grid-template-columns: 32% minmax(0, 1fr);
+  }
+  .map {
+    aspect-ratio: auto;
+  }
+  .map svg {
+    width: auto;
+    height: 100%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+  .record {
+    grid-template-columns: 56px minmax(0, 1fr) auto 16px;
+  }
+  .record span:nth-child(3),
+  .record span:nth-child(4),
+  .record span:nth-child(6) {
+    display: none;
+  }
+}
+@media (max-width: 500px) {
+  .plan {
+    display: block;
+  }
+  .map {
+    aspect-ratio: 2;
+  }
+  .map svg {
+    width: 100%;
+    height: auto;
+  }
+  .form {
+    gap: 18px;
+  }
+  .recent {
+    margin-top: 28px;
+  }
+}

@@ -6,7 +6,7 @@
 
 参与框架开发请从 [V1.0 里程碑与当前进度](docs/v1/README.md) 开始。这里记录了下一项任务、[分步开发清单](docs/v1/plan.md)和[验证方法](docs/v1/verification.md)。
 
-试用界面方案请打开 [Web 原型库](design/README.md)。首次运行 `npm --prefix design ci`，然后用 `npm --prefix design run dev` 在浏览器里切换方案和模拟场景。原型库可独立运行，无需游戏、Rust 或 Electron。
+试用界面请打开 [Web 原型站](design/README.md)。首次运行 `npm --prefix design ci`，然后用 `npm --prefix design run dev` 在浏览器里配置机器人、模拟对战和回放，或从「原型库」切换评审方案。无需游戏、Rust 或 Electron。
 
 ## 快速开始
 
