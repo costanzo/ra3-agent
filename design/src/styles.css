@@ -1,0 +1,84 @@
+@import 'tailwindcss' source('./');
+
+@theme {
+  --font-sans: system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --color-background: #111410;
+  --color-foreground: #ecede4;
+  --color-card: #191e17;
+  --color-card-foreground: #ecede4;
+  --color-muted: #262e24;
+  --color-muted-foreground: #abb3a3;
+  --color-border: #343d31;
+  --color-primary: #c7e48b;
+  --color-primary-foreground: #202c14;
+  --color-warning: #f0c28a;
+}
+
+@layer base {
+  body {
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+
+  button:enabled,
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+  }
+  option {
+    color: var(--color-foreground);
+    background: var(--color-card);
+  }
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+.studio-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 12px 28px;
+  background: var(--color-card);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.studio-options {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+@media (max-width: 820px) {
+  .studio-bar {
+    grid-template-columns: 1fr auto;
+    padding: 8px 16px 12px;
+    row-gap: 10px;
+  }
+  .studio-options {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation: none !important;
+  }
+}

@@ -1,0 +1,330 @@
+.match {
+  max-width: 1232px;
+  margin-inline: auto;
+  padding: 38px 36px 48px;
+}
+
+.summary,
+.resources,
+.resources > div,
+.resources dt,
+.actions {
+  display: flex;
+  align-items: center;
+}
+
+.summary {
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.resources {
+  gap: 32px;
+}
+
+.resources > div {
+  gap: 10px;
+}
+
+.resources dt {
+  gap: 6px;
+  color: var(--color-muted-foreground);
+  font-size: 13px;
+}
+
+.resources dt svg {
+  width: 16px;
+  height: 16px;
+}
+
+.resources dd {
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.board {
+  display: grid;
+  gap: 24px 28px;
+  grid-template-columns: minmax(0, 1fr) minmax(374px, 35%);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    'map command'
+    'map roster';
+}
+
+.map {
+  grid-area: map;
+  align-self: start;
+}
+
+.command {
+  grid-area: command;
+  background: var(--color-card);
+  padding: 22px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.roster {
+  grid-area: roster;
+  min-width: 0;
+}
+
+.roster th {
+  font-weight: 400;
+  color: var(--color-muted-foreground);
+}
+
+.roster td {
+  height: 54px;
+}
+
+.roster td:first-child {
+  padding-left: 12px;
+}
+
+.roster tr:has(button) {
+  position: relative;
+}
+
+.roster button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.index {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-weight: 600;
+  font-size: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  color: var(--color-muted-foreground);
+}
+
+[aria-pressed='true'] > .index {
+  background: var(--color-primary);
+  border-color: transparent;
+  color: var(--color-primary-foreground);
+}
+
+.figure {
+  container-type: inline-size;
+  background: var(--color-card);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.terrain {
+  position: relative;
+  aspect-ratio: 760 / 540;
+  background: #193b40 url('./terrain.svg') no-repeat center / cover;
+}
+
+.marker {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: clamp(32px, 7cqw, 48px);
+  aspect-ratio: 1;
+  color: var(--color-primary-foreground);
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 50%;
+}
+
+.marker > span:first-child {
+  width: clamp(20px, 4.8cqw, 28px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: var(--color-primary);
+  border: 2px solid #22341d;
+  transition:
+    background-color 150ms,
+    transform 180ms ease-out;
+}
+
+.marker:hover > span:first-child,
+.marker[aria-pressed='true'] > span:first-child {
+  background: #f1ffc8;
+  transform: scale(1.12);
+}
+
+.marker[aria-pressed='true'] {
+  outline: 1px solid var(--color-primary);
+  z-index: 1;
+}
+
+.marker:focus-visible {
+  outline: 3px solid white;
+}
+
+.callout {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  padding: 5px 9px;
+  color: var(--color-foreground);
+  background: #141f17;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: locate 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.selection {
+  display: none;
+}
+
+@container (max-width: 560px) {
+  .callout,
+  .title {
+    display: none;
+  }
+  .selection {
+    display: inline;
+    color: var(--color-primary);
+  }
+}
+
+@keyframes locate {
+  from {
+    transform: translateY(4px);
+    opacity: 0.6;
+  }
+}
+
+.setup {
+  max-width: 516px;
+  padding: 0 24px;
+  margin: clamp(40px, 12vh, 136px) auto 36px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.option:hover {
+  background: var(--color-muted);
+}
+.option:has(:checked) {
+  border-color: var(--color-primary);
+}
+.option:has(:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+@media (min-width: 901px) {
+  .match[data-layout='units'] .board {
+    grid-template-columns: minmax(0, 1fr) 38%;
+    grid-template-areas:
+      'command command'
+      'roster map';
+    row-gap: 32px;
+  }
+
+  .match[data-layout='units'] .command {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 32px;
+  }
+
+  .match[data-layout='units'] .command > div:first-child {
+    justify-content: start;
+    gap: 22px;
+  }
+
+  .match[data-layout='units'] .command p {
+    margin-bottom: 0;
+  }
+
+  .match[data-layout='units'] .actions {
+    grid-column: 2;
+    grid-row: 1/3;
+    align-self: center;
+  }
+
+  .match[data-layout='units'] .roster td {
+    height: 62px;
+  }
+}
+
+@media (max-width: 900px) {
+  .match {
+    max-width: 720px;
+    padding: 24px;
+  }
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'command' 'map' 'roster';
+    grid-template-rows: auto;
+  }
+  .match[data-layout='units'] .board {
+    grid-template-areas: 'command' 'roster' 'map';
+  }
+  .summary {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 660px) {
+  .match {
+    padding: 20px 16px 32px;
+  }
+  .summary {
+    margin-bottom: 20px;
+  }
+  .resources {
+    width: 100%;
+    gap: 12px;
+    justify-content: space-between;
+  }
+  .resources > div {
+    align-items: start;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .resources dd {
+    font-size: 17px;
+  }
+  .command {
+    padding: 16px;
+  }
+  .actions {
+    gap: 4px;
+  }
+  .actions > button:first-child {
+    padding-inline: 10px;
+  }
+  .actions > button:not(:first-child) {
+    padding-inline: 8px;
+  }
+  .roster td {
+    height: 48px;
+  }
+  .roster td:first-child {
+    padding-left: 6px;
+  }
+}
