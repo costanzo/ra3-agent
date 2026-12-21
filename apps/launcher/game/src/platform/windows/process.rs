@@ -41,6 +41,12 @@ pub struct ProcessMetrics {
 }
 
 impl DetectedGame {
+    pub(super) fn verified_handle(&self) -> io::Result<OwnedHandle> {
+        let process = open_process(self.id, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        verify_process(self, &process)?;
+        Ok(process)
+    }
+
     pub fn pid(&self) -> u32 {
         self.id
     }

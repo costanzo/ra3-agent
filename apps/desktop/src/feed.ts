@@ -32,7 +32,12 @@ import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 import type { BotLibrary, BotReply, BotRequest } from './bot-api';
 import type { AdvisorReply, AdvisorRequest, AdvisorState } from './advisor-api';
 
+export type DockState = { width: number; height: number } | { error?: string };
+export type DockAction = 'enter' | 'leave' | 'minimize' | 'close';
+
 export interface DesktopApi {
+  gameDock(action: DockAction): void;
+  onGameDockChanged(callback: (state: DockState) => void): () => void;
   getAdvisor(): Promise<AdvisorState>;
   requestAdvisor(request: AdvisorRequest): Promise<AdvisorReply>;
   onAdvisorChanged(callback: (state: AdvisorState) => void): () => void;
@@ -70,6 +75,8 @@ export interface DesktopApi {
 }
 
 export const feedChannels = {
+  dock: 'ra3:dock',
+  layout: 'ra3:dock:layout',
   get: 'ra3:feed:get',
   map: 'ra3:map:get',
   camera: 'ra3:camera:focus',

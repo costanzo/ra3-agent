@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { commandStates, type CommandEntry, type CommandSource, type CommandState } from '../../command-history';
 import { useCommandHistory } from '@/lib/use-command-history';
+import { ListChecks, ChevronRight } from 'lucide-react';
 
 const MIN_DISPLAY_MS = 1500;
 const time = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
@@ -48,6 +49,36 @@ const reasonLabels: Record<string, string> = {
 };
 
 type History = ReturnType<typeof useCommandHistory>;
+
+export function RecentCommands({ matchId, open }: { matchId: string; open: () => void }) {
+  const { page, entries, error, loading } = useCommandHistory(undefined, undefined, 32);
+  const recent = page?.active && page.matchId === matchId ? entries : [];
+  return (
+    <section className="recent-commands">
+      <h2>
+        <ListChecks size={17} />
+        指令详情
+        <button className="bot-text-button" onClick={open}>
+          运行日志
+          <ChevronRight size={14} />
+        </button>
+      </h2>
+      {recent.length ? (
+        <ol tabIndex={0} aria-label="最近指令">
+          {recent.map(entry => (
+            <li key={entry.id}>
+              <CommandTime entry={entry} />
+              <CommandText entry={entry} />
+              <CommandStatus entry={entry} />
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="command-empty">{error ? '指令记录暂不可用' : loading ? '正在读取记录' : '本局尚无指令'}</p>
+      )}
+    </section>
+  );
+}
 
 function CommandTime({ entry }: { entry: CommandEntry }) {
   return (

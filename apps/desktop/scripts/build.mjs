@@ -1,18 +1,19 @@
-import { cp, copyFile, mkdir, readdir, readFile } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readdir, readFile, unlink } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { packKit } from '../../../scripts/pack-kit.mjs';
 import { build } from 'esbuild';
 
 const portraitDirectories = ['unit-portraits', 'building-portraits'];
 const factionIcons = ['allies', 'soviet', 'japan'].map(faction => `faction-icons/${faction}.png`);
-const portraitFiles = (await Promise.all(portraitDirectories.map(async directory => {
-  const entries = await readdir(`assets/${directory}`, { withFileTypes: true }).catch(error => {
+async function listPortraits(root, directory) {
+  const entries = await readdir(`${root}/${directory}`, { withFileTypes: true }).catch(error => {
     if (error.code === 'ENOENT') return [];
     throw error;
   });
   return entries.filter(entry => entry.isFile() && /^Portrait_\w+\.png$/.test(entry.name))
     .map(entry => `${directory}/${entry.name}`);
-}))).flat().sort();
+}
+const portraitFiles = (await Promise.all(portraitDirectories.map(dir => listPortraits('assets', dir)))).flat().sort();
 const portraitUrls = Object.fromEntries(portraitFiles.map(file => [basename(file, '.png'), `./${file}`]));
 
 await build({
@@ -47,6 +48,13 @@ await build({
 });
 
 await Promise.all([...portraitDirectories, 'faction-icons'].map(directory => mkdir(`dist/renderer/${directory}`, { recursive: true })));
+// Incremental builds must not package a second copy when a portrait changes directories.
+for (const directory of portraitDirectories) {
+  for (const file of await listPortraits('dist/renderer', directory)) {
+    const url = portraitUrls[basename(file, '.png')];
+    if (url && url !== `./${file}`) await unlink(`dist/renderer/${file}`);
+  }
+}
 await Promise.all([
   ...['hello-bot', 'allied-baseline', 'allied-infantry-rush'].map(name =>
     copyFile(`../../examples/${name}/dist/bot.cjs`, `dist/main/${name}.cjs`)),

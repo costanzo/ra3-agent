@@ -109,6 +109,8 @@
   "AlliedBarracks": "Portrait_AlliedBarracks",
   "AlliedConstructionYard": "Portrait_AlliedConstructionYard",
   "AlliedRefinery": "Portrait_AlliedRefinery",
+  "AlliedScienceLab": "Portrait_AlliedSciencelab",
+  "DefensiveStructureTechStructure": "Portrait_NeutralGarrisonableStructure",
   "GarageTechStructure": "Portrait_Neutral_Garage",
   "ObservationPostTechStructure": "Portrait_Neutral_ObservationPost",
   "OilDerrick": "Portrait_Neutral_OilDerrick",

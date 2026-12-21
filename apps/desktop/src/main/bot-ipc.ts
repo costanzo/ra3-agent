@@ -1,4 +1,5 @@
-import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import type { DesktopWindow } from './game-dock';
 import { benchmarkPresets, botChannels, type BotRequest } from '../bot-api';
 import type { LocalBotLibrary } from './bot-library';
 import type { BridgeLauncher } from './bridge-launcher';
@@ -9,7 +10,7 @@ import type { AppPaths } from '../../../../scripts/app-paths.mjs';
 export function registerBotHandlers(
   library: LocalBotLibrary,
   launcher: BridgeLauncher,
-  currentWindow: () => BrowserWindow | null,
+  currentWindow: () => DesktopWindow | null,
   paths: AppPaths,
 ) {
   const authorize = (event: IpcMainInvokeEvent) => {

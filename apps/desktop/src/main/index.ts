@@ -4,6 +4,7 @@ import { botChannels } from '../bot-api';
 import { LocalBotLibrary } from './bot-library';
 import { registerBotHandlers } from './bot-ipc';
 import { BridgeLauncher } from './bridge-launcher';
+import { GameDock, type DesktopWindow } from './game-dock';
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'electron';
 import { advisorChannels, type AdvisorRequest } from '../advisor-api';
 import { AdvisorHost } from './advisor-host';
@@ -46,7 +47,8 @@ import { unitRosterChannels } from '../unit-roster';
 if (process.platform === 'win32') app.setAppUserModelId('com.costanzo.ra3-agent');
 const iconPath = join(__dirname, process.platform === 'win32' ? '../icon.ico' : '../icon.png');
 
-let window: BrowserWindow | null = null;
+let window: DesktopWindow | null = null;
+let dock: GameDock | undefined;
 let scriptLibrary: ScriptLibrary | undefined;
 let diagnostics: MatchDiagnostics | undefined;
 let advisor: AdvisorHost | undefined;
@@ -70,6 +72,7 @@ const live = new LiveSession({
       journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
   },
   afterFrame(feed, frame) {
+    dock?.receive(feed);
     advisor?.receive(frame);
     syncAgentSquad();
     if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
@@ -283,7 +286,7 @@ function nativeOrderFailure(feed: Feed, order: NativeUnitRequest, unitId: number
 }
 
 function createWindow(): void {
-  const current = new BrowserWindow({
+  const options = {
     title: 'RA3 Agent',
     icon: iconPath,
     width: 1060,
@@ -291,24 +294,36 @@ function createWindow(): void {
     minWidth: 660,
     minHeight: 530,
     backgroundColor: '#111410',
-    webPreferences: {
-      preload: join(__dirname, '../preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  });
+  };
+  const webPreferences = {
+    preload: join(__dirname, '../preload.cjs'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+  };
+  if (nativeAvailable) {
+    dock = new GameDock(
+      options,
+      webPreferences,
+      () => launcher.executable(),
+      next => {
+        window = next;
+      },
+    );
+  }
+  const current = dock?.normal ?? new BrowserWindow({ ...options, webPreferences });
   current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   current.webContents.on('will-navigate', event => event.preventDefault());
   current.on('closed', () => {
-    if (window === current) {
+    if (window?.webContents === current.webContents) {
+      dock = undefined;
       window = null;
       advisor?.close();
       live.pause();
     }
   });
   window = current;
-  void current.loadFile(join(__dirname, '../renderer/index.html'));
+  void current.webContents.loadFile(join(__dirname, '../renderer/index.html'));
 }
 
 void app.whenReady().then(async () => {
@@ -424,6 +439,10 @@ void app.whenReady().then(async () => {
     event => event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame,
     activeFrame,
   );
+  ipcMain.on(feedChannels.dock, (event, action: unknown) => {
+    if (event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame)
+      dock?.action(action, client.feed);
+  });
   ipcMain.handle(feedChannels.get, () => client.feed);
   ipcMain.handle(feedChannels.map, (event, matchId: unknown) => {
     if (
@@ -649,6 +668,7 @@ void app.whenReady().then(async () => {
 });
 
 app.once('before-quit', event => {
+  dock?.close();
   advisor?.close();
   bots?.close();
   event.preventDefault();

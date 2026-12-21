@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import io
 import json
 from pathlib import Path
+import re
 import struct
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
@@ -23,6 +24,7 @@ PACKED_IMAGE = struct.Struct('<9I')
 
 @dataclass(frozen=True)
 class Asset:
+    instance_id: int
     offset: int
     size: int
     texture_key: tuple[int, int] | None
@@ -82,7 +84,7 @@ def read_manifest(data: bytes, bin_offset: int, bin_size: int):
             if ref_start + ASSET_KEY.size > references_end:
                 raise ValueError(f'Invalid texture reference for {name}.')
             texture_key = ASSET_KEY.unpack_from(data, ref_start)
-        asset = Asset(offset, size, texture_key)
+        asset = Asset(instance_id, offset, size, texture_key)
         assets[name] = asset
         keys[type_id, instance_id] = asset
         offset += size
@@ -92,26 +94,64 @@ def read_manifest(data: bytes, bin_offset: int, bin_size: int):
     return assets, keys
 
 
+def read_stream(archive: BinaryIO, stream: str):
+    members = big_members(archive)
+    manifest = read_at(archive, *members[f'data\\{stream}.manifest'])
+    bin_offset, bin_size = members[f'data\\{stream}.bin']
+    if read_at(archive, bin_offset, 4) != manifest[4:8]:
+        raise ValueError('The asset manifest and instance stream do not match.')
+    return read_manifest(manifest, bin_offset, bin_size)
+
+
+def collect_templates(archive: BinaryIO, assets: dict[str, Asset], portraits: dict[int, str],
+                      templates: dict[str, dict[str, str]], defaults: dict[str, str]) -> None:
+    for name, asset in assets.items():
+        if not name.startswith('GameObject:') or not asset.size:
+            continue
+        # RA3 1.12 GameObject stores the two portrait IDs at +148 and +152
+        # relative to the block pointed to by the third word of the instance.
+        block, = struct.unpack('<I', read_at(archive, asset.offset + 8, 4))
+        if not block or block + 156 > asset.size:
+            raise ValueError(f'Invalid GameObject block for {name}.')
+        ids = struct.unpack('<II', read_at(archive, asset.offset + block + 148, 8))
+        choices = [portraits[key] for key in ids if key in portraits]
+        if not choices:
+            continue
+        type_id = f'0x{asset.instance_id:08X}'
+        # The Sea-Wing's first entry is the airborne form.
+        portrait = defaults.get(type_id, choices[0])
+        if portrait not in choices:
+            raise ValueError(f'Unexpected portrait for {name}: {portrait}.')
+        templates[portrait][type_id] = name.removeprefix('GameObject:')
+
+
 def import_portraits(archive_path: Path, include_buildings: bool) -> int:
-    destinations = {}
-    categories = ('unit', 'building') if include_buildings else ('unit',)
-    for category in categories:
-        mapping = json.loads((ASSETS / f'{category}-portrait-map.json').read_text(encoding='utf-8'))
-        for name in mapping.values():
-            # Empire cores and the buildings they deploy into share artwork.
-            destinations.setdefault(name, ASSETS / f'{category}-portraits' / f'{name}.png')
+    units = json.loads((ASSETS / 'unit-portrait-map.json').read_text(encoding='utf-8'))
+    buildings = json.loads((ASSETS / 'building-portrait-map.json').read_text(encoding='utf-8'))
+    # The Empire's mobile cores reference the same files as their deployed structures.
+    unit_only = set(units.values()) - set(buildings.values())
 
     with archive_path.open('rb') as archive, TemporaryDirectory(dir=ASSETS) as staging_dir:
-        members = big_members(archive)
-        manifest = read_at(archive, *members[r'data\static.manifest'])
-        bin_offset, bin_size = members[r'data\static.bin']
-        if read_at(archive, bin_offset, 4) != manifest[4:8]:
-            raise ValueError('The asset manifest and instance stream do not match.')
-        assets, keys = read_manifest(manifest, bin_offset, bin_size)
+        assets, keys = read_stream(archive, 'static')
+        staging = Path(staging_dir)
+        names = set(units.values())
+        if include_buildings:
+            portraits = {asset.instance_id: name.removeprefix('PackedTextureImage:')
+                         for name, asset in assets.items()
+                         if re.fullmatch(r'PackedTextureImage:Portrait_\w+', name)}
+            names.update(portraits.values())
+            names.update(buildings.values())
+            templates = {name: {} for name in names}
+            defaults = units | buildings
+            collect_templates(archive, assets, portraits, templates, defaults)
+            with archive_path.with_name('WBData.big').open('rb') as world:
+                objects, _ = read_stream(world, 'worldbuilder')
+                collect_templates(world, objects, portraits, templates, defaults)
+            (staging / 'portrait-templates.json').write_text(
+                json.dumps(templates, indent=2, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
 
         atlases = {}
-        staging = Path(staging_dir)
-        for name in sorted(destinations):
+        for name in sorted(names):
             portrait = assets['PackedTextureImage:' + name]
             texture = keys[portrait.texture_key]
             if texture not in atlases:
@@ -131,17 +171,19 @@ def import_portraits(archive_path: Path, include_buildings: bool) -> int:
                 raise ValueError(f'Invalid atlas rectangle for {name}.')
             atlas.crop((x, y, x + width, y + height)).save(staging / f'{name}.png')
 
-        for directory in {destination.parent for destination in destinations.values()}:
+        for name in names:
+            directory = ASSETS / ('unit-portraits' if name in unit_only else 'building-portraits')
             directory.mkdir(exist_ok=True)
-        for destination in destinations.values():
-            (staging / destination.name).replace(destination)
-    return len(destinations)
+            (staging / f'{name}.png').replace(directory / f'{name}.png')
+        if include_buildings:
+            (staging / 'portrait-templates.json').replace(ASSETS / 'portrait-templates.json')
+    return len(names)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('game_directory', type=Path, help='the game folder opened from the Steam library')
-    parser.add_argument('--buildings', action='store_true', help='also import playable and neutral building portraits')
+    parser.add_argument('--buildings', action='store_true', help='import all object portraits and their template IDs')
     args = parser.parse_args()
     archive_path = args.game_directory / 'Data' / 'WBStatic.big'
     try:

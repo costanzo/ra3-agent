@@ -1,0 +1,402 @@
+.connection-tools,
+.dock-title,
+.dock-title button,
+.dock-events h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.connection-tools {
+  justify-self: end;
+  gap: 18px;
+}
+.connection-tools button:first-child:not(.connection) {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 8px 0;
+  gap: 6px;
+}
+.connection-tools button:first-child:not(.connection):hover {
+  color: var(--accent);
+}
+@media (max-width: 840px) {
+  .connection-tools {
+    gap: 10px;
+  }
+  .connection-tools button:not(.connection) span {
+    display: none;
+  }
+}
+.setting-row:has(.dock-setting) {
+  margin-bottom: 22px;
+}
+.desktop-battle[data-docked='true'] {
+  --rail-padding: clamp(14px, 1.05vw, 28px);
+  --rail-gap: clamp(10px, 1.35vh, 22px);
+  height: 100dvh;
+  overflow: hidden;
+}
+.desktop-battle[data-docked='true'] .workspace-body {
+  box-sizing: border-box;
+  width: calc(100% - var(--game-width));
+  margin-left: var(--game-width);
+  min-height: 0;
+  height: 100dvh;
+  border-left: 1px solid var(--line);
+}
+.desktop-battle[data-docked='true'] :is(main, .match-view, .battle-stage) {
+  min-height: 0;
+}
+.desktop-battle[data-docked='true'] .battle-error {
+  padding: 6px var(--rail-padding);
+  margin: 0;
+  max-height: 80px;
+  overflow: auto;
+}
+.dock-title {
+  padding: 0 8px 0 var(--rail-padding);
+  min-height: 50px;
+  gap: 4px;
+  container: titlebar / inline-size;
+}
+@container titlebar (max-width:400px) {
+  .dock-title button:first-child span {
+    display: none;
+  }
+}
+.dock-title button {
+  cursor: pointer;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 8px;
+  gap: 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.dock-title button:hover {
+  color: var(--text);
+  background: var(--row-hover);
+}
+.dock-title button:first-child {
+  padding-left: 0;
+  font-size: 17px;
+  font-weight: 680;
+  color: var(--text);
+  margin-right: auto;
+}
+.dock-title button:first-child i {
+  width: 24px;
+}
+.dock-title .connection {
+  margin-right: 6px;
+}
+.desktop-battle[data-docked='true'] .battle-nav {
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--rail-padding);
+}
+.desktop-battle[data-docked='true'] .battle-nav nav {
+  width: 100%;
+  gap: 0;
+  justify-content: space-around;
+}
+.desktop-battle[data-docked='true'] .battle-nav nav button {
+  height: 42px;
+}
+.desktop-battle[data-docked='true'] .battle-stage {
+  padding: 0 var(--rail-padding) var(--rail-gap);
+  container: rail / inline-size;
+}
+.desktop-battle[data-docked='true'] .battle-detail {
+  overflow: auto;
+  min-height: 0;
+  padding: 6px 3px;
+  overscroll-behavior: contain;
+}
+.desktop-battle[data-docked='true'] .battle-stage .field-resources {
+  padding-block: var(--rail-gap);
+}
+.desktop-battle[data-docked='true'] .battle-stage .field-resources > div {
+  width: 100%;
+  justify-content: space-between;
+}
+.desktop-battle[data-docked='true'] .map-name {
+  max-width: none;
+}
+.desktop-battle[data-docked='true'] .command-board {
+  min-height: 0;
+  gap: var(--rail-gap);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'map' 'groups' 'advisor';
+  grid-template-rows: clamp(190px, min(71cqw, 32dvh), 540px) clamp(186px, 25dvh, 380px) minmax(284px, 1fr);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 3px;
+  margin: -3px;
+  overscroll-behavior: contain;
+}
+.desktop-battle[data-docked='true'] .command-board[data-expanded='true'] .tactical-map {
+  min-height: 320px;
+}
+.desktop-battle[data-docked='true'] .field-advisor {
+  padding-inline: 14px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.desktop-battle[data-docked='true'] .field-advisor header {
+  padding-block: 10px;
+}
+.desktop-battle[data-docked='true'] .field-advisor:has(.field-confirm) .field-chat {
+  min-height: 36px;
+  padding-block: 6px;
+}
+.desktop-battle[data-docked='true'] .field-advisor:has(.field-confirm) .field-composer {
+  display: none;
+}
+.desktop-battle[data-docked='true'] .field-groups {
+  gap: 8px;
+}
+.desktop-battle[data-docked='true'] .group-actions {
+  grid-template-columns: repeat(4, 1fr);
+}
+.desktop-battle[data-docked='true'] .group-actions button {
+  padding-inline: 4px;
+}
+.desktop-battle[data-docked='true'] .group-rows button {
+  max-height: 62px;
+}
+.desktop-battle[data-docked='true'] .group-rows button > span:nth-child(2) {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.desktop-battle[data-docked='true'] .group-rows button small {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+@container rail (min-width:740px) {
+  .desktop-battle[data-docked='true'] .group-rows {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 14px;
+    align-content: start;
+    grid-auto-rows: 54px;
+  }
+  .desktop-battle[data-docked='true'] .command-board {
+    grid-template-rows: clamp(190px, 38dvh, 560px) clamp(184px, 21dvh, 294px) minmax(270px, 1fr);
+  }
+}
+@container rail (max-width:460px) {
+  .desktop-battle[data-docked='true'] .group-rows button > span:nth-child(2) {
+    gap: 6px;
+  }
+  .desktop-battle[data-docked='true'] .field-groups h2 button {
+    display: block;
+    color: var(--accent);
+    margin-left: auto;
+    font-size: 13px;
+  }
+  .desktop-battle[data-docked='true'] .group-actions button {
+    font-size: 13px;
+  }
+  .desktop-battle[data-docked='true'] .field-suggestions button.agent-button {
+    padding: 4px 6px;
+  }
+  .desktop-battle[data-docked='true'] .field-resources .map-name small {
+    display: none;
+  }
+}
+@media (max-height: 940px) {
+  .desktop-battle[data-docked='true'] .field-groups h2 button {
+    display: block;
+    color: var(--accent);
+    margin-left: auto;
+    font-size: 13px;
+  }
+  .desktop-battle[data-docked='true'] .command-board {
+    grid-template-rows: min(29dvh, 68cqw) 190px minmax(285px, 1fr);
+  }
+}
+.dock-bottom {
+  position: fixed;
+  left: 0;
+  width: var(--game-width);
+  top: var(--game-height);
+  bottom: 0;
+  border-top: 1px solid var(--line);
+  container: bottom / inline-size;
+  display: flex;
+  flex-direction: column;
+}
+.desktop-battle .dock-bottom .battle-bar {
+  position: static;
+  padding: 8px var(--rail-padding);
+  gap: clamp(10px, 1.35cqw, 34px);
+  min-height: 40px;
+  flex-wrap: nowrap;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.dock-bottom .battle-bar > strong {
+  max-width: 16cqw;
+}
+.dock-bottom .field-resources {
+  padding: 0 0 0 1.4cqw;
+  border-left: 1px solid var(--line);
+}
+.dock-bottom .field-resources dl {
+  gap: clamp(10px, 2cqw - 16px, 28px);
+  width: auto;
+  flex-wrap: nowrap;
+}
+.dock-bottom .field-resources dd {
+  font-size: 16px;
+}
+.dock-events {
+  display: grid;
+  gap: var(--rail-padding);
+  grid-template-columns: 1fr 1fr;
+  flex: 1;
+  min-height: 0;
+  padding: clamp(8px, 1.1dvh, 18px) var(--rail-padding);
+}
+.dock-events section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: 6px;
+}
+.dock-events .broadcasts {
+  grid-area: auto;
+  border-top: 0;
+  padding-top: 0;
+}
+.dock-events h2 {
+  font-size: 16px;
+}
+.dock-events h2 > svg {
+  color: var(--accent);
+}
+.dock-events h2 button {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 0;
+}
+.dock-events ol {
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0;
+  scrollbar-width: thin;
+}
+.dock-events li {
+  display: grid;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 14px;
+  padding: 5px 0;
+}
+.dock-events .broadcasts li {
+  grid-template-columns: 42px 56px 1fr;
+}
+.recent-commands {
+  border-left: 1px solid var(--line);
+  padding-left: var(--rail-padding);
+}
+.recent-commands li {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.recent-commands :is(.command-time, .command-state, .command-empty) {
+  font-size: 13px;
+}
+.recent-commands .command-empty {
+  margin: 6px 0;
+}
+@container bottom (max-width:1310px) {
+  .dock-bottom .field-resources dl > div:nth-child(2) {
+    display: none;
+  }
+  .dock-bottom .field-resources dt svg {
+    display: none;
+  }
+  .dock-bottom .field-resources dl {
+    gap: 14px;
+  }
+}
+@container bottom (max-width:1030px) {
+  .dock-bottom .field-resources dl > div:nth-child(n + 4) {
+    display: none;
+  }
+  .dock-events li {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .dock-bottom .battle-bar .agent-actions {
+    gap: 5px;
+  }
+  .dock-bottom .battle-bar button.agent-button {
+    padding-inline: 7px;
+  }
+  .dock-bottom .battle-bar > strong {
+    max-width: 12cqw;
+  }
+}
+@container bottom (max-width:840px) {
+  .dock-bottom .field-resources {
+    display: none;
+  }
+  .dock-events .broadcasts li {
+    grid-template-columns: 40px 36px 1fr;
+  }
+  .dock-events .broadcasts li svg {
+    display: none;
+  }
+}
+@media (min-height: 1120px) and (min-width: 1900px) {
+  .desktop-battle[data-docked='true'] .workspace-body {
+    font-size: 16px;
+  }
+  .desktop-battle[data-docked='true'] .dock-title {
+    min-height: 62px;
+  }
+  .desktop-battle[data-docked='true'] .field-resources h1 {
+    font-size: 21px;
+  }
+  .desktop-battle[data-docked='true'] :is(.command-board, .dock-events) h2 {
+    font-size: 18px;
+  }
+  .desktop-battle[data-docked='true'] .field-groups {
+    gap: 14px;
+  }
+  .desktop-battle[data-docked='true'] .group-rows button {
+    padding-inline: 14px;
+    gap: 14px;
+  }
+  .desktop-battle[data-docked='true'] .group-index {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+  }
+  .desktop-battle[data-docked='true'] .field-advisor {
+    padding: 0 20px 18px;
+  }
+  .desktop-battle[data-docked='true'] .field-advisor header {
+    padding-block: 16px;
+  }
+  .desktop-battle[data-docked='true'] .field-resources dd {
+    font-size: 19px;
+  }
+  .dock-events li {
+    font-size: 16px;
+    padding: 7px 0;
+  }
+  .desktop-battle .dock-bottom .battle-bar {
+    min-height: 48px;
+    font-size: 16px;
+  }
+}

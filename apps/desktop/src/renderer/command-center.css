@@ -137,8 +137,18 @@
   margin-left: 6px;
 }
 .field-resources dl {
-  gap: clamp(16px, 2.6vw, 64px);
+  gap: clamp(12px, 2.6vw - 16px, 48px);
   margin: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  white-space: nowrap;
+}
+.field-resources dl > div {
+  flex: none;
+}
+/* Keep each reading in place as the time window, signs and digit counts change. */
+.field-resources .credit-window {
+  width: 7em;
 }
 .field-resources time,
 .field-resources dt,
@@ -156,6 +166,18 @@
   font-size: 18px;
   font-weight: 600;
   margin: 0;
+  width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.field-resources #credits {
+  width: 7ch;
+}
+.field-resources .credit-change {
+  width: 8ch;
+}
+.field-resources #power {
+  width: 10ch;
 }
 .credit-change,
 .command-board h2 svg {

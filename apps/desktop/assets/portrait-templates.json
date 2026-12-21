@@ -1,0 +1,1213 @@
+{
+  "Portrait_AlliedAirfield": {
+    "0x5B3008B7": "AlliedAirfield"
+  },
+  "Portrait_AlliedAntiAirShip": {
+    "0x2E211A99": "AlliedAntiAirShip"
+  },
+  "Portrait_AlliedAntiGroundAircraft": {
+    "0xB74F8348": "AlliedAntiGroundAircraft"
+  },
+  "Portrait_AlliedAntiInfantryInfantry": {
+    "0x139CBC97": "AlliedAntiInfantryInfantry"
+  },
+  "Portrait_AlliedAntiInfantryVehicle": {
+    "0x1C331EB6": "AlliedAntiInfantryVehicle",
+    "0x4068B3D7": "AlliedAntiInfantryVehicle_Ground"
+  },
+  "Portrait_AlliedAntiNavalScout": {
+    "0x8ACA3F75": "AlliedAntiNavalScout"
+  },
+  "Portrait_AlliedAntiNavyShipTech1": {
+    "0x5AE534FC": "AlliedAntiNavyShipTech1"
+  },
+  "Portrait_AlliedAntiStructureShip": {
+    "0x09705D80": "AlliedAntiStructureShip",
+    "0x4C9705A1": "S08_AlliedAntiStructureShip"
+  },
+  "Portrait_AlliedAntiStructureVehicle": {
+    "0x055931E0": "AlliedSUV1",
+    "0x5073D814": "S09_Car",
+    "0xD48ED838": "AlliedAntiStructureVehicle"
+  },
+  "Portrait_AlliedAntiVehicleInfantry": {
+    "0x9C5D3BB8": "AlliedAntiVehicleInfantry"
+  },
+  "Portrait_AlliedAntiVehicleVehicleTech1": {
+    "0x07B91527": "AlliedAntiVehicleVehicleTech1",
+    "0xAE63C4F0": "Tutorial_AlliedTech1Tank"
+  },
+  "Portrait_AlliedAntiVehicleVehicleTech3": {
+    "0x52BFE9C5": "AlliedAntiVehicleVehicleTech3"
+  },
+  "Portrait_AlliedBarracks": {
+    "0x509BD329": "AlliedBarracks"
+  },
+  "Portrait_AlliedBaseDefense": {
+    "0xEE3E07BD": "AlliedBaseDefense"
+  },
+  "Portrait_AlliedBaseDefenseAdvanced": {
+    "0x69B62705": "AlliedBaseDefenseAdvanced"
+  },
+  "Portrait_AlliedBomberAircraft": {
+    "0x24332103": "CAMP_AlliedBomberAircraft_Infantry_1",
+    "0x83D5A86B": "AlliedBomberAircraft",
+    "0xD295B0BC": "A08_CenturyTransportAircraft"
+  },
+  "Portrait_AlliedCommandoTech1_02": {
+    "0x53E0EB12": "AlliedCommandoTech1"
+  },
+  "Portrait_AlliedConstructionYard": {
+    "0x61A093F6": "AlliedConstructionYard"
+  },
+  "Portrait_AlliedDisrupterStation": {
+    "0x65732089": "TH_AlliedDisruptorStation"
+  },
+  "Portrait_AlliedEngineer": {
+    "0xE1E9179B": "AlliedEngineer"
+  },
+  "Portrait_AlliedFighterAircraft": {
+    "0x3C82B910": "AlliedFighterAircraft"
+  },
+  "Portrait_AlliedHarvester": {
+    "0x2A196E71": "AlliedMiner",
+    "0x75288D70": "AlliedMiner_Naval"
+  },
+  "Portrait_AlliedIFA": {},
+  "Portrait_AlliedIFV": {
+    "0xBB06395A": "AlliedAntiAirVehicleTech1"
+  },
+  "Portrait_AlliedInfiltrationInfantry": {
+    "0x4AA5D515": "AlliedInfiltrationInfantry"
+  },
+  "Portrait_AlliedMCV": {
+    "0x28DA574E": "AlliedMCV",
+    "0x648D1440": "AlliedMCV_Naval"
+  },
+  "Portrait_AlliedMeerageTank": {
+    "0xDD23DF49": "A08_SpecialMirageTank"
+  },
+  "Portrait_AlliedNavalYard": {
+    "0x7848F598": "AlliedNavalYard"
+  },
+  "Portrait_AlliedOutpost": {
+    "0x0C3040FF": "AlliedOutpost"
+  },
+  "Portrait_AlliedPowerPlant": {
+    "0x89B86E3D": "AlliedPowerPlant"
+  },
+  "Portrait_AlliedRefinery": {
+    "0x817B6858": "AlliedRefinery_NoHarvester",
+    "0x8ECE261C": "AlliedRefinery"
+  },
+  "Portrait_AlliedSalvageShip": {
+    "0x4765F576": "AlliedSalvageShip"
+  },
+  "Portrait_AlliedSciencelab": {
+    "0x7CA957C7": "MY_AlliedScienceLab"
+  },
+  "Portrait_AlliedScoutInfantry": {
+    "0x4FACBDD0": "A08_Dog1",
+    "0x9EB13AAC": "A08_Dog5",
+    "0xCA75C227": "A08_Dog2",
+    "0xD53CB951": "A08_Dog4",
+    "0xDDFC28DE": "AlliedScoutInfantry",
+    "0xFB6254C7": "A08_Dog3"
+  },
+  "Portrait_AlliedSuperweapon": {
+    "0xFD87E82A": "AlliedSuperWeapon"
+  },
+  "Portrait_AlliedSuperweaponAdvanced": {
+    "0x95D6E965": "AlliedSuperWeaponAdvanced"
+  },
+  "Portrait_AlliedSupplyPort": {
+    "0xEC01DC83": "GE_AlliedSupplyPortBuilding"
+  },
+  "Portrait_AlliedSupportAircraft": {
+    "0x509D5101": "AlliedSupportAircraft"
+  },
+  "Portrait_AlliedTechScrambler": {
+    "0x68AA94AF": "MY_AlliedTechScrambler"
+  },
+  "Portrait_AlliedTechStructure": {
+    "0xCA9257EB": "AlliedTechStructure"
+  },
+  "Portrait_AlliedTimeBomb1": {
+    "0xA1D57C16": "AlliedTimeBombLvl1"
+  },
+  "Portrait_AlliedTimeBomb2": {
+    "0x746E2A43": "AlliedTimeBombLvl2"
+  },
+  "Portrait_AlliedTimeBomb3": {
+    "0x0BAEF5B9": "AlliedTimeBombLvl3"
+  },
+  "Portrait_AlliedWallPiece": {
+    "0x09435832": "AlliedWallSegmentPiece",
+    "0x296799CF": "AlliedWallPiece"
+  },
+  "Portrait_AlliedWarFactory": {
+    "0x8209C058": "AlliedWarFactory"
+  },
+  "Portrait_Allied_VIPBunker": {
+    "0x4D2D2D6C": "AM_AlliedVIPBunkerSubStructure"
+  },
+  "Portrait_CavalryStatue": {
+    "0x7F48F985": "SL_CavalryStatue_01"
+  },
+  "Portrait_EmperorFlagPoleStatue": {},
+  "Portrait_EmperorSonFlagPoleStatue": {
+    "0xC98098B1": "TH_EmperorSonFlagpoleStatue"
+  },
+  "Portrait_EuropeCoastalGun": {
+    "0x88F2BA53": "BB_EuropeCoastalGun"
+  },
+  "Portrait_FiringBase": {
+    "0xCB342E03": "MR_RushmoreFiringBase"
+  },
+  "Portrait_Fought2DeathStatue": {
+    "0x3E71F933": "ST_RussianFought2DeathStatue"
+  },
+  "Portrait_HeadControlCenter": {
+    "0x12B46307": "MR_RushmoreHeadControlCenter_Lincoln",
+    "0x1475080F": "MR_RushmoreHeadControlCenter_Jefferson",
+    "0x1EDC8E7D": "MR_RushmoreHeadControlCenter",
+    "0x8ECCEF51": "MR_RushmoreHeadControlCenter_Washington"
+  },
+  "Portrait_HeadJefferson": {
+    "0xB534187B": "MR_LaserMtRushmore_Jefferson"
+  },
+  "Portrait_HeadJefferson_robot": {
+    "0xE03CAA24": "MR_LaserMtRushmore_Jefferson_Ready"
+  },
+  "Portrait_HeadLincoln": {
+    "0xC0F9371B": "MR_LaserMtRushmore_Lincoln"
+  },
+  "Portrait_HeadLincoln_robot": {
+    "0x144643CD": "MR_LaserMtRushmore_Lincoln_Ready"
+  },
+  "Portrait_HeadRoosevelt": {
+    "0x840259BE": "MR_LaserMtRushmore_Roosevelt"
+  },
+  "Portrait_HeadRoosevelt_gun": {
+    "0xAAEA4EE1": "MR_LaserMtRushmore_Roosevelt_Ready"
+  },
+  "Portrait_HeadWashington": {
+    "0x517061DE": "MR_LaserMtRushmore_Washington"
+  },
+  "Portrait_HeadWashington_robot": {
+    "0xC9AFED1B": "MR_LaserMtRushmore_Washington_Ready"
+  },
+  "Portrait_JapanAntiAirVehicleTech1_heli": {},
+  "Portrait_JapanAntiAirVehicleTech1_walker": {
+    "0x6E8C5FFF": "JapanAntiAirVehicleTech1"
+  },
+  "Portrait_JapanAntiInfantryInfantry": {
+    "0x0FB02C55": "JapanAntiInfantryInfantry"
+  },
+  "Portrait_JapanAntiInfantryVehicle_jet": {
+    "0x7AE6911F": "A04_ExplodingTengu"
+  },
+  "Portrait_JapanAntiInfantryVehicle_mecha": {
+    "0xC3986ED4": "JapanAntiInfantryVehicle"
+  },
+  "Portrait_JapanAntiShipAircraft_air": {},
+  "Portrait_JapanAntiShipAircraft_sea": {
+    "0xB142DEC6": "JapanAntiAirShip"
+  },
+  "Portrait_JapanAntiStructureShip": {
+    "0xFC5E3314": "JapanAntiStructureShip"
+  },
+  "Portrait_JapanAntiStructureVehicle": {
+    "0x90B81D3C": "JapanAntiStructureVehicle"
+  },
+  "Portrait_JapanAntiVehicleInfantry": {
+    "0x7D0549DD": "JapanAntiVehicleInfantry",
+    "0xDDACA5DD": "JapanAntiVehicleInfantry_Ambush"
+  },
+  "Portrait_JapanAntiVehicleInfantryTech3": {
+    "0xD81C1012": "JapanAntiVehicleInfantryTech3"
+  },
+  "Portrait_JapanAntiVehicleShip": {
+    "0x1A2CA9AB": "JapanAntiVehicleShip"
+  },
+  "Portrait_JapanAntiVehicleVehicleTech1": {
+    "0x9B027B3F": "Tutorial_JapanTech1Tank",
+    "0xBA8E535F": "JapanAntiVehicleVehicleTech1_Naval",
+    "0xCEB7DA1F": "JapanAntiVehicleVehicleTech1"
+  },
+  "Portrait_JapanAntiVehicleVehicleTech3": {
+    "0x59908E62": "JapanAntiVehicleVehicleTech3"
+  },
+  "Portrait_JapanBalloonBomb": {
+    "0xC69D6C31": "JapanBalloonBomb"
+  },
+  "Portrait_JapanBarracks": {
+    "0x04F32965": "JapanBarracks",
+    "0x57F07A3A": "JapanBarracksEgg"
+  },
+  "Portrait_JapanBaseDefense": {
+    "0x1F496B6B": "JapanBaseDefenseEgg",
+    "0x45DDE2DB": "JapanBaseDefense_S07",
+    "0x89AE48EA": "JapanBaseDefense",
+    "0xD372437F": "JapanBaseDefenseEgg_S07"
+  },
+  "Portrait_JapanBaseDefenseAdv": {
+    "0x2412FB82": "JapanBaseDefenseAdvancedEgg",
+    "0x2D795EEA": "JapanBaseDefenseAdvanced"
+  },
+  "Portrait_JapanCommandHQ": {
+    "0x23EC6547": "TH_JapanCommandHQ"
+  },
+  "Portrait_JapanCommandoTech1": {
+    "0x6586A5A0": "JapanCommandoTech1"
+  },
+  "Portrait_JapanConYard": {
+    "0x356FA3A9": "JapanConstructionYard"
+  },
+  "Portrait_JapanCrane": {},
+  "Portrait_JapanEgg": {},
+  "Portrait_JapanEmperorMecha": {
+    "0xCC023E30": "JapanEmperorMecha"
+  },
+  "Portrait_JapanEmperorYoshiro": {
+    "0x59DBBBBA": "JapanEmperor"
+  },
+  "Portrait_JapanEngineer": {
+    "0x20DBDFCC": "JapanEngineer"
+  },
+  "Portrait_JapanHarborBuilding": {
+    "0x657B10FB": "TH_ImperialHarborBuilding"
+  },
+  "Portrait_JapanHarvester": {
+    "0x92CDE50F": "JapanMiner",
+    "0xE27A88A0": "JapanMiner_Naval"
+  },
+  "Portrait_JapanImperialPalace": {
+    "0x712DB9D0": "VL_ImperialMilitaryAdminBuilding_02",
+    "0xA16DB031": "VL_ImperialMilitaryAdminBuilding_01",
+    "0xD5E048E6": "VL_ImperialMilitaryAdminBuilding_03"
+  },
+  "Portrait_JapanInfiltrationInfantry": {
+    "0xA768E216": "JapanInfiltrationInfantry"
+  },
+  "Portrait_JapanLightTransportVehicle": {
+    "0x1791E072": "JapanLightTransportVehicle",
+    "0xB9A034A9": "JapanOdessaSpecialTransportVehicle"
+  },
+  "Portrait_JapanMCV": {
+    "0x1C2EF767": "JapanMCV",
+    "0xD2ECDA2C": "JapanMCV_Naval"
+  },
+  "Portrait_JapanMechaKing": {
+    "0x450BD734": "JapanMechaKing"
+  },
+  "Portrait_JapanNavalYard": {
+    "0x263DA9AF": "JapanNavalYard",
+    "0xF0455D99": "JapanNavalYardEgg"
+  },
+  "Portrait_JapanNavyScoutShip": {
+    "0xCEDA61FD": "JapanNavyScoutShip"
+  },
+  "Portrait_JapanOldMilitaryDocks": {
+    "0xE1A9FAE8": "TH_JapanOldMilitaryDocks"
+  },
+  "Portrait_JapanOldMilitaryTrainingSchool": {
+    "0x1209C867": "TH_JapanOldMilitaryTrainingSchool"
+  },
+  "Portrait_JapanPowerPlant": {
+    "0x309480DD": "JapanPowerPlant",
+    "0xC6B3F8AA": "JapanPowerPlantEgg"
+  },
+  "Portrait_JapanRadarShip": {
+    "0x77CF0352": "JapanRadarShip"
+  },
+  "Portrait_JapanRefinery": {
+    "0x5D02B20C": "JapanRefinery",
+    "0xFF4A8B60": "JapanRefineryEgg"
+  },
+  "Portrait_JapanRoboticsLab": {
+    "0x42CEDFFF": "TH_JapanRoboticsLab"
+  },
+  "Portrait_JapanScoutInfantry": {
+    "0x12E7D7A4": "JapanScoutInfantry"
+  },
+  "Portrait_JapanSuperWeapon": {
+    "0x5FC93021": "JapanSuperWeaponEgg",
+    "0xD6D22475": "JapanSuperWeapon"
+  },
+  "Portrait_JapanSuperWeaponAdv": {
+    "0x1AFC9A6E": "JapanSuperWeaponAdvanced",
+    "0x5C1C0F0F": "JapanSuperWeaponAdvancedEgg"
+  },
+  "Portrait_JapanTechStructure": {
+    "0x78D3E32C": "JapanTechStructureEgg",
+    "0xD20CC8DE": "JapanTechStructure"
+  },
+  "Portrait_JapanTriCannonGun": {
+    "0xD23C0CEB": "FI_FloatingFortressMainGun"
+  },
+  "Portrait_JapanVIPBunker": {
+    "0x67E67845": "TH_JapanVIPBunkerSubStructure"
+  },
+  "Portrait_JapanWall": {
+    "0xBF93CE00": "JapanWallSegmentPiece",
+    "0xF8C50039": "JapanWallPiece"
+  },
+  "Portrait_JapanWarFactory": {
+    "0xA02E31D3": "JapanWarFactoryEgg",
+    "0xA689B39A": "JapanWarFactory"
+  },
+  "Portrait_Japan_FloatingFortressPowerCore": {
+    "0x70327073": "FI_FloatingFortressPowerCore"
+  },
+  "Portrait_Japan_MtFujiViewingTower": {
+    "0xA9C7E6CF": "MJ_MtFujiViewingTower"
+  },
+  "Portrait_LAXControlTower": {
+    "0x763A2DC6": "SA_LAXControlTower"
+  },
+  "Portrait_LauncherFacility": {
+    "0x0F41083F": "GV_SovietSatelliteFacility"
+  },
+  "Portrait_MotherRussiaStatue": {
+    "0xAA0B9724": "ST_RussianBigMamaStatue"
+  },
+  "Portrait_MotocycleStatue": {
+    "0x20089C42": "ST_MotorCycleStatue_01"
+  },
+  "Portrait_NeutralGarrisonableStructure": {
+    "0x000F531F": "SV_Windmill",
+    "0x007F11B4": "EI_Structure_02",
+    "0x008D00D2": "FI_Structure_06",
+    "0x00B386DD": "MY_Restaurant_01",
+    "0x011A0291": "MY_Apartment01",
+    "0x013CCEC9": "HV_Shop02",
+    "0x02A1E141": "MY_House_01",
+    "0x03E9379A": "HV_Shop03",
+    "0x040F8586": "HV_Hotel06_01",
+    "0x054E0D55": "KR_Structure_01",
+    "0x06F49C91": "NY_Structure_06",
+    "0x07B140DA": "HB_CastleBldg_02",
+    "0x07E6AAE3": "YU_Hotel01",
+    "0x086B9A14": "AM_AdultShop",
+    "0x08CBD7C5": "HB_House03",
+    "0x0936DEC8": "IL_Structure_02",
+    "0x099EDAE7": "TH_rainbow_bridgeC01",
+    "0x099F1F90": "SA_OrganicDoughnutShoppe",
+    "0x0BA89F9E": "VL_Building04",
+    "0x0C114C8F": "MY_Hotel_01",
+    "0x0C1B132F": "GI_Warehouse_01",
+    "0x0C26C873": "VL_Building05",
+    "0x0DE487AA": "NY_FortWatchtower",
+    "0x0DFF8F87": "HB_STBldg_05",
+    "0x0FABBB23": "HB_CastleCistern_01",
+    "0x1010E5C0": "HB_BigCask",
+    "0x10978288": "TH_Building_08",
+    "0x109FC7FB": "VL_Building01",
+    "0x1125A05A": "FI_Structure_08",
+    "0x11619B9B": "MY_Restaurant_03",
+    "0x11B23A8C": "TH_CurvHotel_01",
+    "0x12253EF4": "AM_RedLight01",
+    "0x1259B000": "ST_FireStation_01",
+    "0x138F0731": "HB_House04",
+    "0x14D1ED4B": "SA_House02_04",
+    "0x14DB8594": "YU_Ruins03",
+    "0x15756A59": "OD_RussianNewYearShack",
+    "0x15D17251": "HV_Hotel07_02",
+    "0x15E2C530": "YP_Gate_Check",
+    "0x1719C603": "MY_House_03",
+    "0x18661585": "ST_LeningradFortressWall_02",
+    "0x18FAD496": "CCHouse03",
+    "0x1DB45F12": "FI_Structure_03",
+    "0x1E860A11": "EI_Structure_03",
+    "0x1EB631ED": "SN_BuildingSnowy02",
+    "0x1EEB3DD0": "HB_AlpineBldg_01",
+    "0x1EF80194": "TH_Fishstore_Mackerel",
+    "0x1F7FF3DC": "TH_office_building02",
+    "0x1FCE508D": "ST_LeningradCathedral",
+    "0x1FDB6488": "CCHouse02",
+    "0x20DED2E9": "HV_Hotel07_03",
+    "0x210E49A6": "MY_Church_02",
+    "0x21727954": "HV_Hotel06",
+    "0x22285F08": "SA_House04_04",
+    "0x2245E692": "TH_office_building03",
+    "0x243EE825": "VL_BustedTrainStation",
+    "0x2457569C": "SV_BuildingPCampShack03",
+    "0x25A5B086": "KR_CathedralAssumption",
+    "0x25F89244": "CC_Lighthouse01",
+    "0x25FFBAE6": "RM_BuildingCoastal01",
+    "0x26E07292": "AM_ScienceLab01",
+    "0x28AC82E3": "TH_Building_05",
+    "0x2A2146BA": "CA_Hotel_04",
+    "0x2A3DFCAE": "SN_BuildingSnowy05",
+    "0x2AA81E5F": "HB_HeidelbergCastle",
+    "0x2ABE8022": "MY_Windmill_01",
+    "0x2BBD6476": "MY_Church_01",
+    "0x2CCFC409": "SV_BuildingPCampShack01",
+    "0x2D1189EC": "YU_Hotel02",
+    "0x2DE4B94B": "ST_Building04",
+    "0x2E1DCAF6": "TH_Building_07",
+    "0x2EE07695": "SV_BuildingPCamp01",
+    "0x2F021EC3": "BB_Hotel_02",
+    "0x2F5DDC86": "MJ_BuildingWoods01",
+    "0x2F790B44": "HV_Hotel08",
+    "0x31048732": "VL_Building03",
+    "0x34E3EAB7": "VL_Building02",
+    "0x351FFEC6": "HB_Church",
+    "0x3576D422": "TH_PHpagoda_04",
+    "0x3613E1DD": "SA_House01_03",
+    "0x370D485F": "CA_Hotel_01",
+    "0x37240834": "SA_House01_02",
+    "0x374CA2AB": "GI_Hotel",
+    "0x37BF5A59": "YU_Ruins02",
+    "0x387CDDA4": "CapeCod_House01d",
+    "0x38AD6B0B": "ST_Theater_02",
+    "0x39E12A4B": "TH_SushiBar_01",
+    "0x3C28B70E": "BB_Cabana_03",
+    "0x3D888622": "ST_Theater_01",
+    "0x3E91FEA5": "GI_Hotel_01",
+    "0x3F11A5E5": "GI_Lighthouse_01",
+    "0x40A06BCA": "HB_Restaurant01",
+    "0x419ED21E": "YU_Hotel04",
+    "0x428AD34E": "SA_Cafe01_02",
+    "0x428DD5BA": "YU_Bungalow01",
+    "0x43339DE2": "BB_Hotel_01_03",
+    "0x450E55C5": "ST_Apartment_01",
+    "0x46194278": "HV_Hotel05_03",
+    "0x46B1607A": "HV_Hotel05_02",
+    "0x46C6B63A": "FI_Structure_04",
+    "0x486DD734": "SA_8BallStation",
+    "0x48FCDCF4": "KR_StBasilCathedral_B",
+    "0x49608788": "HV_Hotel08_03",
+    "0x49E9D15B": "CCGara01b",
+    "0x4AD27119": "MJ_Structure_04",
+    "0x4C2A8E2E": "GI_Apartment_03",
+    "0x4D4D3005": "BB_hotel_02_03",
+    "0x4D9F9DD0": "KR_CathedralAnnunciation",
+    "0x4E1C5061": "GE_UNHQ_01",
+    "0x4E30645C": "HB_CastleWall_03",
+    "0x4ED7EA9E": "RM_BuildingCityHall",
+    "0x4EDF6426": "RM_BuildingCoastal02",
+    "0x4F4F0598": "TH_PHpagoda_01",
+    "0x502709C7": "BB_BuildingCastle01",
+    "0x50C9AAD5": "BB_BuildingCastle03",
+    "0x5164E787": "TH_Building_06",
+    "0x51867A1F": "OD_Apartments02",
+    "0x534457C5": "HV_Hotel09",
+    "0x54B5CC71": "GV_Restaurant_01",
+    "0x5555EE94": "ST_Building06",
+    "0x56ECBAF5": "BB_Hotel_01_01",
+    "0x59A919F4": "MJ_BuildingWaterWheelLarge01",
+    "0x5A9B1850": "HV_Hotel08_02",
+    "0x5B456CA2": "HV_Hotel05_01",
+    "0x5B656983": "SA_Clubhouse01",
+    "0x5BC1EDBB": "SA_House02_02",
+    "0x5D58D3BB": "HB_Brewery01",
+    "0x5D6B64A7": "CCGara02",
+    "0x5EA20914": "SA_House02_03",
+    "0x5EACC1E5": "HV_Hotel08_01",
+    "0x610FCE54": "HV_Hotel01_02",
+    "0x62DEDE06": "SV_Clocktower",
+    "0x633BB73E": "TH_Building_02",
+    "0x648B3F58": "BB_Cabana_01_02",
+    "0x65976C3F": "HB_Rowhouse01",
+    "0x65BFD7FC": "SA_TownHall01",
+    "0x670E4472": "SN_BuildingSnowy01",
+    "0x68270BE6": "TH_convention_center02",
+    "0x68FABB26": "SA_House02",
+    "0x69281CCD": "GI_CricketCastle_01",
+    "0x69EB13ED": "HV_Hotel01_03",
+    "0x6B2F3DB1": "BB_Cabana_04",
+    "0x6B352010": "FI_Structure_02",
+    "0x6B788E2E": "ST_Building03",
+    "0x6B976147": "HV_Hotel06_02",
+    "0x6CFA6E5A": "SV_PCampWallGate02",
+    "0x6DF681B6": "SA_McBurgerKong",
+    "0x6E4487F2": "SA_IceCreamShop",
+    "0x6EF87D32": "FI_DeckTower",
+    "0x6F737893": "ST_Building02",
+    "0x70189DE0": "TH_rainbow_bridgeB01",
+    "0x709894DB": "BB_BuildingCastle04",
+    "0x71508C8E": "HV_Hotel02_03",
+    "0x7256A5DD": "HV_Hotel07_01",
+    "0x73103FE8": "RM_BuildingStone",
+    "0x74DC03FB": "HB_STBldg_03",
+    "0x764F0E81": "HV_Hotel06_03",
+    "0x77955300": "SV_BuildingPCampShack02",
+    "0x77E2373E": "MJ_BuildingWaterWheelSmall01",
+    "0x78511E44": "RM_Building01",
+    "0x788FCA36": "SA_OrganicDoughnutShoppe_Tutorial",
+    "0x78EB939A": "CA_Hotel_03",
+    "0x79C5A4F3": "CCHouse03b",
+    "0x7A09C8C3": "MJ_GuardHouse01",
+    "0x7A534778": "TH_Fishstore_Squid",
+    "0x7AB230D4": "FI_Structure_07",
+    "0x7B7B884F": "HA_Building16",
+    "0x7B8C3110": "NY_Structure_03",
+    "0x7BAE62E2": "HV_Hotel10",
+    "0x7BDB47A1": "TH_PHpagoda_05",
+    "0x7C45599E": "HV_Hotel04",
+    "0x7C637A12": "MY_House_02",
+    "0x7CB501A0": "SA_House04",
+    "0x7D2C2AAF": "SA_Church01",
+    "0x7E63A4B7": "HV_Hotel02_02",
+    "0x7E822BE0": "GI_Tower_01",
+    "0x7EE7C018": "CCHouse02b",
+    "0x80BF66E5": "NY_Structure_04",
+    "0x8179FAE8": "OD_Wall02",
+    "0x819708D4": "TH_rainbow_bridgeA01",
+    "0x8336945A": "TH_fish_market08",
+    "0x839EDD9B": "CCHouse02c",
+    "0x83CD105B": "ST_Hotel_01",
+    "0x83EAC421": "YP_Cabin",
+    "0x8431A7B9": "CCGara03",
+    "0x85243D92": "HB_CastleBldg_01",
+    "0x8555FB2A": "SV_BuildingShack01",
+    "0x85FC4CF2": "NY_Building01",
+    "0x860BC8F9": "HV_Hotel03_01",
+    "0x866AF2EF": "HB_Restaurant_03",
+    "0x86B4249B": "SA_Cafe01_04",
+    "0x86BB0565": "OD_PotemkinBldg01",
+    "0x87714F00": "ST_Cathedral_1",
+    "0x89B38FDE": "BB_hotel_02_02",
+    "0x8A381325": "HB_House01",
+    "0x8B856032": "HB_House02",
+    "0x8B986866": "HB_BridgeTower",
+    "0x8C4FCD15": "YU_Ruins01",
+    "0x8E1B0C37": "CCHouse03c",
+    "0x8E25FF38": "HV_Hotel09_03",
+    "0x8EB5C4B5": "NY_Structure_05",
+    "0x8EF208E5": "SA_ChickenRestaurant",
+    "0x8F05D23F": "HV_Hotel02_01",
+    "0x906F7404": "MY_House_04",
+    "0x907A6020": "CCGara01",
+    "0x91D3424E": "TH_Building_01",
+    "0x92186180": "ST_Building05",
+    "0x93057DF3": "KR_Structure_05",
+    "0x934E165D": "HV_Apartment01",
+    "0x93502188": "TH_convention_center01",
+    "0x94DB1531": "ST_Building01",
+    "0x95B2C09B": "Cape_Cod_Light_House_02",
+    "0x96111BD0": "SA_Cafe01",
+    "0x97343053": "OD_Warehouse_KingOni",
+    "0x98A4D4B1": "SV_Building02",
+    "0x98CEDB1F": "BB_Hotel_01_02",
+    "0x992001FD": "HV_Hotel04_01",
+    "0x999035EC": "GI_Apartment_02",
+    "0x99D99FF4": "SV_Building01",
+    "0x9A30BEA5": "TH_fish_market03",
+    "0x9A70D8FB": "NY_Structure_10",
+    "0x9AA82197": "ST_Building05_03",
+    "0x9AB2B8A2": "KR_GreatKremlinPalace_B",
+    "0x9BBA7938": "TH_PHpagoda_03",
+    "0x9BC9BB53": "OD_Wall01",
+    "0x9D4B65E4": "ST_Building05_01",
+    "0x9D9584A8": "SV_BuildingPCamp02",
+    "0x9E395146": "GC_Office02",
+    "0x9E7693AB": "SA_House01",
+    "0x9FA48B76": "IL_Structure_04",
+    "0x9FD2D4C4": "YU_Hotel05",
+    "0xA00EF60D": "HV_Hotel01_01",
+    "0xA090DFB1": "GI_Mosque_01",
+    "0xA0A1D544": "SA_House04_02",
+    "0xA0C6708D": "GI_Governors_01",
+    "0xA28E3842": "SA_House03_04",
+    "0xA2A470A9": "YP_WatchTower",
+    "0xA3084D9A": "TH_Fishstore_Tuna",
+    "0xA331D57D": "SA_House04_03",
+    "0xA403C724": "CapeCod_House01",
+    "0xA6F13CCD": "HA_Building16_03",
+    "0xA6FB5082": "FI_Building01",
+    "0xA7D15AF8": "TH_TombBuilding01",
+    "0xA8B96E17": "BB_Cabana_01",
+    "0xA9DAA1A3": "ST_Tower_01",
+    "0xA9E84891": "OK_Pagoda01",
+    "0xA9FE74AD": "NY_Structure_02",
+    "0xABFE227E": "YU_Hotel03",
+    "0xADABA8C7": "BB_Cabana_05",
+    "0xAEA51013": "AM_Lighthouse_01",
+    "0xAFB5DD19": "GI_Castle_01",
+    "0xAFC648CA": "OD_PortAuthority01",
+    "0xB14A4207": "CCGara04",
+    "0xB23AC058": "MJ_Structure_01",
+    "0xB247F557": "SA_Store02",
+    "0xB3429040": "ST_BustedTrainStation",
+    "0xB3EF530A": "BB_Cabana_01_04",
+    "0xB5A6032C": "CapeCod_House01c",
+    "0xB5A65BC5": "SA_House03",
+    "0xB6470F71": "SV_BuildingPCampTower01",
+    "0xB720741A": "GC_Office01",
+    "0xB72C273A": "TH_fish_market02",
+    "0xB7BA3E03": "TH_Building_03",
+    "0xB81001A0": "MY_Restaurant_02",
+    "0xB81F49C7": "KR_Structure_03",
+    "0xB8547AAF": "GI_Apartment_01",
+    "0xB858C856": "TH_office_building01",
+    "0xB93BF7BB": "HA_Building16_02",
+    "0xB97FBF4B": "HV_Hotel03",
+    "0xB9B0208C": "HV_Hotel05",
+    "0xBA04EBD1": "GV_Freakshow",
+    "0xBA486DD0": "HV_Hotel04_03",
+    "0xBBAAB97B": "HV_Hotel04_02",
+    "0xBBAB455B": "OD_Warehouse01",
+    "0xBBEF19EE": "AM_Cafe_01",
+    "0xBC34AA04": "HB_CastleWall_01",
+    "0xBC836985": "CA_Hotel_02",
+    "0xBD60825F": "TH_office_building04",
+    "0xBD9AB4CC": "GE_Museum_01",
+    "0xBE033645": "SN_BuildingSnowy03",
+    "0xBE0E1CF1": "BB_Hotel_01",
+    "0xBE8AD296": "SA_Store03",
+    "0xBFAA349C": "NY_Structure_08",
+    "0xC16A1BFB": "OD_Apartments01",
+    "0xC1F1DAD2": "TH_PHpagoda_02",
+    "0xC4D889D0": "SA_Store01",
+    "0xC52674EC": "OD_PortLighthouse01",
+    "0xC56AD6EC": "SV_Building03",
+    "0xC5E2B367": "YP_RStation",
+    "0xC714117A": "SV_Building04",
+    "0xC736DAA5": "SV_PCampWallGate01",
+    "0xC7D49073": "BB_Restaurant_01",
+    "0xC880F355": "FI_Structure_05",
+    "0xC998E6AF": "SV_Building07",
+    "0xC9A47C88": "BB_BuildingCastle02",
+    "0xCA6932E5": "SV_Building08",
+    "0xCC6FA1C4": "SA_CowRestaurant",
+    "0xCDE2F8D4": "GE_TownHouse01",
+    "0xD0DC496C": "IL_Structure_03",
+    "0xD207CCDB": "FI_Building02",
+    "0xD3780B3F": "AM_Apartments_01",
+    "0xD423EEFA": "HV_Theater01",
+    "0xD540DF86": "YU_Bungalow02",
+    "0xD608F7E5": "ST_Church_01",
+    "0xD6201E9C": "BB_Cabana_01_03",
+    "0xD67F34BD": "KR_Tower01",
+    "0xD6FEB486": "EI_Structure_01",
+    "0xD7BF8BBA": "MJ_BuildingWoods02",
+    "0xD82D42C8": "SA_TireShop",
+    "0xDA6C1CED": "AM_RowHouse01",
+    "0xDB0AC70E": "SV_Building06",
+    "0xDB42898C": "MJ_BuildingHillside01",
+    "0xDCB5563A": "HV_Hotel09_02",
+    "0xDCD77DD0": "NY_Structure_07",
+    "0xDDCC12D7": "SV_Building05",
+    "0xDF201582": "GI_Apartment_04",
+    "0xE12CC113": "TH_Fishstore_Shrimp",
+    "0xE2B334A1": "SA_House01_04",
+    "0xE34537AB": "GE_Theater_01",
+    "0xE34E8436": "GE_Apartment01",
+    "0xE47619E5": "ST_Building05_02",
+    "0xE5131B5A": "SA_DragonPlace",
+    "0xE6E51A12": "HV_Shop01",
+    "0xE7283E77": "TH_rainbow_bridgeD01",
+    "0xE90F44E3": "MJ_Structure_03",
+    "0xE9297BAF": "IL_Structure_01",
+    "0xEA51E9F5": "HV_Hotel02",
+    "0xEAA8FC2C": "KR_StBasilCathedral",
+    "0xEBD22531": "GI_Hotel_02",
+    "0xEDBC0250": "MY_Restaurant_04",
+    "0xEF0774E2": "BB_hotel_02_01",
+    "0xF05A13B5": "CCHouse02d",
+    "0xF0C1580C": "HV_Hotel01",
+    "0xF17CA07A": "OD_Warehouse02",
+    "0xF1F2B1D9": "HV_Hotel03_03",
+    "0xF2085C9E": "KR_Structure_04",
+    "0xF3281970": "HB_Restaurant_04",
+    "0xF3CF5A76": "EI_Structure_04",
+    "0xF3D9A760": "CCHouse03d",
+    "0xF4AD1CD9": "HB_STBldg_04",
+    "0xF4E9B49D": "MJ_Structure_02",
+    "0xF5D7C74C": "SA_Cafe01_03",
+    "0xF5DB7439": "KR_Structure_06",
+    "0xF5E906D5": "HV_Hotel07",
+    "0xF67CDA6A": "CapeCod_House01b",
+    "0xF69997A8": "HV_Hotel09_01",
+    "0xF6E8708C": "NY_Structure_01",
+    "0xF72220BE": "GE_Conservatory_01",
+    "0xF745C36D": "HV_cigfactory",
+    "0xF7E6ADF1": "RM_BuildingCoastal03",
+    "0xF83F51C6": "MJ_BuildingStilts01",
+    "0xF90BA846": "ST_Museum_01",
+    "0xF9569B35": "YU_TikiHut01",
+    "0xFC26D41D": "HV_Hotel03_02",
+    "0xFC2DBA76": "BB_Cabana_02",
+    "0xFD5D94A9": "TH_fish_market04",
+    "0xFDD613BC": "SA_House03_03",
+    "0xFE475503": "KR_GreatKremlinPalace",
+    "0xFE5AF415": "SN_BuildingSnowy04",
+    "0xFE923B6C": "FI_Structure_01",
+    "0xFEC9A460": "SA_House03_02",
+    "0xFFBC3F82": "TH_Building_04"
+  },
+  "Portrait_NeutralGenericStructure": {
+    "0x026209AE": "FI_DeckLightTarmac",
+    "0x07A5D1DA": "KR_Wall",
+    "0x07ACD2AC": "OD_PortCrane01",
+    "0x087D8DAF": "ST_Artillery_Tanks",
+    "0x08BDC06D": "BB_RuinsWallCorner01",
+    "0x0E0630FE": "KR_Structure_02",
+    "0x1B5E9F50": "SA_Pier01",
+    "0x1D179177": "SA_Pier02",
+    "0x1D646FE4": "GI_Bridge_03",
+    "0x1FC19F88": "SA_GolfCourse",
+    "0x23D10FF0": "ST_LeningradMissileBase_04",
+    "0x25B00412": "NY_FortWall02",
+    "0x29722099": "ST_LeningradMissileBase_05",
+    "0x2DAAA1EB": "ei_sovietvolcanofortresspipe03",
+    "0x30F848DF": "ST_LeningradFortressWall_05",
+    "0x343F851C": "GI_Macaque_01",
+    "0x354D9B33": "GV_Ring02",
+    "0x38A085D3": "NY_FortWall01",
+    "0x3BB9188B": "ST_LeningradMissileBase_02",
+    "0x3E3B797B": "ST_LeningradFortressWall_04",
+    "0x459F9343": "BB_RuinsWall01",
+    "0x482187AA": "AP_OilDrum01",
+    "0x49D2010A": "ST_LeningradMissileBase_01",
+    "0x4A416DB0": "SA_Pier05",
+    "0x4A6B3E6D": "MY_Wall_02",
+    "0x4AEEF078": "NY_FortBradley_04",
+    "0x4B66611F": "SA_IceCreamMan_Statue",
+    "0x4CDAA90D": "NY_FortBradley_03",
+    "0x4D9E8C10": "NY_FortBradley_02",
+    "0x4E673E18": "TH_EmperorFlagpoleStatue",
+    "0x4EDDCF8B": "OK_RedBridge01",
+    "0x552AA206": "TH_tokyo_tower01",
+    "0x5619CDB1": "CA_SovietOpenTopHarborBuilding",
+    "0x565D0ED1": "GV_Space01",
+    "0x59CF4896": "AP_SupplyBox01",
+    "0x5A93F0DA": "ST_LeningradFortressWall_01",
+    "0x5DEFBF7E": "SA_Pier04",
+    "0x5E69A2C1": "SA_Pier03",
+    "0x615B278B": "NY_SkyScraper_03",
+    "0x61659C4D": "GI_Bridge_02",
+    "0x65791CC6": "HB_CastleWall_02",
+    "0x6E6B6D7A": "MJ_PalaceWall01",
+    "0x73153EAF": "NY_FortMiddle",
+    "0x74A5C632": "SA_EALABase",
+    "0x785ED718": "TH_monorail_track01",
+    "0x7BB0C2D0": "MJ_PalaceWall02",
+    "0x7CF47A6B": "NY_FortCorner",
+    "0x7D15ADA0": "SA_FakeBillboardDefensiveTower_03",
+    "0x7E33109D": "BB_RuinsEndRnd01",
+    "0x7E3EE913": "ST_Stairs_01",
+    "0x7EE6B68C": "GV_Space02",
+    "0x7EF44799": "TH_TombStone01",
+    "0x7F0956BF": "SA_FakeBillboardDefensiveTower_02",
+    "0x7FF6B3A7": "NY_Structure_09",
+    "0x816F9FFC": "MR_LaserMtRushmore",
+    "0x83A7B6C8": "TH_PolVan_01",
+    "0x87299265": "MY_Wall_01",
+    "0x897DB38C": "SV_Bridge01",
+    "0x8B73BB28": "NY_FortBradley_01",
+    "0x8FC50816": "ST_LeningradMissileBase_03",
+    "0x9002E8D3": "NY_SkyScraper_01",
+    "0x92855D62": "NY_FortHub",
+    "0x9360FC4B": "TH_DeliveryCar_01",
+    "0x94B8563E": "TH_monorail_car01",
+    "0x97E14B41": "VL_ShippingBoat01",
+    "0x98DFFEA0": "GV_Tent02",
+    "0x9914393A": "NY_SkyScraper_02",
+    "0x9A3259E7": "GV_Tent01",
+    "0x9A73CAA7": "SV_PCampFenceWire01",
+    "0x9A7E1150": "NY_ChronoBigBobClockTower",
+    "0x9ADE9FEA": "GV_Space05",
+    "0x9D91CB11": "TH_JapanHarborBuilding",
+    "0x9E131CBF": "KR_Wall01",
+    "0x9FBB0C7D": "ST_GrandEmperorStatue",
+    "0xA13899AD": "ST_LeningradFortressWall_03",
+    "0xA19F4A57": "HB_Statue01",
+    "0xA1F333E1": "OD_Courthouse",
+    "0xA2ADE9D1": "ST_Arch_01",
+    "0xA47B3DFB": "TH_harbor_crane01",
+    "0xACB77855": "NY_SkyScraper_04",
+    "0xB06E7032": "ST_ShuttleLaunchPlatform",
+    "0xB2F4B654": "SP_SubDock01",
+    "0xB68BB227": "CA_UnderseaPowerPipes",
+    "0xB925FEE4": "VL_RussianPortBuilding",
+    "0xB948177E": "NY_ChronoParisTower",
+    "0xBB979888": "ei_sovietvolcanofortresspipe02",
+    "0xBFA0D884": "MR_HelicopterBunker",
+    "0xC0F3BE56": "ei_sovietvolcanofortresspipe01",
+    "0xC105B336": "HB_Bridge01",
+    "0xC8276E85": "NY_FortEndCap",
+    "0xC9FE4035": "BB_BrightonPier",
+    "0xCA0270D0": "BB_RuinsWall02",
+    "0xCAC9338B": "GI_Bridge_01",
+    "0xD06DBD75": "SA_FakeBillboardDefensiveTower_04",
+    "0xD3C38545": "TH_StatueGuard03",
+    "0xD4741C10": "OD_OperaTheater",
+    "0xD47E772B": "GV_Space03",
+    "0xD4F76759": "TH_FerrisWheel01",
+    "0xD5FC78A7": "MY_Boat_01",
+    "0xD8897A32": "VL_ShippingBoat01_Collapse",
+    "0xDF9D02EF": "GI_AirportLight",
+    "0xE3FE906A": "TH_ImperialMilitaryAdminBuilding",
+    "0xE6D461B0": "KR_IvanBellTower",
+    "0xE8E374AF": "KR_HistoricalMuseum",
+    "0xED173D51": "TH_HighwaySign_01",
+    "0xF008CE63": "BB_RoyalPavilion_01",
+    "0xF0692C18": "MJ_PalaceWall03",
+    "0xF141F46C": "YU_Arch01",
+    "0xF97A33B9": "MY_Pillar_01",
+    "0xFA9FBBF8": "NY_Building02",
+    "0xFEE45DE5": "SA_FakeBillboardDefensiveTower_01"
+  },
+  "Portrait_NeutralNonGarrisonableStructure": {},
+  "Portrait_Neutral_AcousticLocationStation": {
+    "0xBFC104E3": "TH_ImperialLongRangeRadar"
+  },
+  "Portrait_Neutral_Airport": {
+    "0xE9C38722": "AirportTechStructure"
+  },
+  "Portrait_Neutral_Bank": {
+    "0x272E7B7F": "GE_SwissBank"
+  },
+  "Portrait_Neutral_Beacon": {
+    "0x11B62B99": "MultiplayerBeacon"
+  },
+  "Portrait_Neutral_Bridge": {
+    "0x1CF66440": "Bridge2",
+    "0x20F8FBAF": "Bridge1a",
+    "0x266045E9": "Bridge2a",
+    "0x27A31ACE": "Bridge1",
+    "0x34C9AF60": "SB_Bridge",
+    "0x3BB9414B": "GC_Bridge_01",
+    "0x44138960": "KV_Bridge_02",
+    "0x446AD8C0": "SB_Bridgea",
+    "0x46C359C1": "HB_Bridge_01",
+    "0x5A738047": "AS_Bridgea",
+    "0x5F9D06D2": "AM_Bridge_01a",
+    "0x6345B2C8": "HV_Bridge_01a",
+    "0x7FF6A141": "SB_Bridge_S",
+    "0x8BD3AA25": "GC_Bridge_01a",
+    "0x8C3D2676": "KV_Bridge_01",
+    "0x8CFBC7B2": "HB_Bridge_03",
+    "0x906AE257": "KV_Bridge_01a",
+    "0x93D14F6D": "HV_Bridge_01",
+    "0xA1C4363F": "MI_Bridgea",
+    "0xB7A8EF2D": "AM_Bridge_01",
+    "0xBA538325": "HB_Bridge_01a",
+    "0xC0781E42": "SB_Bridge_02a",
+    "0xC7B54DA2": "SB_Bridge_02",
+    "0xCC8E3D10": "SB_Bridge_02_Unattackable",
+    "0xD7086637": "KV_Bridge_02a",
+    "0xDF5FD657": "MI_Bridge",
+    "0xE095B6FD": "HB_Bridge_02",
+    "0xE0FA7025": "SB_Bridgea_S",
+    "0xE62D5426": "HB_Bridge_02a",
+    "0xF956B190": "AS_Bridge"
+  },
+  "Portrait_Neutral_BridgeGateHouse": {
+    "0x05FD02E0": "AS_Bridge_GateHouse",
+    "0x13762E28": "SB_Bridge_GateHouse",
+    "0x3B8C04A5": "SB_Bridge_02_GateHouse",
+    "0x3BAF3D46": "HB_Bridge_01_GateHouse",
+    "0x6BB1B766": "HV_Bridge_01_GateHouse",
+    "0x769D8C19": "BridgeIndestructable_1_GateHouse",
+    "0x9F01E751": "Bridge1_GateHouse",
+    "0xA5769271": "MI_Bridge_GateHouse",
+    "0xCB1547CC": "HB_Bridge_02_GateHouse"
+  },
+  "Portrait_Neutral_ConferenceCenter": {
+    "0x6DC991A7": "CA_AlliedConventionCenter"
+  },
+  "Portrait_Neutral_Crate": {
+    "0x0CD4D09B": "AttributeCrate",
+    "0x3FA3F32C": "UnitCrate",
+    "0x5292FE6A": "RandomCrate",
+    "0x6C65E68F": "BombCrate",
+    "0xFB7A0921": "SalvageCrate"
+  },
+  "Portrait_Neutral_Crate_Heal": {
+    "0x238F9BF5": "HealCrateMP",
+    "0xC6462382": "HealCrate"
+  },
+  "Portrait_Neutral_Crate_Money": {
+    "0xADDBE2E3": "MoneyCrate",
+    "0xC48B928B": "MoneyCrateMP"
+  },
+  "Portrait_Neutral_Crate_Shroud": {
+    "0xC264D48D": "ShroudCrate"
+  },
+  "Portrait_Neutral_Crate_Veterancy": {
+    "0x11B2F2BC": "VeterancyCrateMP",
+    "0x71ED78EE": "VeterancyCrate"
+  },
+  "Portrait_Neutral_DryDock": {
+    "0xA6341918": "ShipYardTechStructure"
+  },
+  "Portrait_Neutral_Garage": {
+    "0x3B1CD6DC": "GarageTechStructure"
+  },
+  "Portrait_Neutral_HeidelbergCastle": {},
+  "Portrait_Neutral_Hospital": {
+    "0x7E129BB4": "HospitalTechStructure"
+  },
+  "Portrait_Neutral_MagneticSatellite": {
+    "0x0466EA03": "MagneticSatelliteSpawnerLvl1",
+    "0x2408DA8B": "MagneticSatelliteEffectLvl3",
+    "0x42501386": "MagneticSatelliteEffectSpawnerLvl2",
+    "0x5D6DEC69": "MagneticSatelliteEffectLvl2",
+    "0xA7DB9E71": "MagneticSatelliteEffectLvl1",
+    "0xED6AF024": "BaseMagneticSatelliteEffectSpawner",
+    "0xF7DD3BAA": "MagneticSatelliteEffectSpawnerLvl3"
+  },
+  "Portrait_Neutral_ObservationPost": {
+    "0xAE378830": "ObservationPostTechStructure"
+  },
+  "Portrait_Neutral_OilDerrick": {
+    "0xA3E28BBE": "OilDerrick",
+    "0xDD99FE7E": "OilDerrick_OnWater"
+  },
+  "Portrait_Neutral_OreNod": {},
+  "Portrait_Neutral_OreNode": {
+    "0x212445F1": "OreNode"
+  },
+  "Portrait_Neutral_SantaMonicaPier": {
+    "0x24314F0E": "SA_PierGame02",
+    "0x4E0F5A29": "SA_PierGame01",
+    "0x6675A038": "SA_Ferris",
+    "0x7E2FD787": "SA_RollerCoaster",
+    "0xA1563FD4": "SA_Merry"
+  },
+  "Portrait_Neutral_VeterancyBuilding": {
+    "0xFE293C2D": "VeterancyTechStructure"
+  },
+  "Portrait_ObservatoryDefenseGun": {
+    "0xCD426AA9": "SA_ObservatoryDefensiveGun"
+  },
+  "Portrait_PeterPaulFortress": {
+    "0x5C0D0C24": "ST_ShuttleBuilding",
+    "0xA1082169": "ST_ShuttleDisguiseBuilding"
+  },
+  "Portrait_PilotStatue": {
+    "0xEB519963": "ST_PilotStatue_01"
+  },
+  "Portrait_PresidentHeli": {
+    "0x352B29C4": "AlliedMarine1"
+  },
+  "Portrait_PresidentLimo": {
+    "0x6E3AD64E": "AlliedLimo1"
+  },
+  "Portrait_RadioTower": {
+    "0x9D088B96": "MR_RadioTower"
+  },
+  "Portrait_SovietAirfield_big": {
+    "0xD25BB962": "SovietAirfield"
+  },
+  "Portrait_SovietAntiAirShip_big": {
+    "0x522BCB61": "SovietAntiAirShip_Ground",
+    "0xCCBD2C91": "SovietAntiAirShip"
+  },
+  "Portrait_SovietAntiAirVehicleTech1_big": {},
+  "Portrait_SovietAntiGroundAircraft_big": {
+    "0x40ACAD6D": "SovietAntiGroundAircraft"
+  },
+  "Portrait_SovietAntiInfantryInfantry_big": {
+    "0x19AB11AF": "SovietAntiInfantryInfantry"
+  },
+  "Portrait_SovietAntiInfantryVehicle_big": {
+    "0x60F0B4E9": "SovietAntiInfantryVehicle"
+  },
+  "Portrait_SovietAntiNavyShipTech1_big": {
+    "0xAFF62E78": "SovietAntiNavyShipTech1"
+  },
+  "Portrait_SovietAntiNavyShipTech2_big": {
+    "0x8D0A384A": "SovietAntiNavyShipTech2"
+  },
+  "Portrait_SovietAntiStructureShip_big": {
+    "0xBCEF51B9": "SovietAntiStructureShip",
+    "0xCCC0438C": "S08_SovietAntiStructureShip"
+  },
+  "Portrait_SovietAntiStructureVehicle_big": {
+    "0x821381DE": "SovietAntiStructureVehicle"
+  },
+  "Portrait_SovietAntiVehicleInfantry_big": {
+    "0x2C358C61": "SovietAntiVehicleInfantry"
+  },
+  "Portrait_SovietAntiVehicleVehicleTech1_big": {
+    "0x67F2C4B2": "Tutorial_SovietTech1Tank",
+    "0x94B3590B": "SovietAntiVehicleVehicleTech1"
+  },
+  "Portrait_SovietAntiVehicleVehicleTech3_big": {
+    "0x9E45383C": "SovietAntiVehicleVehicleTech3"
+  },
+  "Portrait_SovietBarracks_big": {
+    "0x80D4EA1E": "SovietBarracks"
+  },
+  "Portrait_SovietBaseDefenseAdv_big": {
+    "0xFA1F6466": "SovietBaseDefenseAdvanced"
+  },
+  "Portrait_SovietBaseDefenseAir_big": {
+    "0x1769BE29": "SovietBaseDefenseAir"
+  },
+  "Portrait_SovietBaseDefenseGround_big": {
+    "0x4DF5F9C1": "SovietBaseDefenseGround"
+  },
+  "Portrait_SovietBomberAircraft_big": {
+    "0x8D1B7107": "SovietBomberAircraft_Special",
+    "0xFFA811AE": "SovietBomberAircraft"
+  },
+  "Portrait_SovietBunker_big": {
+    "0xE980BF64": "SovietBunker"
+  },
+  "Portrait_SovietCommando_big": {
+    "0x174F874F": "SovietCommandoTech1"
+  },
+  "Portrait_SovietConYard_big": {
+    "0xC16FF13F": "SovietConstructionYard"
+  },
+  "Portrait_SovietCrane_big": {
+    "0xA01D437D": "SovietCrane"
+  },
+  "Portrait_SovietEngineer_big": {
+    "0xA08AABD3": "SovietEngineer"
+  },
+  "Portrait_SovietFighterAircraft_big": {
+    "0x7F54CED1": "SovietFighterAircraft"
+  },
+  "Portrait_SovietGeneric_big": {
+    "0x6EBA4F44": "S02_ExplodingMig"
+  },
+  "Portrait_SovietHarvester_big": {
+    "0x951764B9": "SovietMiner_Naval",
+    "0xF6DAC2A4": "SovietMiner"
+  },
+  "Portrait_SovietHeavyAntiVehicleInfantry_big": {
+    "0x3E11865D": "SovietHeavyAntiVehicleInfantry"
+  },
+  "Portrait_SovietMCV_big": {
+    "0x1545FAC2": "SovietMCV_Naval",
+    "0xAF4C0DA5": "SovietMCV"
+  },
+  "Portrait_SovietNavalYard_big": {
+    "0x6E1ABB35": "SovietNavalYard"
+  },
+  "Portrait_SovietOutpost_big": {
+    "0x09442731": "SovietOutpost"
+  },
+  "Portrait_SovietPowerPlantAdv_big": {
+    "0x524BBD01": "SovietPowerPlantAdvanced"
+  },
+  "Portrait_SovietPowerPlant_big": {
+    "0xCF8D9F20": "SovietPowerPlant"
+  },
+  "Portrait_SovietRefinery_big": {
+    "0xC45AAEAB": "SovietRefinery"
+  },
+  "Portrait_SovietScoutInfantry_big": {
+    "0x33026FA1": "SovietScoutInfantry"
+  },
+  "Portrait_SovietScoutVehicle_big": {
+    "0xD741D327": "SovietScoutVehicle"
+  },
+  "Portrait_SovietSuperWeaponAdv_big": {
+    "0x856C9DD6": "SovietSuperWeaponAdvanced"
+  },
+  "Portrait_SovietSuperWeapon_big": {
+    "0xD20552E1": "SovietSuperWeapon"
+  },
+  "Portrait_SovietSurveyor_big": {
+    "0x92718B35": "SovietSurveyor_Naval",
+    "0xBB686AE1": "SovietSurveyor"
+  },
+  "Portrait_SovietTechStructure_big": {
+    "0xB7377639": "SovietTechStructure"
+  },
+  "Portrait_SovietTeslaTank_big": {
+    "0x911C7E98": "SovietAntiVehicleVehicleTech2"
+  },
+  "Portrait_SovietWall_big": {
+    "0x0895CAE6": "SovietWallSegmentPiece",
+    "0xA82CF003": "SovietWallPiece"
+  },
+  "Portrait_SovietWarFactory_big": {
+    "0x1894B5E9": "S08_SovietWarFactory",
+    "0xD50C222E": "SovietWarFactory"
+  },
+  "Portrait_Soviet_ArtilleryDome": {
+    "0x08492FF7": "KR_ArtilleryDome"
+  },
+  "Portrait_Soviet_VIPBunker": {
+    "0x0FB791C2": "GE_SovietVIPBunkerSubStructure"
+  },
+  "Portrait_Special_BBallField_01": {
+    "0x5F422072": "HV_BBallField01"
+  },
+  "Portrait_Special_BBallField_02": {
+    "0x2A9809AC": "HV_BBallField02"
+  },
+  "Portrait_Special_BoxingGym": {
+    "0x74542B05": "HV_Boxing"
+  },
+  "Portrait_Special_EALABuilding": {
+    "0x39632120": "SA_EALABuilding",
+    "0xDC422395": "SA_EALAMobile"
+  },
+  "Portrait_Special_EasterIslandDefense": {
+    "0x0EDD3070": "EI_EasterIslandHeadDefense",
+    "0x31801031": "EI_EasterIslandHeadDefenseB"
+  },
+  "Portrait_Special_FutureTech": {
+    "0x17F2D273": "AM_AlliedFutureTechHQ",
+    "0x406DDEFC": "AM_Futuretech_02",
+    "0xC1A341F1": "AM_Futuretech_03",
+    "0xFF4C354A": "AM_Futuretech_01"
+  },
+  "Portrait_Special_Hangar": {
+    "0xB55D9125": "GI_Hangar_01"
+  },
+  "Portrait_Special_Hermitage": {
+    "0x04F50D99": "ST_LeningradHermitage03",
+    "0x2417E038": "ST_LeningradHermitage01",
+    "0x6787001C": "ST_LeningradHermitage04",
+    "0x8A965292": "ST_LeningradHermitage05",
+    "0xC566C56D": "ST_LeningradHermitage02"
+  },
+  "Portrait_Special_LAMediaCenter": {
+    "0xCEF86380": "SA_LAMediaCenter"
+  },
+  "Portrait_Special_OdessaCastle": {
+    "0xDC677BA6": "OD_Castle01"
+  },
+  "Portrait_Special_OdessaChurch": {
+    "0x4CA86D74": "OD_Church01"
+  },
+  "Portrait_Special_OdessaOpera": {
+    "0x48A72E56": "OD_Opera01"
+  },
+  "Portrait_Special_PortAuthority": {
+    "0xEA068054": "CA_PortAuthorityBuilding"
+  },
+  "Portrait_Special_PortStructure": {
+    "0xEED55EED": "CA_PortStructure"
+  },
+  "Portrait_Special_SoccerStadium": {
+    "0x4DAE48C4": "HV_SoccerStadium01"
+  },
+  "Portrait_Special_StatueOfLiberty": {
+    "0x19871983": "NY_ChronoLibertyStatue",
+    "0xFBE88F87": "NY_Liberty"
+  },
+  "Portrait_Special_StockExchange": {
+    "0xCE7F03BE": "NY_NYStockExchange"
+  },
+  "Portrait_Special_SwimmingPool": {
+    "0x3FCDED2E": "HV_SwimmingPool"
+  },
+  "Portrait_TheHeartBuilding": {
+    "0xC7674966": "KR_HeartBuilding"
+  },
+  "Portrait_TheSwordStatue": {
+    "0x49960823": "ST_SwordStatue_01"
+  },
+  "Portrait_VolcanoFortress": {
+    "0xB0E34601": "EI_SovietVolcanoFortress"
+  },
+  "Portrait_VolcanoFortress_03": {
+    "0x8D4153BA": "EI_SovietVolcanoFortress03"
+  },
+  "Portrait_VolcanoFortress_04": {
+    "0x401E64B1": "EI_SovietVolcanoFortress04"
+  }
+}

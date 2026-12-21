@@ -10,6 +10,9 @@ import {
   HardHat,
   Headset,
   Map as MapIcon,
+  Minus,
+  PanelsTopLeft,
+  X,
   Radio,
   Settings2,
   ShieldMinus,
@@ -31,6 +34,9 @@ import { FieldData } from './field-data';
 import { RuntimeLog } from './runtime-log';
 import { MatchMapPanel } from './match-map-panel';
 import { MapName } from './map-name';
+import { BattleBar } from './battle';
+import { RecentCommands } from './command-history';
+import type { GameDockControls } from '@/lib/use-game-dock';
 import { clock } from './workspace';
 
 type Props = {
@@ -49,67 +55,86 @@ type Props = {
   back: () => void;
   settings: () => void;
   connection: ReactNode;
+  dock: GameDockControls;
 };
 const number = (value?: number | null) => value?.toLocaleString('zh-CN') ?? '—';
-function Resources({ mapName, status, report, snapshot }: Props) {
-  const credit = snapshot?.player.credits ?? status.localPlayerCredits;
+function Resources({ mapName, status, report, snapshot, dock, metrics }: Props & { metrics?: boolean }) {
+  const credit = number(snapshot?.player.credits ?? status.localPlayerCredits);
   const power = snapshot?.player.power;
+  const consumed = number(power?.consumed);
+  const generated = number(power?.generated);
+  const units = number(snapshot?.unitCount);
+  const buildings = number(snapshot?.buildingCount);
   const delta = report.netCredits;
+  const change = (delta != null && delta > 0 ? '+' : '') + number(delta);
   return (
     <div className="field-resources">
-      <div>
-        <h1>
-          <MapIcon size={17} />
-          <MapName value={mapName} bilingual />
-        </h1>
-        <time title="本局观测时长">
-          <Clock3 size={15} />
-          {clock(report.elapsed)}
-        </time>
-      </div>
-      <dl>
+      {!metrics && (
         <div>
-          <dt>
-            <Banknote />
-            资金
-          </dt>
-          <dd id="credits">{number(credit)}</dd>
+          <h1>
+            <MapIcon size={17} />
+            <MapName value={mapName} bilingual />
+          </h1>
+          <time title="本局观测时长">
+            <Clock3 size={15} />
+            {clock(report.elapsed)}
+          </time>
         </div>
-        <div title="最近 60 秒内的资金净变化，包含收入和支出">
-          <dt>
-            <TrendingUp />
-            {report.windowSeconds ? '近 ' + report.windowSeconds + ' 秒' : ''}净变化
-          </dt>
-          <dd data-negative={delta != null && delta < 0} className="credit-change">
-            {delta != null && delta > 0 ? '+' : ''}
-            {number(delta)}
-          </dd>
-        </div>
-        <div title="耗电 / 供电">
-          <dt>
-            <Zap />
-            电力
-          </dt>
-          <dd id="power" data-negative={power && power.consumed > power.generated}>
-            {number(power?.consumed)}
-            <span> / {number(power?.generated)}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>
-            <Users />
-            单位
-          </dt>
-          <dd id="unit-count">{number(snapshot?.unitCount)}</dd>
-        </div>
-        <div>
-          <dt>
-            <Building2 />
-            建筑
-          </dt>
-          <dd>{number(snapshot?.buildingCount)}</dd>
-        </div>
-      </dl>
+      )}
+      {(metrics || !dock.size) && (
+        <dl>
+          <div>
+            <dt>
+              <Banknote />
+              资金
+            </dt>
+            <dd id="credits" title={credit}>
+              {credit}
+            </dd>
+          </div>
+          <div title="最近 60 秒内的资金净变化，包含收入和支出">
+            <dt>
+              <TrendingUp />
+              <span className="credit-window">
+                {report.windowSeconds ? '近 ' + report.windowSeconds + ' 秒' : ''}净变化
+              </span>
+            </dt>
+            <dd data-negative={delta != null && delta < 0} className="credit-change" title={change}>
+              {change}
+            </dd>
+          </div>
+          <div title="耗电 / 供电">
+            <dt>
+              <Zap />
+              电力
+            </dt>
+            <dd
+              id="power"
+              title={`耗电 ${consumed} / 供电 ${generated}`}
+              data-negative={power && power.consumed > power.generated}
+            >
+              {consumed}
+              <span> / {generated}</span>
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <Users />
+              单位
+            </dt>
+            <dd id="unit-count" title={units}>
+              {units}
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <Building2 />
+              建筑
+            </dt>
+            <dd title={buildings}>{buildings}</dd>
+          </div>
+        </dl>
+      )}
     </div>
   );
 }
@@ -246,7 +271,7 @@ export function BattleScreen(props: Props) {
     update(prev => [...prev.slice(-99), { from, text, time: report.elapsed }]);
   }
   function showAdvisor() {
-    if (window.matchMedia('(max-width: 959px), (max-height: 620px)').matches)
+    if (props.dock.size || window.matchMedia('(max-width: 959px), (max-height: 620px)').matches)
       advisor.current?.scrollIntoView({ block: 'end' });
   }
   function prepare(group: BattleGroup, task: string) {
@@ -285,13 +310,35 @@ export function BattleScreen(props: Props) {
     }
   }
   const viewMap = visible && tab === 'command';
+  const { dock } = props;
   return (
     <>
+      {dock.size && (
+        <div className="dock-title">
+          <button title="返回对战中心" aria-label="返回对战中心" onClick={props.back}>
+            <i className="brand-mark" />
+            <span>RA3 Agent</span>
+          </button>
+          {props.connection}
+          <button onClick={() => dock.toggle(false)} title="恢复独立窗口">
+            <PanelsTopLeft size={16} />
+            独立窗口
+          </button>
+          <button onClick={() => window.ra3.gameDock('minimize')} aria-label="最小化">
+            <Minus size={17} />
+          </button>
+          <button onClick={() => window.ra3.gameDock('close')} aria-label="关闭工作台">
+            <X size={17} />
+          </button>
+        </div>
+      )}
       <header className="battle-nav">
-        <button className="return-home" onClick={props.back}>
-          <ArrowLeft size={16} />
-          对战中心
-        </button>
+        {!dock.size && (
+          <button className="return-home" onClick={props.back}>
+            <ArrowLeft size={16} />
+            对战中心
+          </button>
+        )}
         <nav aria-label="对战导航">
           {(Object.keys(tabs) as Tab[]).map(id => (
             <button
@@ -307,7 +354,17 @@ export function BattleScreen(props: Props) {
             </button>
           ))}
         </nav>
-        {props.connection}
+        {!dock.size && (
+          <div className="connection-tools">
+            {dock.available && (
+              <button title="一体化对战" aria-label="一体化对战" onClick={() => dock.toggle(true)}>
+                <PanelsTopLeft size={16} />
+                <span>一体化</span>
+              </button>
+            )}
+            {props.connection}
+          </div>
+        )}
       </header>
       <div className="battle-stage">
         {stale && (
@@ -388,7 +445,7 @@ export function BattleScreen(props: Props) {
               ))}
             </div>
           </section>
-          {!large && <Broadcasts items={report.events} />}
+          {!large && !dock.size && <Broadcasts items={report.events} />}
           <section ref={advisor} hidden={large} className="field-advisor" aria-label="战局参谋">
             <header>
               <h2>
@@ -500,13 +557,30 @@ export function BattleScreen(props: Props) {
             </form>
           </section>
         </div>
-        <div hidden={tab !== 'data'}>
+        <div className="battle-detail" hidden={tab !== 'data'}>
           <FieldData status={status} snapshot={snapshot} waiting={waiting} roster={roster} />
         </div>
-        <div hidden={tab !== 'logs'}>
+        <div className="battle-detail" hidden={tab !== 'logs'}>
           <RuntimeLog feed={feed} battle={battle} roster={roster} />
         </div>
       </div>
+      {dock.size && (
+        <section className="dock-bottom">
+          <BattleBar battle={battle} feed={feed} setup={props.back}>
+            <Resources {...props} metrics />
+          </BattleBar>
+          <div className="dock-events">
+            <Broadcasts items={report.events} />
+            <RecentCommands
+              matchId={matchId}
+              open={() => {
+                setTab('logs');
+                expand(false);
+              }}
+            />
+          </div>
+        </section>
+      )}
     </>
   );
 }

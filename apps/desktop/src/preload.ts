@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { feedChannels, type DesktopApi, type Feed } from './feed';
+import { feedChannels, type DesktopApi, type DockState, type Feed } from './feed';
 import { agentChannels, type AgentStatus } from './agent-api';
 import { commandHistoryChannels, type CommandHistoryChange } from './command-history';
 import { strategyScriptChannels } from './strategy-script';
@@ -9,6 +9,12 @@ import { botChannels, type BotLibrary } from './bot-api';
 import { advisorChannels, type AdvisorState } from './advisor-api';
 
 const api: DesktopApi = {
+  gameDock: action => ipcRenderer.send(feedChannels.dock, action),
+  onGameDockChanged(callback) {
+    const receive = (_event: Electron.IpcRendererEvent, state: DockState) => callback(state);
+    ipcRenderer.on(feedChannels.layout, receive);
+    return () => ipcRenderer.removeListener(feedChannels.layout, receive);
+  },
   getAdvisor: () => ipcRenderer.invoke(advisorChannels.get),
   requestAdvisor: request => ipcRenderer.invoke(advisorChannels.request, request),
   onAdvisorChanged(callback) {

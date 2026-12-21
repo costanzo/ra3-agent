@@ -116,7 +116,8 @@ h2 svg {
   font-weight: 700;
   padding-inline: 10px;
 }
-.app-sidebar .brand-mark {
+.app-sidebar .brand-mark,
+.dock-title .brand-mark {
   flex: none;
   width: 27px;
   aspect-ratio: 1;
@@ -414,7 +415,7 @@ h2 svg {
   padding-bottom: 22px;
   border-bottom: 1px solid var(--line);
 }
-.demo-switch {
+.setting-switch {
   padding: 0;
   width: 44px;
   height: 36px;
@@ -425,39 +426,39 @@ h2 svg {
   cursor: pointer;
   border-radius: 8px;
 }
-.demo-switch::before,
-.demo-switch::after {
+.setting-switch::before,
+.setting-switch::after {
   content: '';
   position: absolute;
   border-radius: 20px;
 }
-.demo-switch::before {
+.setting-switch::before {
   inset: 6px 0;
   background: color-mix(in srgb, var(--muted) 65%, var(--panel));
 }
-.demo-switch::after {
+.setting-switch::after {
   width: 18px;
   height: 18px;
   top: 9px;
   left: 3px;
   background: var(--canvas);
 }
-.demo-switch[aria-checked='true']::before {
+.setting-switch[aria-checked='true']::before {
   background: var(--accent);
 }
-.demo-switch[aria-checked='true']::after {
+.setting-switch[aria-checked='true']::after {
   transform: translateX(20px);
 }
-.demo-switch:disabled {
+.setting-switch:disabled {
   cursor: not-allowed;
   opacity: 0.65;
 }
-.demo-switch:enabled:hover::before {
+.setting-switch:enabled:hover::before {
   outline: 1px solid var(--text);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .demo-switch::after {
+  .setting-switch::after {
     transition: transform 150ms ease-out;
   }
 }

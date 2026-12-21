@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { dialog, type BrowserWindow } from 'electron';
+import { dialog, type BaseWindow } from 'electron';
 import type { Feed } from '../feed';
 import type { BotLibrary, BotReply } from '../bot-api';
 import { isFile } from './bot-project';
@@ -33,7 +33,19 @@ export class BridgeLauncher {
       : { ok: false, reason: '当前连接模式已变化，请核对实机或演示模式。' };
   }
 
-  async start(window: BrowserWindow, mode: 'demo' | 'native'): Promise<BotReply> {
+  async executable() {
+    const binary = 'ra3-agent-launcher' + (process.platform === 'win32' ? '.exe' : '');
+    for (const candidate of [
+      this.path,
+      join(process.resourcesPath, 'launcher', binary),
+      join(this.desktopPath, '..', 'launcher', 'target', 'release', binary),
+      join(this.desktopPath, '..', 'launcher', 'target', 'debug', binary),
+    ]) {
+      if (candidate && (await isFile(candidate))) return candidate;
+    }
+  }
+
+  async start(window: BaseWindow, mode: 'demo' | 'native'): Promise<BotReply> {
     if (this.closed) return { ok: false, reason: '应用正在退出。' };
     if (this.launchPending) return { ok: false, reason: '连接正在切换，请稍后再试。' };
     const connected = this.connected(mode);
@@ -41,17 +53,8 @@ export class BridgeLauncher {
     if (this.process) return { ok: false, reason: '启动器正在运行，请等待连接。' };
     this.launchPending = true;
     try {
-      const binary = 'ra3-agent-launcher' + (process.platform === 'win32' ? '.exe' : '');
-      let path = this.path;
-      for (const candidate of [
-        join(process.resourcesPath, 'launcher', binary),
-        join(this.desktopPath, '..', 'launcher', 'target', 'release', binary),
-        join(this.desktopPath, '..', 'launcher', 'target', 'debug', binary),
-      ]) {
-        if (path && (await isFile(path))) break;
-        if (await isFile(candidate)) path = candidate;
-      }
-      if (!path || !(await isFile(path))) {
+      let path = await this.executable();
+      if (!path) {
         const answer = await dialog.showOpenDialog(window, {
           title: '选择 RA3 Agent 启动器',
           properties: ['openFile'],

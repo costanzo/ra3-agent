@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowRight, Play, Radio } from 'lucide-react';
 import type { Feed } from '../../feed';
 import { battleStatus, botName, canTakeControl, type Battle } from '@/lib/use-battle';
 import { BackgroundSound } from './background-sound';
 import { AdvisorSettings } from './advisor';
+import type { GameDockControls } from '@/lib/use-game-dock';
 
 declare const __DESKTOP_VERSION__: string;
 
@@ -27,7 +28,13 @@ function guidance(feed: Feed) {
   }
 }
 
-export function BattleBar({ battle, feed, back, setup }: Props & { back?: () => void; setup?: () => void }) {
+export function BattleBar({
+  battle,
+  feed,
+  back,
+  setup,
+  children,
+}: Props & { back?: () => void; setup?: () => void; children?: ReactNode }) {
   const { active, agent, changingMode, changeMode, busy, request, pending } = battle;
   if (!active && !back && !setup && (!agent || agent.mode === 'paused' || agent.bot)) return null;
   const controlling = agent?.mode === 'control';
@@ -45,6 +52,7 @@ export function BattleBar({ battle, feed, back, setup }: Props & { back?: () => 
         <Radio size={15} />
         {battleStatus(feed, agent)}
       </span>
+      {children}
       <div className="agent-actions">
         {controlling && (
           <button
@@ -238,7 +246,8 @@ export function Settings({
   initial,
   theme,
   setTheme,
-}: Props & { initial: 'game' | 'advisor'; theme: string; setTheme: (value: string) => void }) {
+  dock,
+}: Props & { initial: 'game' | 'advisor'; theme: string; setTheme: (value: string) => void; dock: GameDockControls }) {
   const tabs = {
     game: '游戏与启动器',
     advisor: '战局参谋',
@@ -281,6 +290,23 @@ export function Settings({
         <section className="settings">
           <section hidden={tab !== 'game'}>
             <h2>游戏与启动器</h2>
+            {library?.nativeAvailable && (
+              <div className="setting-row">
+                <div>
+                  <strong id="dock-label">一体化对战</strong>
+                  <p id="dock-help">进入实机对局时，游戏窗口靠左上角，指挥中心占用右侧和下方。需要窗口模式。</p>
+                </div>
+                <button
+                  className="setting-switch dock-setting"
+                  type="button"
+                  role="switch"
+                  aria-labelledby="dock-label"
+                  aria-describedby="dock-help"
+                  aria-checked={dock.enabled}
+                  onClick={() => dock.toggle(!dock.enabled)}
+                />
+              </div>
+            )}
             <div className="setting-row demo-setting">
               <div>
                 <strong id="demo-label">演示模式</strong>
@@ -297,7 +323,7 @@ export function Settings({
                 </p>
               </div>
               <button
-                className="demo-switch"
+                className="setting-switch demo-switch"
                 role="switch"
                 type="button"
                 aria-labelledby="demo-label"

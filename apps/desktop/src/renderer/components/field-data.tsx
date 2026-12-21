@@ -292,12 +292,18 @@ function ObjectList<T extends Unit | Building>({
             {Array.from(groups, ([name, group]) => {
               const damaged = group.filter(row => row.health && row.health.current < row.health.max).length;
               const missing = group.some(row => !row.health);
+              const mode = 'weaponMode' in group[0] ? group[0].weaponMode : undefined;
+              const sameMode = mode && group.every(row => 'weaponMode' in row && row.weaponMode === mode);
               return (
                 <li key={name}>
                   <details className="unit-group">
                     <summary className="unit-group-trigger">
                       <span className="unit-group-chevron" aria-hidden="true" />
-                      <ObjectPortrait typeId={group[0].typeId} showPlaceholder />
+                      <ObjectPortrait
+                        typeId={group[0].typeId}
+                        weaponMode={sameMode ? mode : undefined}
+                        showPlaceholder
+                      />
                       <span className="unit-group-name">{name}</span>
                       <span className="number" data-damaged={damaged > 0} title={missing ? '部分血量未知' : '受损'}>
                         <span className="sr-only">受损</span>

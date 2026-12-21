@@ -4,6 +4,7 @@ import type { Feed } from '../feed';
 import type { UnitRosterView } from '../unit-roster';
 import { BattleBar, BattleSetup, Settings } from '@/components/battle';
 import { useBattle } from '@/lib/use-battle';
+import { useGameDock } from '@/lib/use-game-dock';
 import { AgentControls } from '@/components/agent-controls';
 import { BotManagerPage } from '@/components/bot-manager';
 import { emptyMap, MatchMapTracker, type MapObjects } from '@/lib/map-objects';
@@ -91,6 +92,7 @@ function MatchOverview() {
   const snapshot = feed.connection === 'connected' && id && feed.snapshot?.matchId === id ? feed.snapshot : null;
   const currentRoster = id && roster?.matchId === id ? roster : undefined;
   const inBattle = !!id && page === 'battle';
+  const dock = useGameDock(inBattle && status?.source === 'native' && battle.library?.nativeAvailable ? id : null);
   const matchKey = id && status ? status.source + '/' + id : null;
   const [mapName, setMapName] = useState<{ key: string; name: string }>();
   const updateName = useCallback(
@@ -147,15 +149,15 @@ function MatchOverview() {
     />
   );
   return (
-    <div className={inBattle ? 'desktop-battle' : 'desktop-workspace'}>
+    <div className={inBattle ? 'desktop-battle' : 'desktop-workspace'} data-docked={!!dock.size} style={dock.style}>
       {!inBattle && <Sidebar page={page} navigate={navigate} />}
       <div className="workspace-body">
         {!inBattle && bar}
         <main ref={main} tabIndex={-1}>
-          {battle.error && (
+          {(battle.error || (inBattle && dock.error)) && (
             <div className="battle-error" role="alert">
-              <span>{battle.error}</span>
-              <button className="bot-text-button" onClick={battle.clearError}>
+              <span>{battle.error || dock.error}</span>
+              <button className="bot-text-button" onClick={battle.error ? battle.clearError : dock.clearError}>
                 关闭
               </button>
             </div>
@@ -198,7 +200,7 @@ function MatchOverview() {
           )}
           {page === 'history' && <Records records={records} />}
           {page === 'settings' && (
-            <Settings feed={feed} battle={battle} initial={settingsTab} theme={theme} setTheme={setTheme} />
+            <Settings feed={feed} battle={battle} initial={settingsTab} theme={theme} setTheme={setTheme} dock={dock} />
           )}
           {id && status && (
             <div hidden={!inBattle} className="match-view">
@@ -219,11 +221,12 @@ function MatchOverview() {
                 back={() => navigate('play')}
                 settings={() => navigate('settings', 'advisor')}
                 connection={connect}
+                dock={dock}
               />
             </div>
           )}
         </main>
-        {inBattle && bar}
+        {inBattle && !dock.size && bar}
       </div>
     </div>
   );

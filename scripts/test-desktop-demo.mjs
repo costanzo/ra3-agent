@@ -217,6 +217,40 @@ try {
   assert.equal(await mode(), 'observe');
   assert.equal((await read('/v1/status'))?.source, 'demo');
   await shown('.broadcasts li');
+  // Replay digit and sign changes on copies so React's live demo feed is untouched.
+  const resourcePositions = await evaluate(`(() => {
+    const standalone = document.querySelector('.battle-stage .field-resources').cloneNode(true);
+    const dock = document.createElement('section');
+    dock.className = 'dock-bottom';
+    dock.style.width = '1692px';
+    const bar = document.querySelector('.battle-bar').cloneNode(true);
+    const metrics = standalone.cloneNode(true);
+    metrics.firstElementChild.remove();
+    bar.querySelector('.agent-actions').before(metrics);
+    dock.append(bar);
+    document.querySelector('.battle-stage').append(standalone, dock);
+    try {
+      return [standalone, metrics].map(row => {
+        const positions = (credits, seconds, net, power, units) => {
+          row.querySelector('#credits').textContent = credits;
+          row.querySelector('.credit-window').textContent = '近 ' + seconds + ' 秒净变化';
+          row.querySelector('.credit-change').textContent = net;
+          row.querySelector('#power').firstChild.textContent = power;
+          row.querySelector('#unit-count').textContent = units;
+          return [...row.querySelectorAll('dt, dd')].map(node => {
+            const { x, y, width } = node.getBoundingClientRect();
+            if (!width || node.scrollWidth > node.clientWidth + 1) throw Error('Resource clipped: ' + node.textContent);
+            return [x, y];
+          });
+        };
+        return [positions('999', 9, '-999', '50', '9'), positions('10,000', 60, '+12,345', '1,000', '100')];
+      });
+    } finally {
+      standalone.remove();
+      dock.remove();
+    }
+  })()`);
+  for (const [before, after] of resourcePositions) assert.deepEqual(before, after, 'Resource readings shifted');
   await disableSound();
   assert.equal(await evaluate("document.querySelector('.battle-nav nav [aria-current=page]').innerText"), '指挥中心');
   await shown('.group-rows button:nth-child(2)');
@@ -250,9 +284,15 @@ try {
   await click('战场数据');
   await shown('.field-data [aria-label="我方单位"] .unit-group-trigger');
   await shown('.field-enemies .unit-group-trigger');
+  const checkPortraits = () => until('loaded field portraits', () => evaluate(`(() => {
+    const slots = [...document.querySelectorAll('.field-data .unit-group-trigger .object-portrait')];
+    return slots.length > 0 && slots.every(slot => slot.querySelector('img')?.naturalWidth > 0);
+  })()`));
+  await checkPortraits();
   assert.equal(await evaluate("document.querySelector('.field-enemies .units h2 .number').textContent"), '2');
   await click('建筑');
   await shown('.field-data [aria-label="我方建筑"] .unit-group-trigger');
+  await checkPortraits();
   const buildings = await evaluate("document.querySelector('.field-enemies').textContent");
   assert.match(buildings, /帝国建造场/);
   assert.doesNotMatch(buildings, /瞬息发电机/);

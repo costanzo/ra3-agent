@@ -1,17 +1,21 @@
 import { useState } from 'react';
-import buildingPortraits from '../../../assets/building-portrait-map.json';
-import unitPortraits from '../../../assets/unit-portrait-map.json';
+import { portraitName } from '@/lib/portrait';
 
 declare const __PORTRAIT_URLS__: Record<string, string>;
 
-const portraitNames = new Map(
-  Object.entries({ ...unitPortraits, ...buildingPortraits }).map(([typeId, name]) => [typeId.toLowerCase(), name]),
-);
 const portraitUrls = new Map(Object.entries(__PORTRAIT_URLS__));
 
-export function ObjectPortrait({ typeId, showPlaceholder = false }: { typeId: string; showPlaceholder?: boolean }) {
+export function ObjectPortrait({
+  typeId,
+  weaponMode,
+  showPlaceholder = false,
+}: {
+  typeId: string;
+  weaponMode?: string | null;
+  showPlaceholder?: boolean;
+}) {
   const [failedUrl, setFailedUrl] = useState<string>();
-  const name = portraitNames.get(typeId.toLowerCase());
+  const name = portraitName(typeId, weaponMode);
   if (!name && !showPlaceholder) return null;
 
   const url = name && portraitUrls.get(name);

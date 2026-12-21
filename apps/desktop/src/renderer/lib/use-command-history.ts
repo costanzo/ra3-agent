@@ -31,7 +31,7 @@ function applyEntry(page: CommandHistoryPage, change: EntryChange, query: Comman
 const initialView: HistoryView = { page: null, loading: true, error: false };
 const noEntries: readonly CommandEntry[] = [];
 
-export function useCommandHistory(source?: CommandSource, state?: CommandState) {
+export function useCommandHistory(source?: CommandSource, state?: CommandState, limit?: number) {
   const [view, setView] = useState(initialView);
   const load = useRef<(older?: boolean) => void>(() => {});
 
@@ -44,6 +44,9 @@ export function useCommandHistory(source?: CommandSource, state?: CommandState) 
     let buffered: EntryChange[] | null = null;
 
     function commit(next: HistoryView) {
+      if (limit && next.page && next.page.entries.length > limit) {
+        next = { ...next, page: { ...next.page, entries: next.page.entries.slice(0, limit) } };
+      }
       current = next;
       setView(next);
     }
@@ -111,7 +114,7 @@ export function useCommandHistory(source?: CommandSource, state?: CommandState) 
       buffered = null;
       load.current = () => {};
     };
-  }, [source, state]);
+  }, [source, state, limit]);
 
   return {
     ...view,

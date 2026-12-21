@@ -21,6 +21,7 @@ pub use model::{
 };
 #[cfg(windows)]
 pub use platform::windows::{
+    dock::{DockedGame, WindowLayout},
     input::WindowHealth,
     process::{DetectedGame, ProcessMetrics, find_game},
 };

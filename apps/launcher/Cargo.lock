@@ -442,6 +442,7 @@ version = "0.1.0"
 dependencies = [
  "ctrlc",
  "ra3-agent-bridge",
+ "ra3-agent-game",
 ]
 
 [[package]]

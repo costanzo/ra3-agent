@@ -40,6 +40,14 @@ fn run() -> Result<(), Box<dyn Error>> {
     let (mode, managed) = match args.next().as_deref() {
         None | Some("--native") => (Mode::Native, false),
         Some("--demo") => (Mode::Demo, false),
+        #[cfg(windows)]
+        Some("--dock-game") => {
+            let pid = args.next().ok_or("missing game pid")?.parse::<u32>()?;
+            if args.next().is_some() {
+                return Err("unexpected dock argument".into());
+            }
+            return dock_game(pid);
+        }
         Some("--desktop") => (
             desktop_mode(env::var_os("RA3_AGENT_DESKTOP_MODE").as_deref())?,
             true,
@@ -67,6 +75,38 @@ fn run() -> Result<(), Box<dyn Error>> {
         })?;
     }
     ra3_agent_bridge::run(mode, || STOPPING.load(Ordering::Relaxed))
+}
+
+// Private, lifetime-bound pipe. This mode never starts a second Bridge.
+#[cfg(windows)]
+fn dock_game(pid: u32) -> Result<(), Box<dyn Error>> {
+    use std::io::{BufRead, Write};
+    let mut game = ra3_agent_game::DockedGame::open(pid)?;
+    let mut output = io::stdout().lock();
+    for line in io::stdin().lock().lines() {
+        match line?.as_str() {
+            "poll" => (),
+            "attach" => game.attach()?,
+            "raise" => game.raise()?,
+            "minimize" => game.minimize(true)?,
+            "restore" => game.minimize(false)?,
+            _ => return Err("invalid dock command".into()),
+        }
+        if let Some(layout) = game.layout()? {
+            let [x, y, w, h] = layout.work_area;
+            writeln!(
+                output,
+                "window {x} {y} {w} {h} {} {} {}",
+                layout.width,
+                layout.height,
+                u8::from(layout.foreground)
+            )?;
+        } else {
+            writeln!(output, "minimized")?;
+        }
+        output.flush()?;
+    }
+    Ok(())
 }
 
 // Same convention as scripts/app-paths.mjs. Querying it never starts the Bridge.

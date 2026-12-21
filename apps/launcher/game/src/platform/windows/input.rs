@@ -5,7 +5,7 @@ use windows_sys::Win32::{
     },
 };
 
-fn belongs_to(window: HWND, process_id: u32) -> bool {
+pub(super) fn belongs_to(window: HWND, process_id: u32) -> bool {
     let mut owner = 0;
     !window.is_null()
         && unsafe { GetWindowThreadProcessId(window, &mut owner) } != 0
