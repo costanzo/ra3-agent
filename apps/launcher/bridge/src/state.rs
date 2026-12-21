@@ -1,3 +1,5 @@
+pub(crate) mod control;
+
 use crate::api::{sound, telemetry::*};
 use axum::body::Bytes;
 use std::{
@@ -36,6 +38,7 @@ struct Match {
     local_player_id: u32,
     local_player_credits: Option<i32>,
     id: Uuid,
+    lease: Option<control::Lease>,
     snapshot: Option<(Snapshot, Instant)>,
     terrain: Option<Terrain>,
     map_preview: Option<Bytes>,
@@ -125,6 +128,7 @@ impl GameState {
                 local_player_id,
                 local_player_credits: credits,
                 id: Uuid::new_v4(),
+                lease: None,
                 snapshot: None,
                 terrain: None,
                 map_preview: None,

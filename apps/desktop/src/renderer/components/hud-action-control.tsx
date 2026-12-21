@@ -3,6 +3,7 @@ import type { HudOrder, HudOrderReason, Snapshot } from '../../feed';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
 
 const errors: Record<HudOrderReason, string> = {
+  control_lost: '指挥权已失效，请重新接管。',
   invalid_host: '无法连接本地启动器。',
   invalid_request: '指令无效。',
   invalid_point: '目标无效。',

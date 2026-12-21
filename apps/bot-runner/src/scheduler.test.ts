@@ -5,11 +5,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
-import { ActionManager, compose, propose, scout, type Action, type Snapshot } from '@ra3-agent/sdk';
+import { ActionManager, compose, ProductionPlan, propose, scout, type Action, type Snapshot } from '@ra3-agent/sdk';
 import { configureAgent } from '../../../packages/runtime/src';
 import { BotManager } from '../../../packages/runtime/src/bot/manager';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
 import type { Recording, Step } from '../../../packages/runtime/src/bot/protocol';
+import type { ReplayFrame } from '../../../packages/runtime/src/bot/replay';
 import { Scheduler, unitLaneBusy } from '../../../packages/runtime/src/bot/scheduler';
 import { snapshotForBot, toIntent, validAction } from '../../../packages/runtime/src/bot/actions';
 import type { Intent, ReadyFrame, StrategyProfile, Submission } from '../../../packages/runtime/src/core/contracts';
@@ -167,7 +168,10 @@ test('scout acquires one dog only with a complete roster and no existing or queu
   assert.deepEqual(await behavior.onStep({ ...input, units: [{ ...input.units[0], kind: 'attack_dog' }] }), move);
 });
 
-function setup(outcome: Submission, action: Action = train) {
+function setup(
+  outcome: Submission | Promise<Submission>,
+  action: Action | ((step: Step) => Action | undefined) = train,
+) {
   let now = 0;
   const sent: Intent[] = [],
     steps: Step[] = [];
@@ -179,7 +183,8 @@ function setup(outcome: Submission, action: Action = train) {
       manager = new BotManager('test', {
         async step(input) {
           steps.push(input);
-          return { type: 'decision', elapsedMs: 0, logs: [], actions: [propose(input.snapshot, 'task', action)] };
+          const next = typeof action === 'function' ? action(input) : propose(input.snapshot, 'task', action);
+          return { type: 'decision', elapsedMs: 0, logs: [], actions: next ? [next] : [] };
         },
         end() {},
       });
@@ -214,6 +219,8 @@ function setup(outcome: Submission, action: Action = train) {
 test('only proven temporary non-delivery permits two fresh retries, never observation or permanent failure', async () => {
   for (const [outcome, count] of [
     [{ kind: 'busy', reason: 'input_busy' }, 3],
+    [{ kind: 'busy', reason: 'snapshot_stale' }, 3],
+    [{ kind: 'busy', reason: 'disconnected' }, 3],
     [{ kind: 'rejected', reason: 'invalid_point' }, 1],
     [{ kind: 'busy', reason: 'match_changed' }, 1],
     [{ kind: 'unknown', reason: 'command_unconfirmed' }, 1],
@@ -236,6 +243,95 @@ test('only proven temporary non-delivery permits two fresh retries, never observ
     }
     agent.close();
   }
+});
+
+test('the final temporary failure lets the production plan choose another product', async () => {
+  const plan = new ProductionPlan([
+    { kind: 'peacekeeper', count: 2, priority: 60 },
+    { kind: 'attack_dog', count: 1 },
+  ]);
+  const { agent, advance, sent, steps } = setup({ kind: 'busy', reason: 'input_busy' }, ({ snapshot, results }) => {
+    for (const result of results) plan.onCommandResult(result);
+    return plan.onStep(snapshot);
+  });
+  await advance(1);
+  agent.setMode('control', 'm');
+  for (let sequence = 2; sequence <= 5; sequence++) await advance(sequence);
+  const results = steps.flatMap(step => step.results);
+  assert.deepEqual(
+    results.map(r => r.retryable),
+    [true, true, false],
+  );
+  assert.deepEqual(
+    sent.map(i => i.action.type === 'train' && i.action.kind),
+    ['peacekeeper', 'peacekeeper', 'peacekeeper', 'attack_dog'],
+  );
+  agent.close();
+});
+
+test('a transient queue observed before the HTTP reply survives a disconnect only at the receipt sequence or later', async () => {
+  for (const sequence of [3, 4]) {
+    let reply!: (outcome: Submission) => void;
+    const response = new Promise<Submission>(resolve => {
+      reply = resolve;
+    });
+    const { agent, advance, clock, steps } = setup(response, ({ snapshot }) =>
+      snapshot.sequence === 2 ? train : undefined,
+    );
+    await advance(1);
+    agent.setMode('control', 'm');
+    await advance(2);
+    const queued = frame(3);
+    const production = queued.world.production!;
+    const producer = production.producers.get('p')!;
+    queued.world = {
+      ...queued.world,
+      production: { ...production, producers: new Map([['p', { ...producer, queue: ['peacekeeper'] }]]) },
+    };
+    agent.receive(queued);
+    await setImmediate();
+    await advance(4);
+    assert.equal(steps.at(-1)?.snapshot.economy.inFlight, undefined);
+    assert.equal(steps.at(-1)?.snapshot.producers[0].available, false);
+    const disconnected = { world: null, matchId: null, reason: 'disconnected' } as const;
+    agent.receive(disconnected);
+    reply({ kind: 'submitted', sequence });
+    await setImmediate();
+    clock(4000);
+    agent.receive(disconnected);
+    await advance(5);
+    const last = steps.at(-1)!;
+    assert.equal(last.snapshot.producers[0].available, sequence === 3);
+    assert.deepEqual(
+      last.results.map(r => r.status),
+      ['submitted', sequence === 3 ? 'confirmed' : 'unknown'],
+    );
+    if (sequence === 4) assert.equal(last.results.at(-1)?.reason, 'observation_timeout');
+    agent.close();
+  }
+});
+
+test('cancelling a control decision reports its unsent proposals once to the same Bot', async () => {
+  const { agent, advance, steps, sent } = setup({ kind: 'submitted' });
+  await advance(1);
+  agent.setMode('control', 'm');
+  agent.receive(frame(2));
+  agent.setMode('paused', 'm');
+  await setImmediate();
+  assert.equal(sent.length, 0);
+  agent.receive(frame(3));
+  agent.setMode('control', 'm');
+  await setImmediate();
+  await advance(4);
+  const skipped = steps.flatMap(step => step.results).filter(result => result.status === 'skipped');
+  assert.equal(skipped.length, 1);
+  assert.equal(skipped[0].sequence, 2);
+  assert.equal(skipped[0].retryable, undefined);
+  assert.deepEqual(
+    sent.map(i => i.sequence),
+    [3],
+  );
+  agent.close();
 });
 
 test('unknown receipt and duplicate updates never unlock a unit, delayed confirmation releases it once', async () => {
@@ -405,7 +501,7 @@ test('a cancelled pending decision is recorded as discarded and cannot issue a c
   );
 });
 
-test('record and replay compare scheduling independently of elapsed time and detect a strategy change', async () => {
+test('record and replay agree on retry exhaustion regardless of elapsed time and detect a strategy change', async () => {
   const entry = resolve('examples/hello-bot/dist/bot.cjs');
   const recordings: Recording[] = [];
   const profile: StrategyProfile = {
@@ -418,20 +514,23 @@ test('record and replay compare scheduling independently of elapsed time and det
   };
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-trace-'));
   let ready!: () => void;
-  const accepted = new Promise<void>(resolve => {
-    ready = resolve;
-  });
+  let sequence = 0;
   const agent = configureAgent([profile], profile.id)(
-    async () => {
-      throw Error('observation submitted');
-    },
+    async () => ({ kind: 'busy', reason: 'input_busy' }),
     status => {
-      if (status.bot?.trace || status.bot?.error) ready();
+      if (status.bot?.trace?.sequence === sequence || status.bot?.error) ready();
     },
   );
   try {
-    agent.receive(frame(1));
-    await accepted;
+    for (sequence = 1; sequence <= 5; sequence++) {
+      const accepted = new Promise<void>(resolve => {
+        ready = resolve;
+      });
+      if (sequence === 2) agent.setMode('control', 'm');
+      agent.receive(frame(sequence));
+      await accepted;
+      assert.equal(agent.status.bot?.error, undefined);
+    }
     agent.close();
     const record = recordings[1];
     assert.ok('type' in record && record.type === 'arbitration');
@@ -445,7 +544,19 @@ test('record and replay compare scheduling independently of elapsed time and det
       const replay = execFileSync(process.execPath, [resolve('apps/bot-runner/dist/cli.cjs'), bot, '--replay', file], {
         encoding: 'utf8',
       });
-      assert.equal(JSON.parse(replay).matchesRecording, expected);
+      const rows: ReplayFrame[] = replay
+        .trim()
+        .split('\n')
+        .map(line => JSON.parse(line));
+      assert.equal(rows.length, 5);
+      assert.ok(rows.every(row => row.matchesRecording === expected));
+      assert.deepEqual(
+        rows.flatMap(row => row.feedback.map(result => result.retryable)),
+        [true, true, false],
+      );
+      const last = rows.at(-1)!.recordedCandidates![0];
+      assert.equal(last.retries, 2);
+      assert.equal(last.selected, false);
     }
   } finally {
     agent.close();

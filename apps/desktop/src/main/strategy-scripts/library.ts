@@ -92,8 +92,8 @@ export class ScriptLibrary {
 
   async initialize(): Promise<void> {
     try {
-      const text = await this.file.read();
-      if (text !== undefined) this.data = ScriptLibrary.parse(text);
+      const saved = await this.file.read(ScriptLibrary.parse);
+      if (saved) this.data = saved;
     } catch {
       this.readError = new Error('无法读取策略脚本库');
     }

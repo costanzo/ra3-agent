@@ -1,10 +1,19 @@
 use crate::state::SnapshotError;
 use ra3_agent_game::InputError;
 use serde::Serialize;
+use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(
+    tag = "reason",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum Reason {
+    ControlBusy {
+        conflict_id: Uuid,
+    },
+    ControlLost,
     InvalidHost,
     InvalidRequest,
     InvalidPoint,

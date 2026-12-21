@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bot, ChevronLeft, ChevronRight, History, Play, Settings } from 'lucide-react';
 import type { LocalBot } from '../../bot-api';
 import type { Feed } from '../../feed';
-import type { BattleReport } from '@/lib/battle-report';
+import { saveObservation, type BattleReport, type RecordRow } from '@/lib/battle-report';
 import { botName, type Battle } from '@/lib/use-battle';
 import { CommandHistory } from './command-history';
 import { matchesMap } from '@/lib/map-label';
@@ -121,16 +121,6 @@ export function HomePreview({ battle, manage }: { battle: Battle; manage: () => 
   );
 }
 
-type RecordRow = {
-  id: string;
-  bot: string;
-  map: string;
-  source: 'demo' | 'native';
-  started: number;
-  elapsed: number;
-  events: BattleReport['events'];
-  interrupted: boolean;
-};
 const recordsKey = 'desktop-observations';
 function loadRecords(): RecordRow[] {
   try {
@@ -144,6 +134,7 @@ function loadRecords(): RecordRow[] {
           typeof r.map === 'string' &&
           Number.isFinite(r.started) &&
           Number.isFinite(r.elapsed) &&
+          typeof r.interrupted === 'boolean' &&
           (r.source === 'demo' || r.source === 'native') &&
           Array.isArray(r.events) &&
           r.events.every(
@@ -171,9 +162,9 @@ export function useRecords(
     const current = previous.current;
     const status = feed.connection === 'connected' ? feed.status : null;
     const id = status?.gamePhase === 'in_match' ? status.matchId : null;
-    if (current && current.id !== id) {
+    if (current && (current.id !== id || current.source !== status?.source)) {
       const row = { ...current, interrupted: !status && !disconnecting };
-      setRecords(old => [row, ...old.filter(item => item.id !== row.id)].slice(0, 30));
+      setRecords(old => saveObservation(old, row));
       previous.current = null;
     }
     if (
@@ -184,7 +175,7 @@ export function useRecords(
       feed.snapshot.freshness !== 'fresh'
     )
       return;
-    const last = current?.id === id ? current : null;
+    const last = previous.current;
     previous.current = {
       id,
       bot: bot ? botName(bot) : (last?.bot ?? '手动对局'),
@@ -242,7 +233,7 @@ export function Records({ records, showAll }: { records: RecordRow[]; showAll?: 
         )}
       </header>
       {shown.map(row => (
-        <details key={row.id}>
+        <details key={row.source + '/' + row.id}>
           <summary>
             <span>
               {row.source === 'demo' ? '演示' : '实机'} · {row.interrupted ? '连接中断' : '已结束'}

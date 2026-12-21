@@ -5,12 +5,12 @@ import { readScriptMetadata } from '../../../../scripts/bot-metadata.mjs';
 import { apiVersion } from '../../../../packages/sdk/src';
 import { botLabel } from '../bot-label';
 import { openCode, upgrade, versions } from './bot-versions';
-import { Recorder, review } from './bot-recording';
+import { Recorder } from '@runtime/bot/recorder';
+import { review } from './bot-recording';
 import { randomUUID } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
-import type { ChildProcess } from 'node:child_process';
 import type { BotLibrary, BotReply, BotRequest, BotWork, LocalBot } from '../bot-api';
 import { ConfigFile } from './config-file';
 import { describeProject, isBotScript, isFile, projectEntry, runNpm, stopBuild } from './bot-project';
@@ -37,13 +37,11 @@ export class LocalBotLibrary {
   private watching?: FSWatcher;
   private timer?: ReturnType<typeof setTimeout>;
   private queuedReloadId?: string;
-  private child?: ChildProcess;
-  private stoppedGeneration = 0;
+  private operation?: { type: BotRequest['type']; controller: AbortController };
   readonly recorder = new Recorder(() => this.publish());
   private readonly kit = join(__dirname, '../kit');
   private templateNames?: Record<string, string>;
   offline = false;
-  private batch?: AbortController;
   private progress?: BenchmarkProgress;
 
   constructor(
@@ -52,6 +50,7 @@ export class LocalBotLibrary {
     private readonly activate: (bot?: { entry: string; name: string; cwd: string }) => void,
     private readonly pause: () => void,
     private readonly change: (value: BotLibrary) => void,
+    private readonly enterOffline: () => void = pause,
   ) {
     this.file = new ConfigFile(path);
   }
@@ -85,13 +84,9 @@ export class LocalBotLibrary {
       // Older kits can still be identified by their template IDs.
       this.templateNames = undefined;
     }
-    try {
-      const saved = JSON.parse((await this.file.read()) ?? '{}');
-      if (Array.isArray(saved.items)) this.items = [...exampleBots(), ...saved.items.filter(validSavedBot)];
-      if (this.items.some(item => item.id === saved.selectedId)) this.selectedId = saved.selectedId;
-    } catch {
-      // A first launch has no library.
-    }
+    const saved = await this.file.read(parseLibrary);
+    this.items = saved?.items ?? exampleBots();
+    this.selectedId = saved?.selectedId ?? examples[0];
     this.items = await Promise.all(this.items.map(item => this.refresh(item)));
     if (commandLineEntry) {
       const bot = await this.add('script', commandLineEntry);
@@ -181,6 +176,7 @@ export class LocalBotLibrary {
 
   async create(path: string, template: string) {
     if (this.closed || this.busy) return failed('当前有一项操作正在进行。');
+    this.file.assertWritable();
     this.busy = true;
     this.publish();
     try {
@@ -196,8 +192,7 @@ export class LocalBotLibrary {
     path?: string,
   ): Promise<BotReply> {
     if (request.type === 'cancel-benchmark') {
-      this.batch?.abort(new Error('批量测试已停止。'));
-      if (this.batch && this.child) stopBuild(this.child);
+      if (this.operation?.type === 'benchmark') this.operation.controller.abort();
       return ok;
     }
     if (request.type === 'open-benchmark') return failed('请先选择报告。');
@@ -213,14 +208,16 @@ export class LocalBotLibrary {
     const bot = this.items.find(item => item.id === request.id);
     if (!bot) return failed('找不到这个机器人。');
 
-    const generation = this.stoppedGeneration;
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.operation = { type: request.type, controller };
     this.busy = true;
     this.publish();
     try {
       switch (request.type) {
         case 'benchmark':
           if (!path) return failed('请选择新报告目录。');
-          return await this.runBenchmark(bot, request.preset, path, request.baseline);
+          return await this.runBenchmark(bot, request.preset, path, signal, request.baseline);
         case 'label-version': {
           if (bot.kind === 'example') return failed('内置示例无需命名版本。');
           const label = request.label.trim();
@@ -239,20 +236,20 @@ export class LocalBotLibrary {
           }
           if (request.type === 'upgrade') {
             if (bot.id === this.activeId) return failed('请先停止此项目。');
-            await upgrade(bot.path, this.kit, () => this.npm(bot, 'install'));
+            await upgrade(bot.path, this.kit, () => this.npm(bot, 'install', signal));
             this.setWork(bot.id, { phase: 'ready', message: '依赖已更新，请重新构建。', entry: undefined });
           }
           return { ok: true, versions: await versions(bot.path, this.kit) };
         case 'record':
           if (!path || this.recorder.path) return failed('请先结束当前录制。');
-          await this.start(bot, generation, path);
+          await this.start(bot, signal, path);
           break;
         case 'replay':
         case 'simulate': {
           if (!path || this.activeId) return failed('请先停止当前 Bot。');
           this.offline = true;
-          this.pause();
-          const { entry } = await this.prepare(bot);
+          this.enterOffline();
+          const { entry } = await this.prepare(bot, signal);
           return await review(
             entry,
             path,
@@ -287,18 +284,18 @@ export class LocalBotLibrary {
         case 'install':
           if (bot.id === this.activeId) return failed('请先停止此项目。');
           if (bot.kind !== 'project') return failed('请先导入一个项目。');
-          await this.npm(bot, 'install');
+          await this.npm(bot, 'install', signal);
           this.setWork(bot.id, { phase: 'ready', message: '依赖已安装。' });
           break;
         case 'start':
         case 'reload':
-          await this.start(bot, generation);
+          await this.start(bot, signal);
           break;
       }
       return ok;
     } catch (error) {
-      if (this.batch?.signal.aborted) return ok;
-      if (this.stoppedGeneration !== generation) {
+      if (signal.aborted && request.type === 'benchmark') return ok;
+      if (signal.aborted && isActivation(request.type)) {
         this.setWork(bot.id, { phase: 'ready', message: '操作已取消。' });
         return ok;
       }
@@ -308,7 +305,7 @@ export class LocalBotLibrary {
     } finally {
       this.offline = false;
       this.progress = undefined;
-      this.batch = undefined;
+      this.operation = undefined;
       this.finishOperation();
     }
   }
@@ -317,21 +314,18 @@ export class LocalBotLibrary {
     bot: LocalBot,
     preset: BenchmarkPreset,
     path: string,
+    signal: AbortSignal,
     baselineId?: string,
   ): Promise<BotReply> {
     if (this.activeId) return failed('请先停止当前 Bot。');
     const baseline = this.items.find(item => item.id === baselineId);
     if (baselineId && (!baseline || baseline === bot)) return failed('请选择另一个策略版本作为对照。');
-    const controller = new AbortController();
-    this.batch = controller;
     this.offline = true;
-    this.pause();
+    this.enterOffline();
     this.progress = { completed: 0, total: 0 };
     this.publish();
-    const { entry, bot: candidate } = await this.prepare(bot);
-    controller.signal.throwIfAborted();
-    const compare = baseline && (await this.prepare(baseline));
-    controller.signal.throwIfAborted();
+    const { entry, bot: candidate } = await this.prepare(bot, signal);
+    const compare = baseline && (await this.prepare(baseline, signal));
     const versions = { candidate: botLabel(candidate), baseline: compare && botLabel(compare.bot) };
     const { report } = await benchmark(
       entry,
@@ -343,7 +337,7 @@ export class LocalBotLibrary {
         compareCwd: baseline?.kind === 'project' ? baseline.path : compare && dirname(compare.entry),
         label: versions.candidate,
         compareLabel: versions.baseline,
-        signal: controller.signal,
+        signal,
         progress: (completed, total) => {
           this.progress = { completed, total };
           this.publish();
@@ -353,9 +347,10 @@ export class LocalBotLibrary {
     return { ok: true, file: join(path, 'report.json'), report: { ...report, versions } };
   }
 
-  private async prepare(bot: LocalBot) {
-    if (bot.kind === 'project') await this.npm(bot, 'build');
+  private async prepare(bot: LocalBot, signal: AbortSignal) {
+    if (bot.kind === 'project') await this.npm(bot, 'build', signal);
     const { bot: current, entry, declared } = await this.inspect(bot, true);
+    signal.throwIfAborted();
     if (!entry) throw new Error('入口文件已移动或删除。请重新导入 Bot。');
     checkApi(declared);
     this.items = this.items.map(item => (item === bot ? current : item));
@@ -363,13 +358,10 @@ export class LocalBotLibrary {
     return { entry, bot: current };
   }
 
-  private async start(bot: LocalBot, generation: number, recordPath?: string) {
+  private async start(bot: LocalBot, signal: AbortSignal, recordPath?: string) {
     if (this.activeId === bot.id) this.pause();
-    const { entry, bot: current } = await this.prepare(bot);
-    if (this.closed || generation !== this.stoppedGeneration) {
-      this.setWork(bot.id, { phase: 'ready', message: '操作已取消。' });
-      return;
-    }
+    const { entry, bot: current } = await this.prepare(bot, signal);
+    signal.throwIfAborted();
     this.recorder.close();
     if (recordPath) this.recorder.start(recordPath);
     this.activeId = bot.id;
@@ -383,22 +375,24 @@ export class LocalBotLibrary {
     this.watchActive();
   }
 
-  private async npm(bot: LocalBot, task: 'build' | 'install') {
+  private async npm(bot: LocalBot, task: 'build' | 'install', signal: AbortSignal) {
     if (task === 'build') {
       const { declared } = await describeProject(bot.path);
       checkApi(declared);
     }
+    signal.throwIfAborted();
     this.setWork(bot.id, { phase: task === 'build' ? 'building' : 'installing', lines: [], message: undefined });
     const { child, result } = runNpm(bot.path, task, line =>
       this.setWork(bot.id, {
         lines: [...(this.work[bot.id]?.lines ?? []), line].slice(-120),
       }),
     );
-    this.child = child;
+    const stop = () => stopBuild(child);
+    signal.addEventListener('abort', stop, { once: true });
     try {
       await result;
     } finally {
-      this.child = undefined;
+      signal.removeEventListener('abort', stop);
     }
   }
 
@@ -456,9 +450,8 @@ export class LocalBotLibrary {
 
   private stop() {
     this.recorder.close();
-    this.stoppedGeneration++;
+    if (this.operation && isActivation(this.operation.type)) this.operation.controller.abort();
     this.queuedReloadId = undefined;
-    if (this.child) stopBuild(this.child);
     this.unwatch();
     this.activeId = null;
     this.entry = undefined;
@@ -468,11 +461,25 @@ export class LocalBotLibrary {
 
   close() {
     this.closed = true;
-    this.batch?.abort(new Error('桌面端已关闭。'));
+    this.operation?.controller.abort();
     this.recorder.close();
     this.unwatch();
-    if (this.child) stopBuild(this.child);
   }
+}
+
+function isActivation(type: BotRequest['type']) {
+  return type === 'start' || type === 'reload' || type === 'record';
+}
+
+function parseLibrary(text: string) {
+  const saved: { items?: unknown; selectedId?: unknown } = JSON.parse(text);
+  if (!Array.isArray(saved?.items) || !saved.items.every(validSavedBot)) throw new Error('Invalid robot list');
+  const items = [...exampleBots(), ...saved.items];
+  const ids = new Set(items.map(item => item.id));
+  if (ids.size !== items.length || typeof saved.selectedId !== 'string' || !ids.has(saved.selectedId)) {
+    throw new Error('Invalid robot selection or duplicate ID');
+  }
+  return { items, selectedId: saved.selectedId };
 }
 
 function validSavedBot(value: unknown): value is LocalBot {
@@ -480,7 +487,7 @@ function validSavedBot(value: unknown): value is LocalBot {
   const bot = value as Partial<LocalBot>;
   return (
     typeof bot.id === 'string' &&
-    !examples.includes(bot.id) &&
+    bot.id.length > 0 &&
     typeof bot.name === 'string' &&
     typeof bot.path === 'string' &&
     isAbsolute(bot.path) &&

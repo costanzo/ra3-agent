@@ -193,8 +193,36 @@ paths:
           $ref: '#/components/responses/SoundFailure'
         '503':
           $ref: '#/components/responses/SoundFailure'
+  /v1/control:
+    post:
+      operationId: changeControl
+      summary: Manage exclusive command authority for the current match.
+      description: Acquire once before issuing orders. Renew within five seconds and release on pause or exit. After control_busy, an explicit user takeover must include the returned conflictId. Renewal preserves that ID. A takeover returns control_lost if the original holder has released, expired or been replaced. Any change of match invalidates the lease. Reading telemetry, camera focus and sound do not need a lease.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControlRequest'
+      responses:
+        '200':
+          description: Acquired, taken over or renewed. Use this lease ID in X-RA3-Control.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlLease'
+        '204':
+          description: Released.
+        '400':
+          $ref: '#/components/responses/ControlFailure'
+        '403':
+          $ref: '#/components/responses/ControlFailure'
+        '409':
+          $ref: '#/components/responses/ControlFailure'
   /v1/move:
     post:
+      parameters:
+        - $ref: '#/components/parameters/ControlHeader'
       operationId: moveNativeUnit
       summary: Send a world-coordinate movement command for a local unit.
       description: Requires a Steam 1.12 offline skirmish. The Launcher submits the order to the game engine on the simulation thread while the match continues processing.
@@ -223,6 +251,8 @@ paths:
           $ref: '#/components/responses/InputFailure'
   /v1/native-unit-command:
     post:
+      parameters:
+        - $ref: '#/components/parameters/ControlHeader'
       operationId: orderNativeUnit
       summary: Order a local unit to attack, change stance or weapon mode, or use an ability.
       description: Requires a fresh snapshot of a Steam 1.12 offline skirmish. An ability targeting an enemy requires that enemy to be visible in the current snapshot. A direct attack requires nativeControl.directAttack on the attacker and a visible, living enemy in range. Acknowledgement does not establish that the unit fired or damaged its target.
@@ -251,6 +281,8 @@ paths:
           $ref: '#/components/responses/InputFailure'
   /v1/production:
     post:
+      parameters:
+        - $ref: '#/components/parameters/ControlHeader'
       operationId: manageProduction
       summary: Control production, placement, self-repair, or sale for a local building.
       description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space. Placing an Allied refinery requires loaded terrain to check the ore node orientation.
@@ -281,6 +313,8 @@ paths:
           $ref: '#/components/responses/ProductionFailure'
   /v1/hud-action:
     post:
+      parameters:
+        - $ref: '#/components/parameters/ControlHeader'
       operationId: orderHudAction
       summary: Activate a selected protocol or evacuate a contained local unit.
       description: Native evacuation requires a local unit with an unloadContainerId. Protocol activation is Demo-only. No pixel coordinates are accepted.
@@ -305,6 +339,8 @@ paths:
                 $ref: '#/components/schemas/HudFailure'
   /v1/unit-command:
     post:
+      parameters:
+        - $ref: '#/components/parameters/ControlHeader'
       operationId: orderUnit
       summary: Move, attack, set stance, or switch mode by unit instance ID in demo mode.
       description: Demo mode accepts a world destination or a 100-unit directional step.
@@ -330,7 +366,20 @@ paths:
         '501':
           $ref: '#/components/responses/UnitOrderFailure'
 components:
+  parameters:
+    ControlHeader:
+      name: X-RA3-Control
+      in: header
+      required: true
+      description: Current match lease from /v1/control. Missing, expired or superseded IDs return 409 control_lost.
+      schema: { type: string, format: uuid }
   responses:
+    ControlFailure:
+      description: The request is invalid, another controller is active or this match or lease is no longer current.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ControlFailure'
     CameraFailure:
       description: Camera positioning was rejected or could not be confirmed.
       content:
@@ -362,6 +411,51 @@ components:
           schema:
             $ref: '#/components/schemas/InputFailure'
   schemas:
+    ControlRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, matchId]
+          properties:
+            action: { type: string, enum: [acquire] }
+            matchId: { type: string, format: uuid }
+        - type: object
+          additionalProperties: false
+          required: [action, matchId, conflictId]
+          properties:
+            action: { type: string, enum: [take_over] }
+            matchId: { type: string, format: uuid }
+            conflictId: { type: string, format: uuid }
+        - type: object
+          additionalProperties: false
+          required: [action, matchId, leaseId]
+          properties:
+            action: { type: string, enum: [renew, release] }
+            matchId: { type: string, format: uuid }
+            leaseId: { type: string, format: uuid }
+    ControlLease:
+      type: object
+      additionalProperties: false
+      required: [matchId, leaseId]
+      properties:
+        matchId: { type: string, format: uuid }
+        leaseId: { type: string, format: uuid }
+    ControlFailure:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [reason, conflictId]
+          properties:
+            reason: { type: string, enum: [control_busy] }
+            conflictId:
+              type: string
+              format: uuid
+              description: Identifies the current conflict for explicit takeover. Grants no command authority.
+        - type: object
+          additionalProperties: false
+          required: [reason]
+          properties:
+            reason: { type: string, enum: [invalid_host, invalid_request, match_changed, control_lost] }
     SoundStatus:
       oneOf:
         - $ref: '#/components/schemas/SoundReady'
@@ -604,7 +698,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, unit_unavailable, mode_unavailable]
+          enum: [control_lost, invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, unit_unavailable, mode_unavailable]
     HudOrder:
       type: object
       additionalProperties: false
@@ -632,7 +726,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, protocol_unavailable, not_contained, building_unavailable, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
+          enum: [control_lost, invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, protocol_unavailable, not_contained, building_unavailable, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     ProductionOrder:
       type: object
       additionalProperties: false
@@ -688,7 +782,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full, tech_locked, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
+          enum: [control_lost, invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full, tech_locked, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     CameraFocus:
       type: object
       additionalProperties: false
@@ -749,7 +843,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [invalid_request, invalid_host, unsupported_source, match_changed, invalid_point, input_busy, input_unavailable, snapshot_unavailable, unit_unavailable, unit_contained, target_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
+          enum: [control_lost, invalid_request, invalid_host, unsupported_source, match_changed, invalid_point, input_busy, input_unavailable, snapshot_unavailable, unit_unavailable, unit_contained, target_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     Status:
       type: object
       additionalProperties: false

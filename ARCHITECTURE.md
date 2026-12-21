@@ -113,6 +113,7 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
 | `GET /v1/map`、`GET /v1/map/{matchId}/preview` | 读取当局地形和预览。未就绪或不可用时返回 `204`。 |
 | `GET /sound`、`PUT /sound` | 读取失焦音频状态，或使用当前 `sessionId` 更新后台声音设置。 |
+| `POST /v1/control` | 为当前对局申请、续期、释放或显式接管指挥权。Bridge 在同一把写锁内校验对局与租约。`control_busy` 返回本次冲突的 `conflictId`，只可用于确认接管。 |
 | `POST /v1/camera` | 预览功能。按 `matchId` 和 `target: {x, y}` 校验当前单机遭遇战的新鲜快照、地图和坐标。按游戏镜头边界限制中心，读取游戏计算出的视角中心后确认。成功回显请求，无法确认时返回 `command_unconfirmed`。不经过 Bot 指挥、选中或手动接管逻辑。[原生实现](apps/launcher/game/src/profiles/steam_tuc_112/camera.rs) |
 | `POST /v1/move` | 使用己方单位的 `nativeId`，指定绝对世界坐标 `target` 或通过 `direction` 微调 100 个世界单位。Bridge 使用同一份新鲜快照关联的地形对目标高度做双线性插值。Game 验证 Steam 1.12 的引擎入口和单机遭遇战模式。首次执行时安装命令回调，随游戏进程结束释放。回调在模拟线程重新核对单位归属，执行限时指令并确认引擎调用。 |
 | `POST /v1/unit-command` | 演示模式按单位实例执行坐标移动、方向微调、设置姿态或切换模式。回执提供等待后续快照的序号。 |
@@ -120,7 +121,11 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 | `POST /v1/production` | 按建筑实例操作生产。支持的动作由数据来源和生产者能力决定。 |
 | `POST /v1/hud-action` | 原生模式根据己方单位 ID 查找支持卸载的容器并直接卸载。主动协议释放仅在 Demo 可用。 |
 
-Electron 主进程并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 100 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](packages/runtime/src/bridge-client.ts)
+[实时会话](packages/runtime/src/live-session.ts)统一处理 Electron 和 Runner 的轮询、指挥权和发令队列。每个宿主可以独立观察。自动指挥和手动操作都必须取得当前对局的[租约](apps/launcher/bridge/src/state/control.rs)，上述五个单位、生产和 HUD 接口要求 `X-RA3-Control` 请求头。声音与镜头独立。租约在最后一次申请或续期的 5 秒后失效，正常轮询约每秒续期一次。暂停、退局、切换机器人或退出宿主时主动释放。显式接管必须匹配用户确认时的冲突，旧请求无法接管新持有人。原生发令在排队前和提交前检查指挥权。已提交的操作仍可能生效。
+
+主进程和独立 Runner 并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 100 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](packages/runtime/src/bridge-client.ts)
+
+地形就绪后，主进程随当前对局的下一次通知发送 `mapReady`。视图以数据来源和对局 ID 区分地图，在地形加载后重新计算坐标范围。进入回放、模拟或批量测试时会废弃已排队的实局操作，离线任务结束后也不会补发。
 
 preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.onFeedChanged()` 订阅后续更新。React 用 `useState` 保存一份最新战况，用 `useEffect` 建立和释放 IPC 订阅。渲染进程启用沙箱和上下文隔离，并区分启动器断连、已连接但暂无快照，以及有数据但快照已过期等状态。[主进程](apps/desktop/src/main/index.ts) · [preload](apps/desktop/src/preload.ts) · [界面状态](apps/desktop/src/renderer/index.tsx)
 

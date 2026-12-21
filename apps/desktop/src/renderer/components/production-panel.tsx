@@ -16,6 +16,7 @@ type ProductionRow = {
 const number = new Intl.NumberFormat('zh-CN');
 const axes = ['x', 'y', 'z'] as const;
 const errors: Record<ProductionReason, string> = {
+  control_lost: '指挥权已失效，请重新接管。',
   invalid_host: '无法连接本地建筑指令接口。',
   invalid_request: '建筑指令无效。',
   unsupported_source: '当前模式暂不支持这项建筑操作。',

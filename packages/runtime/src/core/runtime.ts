@@ -162,11 +162,11 @@ export class AgentRuntime {
     this.update({ matchId: null, world: null, reason: 'not_in_match' }, true);
   }
 
-  receive(frame: Frame): void {
-    this.update(frame, false);
+  receive(frame: Frame, autoControl = false): void {
+    this.update(frame, false, autoControl);
   }
 
-  private update(frame: Frame, closing: boolean): void {
+  private update(frame: Frame, closing: boolean, autoControl = false): void {
     if (frame.world && frame.matchId !== frame.world.matchId) return;
     if (
       this.previousSession &&
@@ -189,6 +189,7 @@ export class AgentRuntime {
       this.commands.reset();
     }
 
+    const existing = this.session;
     if (frame.world) {
       const {
         matchId,
@@ -211,6 +212,14 @@ export class AgentRuntime {
     }
     if (!frame.world) this.session?.pipeline.invalidate();
     this.frame = frame;
+    if (autoControl && this.mode === 'observe' && this.session?.policies.bot && this.canControl) {
+      // A grant can arrive while an earlier preview of this same sample is pending.
+      if (existing) {
+        existing.pipeline.invalidate('运行模式已切换');
+        existing.pipeline.resume(true);
+      }
+      this.mode = 'control';
+    }
     this.commands.reconcile();
     if (frame.world) {
       for (const session of this.sessions) {

@@ -48,6 +48,10 @@ jobs:
           cargo test --locked --manifest-path apps/launcher/Cargo.toml --workspace
       - name: Test SDK and Runner
         run: npm test
+      - name: Verify exclusive control in Demo
+        run: |
+          cargo build --locked --manifest-path apps/launcher/Cargo.toml -p ra3-agent-launcher
+          node scripts/test-control-demo.mjs
       - name: Build desktop and verify standalone packages
         run: |
           npm --prefix apps/desktop run build

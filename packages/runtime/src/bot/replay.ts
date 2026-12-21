@@ -22,6 +22,18 @@ export async function replay(entry: string, file: string, output: (frame: Replay
   let match: string | undefined;
   let scheduler = new Scheduler();
   let pending: { input: Step; result: Decision } | undefined;
+  async function finish(...args: Parameters<BotProcess['end']>) {
+    if (!worker) return;
+    const current = worker;
+    worker = undefined;
+    current.end(...args);
+    try {
+      await current.waitForEnd();
+    } catch (error) {
+      throw new Error('对局 ' + match + ' 清理失败 · ' + String(error));
+    }
+  }
+
   function emit(trace?: Arbitration, discarded?: string) {
     if (!pending) return;
     const { input, result } = pending;
@@ -112,9 +124,8 @@ export async function replay(entry: string, file: string, output: (frame: Replay
         if ((step.type !== 'match_end' && step.type !== 'match_interrupted') || !worker || match !== step.matchId) {
           throw new Error('无效的退局记录');
         }
-        if (step.type === 'match_end') worker.end(step.results, true, step.reason);
-        else worker.end(step.results);
-        worker = undefined;
+        if (step.type === 'match_end') await finish(step.results, true, step.reason);
+        else await finish(step.results);
         continue;
       }
       if (
@@ -124,7 +135,7 @@ export async function replay(entry: string, file: string, output: (frame: Replay
       )
         throw new Error('无效的快照记录');
       if (!worker || match !== step.snapshot.matchId) {
-        worker?.end([], true, 'match_changed');
+        await finish([], true, 'match_changed');
         match = step.snapshot.matchId;
         scheduler = new Scheduler();
         worker = new BotProcess(entry, undefined, cwd);
@@ -136,10 +147,12 @@ export async function replay(entry: string, file: string, output: (frame: Replay
       pending = { input: step, result };
     }
     emit();
+    await finish();
   } catch (error) {
+    // Retire the worker without hiding the original malformed input or Bot error.
+    await finish().catch(() => {});
     throw new Error('回放第 ' + lineNumber + ' 行 · ' + String(error).slice(0, 300));
   } finally {
-    worker?.end();
     input.close();
     stream.destroy();
   }

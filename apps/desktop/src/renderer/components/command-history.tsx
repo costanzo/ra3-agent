@@ -15,6 +15,7 @@ const stateLabels: Record<CommandState, string> = {
   unknown: '结果未确认',
 };
 const reasonLabels: Record<string, string> = {
+  control_lost: '指挥权已失效，请重新接管。',
   disconnected: '启动器未连接',
   invalid_host: '启动器地址无效',
   invalid_request: '请求无效',

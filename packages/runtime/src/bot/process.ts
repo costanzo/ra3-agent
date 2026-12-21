@@ -16,6 +16,7 @@ export class BotProcess {
     private readonly entry: string,
     private readonly timeoutMs = 1000,
     private readonly cwd?: string,
+    private readonly onCleanup?: (done: Promise<void>) => void,
   ) {}
 
   private start() {
@@ -87,7 +88,7 @@ export class BotProcess {
     this.child?.kill('SIGKILL');
   }
 
-  // Batch runs must observe cleanup failures and retire the worker before the next game.
+  // A boundary is complete only after cleanup is acknowledged and the worker exits.
   async waitForEnd() {
     await this.exited;
     if (this.failure) throw this.failure;
@@ -99,6 +100,7 @@ export class BotProcess {
     if (this.closed) return;
     this.closed = true;
     if (!child) return;
+    this.onCleanup?.(this.waitForEnd());
     if (!child.connected) {
       if (child.exitCode === null && !child.signalCode) this.fail(new Error('Bot 清理前已断开'));
       return;

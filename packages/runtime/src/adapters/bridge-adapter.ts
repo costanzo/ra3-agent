@@ -405,6 +405,7 @@ function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason)
     case 'snapshot_unavailable':
     case 'match_changed':
       return { kind: 'busy', reason };
+    case 'control_lost':
     case 'command_unsupported_match':
     case 'unsupported_source':
       return { kind: 'unavailable', reason };

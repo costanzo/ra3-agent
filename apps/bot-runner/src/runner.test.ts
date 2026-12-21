@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { autoReinforcement, compose, nextStep, opening, sentry } from '../../../packages/sdk/src';
 import { configureAgent } from '../../../packages/runtime/src';
 import { BridgeClient } from '../../../packages/runtime/src/bridge-client';
@@ -13,6 +15,8 @@ import { readFrame } from '../../../packages/runtime/src/adapters/bridge-adapter
 import type { Intent, ReadyFrame, StrategyProfile } from '../../../packages/runtime/src/core/contracts';
 import { BotManager, externalProfile } from '../../../packages/runtime/src/bot/manager';
 import { BotProcess } from '../../../packages/runtime/src/bot/process';
+import { Recorder } from '../../../packages/runtime/src/bot/recorder';
+import { replay } from '../../../packages/runtime/src/bot/replay';
 import type { Decision, Step } from '../../../packages/runtime/src/bot/protocol';
 import type { Action } from '../../../packages/sdk/src';
 
@@ -84,7 +88,7 @@ function frame(sequence: number, matchId = 'a'): ReadyFrame {
 const move: Action = { type: 'move', unitId: 'one', direction: 'right' };
 const train: Action = { type: 'train', buildingId: 'yard', kind: 'javelin' };
 
-function setup(outcome: 'submitted' | 'unknown' = 'submitted') {
+function setup(outcome: 'submitted' | 'unknown' = 'submitted', autoControl = false) {
   const steps: Step[] = [];
   const sent: Intent[] = [];
   const finish: ((actions: Action[]) => void)[] = [];
@@ -111,9 +115,38 @@ function setup(outcome: 'submitted' | 'unknown' = 'submitted') {
     },
     () => {},
   );
-  agent.receive(frame(1));
+  agent.receive(frame(1), autoControl);
   return { agent, steps, sent, finish };
 }
+
+test('automatic control uses the first eligible frame, even while a preview is running', async () => {
+  const { agent, steps, finish, sent } = setup('submitted', true);
+  await setImmediate();
+  assert.equal(steps[0].snapshot.mode, 'control');
+  finish[0]([move]);
+  await setImmediate();
+  assert.equal(sent[0].sequence, 1);
+
+  agent.receive({ ...frame(1, 'b'), canControl: false, canTrain: false }, true);
+  await setImmediate();
+  assert.equal(steps[1].snapshot.mode, 'observe');
+  agent.receive(frame(1, 'b'), true);
+  await setImmediate();
+  assert.equal(steps.length, 2);
+  finish[1]([move]);
+  await setImmediate();
+  assert.equal(sent.length, 1);
+  assert.equal(steps[2].snapshot.mode, 'control');
+  assert.equal(steps[2].resetEvents, true);
+  finish[2]([move]);
+  await setImmediate();
+  assert.equal(sent[1].matchId, 'b');
+  agent.receive(frame(1, 'c'), true);
+  await setImmediate();
+  assert.equal(steps[3].snapshot.mode, 'control');
+  finish[3]([]);
+  agent.close();
+});
 
 test('host filters squad membership, retains unrelated teams on takeover and clears stale data', async () => {
   const inputs: Step[] = [];
@@ -375,6 +408,191 @@ test('external module loads, worker faults and incompatible versions are isolate
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+test('a late discard from the previous Bot cannot enter a newly opened recording', async t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-recorder-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const recorder = new Recorder(() => {});
+  const { agent, steps } = setup();
+  await setImmediate();
+  agent.close();
+  const inactive = recorder.write;
+  assert.equal(inactive, undefined);
+  const previous = recorder.start(resolve(dir, 'previous.jsonl'));
+  previous(steps[0]);
+  recorder.close();
+  const next = resolve(dir, 'next.jsonl');
+  recorder.start(next);
+  previous({ type: 'discarded', matchId: 'a', sequence: 1, reason: '已停止' });
+  recorder.write?.(steps[0]);
+  recorder.close();
+  assert.equal(readFileSync(next, 'utf8'), JSON.stringify(steps[0]) + '\n');
+});
+
+test('live CLI handles first-frame control, group interruption and recording failures with a real worker', async t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-live-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const entry = resolve(dir, 'bot.cjs');
+  const mock = resolve(dir, 'bridge.cjs');
+  writeFileSync(
+    entry,
+    `
+    const mark = line => require('node:fs').appendFileSync('trail', line + '\\n')
+    module.exports = class {
+      static apiVersion = 1
+      onStep(frame) {
+        mark(frame.mode + '/' + frame.sequence)
+        if (process.env.CASE === 'throw') throw Error('first-step-failed')
+        if (process.env.CASE === 'control' && process.platform !== 'win32') process.kill(process.pid, 'SIGINT')
+        return { type: 'move', unitId: 'one', direction: 'right' }
+      }
+      onEnd() {
+        mark('end')
+        if (process.env.CASE === 'cleanup') throw Error('cleanup-failed')
+      }
+    }
+  `,
+  );
+  // Preload the host only. Every poll sees the same sample, so a skipped
+  // first frame or a swallowed worker error cannot hide behind a second tick.
+  writeFileSync(
+    mock,
+    `
+    const fs = require('node:fs')
+    const fault = process.env.CASE
+    const { openSync, writeFileSync, closeSync } = fs
+    let file
+    let arbitrated = false
+    fs.openSync = (...args) => {
+      const fd = openSync(...args)
+      if (args[1] === 'wx') file = fd
+      return fd
+    }
+    fs.writeFileSync = (fd, text, ...args) => {
+      if (fd === file) {
+        const kind = JSON.parse(text).type ?? 'snapshot'
+        if (kind === fault) throw Error('ENOSPC')
+        if (kind === 'arbitration') arbitrated = true
+      }
+      return writeFileSync(fd, text, ...args)
+    }
+    fs.closeSync = fd => {
+      closeSync(fd)
+      if (fd === file && fault === 'close') throw Error('ENOSPC')
+    }
+    const matchId = '3a091702-f334-4d24-b418-1661ef700176'
+    const leaseId = '8a661431-ccc1-4a4d-80d8-7fa303b5cdfb'
+    globalThis.fetch = async (url, options) => {
+      const path = new URL(url).pathname
+      if (path === '/sound') return Response.json({state: 'unavailable', reason: 'audio_not_ready'})
+      if (path === '/v1/status') {
+        if (arbitrated) {
+          if (fault === 'match_end') return Response.json({ source: 'demo', gamePhase: 'menu' })
+          setImmediate(() => process.emit('SIGINT'))
+        }
+        return Response.json({source: 'demo', gamePhase: 'in_match', matchId, snapshotState: 'fresh'})
+      }
+      if (path === '/v1/control') {
+        const request = JSON.parse(options.body)
+        if (fault === 'busy' && request.action === 'acquire') return Response.json({reason: 'control_busy', conflictId: 'conflict'}, {status: 409})
+        if (request.action === 'release') return new Response(null, { status: 204 })
+        return Response.json({matchId, leaseId})
+      }
+      if (path === '/v1/snapshot') return Response.json({
+        matchId, freshness: 'fresh', sequence: 1, capturedAt: new Date().toISOString(),
+        player: {id: 1, credits: 1000}, unitCount: 1, buildings: [],
+        units: [{typeId: 'Peacekeeper', position: {x: 1, y: 1}, control: {instanceId: 'one', stance: 'guard'}}]
+      })
+      if (path === '/v1/unit-command') {
+        if (new Headers(options.headers).get('X-RA3-Control') !== leaseId) throw Error('missing control lease')
+        fs.appendFileSync('trail', 'sent\\n')
+        return Response.json({sequence: 1})
+      }
+      throw Error('unexpected request ' + path)
+    }
+  `,
+  );
+  const run = (fault: string, ...args: string[]) => {
+    rmSync(resolve(dir, 'trail'), { force: true });
+    return promisify(execFile)(
+      process.execPath,
+      ['-r', mock, resolve(__dirname, 'cli.cjs'), entry, '--record', fault + '.jsonl', ...args],
+      { cwd: dir, env: { ...process.env, CASE: fault }, timeout: 6000 },
+    );
+  };
+  const trail = () => readFileSync(resolve(dir, 'trail'), 'utf8');
+  await run('control', '--control');
+  assert.equal(trail(), 'control/1\nsent\nend\n');
+  await assert.rejects(run('busy', '--control'), { code: 1, stderr: /control_busy/ });
+  assert.equal(readFileSync(resolve(dir, 'busy.jsonl'), 'utf8'), '');
+  await assert.rejects(run('throw', '--control'), { code: 1, stdout: /first-step-failed/ });
+  await assert.rejects(run('cleanup'), { code: 1, stderr: /cleanup-failed/ });
+  for (const fault of ['snapshot', 'arbitration', 'match_end', 'close']) {
+    const flags = fault === 'arbitration' ? ['--control'] : [];
+    await assert.rejects(run(fault, ...flags), { code: 1, stderr: /录制文件不完整.*ENOSPC/ });
+    if (fault !== 'snapshot') {
+      assert.match(trail(), /end\n$/);
+      assert.doesNotMatch(trail(), /sent/);
+    }
+  }
+});
+
+test('replay awaits explicit ends, interruptions, implicit switches and EOF, and reports cleanup errors', async t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-replay-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const entry = resolve(dir, 'bot.cjs');
+  const file = resolve(dir, 'input.jsonl');
+  const trail = resolve(dir, 'trail.txt');
+  writeFileSync(
+    entry,
+    `
+    const mark = line => require('node:fs').appendFileSync('trail.txt', line + '\\n');
+    module.exports = class {
+      static apiVersion = 1
+      onStart({matchId}) { this.id = matchId; mark(matchId + '/start') }
+      onStep() {}
+      onGameEnd({reason}) {
+        if (this.id === 'fail') throw Error('game-end-error')
+        mark(this.id + '/' + reason)
+      }
+      async onEnd() {
+        if (this.id === 'timeout') await new Promise(() => {})
+        if (this.id === 'broken') throw Error('cleanup-error')
+        await new Promise(done => setTimeout(done, 80))
+        mark(this.id + '/end')
+      }
+    }
+  `,
+  );
+  const { agent, steps } = setup();
+  await setImmediate();
+  agent.close();
+  const step = (matchId: string) => ({ snapshot: { ...steps[0].snapshot, matchId }, results: [] });
+  const end = (matchId: string) => ({ type: 'match_end', matchId, results: [], reason: 'left_match' });
+  const interrupted = (matchId: string) => ({ type: 'match_interrupted', matchId, results: [], reason: 'unknown' });
+  const run = (...rows: unknown[]) => {
+    writeFileSync(file, rows.map(row => JSON.stringify(row)).join('\n'));
+    return replay(entry, file, () => {}, dir);
+  };
+  await run(step('a'), end('a'), step('b'), interrupted('b'), step('c'), step('d'));
+  assert.deepEqual(readFileSync(trail, 'utf8').trim().split('\n'), [
+    'a/start',
+    'a/left_match',
+    'a/end',
+    'b/start',
+    'b/end',
+    'c/start',
+    'c/match_changed',
+    'c/end',
+    'd/start',
+    'd/end',
+  ]);
+  await assert.rejects(run(step('fail'), end('fail'), step('next')), /第 2 行.*对局 fail.*game-end-error/);
+  assert.doesNotMatch(readFileSync(trail, 'utf8'), /next/);
+  await assert.rejects(run(step('broken')), /第 1 行.*对局 broken.*cleanup-error/);
+  await assert.rejects(run(step('broken'), null), /第 2 行.*无效的回放记录/);
+  await assert.rejects(run(step('timeout'), interrupted('timeout')), /第 2 行.*对局 timeout.*清理超时/);
 });
 
 test('only leaving or switching a match emits a recorded end, never disconnect or host shutdown', async () => {

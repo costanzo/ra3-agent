@@ -10,7 +10,7 @@ import { AdvisorHost } from './advisor-host';
 import { AdvisorProfiles } from './advisor-profiles';
 import { desktopHome } from './app-home';
 import { MatchDiagnostics } from './match-diagnostics';
-import { agentChannels, type AgentMode } from '../agent-api';
+import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
 import { parseOpeningPlan } from '../opening-plan';
 import {
@@ -30,9 +30,8 @@ import {
   type UnitOrder,
   type UnitOrderResult,
 } from '../feed';
-import { BridgeClient } from '@runtime/bridge-client';
-import { readFrame, sendIntent } from '@runtime/adapters/bridge-adapter';
-import { CommandGate } from '@runtime/core/command-executor';
+import { LiveSession } from '@runtime/live-session';
+import { readFrame } from '@runtime/adapters/bridge-adapter';
 import { checkAttack } from '@runtime/core/attack';
 import { externalProfile } from '@runtime/bot/manager';
 import { agentProfiles, configureAgent } from '@runtime/index';
@@ -52,7 +51,6 @@ let scriptLibrary: ScriptLibrary | undefined;
 let diagnostics: MatchDiagnostics | undefined;
 let advisor: AdvisorHost | undefined;
 const nativeAvailable = process.platform === 'win32';
-const commands = new CommandGate();
 const journal = new CommandJournal(change => {
   if (change.type === 'entry') diagnostics?.command(change.entry);
   if (window && !window.isDestroyed()) window.webContents.send(commandHistoryChannels.changed, change);
@@ -62,38 +60,26 @@ const roster = new MatchRoster(view => {
 });
 const unitLabel = (matchId: string, unitId: string) => roster.labelForUnit(matchId, unitId);
 const agentEntries = new WeakMap<Intent, number>();
-const client: BridgeClient = new BridgeClient((feed, pollMs) => {
-  diagnostics?.observe(feed, pollMs);
-  const frame = readFrame(feed, Date.now(), nativeAvailable, client.matchMap);
-  roster.receive(feed, frame.world !== null, nativeAvailable);
-  if (feed.connection === 'connected')
-    journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
-  agent.receive(frame);
-  advisor?.receive(frame);
-  syncAgentSquad();
-  if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
-});
-const createAgent = configureAgent(agentProfiles, app.commandLine.getSwitchValue('agent-strategy') || undefined);
-let lastMode: AgentMode = 'paused';
-const agent = createAgent(
-  intent =>
-    commands.agent(() =>
-      bots?.offline
-        ? Promise.resolve({ kind: 'busy' as const, notSent: true, reason: 'input_busy' })
-        : sendIntent(client, intent, Date.now(), nativeAvailable),
-    ),
-  status => {
-    if (status.mode !== lastMode) {
-      lastMode = status.mode;
-      if (status.mode === 'control') client.enableBackgroundSoundWhenReady();
-      if (status.mode === 'paused') client.cancelPendingSoundEnable();
-    }
+const live = new LiveSession({
+  createAgent: configureAgent(agentProfiles, app.commandLine.getSwitchValue('agent-strategy') || undefined),
+  offline: () => !!bots?.offline,
+  beforeFrame(feed, frame, pollMs) {
+    diagnostics?.observe(feed, pollMs);
+    roster.receive(feed, frame.world !== null, nativeAvailable);
+    if (feed.connection === 'connected')
+      journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
+  },
+  afterFrame(feed, frame) {
+    advisor?.receive(frame);
+    syncAgentSquad();
+    if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
+  },
+  onStatus(status) {
     diagnostics?.agent(status);
     syncAgentSquad();
     if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
   },
-  undefined,
-  (intent, update) => {
+  onCommand(intent, update) {
     if (update.state === 'sending') {
       const id = journal.add(describeAgent(intent, currentSnapshot(), unitLabel), update);
       if (id !== undefined) agentEntries.set(intent, id);
@@ -101,11 +87,33 @@ const agent = createAgent(
       journal.update(agentEntries.get(intent), update);
     }
   },
-  () => scriptLibrary?.defaultScript() ?? null,
-);
+  defaultScript: () => scriptLibrary?.defaultScript() ?? null,
+  async confirmTakeover() {
+    const current = window;
+    if (!current || current.isDestroyed()) return false;
+    const answer = await dialog.showMessageBox(current, {
+      type: 'question',
+      message: '另一个程序正在指挥本局。',
+      detail: '接管后，原程序将停止指挥。',
+      buttons: ['取消', '接管指挥'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    return answer.response === 1 && window === current && !current.isDestroyed();
+  },
+  onControlError(reason) {
+    if (!window || window.isDestroyed()) return;
+    void dialog.showMessageBox(window, {
+      type: 'warning',
+      message: reason === 'control_lost' ? '本局指挥权已失效。' : '无法取得指挥权。',
+      detail: '请检查启动器连接和对局状态，再重新接管。',
+    });
+  },
+});
+const { agent, client } = live;
 
 function activeFrame() {
-  return readFrame(client.feed, Date.now(), nativeAvailable, client.matchMap);
+  return live.frame();
 }
 
 const launcher = new BridgeLauncher(() => client.feed, app.getAppPath(), publishLibrary);
@@ -144,16 +152,17 @@ async function recordManual<T extends ManualResult>(
   const id = journal.add(describeManual(order, currentSnapshot(), unitLabel), { state: 'queued' });
   let started = false;
   try {
-    const result = await commands.manual(
+    const result = await live.manual<T>(
+      order.matchId,
       () => {
         const blocked = preflight?.();
         if (blocked) return Promise.resolve(blocked);
+        takeOver?.();
         started = true;
         journal.update(id, { state: 'sending' });
         return run();
       },
       busy,
-      takeOver,
     );
     const update = manualCommandResult(result, started);
     if (update.reason === 'snapshot_unavailable' && currentSnapshot()?.freshness === 'stale')
@@ -295,7 +304,7 @@ function createWindow(): void {
     if (window === current) {
       window = null;
       advisor?.close();
-      agent.setMode('paused', null);
+      live.pause();
     }
   });
   window = current;
@@ -355,20 +364,23 @@ void app.whenReady().then(async () => {
     paths.robots,
     __dirname,
     bot => {
+      live.pause();
       agent.selectBot(
-        bot ? externalProfile(bot.entry, bots?.recorder.write, bot) : undefined,
+        bot ? externalProfile(bot.entry, bots?.recorder.write, { ...bot, onCleanup: live.trackCleanup }) : undefined,
         activeFrame(),
         bot?.name,
       );
       if (bot) client.enableBackgroundSoundWhenReady();
       else client.cancelPendingSoundEnable();
     },
-    () => {
-      agent.setMode('paused', null);
-    },
+    () => live.pause(),
     publishLibrary,
   );
-  await bots.load(app.commandLine.getSwitchValue('bot') ? resolve(app.commandLine.getSwitchValue('bot')) : undefined);
+  try {
+    await bots.load(app.commandLine.getSwitchValue('bot') ? resolve(app.commandLine.getSwitchValue('bot')) : undefined);
+  } catch (error) {
+    dialog.showErrorBox('无法读取机器人列表', error instanceof Error ? error.message : String(error));
+  }
   registerBotHandlers(bots, launcher, () => window, paths);
   advisor = new AdvisorHost(
     new AdvisorProfiles(paths.advisor, {
@@ -478,9 +490,14 @@ void app.whenReady().then(async () => {
     )
       return agent.status;
     if (bots?.offline) return agent.status;
-    if (mode !== 'paused') agent.receive(activeFrame());
+    if (mode === 'paused') return live.pause();
+    agent.receive(activeFrame());
     if (mode === 'control' && bots?.state.activeId && agent.status.bot?.sequence === undefined) return agent.status;
-    return agent.setMode(mode, matchId);
+    if (mode === 'control') {
+      if (!agent.status.canControl) return agent.status;
+      return live.enable(matchId, () => agent.setMode('control', matchId));
+    }
+    return live.observe(matchId);
   });
   ipcMain.handle(agentChannels.reinforcement, (event, enabled: unknown, matchId: unknown) => {
     if (
@@ -503,8 +520,10 @@ void app.whenReady().then(async () => {
     )
       return agent.status;
     if (bots?.offline) return agent.status;
-    if (enabled) agent.receive(activeFrame());
-    return agent.setAssault(enabled, matchId);
+    if (!enabled) return agent.setAssault(false, matchId);
+    agent.receive(activeFrame());
+    if (!agent.status.assault.canStart) return agent.status;
+    return live.enable(matchId, () => agent.setAssault(true, matchId));
   });
   ipcMain.handle(agentChannels.scouting, (event, enabled: unknown, matchId: unknown) => {
     if (
@@ -623,7 +642,7 @@ void app.whenReady().then(async () => {
     }
   });
   createWindow();
-  client.start();
+  live.start();
   app.on('activate', () => {
     if (!window) createWindow();
   });
@@ -632,14 +651,10 @@ void app.whenReady().then(async () => {
 app.once('before-quit', event => {
   advisor?.close();
   bots?.close();
-  agent.close();
-  client.stop();
+  event.preventDefault();
+  const stopped = live.close();
   scriptLibrary?.close();
-  const stopped = launcher.close();
-  if (stopped) {
-    event.preventDefault();
-    void stopped.then(() => app.quit());
-  }
+  void Promise.allSettled([stopped, launcher.close()]).then(() => app.quit());
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

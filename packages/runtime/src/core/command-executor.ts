@@ -32,6 +32,7 @@ interface PendingCommand {
   commitment?: Commitment;
   intent: Intent;
   confirms: (world: WorldView) => boolean;
+  observedSequence?: number;
   receipt?: { result: Submission; receivedAt: number };
 }
 
@@ -122,18 +123,16 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
 
 function observedEffect(command: PendingCommand, world: WorldView | null, now: number) {
   const { intent, receipt } = command;
+  // Polling can see a short-lived effect before the HTTP response arrives.
+  // Retain its sequence, not the whole frame, until we know the receipt's lower bound.
+  if (world && world.matchId === intent.matchId && world.sequence > intent.sequence && command.confirms(world)) {
+    command.observedSequence = Math.max(command.observedSequence ?? 0, world.sequence);
+  }
   if (!receipt) return;
   const { result } = receipt;
   if (result.kind !== 'submitted' && result.kind !== 'unknown') return;
   const minSequence = result.kind === 'submitted' ? (result.sequence ?? 0) : 0;
-  if (
-    world &&
-    world.matchId === intent.matchId &&
-    world.sequence > intent.sequence &&
-    world.sequence >= minSequence &&
-    command.confirms(world)
-  )
-    return 'observed';
+  if (command.observedSequence !== undefined && command.observedSequence >= minSequence) return 'observed';
   const timeout =
     intent.action.type === 'deploy'
       ? 12000
@@ -195,7 +194,9 @@ export class CommandExecutor {
 
   pendingProduction(world: WorldView): Commitment | undefined {
     const order = this.pending.get('production');
-    if (order?.intent.matchId === world.matchId && !order.confirms(world)) return order.commitment;
+    if (order?.intent.matchId !== world.matchId || order.confirms(world)) return;
+    if (!order.receipt && order.observedSequence !== undefined) return;
+    return order.commitment;
   }
 
   /** Survives worker replacement. Only reset() releases an unresolved timeout. */
@@ -398,11 +399,10 @@ export class CommandGate {
     if (!this.inFlight && !this.manualWaiting) return this.start(run);
   }
 
-  async manual<T>(run: () => Promise<T>, busy: T, takeOver?: () => void): Promise<T> {
+  async manual<T>(run: () => Promise<T>, busy: T): Promise<T> {
     if (this.manualWaiting) return busy;
     this.manualWaiting = true;
     try {
-      takeOver?.();
       await this.inFlight;
       return await this.start(run);
     } finally {

@@ -335,6 +335,20 @@ test('power recovery spaces out distinct sites, stops after six refusals and res
   assert.deepEqual(action.position, rejected[0]);
 });
 
+test('previewing a recovery site does not wait for a receipt or start another placement cooldown', () => {
+  for (const kind of ['power_plant', 'war_factory'] as const) {
+    const { step, strategy } = rejectedExpansion(kind);
+    const preview = step(1300, { mode: 'observe' });
+    assert.ok(preview?.type === 'place');
+    const place = step(1400);
+    assert.ok(place?.type === 'place');
+    assert.deepEqual(place.position, preview.position);
+    assert.equal(step(2500), undefined);
+    strategy.onCommandResult({ id: 'cancelled', sequence: 5, action: place, status: 'skipped' });
+    assert.equal(step(2600)?.type, 'place');
+  }
+});
+
 test('an observed plant releases training while its own queue clears, without replaying the placement', () => {
   const strategy = new AlliedEconomy({ ...policy, maxPowerPlants: 2 });
   const ready = { ...yard, queue: [{ kind: 'power_plant', ready: true }] } as const;

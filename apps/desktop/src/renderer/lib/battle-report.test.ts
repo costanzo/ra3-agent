@@ -3,7 +3,74 @@ import { test } from 'node:test';
 import type { AgentStatus } from '../../agent-api';
 import type { Feed, Snapshot } from '../../feed';
 import type { UnitRosterView } from '../../unit-roster';
-import { battleGroups, BattleReportTracker, emptyReport } from './battle-report';
+import { battleGroups, BattleReportTracker, emptyReport, saveObservation, type RecordRow } from './battle-report';
+
+test('重连只合并同来源同局的观测时长与事件，保留中断，不跨段推断战损', () => {
+  const tracker = new BattleReportTracker();
+  function segment(start: number, end: number, interrupted: boolean): RecordRow {
+    const units = [unit('unit-' + start)];
+    tracker.receive(feed(sample(start, { units })));
+    const { elapsed, events } = tracker.receive(feed(sample(end, { units })));
+    tracker.receive({ connection: 'disconnected' });
+    return {
+      id: 'match',
+      source: 'native',
+      started: start * 1000,
+      elapsed,
+      events,
+      interrupted,
+      bot: start === 1 ? 'Bot' : '手动对局',
+      map: start === 1 ? 'Map' : '对局地图',
+    };
+  }
+  const first = segment(1, 61, true);
+  const second = segment(61, 66, true);
+  const last = segment(90, 93, false);
+  const records = saveObservation(saveObservation([first], second), last);
+  assert.equal(records.length, 1);
+  const [row] = records;
+  assert.equal(row.started, first.started);
+  assert.equal(row.elapsed, 68);
+  assert.equal(row.interrupted, true);
+  assert.equal(row.bot, 'Bot');
+  assert.equal(row.map, 'Map');
+  assert.deepEqual(
+    row.events.map(event => [event.id, event.time]),
+    [
+      ['93/0', 68],
+      ['90/0', 65],
+      ['66/0', 65],
+      ['61/0', 60],
+      ['1/0', 0],
+    ],
+  );
+  assert.ok(row.events.every(event => event.kind === '观测'));
+  assert.equal(first.elapsed, 60);
+  assert.equal(last.events[0].time, 3);
+  assert.equal(saveObservation(records, { ...last, source: 'demo' }).length, 2);
+  assert.equal(saveObservation(records, { ...last, id: 'other' }).length, 2);
+});
+
+test('归档保留最近 30 局，每局保留最新 50 条事件', () => {
+  const row: RecordRow = {
+    id: 'id',
+    source: 'native',
+    started: 0,
+    elapsed: 1,
+    interrupted: true,
+    bot: 'Bot',
+    map: 'Map',
+    events: [{ id: '0', time: 0, kind: '观测', text: '' }],
+  };
+  let records: RecordRow[] = [];
+  for (let i = 0; i < 31; i++) records = saveObservation(records, { ...row, id: String(i) });
+  for (let i = 0; i < 51; i++)
+    records = saveObservation(records, { ...row, events: [{ ...row.events[0], id: String(i) }] });
+  assert.equal(records.length, 30);
+  assert.equal(records[0].events.length, 50);
+  assert.equal(records[0].events.at(-1)?.id, '1');
+  assert.equal(records.at(-1)?.id, '2');
+});
 
 function unit(observationId: string, x = 10): Snapshot['units'][number] {
   return {

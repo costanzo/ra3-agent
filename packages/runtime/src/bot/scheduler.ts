@@ -81,15 +81,17 @@ export class Scheduler {
     this.waits.clear();
   }
 
-  feedback(result: CommandResult) {
-    if (result.status === 'skipped' && result.retryable === undefined) return;
+  /** Return the same retry decision that the Bot and the recording will receive. */
+  feedback(result: CommandResult): CommandResult {
+    if (result.status === 'skipped' && result.retryable === undefined) return result;
     const key = retryKey(result.action);
     const retries = this.failures.get(key)?.retries ?? 0;
+    if (result.retryable && retries >= MAX_RETRIES) result = { ...result, retryable: false };
     if (result.status === 'confirmed') this.failures.delete(key);
     else if (result.status === 'rejected' || result.retryable === false)
       this.failures.set(key, { retries, stopped: true });
-    else if (result.retryable)
-      this.failures.set(key, { retries: Math.min(retries + 1, MAX_RETRIES), stopped: retries >= MAX_RETRIES });
+    else if (result.retryable) this.failures.set(key, { retries: retries + 1, stopped: false });
+    return result;
   }
 
   choose(actions: readonly Action[], ids: readonly string[], blocked: readonly (string | undefined)[], now: number) {

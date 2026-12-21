@@ -1,46 +1,7 @@
 import { closeSync, openSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import type { Recording } from '@runtime/bot/protocol';
 import { replay, type ReplayFrame } from '@runtime/bot/replay';
 import { simulate } from '@runtime/bot/scenario';
-
-export class Recorder {
-  path?: string;
-  error?: string;
-  private file?: number;
-
-  constructor(private readonly change: () => void) {}
-
-  start(path: string) {
-    if (this.file !== undefined) throw new Error('请先结束当前录制。');
-    this.file = openSync(path, 'wx');
-    this.path = path;
-    this.error = undefined;
-    this.change();
-  }
-
-  write = (row: Recording) => {
-    if (this.file === undefined) return;
-    try {
-      writeFileSync(this.file, JSON.stringify(row) + '\n');
-    } catch (error) {
-      this.error = '录制中断 · ' + String(error);
-      this.close();
-    }
-  };
-
-  close() {
-    if (this.file === undefined) return;
-    try {
-      closeSync(this.file);
-    } catch (error) {
-      this.error = String(error);
-    }
-    this.file = undefined;
-    this.path = undefined;
-    this.change();
-  }
-}
 
 export async function review(entry: string, file: string, cwd: string, generate: boolean) {
   let summary: string | undefined;

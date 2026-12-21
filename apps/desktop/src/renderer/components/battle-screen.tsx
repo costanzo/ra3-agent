@@ -323,6 +323,8 @@ export function BattleScreen(props: Props) {
           <div className="tactical-map">
             {viewMap && (
               <MatchMapPanel
+                matchId={matchId}
+                mapReady={feed.connection === 'connected' && !!feed.mapReady}
                 snapshot={snapshot}
                 objects={objects}
                 source={status.source}

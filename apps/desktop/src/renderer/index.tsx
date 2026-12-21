@@ -91,14 +91,15 @@ function MatchOverview() {
   const snapshot = feed.connection === 'connected' && id && feed.snapshot?.matchId === id ? feed.snapshot : null;
   const currentRoster = id && roster?.matchId === id ? roster : undefined;
   const inBattle = !!id && page === 'battle';
-  const [mapName, setMapName] = useState<{ id: string; name: string }>();
+  const matchKey = id && status ? status.source + '/' + id : null;
+  const [mapName, setMapName] = useState<{ key: string; name: string }>();
   const updateName = useCallback(
     (name: string) => {
-      if (id) setMapName({ id, name });
+      if (matchKey) setMapName({ key: matchKey, name });
     },
-    [id],
+    [matchKey],
   );
-  const name = mapName?.id === id ? mapName.name : status?.source === 'demo' ? '演示地图' : '对局地图';
+  const name = mapName?.key === matchKey ? mapName.name : status?.source === 'demo' ? '演示地图' : '对局地图';
   const records = useRecords(feed, report, name, battle.active, battle.pending === 'stop-launcher');
   const connection = status
     ? status.source === 'demo'
@@ -202,7 +203,7 @@ function MatchOverview() {
           {id && status && (
             <div hidden={!inBattle} className="match-view">
               <BattleScreen
-                key={id}
+                key={matchKey}
                 matchId={id}
                 feed={feed}
                 status={status}

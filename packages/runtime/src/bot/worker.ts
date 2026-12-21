@@ -103,6 +103,9 @@ async function handle(request: Request): Promise<Reply> {
 }
 
 let queue = Promise.resolve();
+// Ctrl+C reaches the whole foreground process group. Let the parent send
+// pending receipts and the end message before the worker exits.
+process.on('SIGINT', () => {});
 process.on('message', (request: Request) => {
   queue = queue.then(async () => {
     try {

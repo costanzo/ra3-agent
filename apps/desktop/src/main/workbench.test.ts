@@ -3,8 +3,8 @@ import { MatchDiagnostics } from './match-diagnostics';
 import { LocalBotLibrary } from './bot-library';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
-import { once } from 'node:events';
+import childProcess, { execFile, spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -18,7 +18,8 @@ import { MatchMapTracker } from '../renderer/lib/map-objects';
 import type { Feed, Snapshot } from '../feed';
 import { openCode, upgrade, versions } from './bot-versions';
 import { projectEntry, runNpm } from './bot-project';
-import { Recorder, review } from './bot-recording';
+import { Recorder } from '@runtime/bot/recorder';
+import { review } from './bot-recording';
 import { stopLauncher } from './launcher-process';
 import { validateDraft } from './strategy-scripts/compiler';
 import type { ReplayFrame } from '@runtime/bot/replay';
@@ -42,6 +43,75 @@ test('desktop terminates a launcher that ignores EOF past the deadline', async (
   await stopLauncher(child, 50);
   await closed;
   assert.equal(child.killed, true);
+});
+
+for (const type of ['install', 'upgrade'] as const) {
+  test(`stopping the active bot leaves another project's ${type} and its result intact`, async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'ra3-independent-'));
+    t.after(() => rm(dir, { recursive: true }));
+    const project = join(dir, 'project');
+    await createBot(kit, project, 'hello-bot');
+    const original = await readFile(join(project, 'package.json'), 'utf8');
+    const library = new LocalBotLibrary(
+      join(dir, 'robots.json'),
+      resolve('dist/main'),
+      () => {},
+      () => {},
+      () => {},
+    );
+    t.after(() => library.close());
+    assert.ok((await library.run({ type: 'start', id: 'hello-bot' })).ok);
+    assert.ok((await library.add('project', project)).ok);
+    const id = library.state.selectedId!;
+    const child = Object.assign(new EventEmitter(), {
+      pid: 123,
+      exitCode: null,
+      signalCode: null,
+      kill: () => assert.fail('unrelated install cancelled'),
+    });
+    const invoked = once(child, 'started');
+    const spawn = t.mock.method(childProcess, 'spawn', () => {
+      child.emit('started');
+      return child;
+    });
+    const operation = library.run({ type, id });
+    await invoked;
+    assert.equal(library.state.work[id]?.phase, 'installing');
+    await library.run({ type: 'stop' });
+    assert.equal(library.state.activeId, null);
+    assert.equal(spawn.mock.callCount(), 1);
+    child.emit('close', type === 'install' ? 0 : 1);
+    const reply = await operation;
+    if (type === 'install') {
+      assert.ok(reply.ok);
+      assert.equal(library.state.work[id]?.message, '依赖已安装。');
+    } else {
+      assert.ok(!reply.ok && reply.reason.includes('已恢复原版本'));
+      assert.equal(library.state.work[id]?.phase, 'error');
+      assert.equal(await readFile(join(project, 'package.json'), 'utf8'), original);
+    }
+  });
+}
+
+test('stop still cancels a pending bot start before activation', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-stop-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const started: string[] = [];
+  const library = new LocalBotLibrary(
+    join(dir, 'robots.json'),
+    resolve('dist/main'),
+    bot => {
+      if (bot) started.push(bot.name);
+    },
+    () => {},
+    () => {},
+  );
+  t.after(() => library.close());
+  const starting = library.run({ type: 'start', id: 'hello-bot' });
+  await library.run({ type: 'stop' });
+  await starting;
+  assert.equal(library.state.activeId, null);
+  assert.deepEqual(started, []);
 });
 
 test('first launch selects Allied, remembers the choice and never auto-starts a saved bot', async t => {
@@ -106,9 +176,7 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
       items: [{ kind: 'script', id: 'allied-baseline', name: 'shadow', path: script, autoReload: false }],
     }),
   );
-  const recovered = await load();
-  assert.equal(recovered.state.selectedId, 'allied-baseline');
-  assert.deepEqual(recovered.state.items, first.state.items);
+  await assert.rejects(load(), /robots\.json/);
   assert.equal(started.length, 3);
 });
 

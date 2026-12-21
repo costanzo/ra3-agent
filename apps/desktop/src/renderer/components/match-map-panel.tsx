@@ -1,6 +1,6 @@
 import { layerNames, overlays, paint, type Layers } from '@/lib/map-diagnostics';
 import type { Arbitration } from '@runtime/bot/scheduler';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MapObjects, Marker } from '@/lib/map-objects';
 import { Card } from '@/components/ui/card';
 import { createMapScene, decodeMapPreview, pickMapPoint } from '@/lib/match-map-scene';
@@ -11,7 +11,7 @@ import {
   worldToMap,
   type MapBounds,
 } from '../../../../../packages/sdk/src/terrain';
-import type { CameraFailure, DesktopMatchMap, MatchMap, Snapshot } from '../../feed';
+import type { CameraFailure, DesktopMatchMap, Snapshot } from '../../feed';
 import type { BattleGroup } from '@/lib/battle-report';
 import { MapName } from './map-name';
 import { Maximize2 } from 'lucide-react';
@@ -21,8 +21,8 @@ const coordinates = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximum
 const counts = new Intl.NumberFormat('zh-CN');
 const observedTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
 
-function displayBounds(terrain: MatchMap['terrain'] | undefined, snapshot: Snapshot, markers: Marker[]): MapBounds {
-  const known = mapBounds({ terrain, navigationGrid: snapshot.navigationGrid });
+function fallbackBounds(snapshot: Snapshot, markers: Marker[]): MapBounds {
+  const known = mapBounds({ navigationGrid: snapshot.navigationGrid });
   if (known) return known;
   let left = 0;
   let bottom = 0;
@@ -123,6 +123,8 @@ function labelPosition(origin: Point, labels: Point[], objects: Point[], width: 
 }
 
 export function MatchMapPanel({
+  matchId,
+  mapReady,
   snapshot,
   objects,
   source,
@@ -134,39 +136,41 @@ export function MatchMapPanel({
 }: GroupOverlay & {
   onMapName: (value: string) => void;
   openMap?: () => void;
+  matchId: string;
+  mapReady: boolean;
   snapshot: Snapshot | null;
   objects: MapObjects;
   source: 'native' | 'demo' | undefined;
   cameraEnabled: boolean;
   waiting: string;
 }) {
-  const [map, setMap] = useState<DesktopMatchMap | null>();
-  const matchId = snapshot?.matchId;
+  const [loaded, setLoaded] = useState<DesktopMatchMap>();
+  const map = source === 'native' && mapReady && loaded?.matchId === matchId ? loaded : undefined;
   const name = map?.terrain.name;
   useEffect(() => {
     if (name) onMapName(name);
   }, [name, onMapName]);
   useEffect(() => {
-    if (!matchId || source !== 'native') return;
+    if (!mapReady || source !== 'native' || map) return;
     let active = true;
     void window.ra3.getMatchMap(matchId).then(
-      map => {
-        if (active) setMap(validTerrain(map?.terrain) ? map : null);
+      result => {
+        if (active && result?.matchId === matchId && validTerrain(result.terrain)) setLoaded(result);
       },
       () => {
-        if (active) setMap(null);
+        /* Keep the coordinate view when IPC fails. */
       },
     );
     return () => {
       active = false;
     };
-  }, [matchId, source]);
+  }, [matchId, source, mapReady, map]);
 
-  if (!snapshot || (source === 'native' && map === undefined)) {
+  if (!snapshot || snapshot.matchId !== matchId) {
     return (
       <Card className="match-map gap-0 p-0 shadow-none">
         <p className="notice" role="status">
-          {snapshot ? '正在读取地图' : waiting}
+          {waiting}
         </p>
       </Card>
     );
@@ -176,8 +180,8 @@ export function MatchMapPanel({
       key={snapshot.matchId}
       snapshot={snapshot}
       data={objects}
-      map={map ?? undefined}
-      cameraEnabled={cameraEnabled && map?.matchId === snapshot.matchId}
+      map={map}
+      cameraEnabled={cameraEnabled && !!map}
       openMap={openMap}
       {...overlay}
     />
@@ -225,7 +229,8 @@ function MapViewport({
   const stale = snapshot.freshness === 'stale';
   const markers = data.markers;
   const [grid] = useState(snapshot.navigationGrid);
-  const [bounds] = useState(() => displayBounds(terrain, snapshot, data.markers));
+  const [fallback] = useState(() => fallbackBounds(snapshot, data.markers));
+  const bounds = useMemo(() => mapBounds({ terrain }) ?? fallback, [terrain, fallback]);
   const [tilted, setTilted] = useState(false);
   const [flat, setFlat] = useState(false);
   const [selected, setSelected] = useState<string>();
@@ -309,6 +314,7 @@ function MapViewport({
     let fallbackObserver: ResizeObserver | undefined;
     try {
       scene.current = createMapScene(container, bounds, terrain, grid, texture, update);
+      setFlat(false);
     } catch {
       setFlat(true);
       const image = texture?.image;
@@ -344,11 +350,9 @@ function MapViewport({
     project.current?.();
   }, [markers, snapshot, map, layers, trace, groups, stale, selectedGroup]);
 
-  function toggleTilt() {
-    const next = !tilted;
-    scene.current?.setTilt(next);
-    setTilted(next);
-  }
+  useLayoutEffect(() => {
+    scene.current?.setTilt(tilted);
+  }, [bounds, terrain, grid, preview, tilted]);
 
   function focusTerrain(event: React.MouseEvent) {
     if (!cameraEnabled || gesture.current.dragged || !(event.target instanceof HTMLCanvasElement)) return;
@@ -475,7 +479,7 @@ function MapViewport({
         )}
         {!flat && !openMap && (
           <div className="match-map-tools">
-            <button type="button" className="unit-action-button" onClick={toggleTilt}>
+            <button type="button" className="unit-action-button" onClick={() => setTilted(value => !value)}>
               {tilted ? '俯视' : '斜视'}
             </button>
             <button type="button" className="unit-action-button" onClick={() => scene.current?.reset()}>

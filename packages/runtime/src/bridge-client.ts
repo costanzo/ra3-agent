@@ -1,3 +1,4 @@
+import { MatchControl, type ControlError } from './control';
 import type { DesktopMatchMap, MatchMap } from './feed';
 import { validTerrain } from '../../sdk/src/terrain';
 import type {
@@ -40,7 +41,50 @@ export class BridgeClient {
   private enablingSoundFor?: string;
   private mapRequest?: { matchId: string; result: Promise<MatchMap | null>; map?: MatchMap; retryAt: number };
 
-  constructor(private readonly onChange: (feed: Feed, pollMs?: number) => void) {}
+  readonly control: MatchControl;
+
+  constructor(
+    private readonly onChange: (feed: Feed, pollMs?: number) => void,
+    onLost: (reason: ControlError) => void = () => {},
+  ) {
+    this.control = new MatchControl(async body => {
+      try {
+        const response = await fetch(BRIDGE_URL + '/v1/control', {
+          method: 'POST',
+          redirect: 'error',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        if (body.action === 'release' && response.status === 204)
+          return { ok: true, lease: { matchId: body.matchId, leaseId: body.leaseId } };
+        const result = await response.json();
+        if (!response.ok) {
+          if (result?.reason === 'control_busy' && typeof result.conflictId === 'string' && result.conflictId)
+            return { ok: false, reason: 'control_busy', conflictId: result.conflictId };
+          if (
+            result?.reason === 'control_lost' ||
+            result?.reason === 'match_changed' ||
+            result?.reason === 'invalid_request' ||
+            result?.reason === 'invalid_host'
+          )
+            return { ok: false, reason: result.reason };
+        }
+        if (
+          response.status === 200 &&
+          result?.matchId === body.matchId &&
+          typeof result.leaseId === 'string' &&
+          result.leaseId &&
+          (body.action !== 'renew' || body.leaseId === result.leaseId)
+        ) {
+          return { ok: true, lease: { matchId: body.matchId, leaseId: result.leaseId } };
+        }
+      } catch {
+        // A missed renewal cannot authorize further orders.
+      }
+      return { ok: false, reason: 'request_failed' };
+    }, onLost);
+  }
 
   get feed(): Feed {
     return this.current;
@@ -50,11 +94,12 @@ export class BridgeClient {
     void this.poll();
   }
 
-  stop(): void {
+  stop() {
     this.stopped = true;
     this.mapRequest = undefined;
     clearTimeout(this.timer);
     this.controller?.abort();
+    return this.control.release();
   }
 
   get matchMap() {
@@ -214,17 +259,20 @@ export class BridgeClient {
 
   async orderNativeUnit(order: NativeUnitRequest, signal: AbortSignal): Promise<NativeUnitResult> {
     const path = 'unitMove' in order ? '/v1/move' : '/v1/native-unit-command';
+    const token = this.control.token(order.matchId);
+    if (!token) return { ok: false, reason: 'control_lost' };
     try {
       const response = await fetch(`${BRIDGE_URL}${path}`, {
         method: 'POST',
         redirect: 'error',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-RA3-Control': token },
         body: JSON.stringify(order),
         signal: AbortSignal.any([signal, AbortSignal.timeout(COMMAND_TIMEOUT_MS)]),
       });
       if (response.status === 204) return { ok: true };
       if (response.headers.get('content-type')?.startsWith('application/json')) {
         const { reason } = (await response.json()) as { reason?: NativeUnitFailure };
+        if (reason === 'control_lost') this.control.reject(token, reason);
         if (reason) return { ok: false, reason };
       }
     } catch {
@@ -237,12 +285,14 @@ export class BridgeClient {
     path: '/v1/production' | '/v1/unit-command' | '/v1/hud-action',
     order: ProductionOrder | UnitOrder | HudOrder,
     timeout = REQUEST_TIMEOUT_MS,
-  ): Promise<OrderResult<Reason>> {
+  ): Promise<OrderResult<Reason | 'control_lost'>> {
+    const token = this.control.token(order.matchId);
+    if (!token) return { ok: false, reason: 'control_lost' };
     try {
       const response = await fetch(`${BRIDGE_URL}${path}`, {
         method: 'POST',
         redirect: 'error',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-RA3-Control': token },
         body: JSON.stringify(order),
         signal: AbortSignal.timeout(timeout),
       });
@@ -252,6 +302,7 @@ export class BridgeClient {
           if (Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0) return { ok: true, receipt };
         } else {
           const failure = (await response.json()) as { reason?: Reason };
+          if (failure.reason === 'control_lost') this.control.reject(token, 'control_lost');
           if (failure.reason) return { ok: false, reason: failure.reason };
         }
       }
@@ -281,7 +332,12 @@ export class BridgeClient {
         }
         this.current = feed;
         this.refreshMap(feed);
-        this.onChange(feed, Math.round(performance.now() - started));
+        if (feed.connection === 'connected') {
+          const id = feed.status.gamePhase === 'in_match' ? feed.status.matchId : null;
+          this.control.observe(id);
+          feed.mapReady = !!id && this.matchMap?.matchId === id;
+        }
+        await this.onChange(feed, Math.round(performance.now() - started));
         if (this.waitingForSound) this.enableBackgroundSoundWhenReady();
       }
     } finally {

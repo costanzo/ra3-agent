@@ -20,6 +20,7 @@ const stances = [
   { stance: 'hold_fire', label: '停火' },
 ] as const;
 const errors: Record<UnitOrderReason, string> = {
+  control_lost: '指挥权已失效，请重新接管。',
   input_busy: '已有指令正在处理，请稍后再试。',
   invalid_host: '无法连接本地单位指令接口。',
   invalid_request: '单位指令无效。',
@@ -33,6 +34,7 @@ const errors: Record<UnitOrderReason, string> = {
 };
 
 const nativeErrors: Record<NativeUnitFailure, string> = {
+  control_lost: '指挥权已失效，请重新接管。',
   invalid_host: '无法连接本地单位指令接口。',
   invalid_request: '单位指令无效，请确认 Launcher 已更新。',
   unsupported_source: '当前 Launcher 不支持此操作，请更新并重启。',

@@ -29,7 +29,19 @@ interface Proposal {
   last?: CommandResult['status'];
 }
 
-const transient = new Set(['input_busy', 'queue_changed', 'queue_full', 'snapshot_changed', 'snapshot_unavailable']);
+const transient = new Set([
+  'input_busy',
+  'queue_changed',
+  'queue_full',
+  'snapshot_changed',
+  'snapshot_unavailable',
+  'snapshot_stale',
+  'disconnected',
+]);
+
+function validDecision(decision: Decision) {
+  return decision.actions.length <= 128 && decision.actions.every(validAction);
+}
 
 export class BotManager implements AgentManager {
   readonly id = 'external-bot';
@@ -121,7 +133,11 @@ export class BotManager implements AgentManager {
     this.claimed = undefined;
     this.next = undefined;
     if (this.status.error) return;
-    if (!this.evaluation) {
+    const preview =
+      this.evaluation?.source.mode === 'observe' && this.evaluation.invalidReason && context.mode === 'control'
+        ? this.evaluation.work
+        : undefined;
+    if (!this.evaluation || preview) {
       const snapshot = snapshotForBot(context, context.blockedTargets ?? new Set(), this.manual);
       const step: Step = { snapshot, results: this.results.splice(0), resetEvents: this.resetEvents || undefined };
       if (snapshot.terrain && snapshot.terrain === this.sentTerrain) {
@@ -130,7 +146,8 @@ export class BotManager implements AgentManager {
       }
       this.sentTerrain = snapshot.terrain;
       this.resetEvents = false;
-      const work = Promise.resolve().then(() => {
+      // Keep the first controllable input even if the previous preview is still running.
+      const work = (preview ?? Promise.resolve()).then(() => {
         if (this.ended) throw new Error('Bot 已结束');
         this.record?.(step);
         this.recordedMatch = snapshot.matchId;
@@ -145,7 +162,17 @@ export class BotManager implements AgentManager {
       const clear = () => {
         if (this.evaluation === evaluation) this.evaluation = undefined;
       };
-      void work.then(clear, clear);
+      // A cancelled frame never reaches defer's accept callback. Its live Bot
+      // still needs to release proposals that were never sent to the game.
+      void work.then(decision => {
+        clear();
+        if (this.ended || !evaluation.invalidReason || snapshot.mode !== 'control') return;
+        if (!validDecision(decision)) return;
+        for (const action of decision.actions) {
+          const id = this.nextId(snapshot.matchId);
+          this.report({ id, action, sequence: snapshot.sequence }, 'skipped', evaluation.invalidReason);
+        }
+      }, clear);
     }
 
     // Every new snapshot supersedes the previous subscriber. Only one worker call runs.
@@ -169,8 +196,7 @@ export class BotManager implements AgentManager {
   }
 
   private accept(decision: Decision, source: Snapshot, context: FrameContext) {
-    if (decision.actions.length > 128 || !decision.actions.every(validAction))
-      return this.fault('Bot 返回了无效的动作');
+    if (!validDecision(decision)) return this.fault('Bot 返回了无效的动作');
     this.status.elapsedMs = decision.elapsedMs;
     this.status.sequence = source.sequence;
     this.status.actions = [];
@@ -220,7 +246,7 @@ export class BotManager implements AgentManager {
         if (memberIds.length) this.squads.push({ id: squad.id, memberIds });
       }
     }
-    const ids = decision.actions.map(() => source.matchId + '/' + ++this.counter);
+    const ids = decision.actions.map(() => this.nextId(source.matchId));
     const intents = decision.actions.map(action =>
       toIntent(action, source, context.frame, action.task?.source ?? this.status.name),
     );
@@ -271,14 +297,17 @@ export class BotManager implements AgentManager {
     }
   }
 
+  private nextId(matchId: string) {
+    return matchId + '/' + ++this.counter;
+  }
+
   private report(proposal: Proposal, status: CommandResult['status'], reason?: string, retryable?: boolean) {
     const { id, action, sequence } = proposal;
-    const result = { id, action, sequence, status, reason, retryable };
+    const result = this.scheduler.feedback({ id, action, sequence, status, reason, retryable });
     this.results.push(result);
-    if (status !== 'skipped' || retryable !== undefined) {
+    if (status !== 'skipped' || result.retryable !== undefined) {
       this.status.feedback = [...(this.status.feedback ?? []), result].slice(-32);
     }
-    this.scheduler.feedback(result);
   }
 
   private skip(proposal: Proposal, reason: string, mode: Snapshot['mode']) {
@@ -312,7 +341,7 @@ export class BotManager implements AgentManager {
 export function externalProfile(
   entry: string,
   record?: (step: Recording) => void,
-  options?: { name: string; cwd: string },
+  options?: { name: string; cwd: string; onCleanup?: (done: Promise<void>) => void },
 ): StrategyProfile {
   return {
     id: 'external-bot',
@@ -320,7 +349,7 @@ export function externalProfile(
     create() {
       const manager = new BotManager(
         options?.name ?? basename(entry),
-        new BotProcess(entry, undefined, options?.cwd),
+        new BotProcess(entry, undefined, options?.cwd, options?.onCleanup),
         record,
       );
       return { managers: [manager], bot: manager.status };

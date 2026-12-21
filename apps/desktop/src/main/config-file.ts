@@ -13,15 +13,30 @@ async function readOptional(path: string) {
 // checking the previous contents so a stale instance cannot replace a newer edit.
 export class ConfigFile {
   private previous?: string;
+  private readError?: Error;
 
   constructor(private readonly path: string) {}
 
-  async read() {
-    this.previous = await readOptional(this.path);
-    return this.previous;
+  async read<T>(parse: (text: string) => T): Promise<T | undefined> {
+    try {
+      const text = await readOptional(this.path);
+      const value = text === undefined ? undefined : parse(text);
+      this.previous = text;
+      this.readError = undefined;
+      return value;
+    } catch {
+      // A corrupt file must never become the baseline for replacing it with defaults.
+      this.readError = new Error(`无法读取配置文件 ${this.path}。原文件已保留，请修复文件或从备份恢复后重启应用。`);
+      throw this.readError;
+    }
+  }
+
+  assertWritable() {
+    if (this.readError) throw this.readError;
   }
 
   async write(text: string) {
+    this.assertWritable();
     await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
     const temp = this.path + '.tmp';
     const handle = await open(temp, 'wx', 0o600);

@@ -126,6 +126,37 @@ export interface BattleReport {
 
 export const emptyReport: BattleReport = { elapsed: 0, netCredits: null, windowSeconds: 0, events: [] };
 
+export interface RecordRow {
+  id: string;
+  bot: string;
+  map: string;
+  source: Status['source'];
+  started: number;
+  elapsed: number;
+  events: BattleEvent[];
+  interrupted: boolean;
+}
+
+// The live tracker resets on disconnect. Only archived segments share an observation clock.
+export function saveObservation(records: RecordRow[], segment: RecordRow): RecordRow[] {
+  const previous = records.find(item => item.source === segment.source && item.id === segment.id);
+  if (!previous) return [segment, ...records].slice(0, 30);
+  const seen = new Set(previous.events.map(event => event.id));
+  const events = segment.events
+    .filter(event => !seen.has(event.id))
+    .map(event => ({ ...event, time: event.time + previous.elapsed }));
+  const merged = {
+    ...segment,
+    bot: segment.bot === '手动对局' ? previous.bot : segment.bot,
+    map: segment.map === '对局地图' ? previous.map : segment.map,
+    started: previous.started,
+    elapsed: previous.elapsed + segment.elapsed,
+    events: [...events, ...previous.events].slice(0, 50),
+    interrupted: previous.interrupted || segment.interrupted,
+  };
+  return [merged, ...records.filter(item => item !== previous)].slice(0, 30);
+}
+
 type Report = (kind: BattleEvent['kind'], text: string) => void;
 
 function buildingId(b: Building) {

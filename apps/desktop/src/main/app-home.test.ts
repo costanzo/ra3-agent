@@ -64,6 +64,38 @@ test('existing preferences survive startup and conflicting saves leave both disk
   second.close();
 });
 
+test('a damaged robot list stays untouched until a repaired file is loaded', async t => {
+  const dir = await fixture(t);
+  const path = join(dir, 'robots.json');
+  const script = join(dir, 'candidate.cjs');
+  await writeFile(script, '');
+  const item = { id: 'candidate', kind: 'script', path: script, name: 'Test', autoReload: true, versionLabel: 'A' };
+  const valid = JSON.stringify({ items: [item], selectedId: item.id });
+  for (const corrupt of [
+    valid.slice(0, -1) + ',}',
+    'null',
+    '{}',
+    JSON.stringify({ items: [item], selectedId: 42 }),
+    JSON.stringify({ items: [item, item], selectedId: item.id }),
+    JSON.stringify({ items: [item, { ...item, id: 'second', autoReload: 1 }], selectedId: item.id }),
+  ]) {
+    await writeFile(path, corrupt);
+    const bots = library(path);
+    t.after(() => bots.close());
+    await assert.rejects(bots.load(), error => error instanceof Error && error.message.includes(path));
+    assert.equal((await bots.run({ type: 'select', id: 'hello-bot' })).ok, false);
+    assert.equal((await bots.add('script', script)).ok, false);
+    await assert.rejects(bots.create(join(dir, 'new-project'), 'hello-bot'), /robots\.json/);
+    await assert.rejects(stat(join(dir, 'new-project')), { code: 'ENOENT' });
+    assert.equal(await readFile(path, 'utf8'), corrupt);
+    await writeFile(path, valid);
+    await bots.load();
+    assert.equal(bots.state.selectedId, item.id);
+    assert.ok((await bots.run({ type: 'select', id: 'hello-bot' })).ok);
+    assert.equal((await json(path)).items[0].versionLabel, 'A');
+  }
+});
+
 test('explicit profiles take precedence over the environment and support custom output directories', async t => {
   const dir = await fixture(t);
   const paths = appPaths(join(dir, '用户 目录'));

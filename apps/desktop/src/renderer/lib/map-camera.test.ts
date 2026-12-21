@@ -109,19 +109,24 @@ test('视角请求只向当前原生对局提交有效世界坐标，检查回�
 });
 
 test('首帧早于地形时尽快重读地图，成功后复用同局结果', async t => {
-  const matchId = 'loading';
+  let matchId = 'loading';
   let now = 0;
   let reads = 0;
+  let resolveLate!: (response: Response) => void;
+  const lateMap = new Promise<Response>(resolve => {
+    resolveLate = resolve;
+  });
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     const path = new URL(url).pathname;
     if (path === '/v1/status') return Response.json({ matchId, source: 'native', gamePhase: 'in_match' });
     if (path === '/v1/snapshot') return Response.json({ matchId, freshness: 'fresh' });
-    if (path === '/v1/map' && ++reads > 1) return Response.json({ matchId, terrain });
+    if (path === '/v1/map' && ++reads > 1) return matchId === 'late' ? lateMap : Response.json({ matchId, terrain });
     return new Response(null, { status: 204 });
   });
   let next!: () => void;
   const client = new BridgeClient(() => next());
+  const ready = () => client.feed.connection === 'connected' && !!client.feed.mapReady;
   t.after(() => client.stop());
   const poll = () =>
     new Promise<void>(resolve => {
@@ -130,11 +135,27 @@ test('首帧早于地形时尽快重读地图，成功后复用同局结果', as
   const first = poll();
   client.start();
   await first;
+  assert.equal(ready(), false);
   assert.equal(await client.getMatchMap(matchId), null);
   now += 250;
   await poll();
-  assert.equal((await client.getMatchMap(matchId))?.matchId, matchId);
+  const map = await client.getMatchMap(matchId);
+  assert.equal(map?.matchId, matchId);
+  assert.equal(map?.preview, null);
   now += 5000;
   await poll();
+  assert.equal(ready(), true);
   assert.equal(reads, 2);
+  matchId = 'late';
+  await poll();
+  assert.equal(ready(), false);
+  const pending = client.getMatchMap(matchId);
+  matchId = 'new';
+  await poll();
+  assert.equal((await client.getMatchMap(matchId))?.matchId, matchId);
+  resolveLate(Response.json({ matchId: 'late', terrain }));
+  assert.equal(await pending, null);
+  await poll();
+  assert.equal(ready(), true);
+  assert.equal(client.matchMap?.matchId, 'new');
 });

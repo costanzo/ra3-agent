@@ -1,12 +1,12 @@
 use super::{Input, Reason};
 use crate::api::{control::CameraFocus, sound};
+use crate::state::control::Control;
 use std::sync::Arc;
 use tokio::sync::{
     OwnedSemaphorePermit, Semaphore,
     mpsc::{self, error::TrySendError},
     oneshot,
 };
-use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct Controls {
@@ -31,7 +31,7 @@ pub struct CameraRequest {
 }
 
 pub struct InputRequest {
-    pub match_id: Uuid,
+    pub control: Control,
     pub input: Input,
     pub reply: oneshot::Sender<Result<(), Reason>>,
     pub permit: OwnedSemaphorePermit,
@@ -49,13 +49,13 @@ impl Controls {
         (controls, receiver)
     }
 
-    pub async fn execute(&self, match_id: Uuid, input: Input) -> Result<(), Reason> {
+    pub async fn execute(&self, control: Control, input: Input) -> Result<(), Reason> {
         let permit = Arc::clone(&self.available)
             .try_acquire_owned()
             .map_err(|_| Reason::InputBusy)?;
         self.dispatch(Reason::InputBusy, Reason::InputUnavailable, |reply| {
             Request::Input(InputRequest {
-                match_id,
+                control,
                 input,
                 reply,
                 permit,

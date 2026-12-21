@@ -9,6 +9,7 @@ import type {
 
 const PAGE_SIZE = 50;
 const blockedReasons = new Set([
+  'control_lost',
   'invalid_host',
   'invalid_request',
   'invalid_point',

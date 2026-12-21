@@ -56,7 +56,7 @@ pub(super) fn dispatch(
             });
         }
         Request::Input(InputRequest {
-            match_id,
+            control,
             input,
             reply,
             permit,
@@ -64,11 +64,13 @@ pub(super) fn dispatch(
             if reply.is_closed() {
                 return;
             }
+            let match_id = control.match_id;
             let context = active(match_id);
             spawn_blocking(move || {
                 let _permit = permit;
                 let result = context.and_then(|(game, current)| {
-                    let active = || !reply.is_closed() && state.match_id() == Some(match_id);
+                    state.check_control(control)?;
+                    let active = || !reply.is_closed() && state.check_control(control).is_ok();
                     match input {
                         Input::Hud(action) => {
                             let container = validation::prepare_hud(&state, match_id, action)?;

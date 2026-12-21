@@ -34,7 +34,7 @@ export class AdvisorProfiles {
   }
 
   async load() {
-    this.items = AdvisorProfiles.parse((await this.file.read()) ?? '[]');
+    this.items = (await this.file.read(AdvisorProfiles.parse)) ?? [];
   }
 
   private static parse(text: string): Stored[] {

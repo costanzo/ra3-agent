@@ -287,7 +287,7 @@ export class BuildOrder implements Behavior {
       if (!queued && yard.disabled?.includes(step.kind)) return this.set('waiting_for_tech');
       if (!queued && !canAfford(input.economy, yard.costs[step.kind]!)) return this.set('waiting_for_funds');
       const recovering = step.placementRecovery && job.rejected.length >= normalAttempts;
-      if (recovering && job.proposal && input.mode === 'control') {
+      if (recovering && job.proposal) {
         return this.set('waiting_for_queue', 'awaiting_placement_result');
       }
       if (
@@ -321,17 +321,21 @@ export class BuildOrder implements Behavior {
         job.site = chosen.position;
       }
       job.yard = yard.id;
-      if (queued) job.lastPlacementAt = input.capturedAt;
       this.set(queued ? 'ready_to_place' : 'ready_to_build');
-      job.proposalSequence = input.sequence;
-      job.proposal = {
+      const proposal: OrderAction = {
         type: queued ? 'place' : 'build',
         buildingId: yard.id,
         kind: step.kind,
         position: job.site,
         ...(!step.position && { autoSite: true }),
       };
-      return job.proposal;
+      // Previews never receive command results or consume a placement attempt.
+      if (input.mode === 'control') {
+        if (queued) job.lastPlacementAt = input.capturedAt;
+        job.proposalSequence = input.sequence;
+        job.proposal = proposal;
+      }
+      return proposal;
     }
     this.active = undefined;
     this.set(this.jobs.some(j => this.cancelled.has(j.step.id) && !this.matched.has(j)) ? 'cancelled' : 'complete');

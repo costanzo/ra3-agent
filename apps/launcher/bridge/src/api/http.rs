@@ -19,7 +19,10 @@ use super::{
 use crate::{
     commands::{CommandService, Reason},
     runtime::ADDR,
-    state::GameState,
+    state::{
+        GameState,
+        control::{Change, Control},
+    },
 };
 
 #[derive(Clone)]
@@ -41,6 +44,7 @@ pub fn router(game: Arc<GameState>, commands: CommandService) -> Router {
         .route("/v1/map/{match_id}/preview", get(map_preview))
         .route("/v1/camera", post(focus_camera))
         .route("/sound", get(get_sound).put(set_sound))
+        .route("/v1/control", post(change_control))
         .route("/v1/move", post(move_unit))
         .route("/v1/native-unit-command", post(order_native_unit))
         .route("/v1/production", post(order_production))
@@ -89,7 +93,7 @@ async fn focus_camera(
     headers: HeaderMap,
     payload: Result<Json<CameraFocus>, JsonRejection>,
 ) -> Response {
-    command(headers, payload, async |focus| {
+    command(&headers, payload, async |focus| {
         state.commands.focus_camera(focus).await.map(Json)
     })
     .await
@@ -107,10 +111,34 @@ async fn set_sound(
     headers: HeaderMap,
     payload: Result<Json<sound::Settings>, JsonRejection>,
 ) -> Response {
-    command(headers, payload, async |settings| {
+    command(&headers, payload, async |settings| {
         state.commands.set_sound(settings).await.map(Json)
     })
     .await
+}
+
+async fn change_control(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    payload: Result<Json<Change>, JsonRejection>,
+) -> Response {
+    command(&headers, payload, async |change| {
+        Ok(match state.game.change_control(change)? {
+            Some(control) => Json(control).into_response(),
+            None => StatusCode::NO_CONTENT.into_response(),
+        })
+    })
+    .await
+}
+
+fn authorize(game: &GameState, headers: &HeaderMap, match_id: Uuid) -> Result<Control, Reason> {
+    let lease_id = headers
+        .get("x-ra3-control")
+        .and_then(|id| id.to_str().ok()?.parse().ok())
+        .ok_or(Reason::ControlLost)?;
+    let control = Control { match_id, lease_id };
+    game.check_control(control)?;
+    Ok(control)
 }
 
 async fn move_unit(
@@ -118,9 +146,10 @@ async fn move_unit(
     headers: HeaderMap,
     payload: Result<Json<MoveUnitCommand>, JsonRejection>,
 ) -> Response {
-    command(headers, payload, async |order| {
+    command(&headers, payload, async |order| {
         let (match_id, input) = order.input();
-        state.commands.execute(match_id, input).await?;
+        let control = authorize(&state.game, &headers, match_id)?;
+        state.commands.execute(control, input).await?;
         Ok(StatusCode::NO_CONTENT)
     })
     .await
@@ -131,9 +160,10 @@ async fn order_native_unit(
     headers: HeaderMap,
     payload: Result<Json<unit_command::NativeOrder>, JsonRejection>,
 ) -> Response {
-    command(headers, payload, async |order| {
+    command(&headers, payload, async |order| {
         let (match_id, input) = order.input();
-        state.commands.execute(match_id, input).await?;
+        let control = authorize(&state.game, &headers, match_id)?;
+        state.commands.execute(control, input).await?;
         Ok(StatusCode::NO_CONTENT)
     })
     .await
@@ -144,8 +174,13 @@ async fn order_production(
     headers: HeaderMap,
     payload: Result<Json<production::Order>, JsonRejection>,
 ) -> Response {
-    command(headers, payload, async |order| {
-        state.commands.order_production(order).await.map(Json)
+    command(&headers, payload, async |order| {
+        let control = authorize(&state.game, &headers, order.match_id)?;
+        state
+            .commands
+            .order_production(control, order)
+            .await
+            .map(Json)
     })
     .await
 }
@@ -155,8 +190,9 @@ async fn order_hud(
     headers: HeaderMap,
     payload: Result<Json<hud::Order>, JsonRejection>,
 ) -> Response {
-    command(headers, payload, async |order| {
-        state.commands.order_hud(order).await.map(Json)
+    command(&headers, payload, async |order| {
+        let control = authorize(&state.game, &headers, order.match_id)?;
+        state.commands.order_hud(control, order).await.map(Json)
     })
     .await
 }
@@ -166,14 +202,15 @@ async fn order_unit(
     headers: HeaderMap,
     payload: Result<Json<unit_command::Order>, JsonRejection>,
 ) -> Response {
-    command(headers, payload, async |order| {
+    command(&headers, payload, async |order| {
+        authorize(&state.game, &headers, order.match_id)?;
         state.commands.order_unit(order).map(Json)
     })
     .await
 }
 
 async fn command<T, R: IntoResponse>(
-    headers: HeaderMap,
+    headers: &HeaderMap,
     payload: Result<Json<T>, JsonRejection>,
     apply: impl AsyncFnOnce(T) -> Result<R, Reason>,
 ) -> Response {
@@ -187,7 +224,7 @@ async fn command<T, R: IntoResponse>(
     };
     let response = match result {
         Ok(reply) => reply.into_response(),
-        Err(reason) => (failure_status(reason), Json(ErrorBody { reason })).into_response(),
+        Err(reason) => (failure_status(reason), Json(reason)).into_response(),
     };
     ([(header::CACHE_CONTROL, "no-store")], response).into_response()
 }

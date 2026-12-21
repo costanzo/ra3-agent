@@ -1713,3 +1713,28 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 ### Windows 目标与待验证项
 
 `cargo check --locked --manifest-path apps/launcher/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc` 通过。尚未在 Windows 链接、打包或运行游戏。[LAUNCH02](plan.md#launcher) 先按 [Windows 工作流](../../.github/workflows/windows.yml) 构建并解压新包，核对 `resources/launcher/` 只有启动器 EXE，运行包内演示。关闭桌面端时核对托管子进程退出、外部服务保留。再按 UI02 核对 Steam TUC 1.12 真实对局、切局、技能目标、地形就绪、移动、镜头、精炼厂朝向与生产前置。
+
+<a id="host01"></a>
+## HOST01 · Electron 与 Bot Runner 的实时控制与退出
+
+2026-12-21，基于 `fb3c2f0` 复审。修复覆盖源码、[HTTP 契约](../../contracts/openapi.yaml)和 CI，未替换已生成的 v0.1.1 便携包。编号对应本轮复审。
+
+| 复审项 | 修复与验证 |
+| --- | --- |
+| 1　跨进程指挥 | [Bridge](../../apps/launcher/bridge/src/state/control.rs) 按对局发放 5 秒租约。所有发令入口校验 `X-RA3-Control`。接管时必须匹配确认过的冲突。测试覆盖续期、过期、转移、旧确认、旧令牌、切局，以及原生预校验时失权与未知回执的区分。 |
+| 2、3、13　生产、重试与放置 | [执行器](../../packages/runtime/src/core/command-executor.ts) 保存已观察到效果的序号，按回执要求的最低序号确认。临时队列出现后消失、回执迟到和断线均有回归。最后一次重试仍失败时，调度器、策略与回放一致收到 `retryable: false`。观察预览不会消耗放置尝试或等待不存在的回执。 |
+| 4、7　实时与离线 | [LiveSession](../../packages/runtime/src/live-session.ts) 统一轮询、指挥权与命令排队。暂停和进入离线操作会废弃待发指令。覆盖请求排队、授权迟到、离线后立即恢复和旧续期回调。独立 Runner 的 `--control` 在首个可操作帧获准后直接指挥，桌面机器人保持先观察。 |
+| 5、11　配置与工作台 | 配置缺失时允许首次初始化。坏 JSON、部分损坏的条目和并发修改不会被默认列表覆盖。停止运行中的 A 不会取消项目 B 的安装或升级，仍能取消待启动的 Bot。 |
+| 6、12　地图与历史 | 地形就绪后重新计算坐标范围，迟到的跨局结果丢弃。历史按来源和对局 ID 合并，保留中断标记、实际观察时长和事件时间。 |
+| 8、9、10　退出与录制 | 回放逐局等待 `onEnd` 和进程退出，显式退局、中断、隐式切局及文件结束均有测试。覆盖清理失败、Ctrl+C、快照及仲裁写入失败、退局写入失败和文件关闭失败。旧机器人迟到的回调无法写入新录制。 |
+
+### macOS arm64 验证
+
+- `npm run format:check`、`cargo check --locked --manifest-path apps/launcher/Cargo.toml --workspace`、`npm --prefix apps/desktop run build` 通过。Rust 工作区 73 项，`npm test` 197 项，桌面 `test:agent` 61 项、`test:workbench` 32 项、`test:battle` 22 项，合计 385 项通过。
+- [多 Runner 演示](../../scripts/test-control-demo.mjs)使用独立 `--demo` 启动器。A 确认姿态指令，B 申请控制被拒，观察者继续收到后续帧。显式接管后旧控制者退出，旧确认和失效令牌被拒。强制终止新控制方，立即申请被拒，等待 5.2 秒后重新申请成功。
+- [桌面演示](../../scripts/test-desktop-demo.mjs)使用临时用户目录。实际 Electron 窗口验证菜单、载入、对局、指挥与手动接管、暂停、过期禁用、退局存档和下一局恢复观察。桌面持有指挥权时，独立观察 Runner 正常，竞争的 `--control` 进程报 `control_busy` 并以非零状态退出。
+- 另用模拟数据驱动真实 Electron IPC 和地图渲染。首个地形响应 204，随后收到无预览图的 400 × 200 地形。无需切页，双击中心定位至 (200, 100)。切局后上局迟到的地图未覆盖当前地图。模拟同局先后观察 60 秒、5 秒，存档保留 65 秒和中断标记。macOS 前台伪终端发送 Ctrl+C，机器人 `onEnd` 执行一次。
+
+### Windows 目标与待验证项
+
+`cargo check --locked --manifest-path apps/launcher/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc` 通过。本轮尚未运行 Windows 便携包、控制台或真实游戏。后续按 [HOST02](plan.md#hosts) 结合 [LAUNCH02](plan.md#launcher) 与 UI02 验证。切换控制方只能阻止后续发令，已提交但尚未确认的原生操作仍需核对后续快照。

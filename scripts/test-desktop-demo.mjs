@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -295,6 +296,28 @@ try {
   await click('启用自动指挥');
   await until('control restored', async () => await mode() === 'control');
   console.log('Observation guard, manual handoff, receipt, log and proposal withdrawal passed.');
+
+  const runner = resolve('apps/bot-runner/dist/cli.cjs');
+  const peer = join(sandbox, 'peer.cjs');
+  await writeFile(peer, 'module.exports = class { static apiVersion = 1; onStep() {} };');
+  const other = spawn(process.execPath, [runner, peer], { cwd: sandbox, windowsHide: true });
+  const closed = once(other, 'close');
+  let output = '';
+  other.stdout.on('data', chunk => { output += chunk; });
+  try {
+    await until('independent Runner observation', () => output.split('\n').slice(0, -1).some(line => {
+      const status = JSON.parse(line);
+      return status.mode === 'observe' && status.bot?.sequence > 0;
+    }));
+    await assert.rejects(promisify(execFile)(process.execPath, [runner, peer, '--control'], {
+      cwd: sandbox, timeout: 5000, windowsHide: true,
+    }), { code: 1, stderr: /control_busy/ });
+    assert.equal(await mode(), 'control');
+  } finally {
+    other.kill();
+    await closed;
+  }
+  console.log('Electron kept control while a Runner observed and a competing controller was refused.');
   assert.ok((await evaluate("window.ra3.requestBot({type:'select', id:'hello-bot'})")).ok);
   await click('对战中心');
   await openPreview(label, '内置', metadata.description);

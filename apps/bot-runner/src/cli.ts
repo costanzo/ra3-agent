@@ -4,61 +4,54 @@ import { agentHome, appPaths } from '../../../scripts/app-paths.mjs';
 import { replay } from '../../../packages/runtime/src/bot/replay';
 import { simulate } from '../../../packages/runtime/src/bot/scenario';
 import { parseArgs } from 'node:util';
-import { BridgeClient } from '../../../packages/runtime/src/bridge-client';
-import { readFrame, sendIntent } from '../../../packages/runtime/src/adapters/bridge-adapter';
-import { CommandGate } from '../../../packages/runtime/src/core/command-executor';
+import { LiveSession } from '../../../packages/runtime/src/live-session';
 import { configureAgent } from '../../../packages/runtime/src';
 import { externalProfile } from '../../../packages/runtime/src/bot/manager';
+import { Recorder } from '../../../packages/runtime/src/bot/recorder';
 import { benchmark } from '../../../packages/runtime/src/bot/benchmark';
 import { describeScript } from '../../../packages/runtime/src/bot/script';
 
 function live(entry: string, name: string, control: boolean, record?: string) {
-  const output = record ? openSync(record, 'wx') : undefined;
-  const profile = externalProfile(
-    entry,
-    output === undefined
-      ? undefined
-      : step => {
-          writeFileSync(output, JSON.stringify(step) + '\n');
-        },
-    { name, cwd: process.cwd() },
-  );
-  const gate = new CommandGate();
-  const native = process.platform === 'win32';
-  const agent = configureAgent([profile], profile.id)(
-    intent => gate.agent(() => sendIntent(client, intent, Date.now(), native)),
-    status => {
-      const { matchId, mode, reason, bot } = status;
-      if (mode === 'paused') client.cancelPendingSoundEnable();
-      console.log(JSON.stringify({ matchId, mode, reason, bot }));
-      if (bot?.error) {
-        process.exitCode = 1;
-        queueMicrotask(stop);
-      }
+  function fail(message: string) {
+    console.error(message);
+    process.exitCode = 1;
+    queueMicrotask(stop);
+  }
+  const recorder = new Recorder(() => {
+    if (recorder.error) fail('录制文件不完整 · ' + recorder.error);
+  });
+  const profile = externalProfile(entry, record ? recorder.start(record) : undefined, {
+    name,
+    cwd: process.cwd(),
+    onCleanup: done => session.trackCleanup(done),
+  });
+  const session: LiveSession = new LiveSession({
+    createAgent: configureAgent([profile], profile.id),
+    autoControl: control,
+    offline: () => !!recorder.error,
+    onCleanupError(error) {
+      if (!process.exitCode) fail('Bot 清理失败 · ' + String(error));
     },
-    Date.now,
-    (intent, update) => console.log(JSON.stringify({ intent, update })),
-  );
-  let enabled: string | undefined;
-  const client: BridgeClient = new BridgeClient(feed => {
-    const frame = readFrame(feed, Date.now(), native, client.matchMap);
-    agent.receive(frame);
-    if (control && frame.world && frame.matchId !== enabled && agent.status.canControl) {
-      enabled = frame.matchId;
-      if (agent.setMode('control', frame.matchId).mode === 'control') client.enableBackgroundSoundWhenReady();
-    }
+    onStatus({ matchId, mode, reason, bot }) {
+      console.log(JSON.stringify({ matchId, mode, reason, bot }));
+      if (bot?.error) fail(bot.error);
+    },
+    onControlError: reason => fail('无法继续自动指挥 · ' + reason),
+    onCommand: (intent, update) => console.log(JSON.stringify({ intent, update })),
   });
   let stopped = false;
   function stop() {
     if (stopped) return;
     stopped = true;
-    client.stop();
-    agent.close();
-    if (output !== undefined) closeSync(output);
+    try {
+      session.close();
+    } finally {
+      recorder.close();
+    }
   }
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  client.start();
+  session.start();
 }
 
 function recording(path: string, kind: 'simulate' | 'record') {

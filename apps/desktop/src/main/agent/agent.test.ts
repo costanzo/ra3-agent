@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { LiveSession } from '@runtime/live-session';
+import { MatchControl } from '@runtime/control';
 import type { CommandHistoryChange } from '../../command-history';
 import type { Feed, ProductionOrder, Snapshot } from '../../feed';
 import { parseOpeningPlan } from '../../opening-plan';
@@ -392,14 +394,10 @@ test('queued manual input gets the command slot before the agent', async () => {
   });
   const events: string[] = [];
   const auto = gate.agent(() => pending);
-  const manual = gate.manual(
-    async () => {
-      events.push('manual');
-      return 'sent';
-    },
-    'busy',
-    () => events.push('takeover'),
-  );
+  const manual = gate.manual(async () => {
+    events.push('manual');
+    return 'sent';
+  }, 'busy');
   assert.equal(
     gate.agent(async () => ({ kind: 'submitted' })),
     undefined,
@@ -408,7 +406,188 @@ test('queued manual input gets the command slot before the agent', async () => {
   release({ kind: 'submitted' });
   assert.deepEqual(await auto, { kind: 'submitted' });
   assert.equal(await manual, 'sent');
-  assert.deepEqual(events, ['takeover', 'manual']);
+  assert.deepEqual(events, ['manual']);
+});
+
+function desktopSession(t: TestContext, confirmTakeover?: () => Promise<boolean>) {
+  let offline = false;
+  const errors: string[] = [];
+  const live = new LiveSession({
+    createAgent,
+    offline: () => offline,
+    onStatus() {},
+    onControlError: reason => errors.push(reason),
+    confirmTakeover,
+  });
+  t.after(async () => {
+    await live.close();
+  });
+  const units = ['lead', 'second'].map((instanceId, i) =>
+    rosterUnit(instanceId, {
+      position: { x: i * 25, y: 0, z: 0 },
+      control: { instanceId, stance: 'hold_ground' },
+    }),
+  );
+  t.mock.getter(live.client, 'feed', () =>
+    rosterFeed(rosterSnapshot(1, units, { capturedAt: new Date().toISOString() })),
+  );
+  live.agent.receive(live.frame());
+  return {
+    live,
+    errors,
+    setOffline(value: boolean) {
+      offline = value;
+      if (value) live.pause();
+    },
+  };
+}
+
+test('an offline operation cancels queued manual input even if it finishes before the preceding order', async t => {
+  const { live, setOffline, errors } = desktopSession(t);
+  const requests: string[] = [];
+  let finish!: (result: Response) => void;
+  const sending = new Promise<Response>(resolve => {
+    finish = resolve;
+  });
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    if (url.endsWith('/v1/control')) {
+      requests.push(body.action);
+      if (body.action === 'release') return new Response(null, { status: 204 });
+      return Response.json({ matchId: 'one', leaseId: 'active' });
+    }
+    requests.push(new Headers(options.headers).get('X-RA3-Control') ?? 'missing');
+    return sending;
+  });
+  const enabled = await live.enable('one', () => live.agent.setMode('control', 'one'));
+  assert.equal(enabled.mode, 'control');
+  assert.deepEqual(requests, ['acquire', 'active']);
+  const run = async () => {
+    requests.push('manual');
+    return 'sent';
+  };
+  const queued = live.manual('one', run, 'busy');
+  setOffline(true);
+  assert.equal(await live.manual('one', run, 'busy'), 'busy');
+  setOffline(false);
+  finish(Response.json({ sequence: 2 }));
+  assert.equal(await queued, 'busy');
+  assert.deepEqual(requests, ['acquire', 'active', 'release']);
+  assert.equal(await live.manual('other', run, 'busy'), 'busy');
+  assert.equal(await live.manual('one', run, 'busy'), 'sent');
+  assert.deepEqual(requests.slice(3), ['acquire', 'manual', 'release']);
+  assert.deepEqual(errors, []);
+});
+
+test('desktop takeover uses the confirmed conflict only and cancels pending consent on pause', async t => {
+  let pause = false;
+  const { live, errors } = desktopSession(t, async () => {
+    if (pause) live.pause();
+    return true;
+  });
+  const requests: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    requests.push(body);
+    if (body.action === 'acquire')
+      return Response.json({ reason: 'control_busy', conflictId: 'first' }, { status: 409 });
+    if (body.action === 'release') return new Response(null, { status: 204 });
+    return Response.json({ matchId: 'one', leaseId: 'new' });
+  });
+  const run = async () => live.client.control.token('one') ?? 'missing';
+  assert.equal(await live.manual('one', run, 'busy'), 'new');
+  assert.deepEqual(requests, [
+    { action: 'acquire', matchId: 'one' },
+    { action: 'take_over', matchId: 'one', conflictId: 'first' },
+    { action: 'release', matchId: 'one', leaseId: 'new' },
+  ]);
+  pause = true;
+  assert.equal(await live.manual('one', run, 'busy'), 'busy');
+  assert.equal(requests.length, 4);
+  assert.deepEqual(errors, []);
+});
+
+test('an acquisition that completes after entering offline mode is returned without starting control', async t => {
+  const { live, setOffline, errors } = desktopSession(t);
+  const requests: string[] = [];
+  let grant!: () => void;
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const request = JSON.parse(String(options.body));
+    requests.push(request.action);
+    if (request.action === 'release') return new Response(null, { status: 204 });
+    await new Promise<void>(resolve => {
+      grant = resolve;
+    });
+    return Response.json({ matchId: 'one', leaseId: 'late' });
+  });
+  const enabling = live.enable('one', () => assert.fail('cancelled command gained control'));
+  setOffline(true);
+  setOffline(false);
+  grant();
+  assert.equal((await enabling).mode, 'paused');
+  assert.deepEqual(requests, ['acquire', 'release']);
+  assert.deepEqual(errors, []);
+  assert.equal(live.client.control.token('one'), undefined);
+});
+
+test('closing the live session waits for the last worker and surfaces its cleanup error', async () => {
+  const errors: unknown[] = [];
+  const live = new LiveSession({
+    createAgent,
+    onStatus() {},
+    onControlError: assert.fail,
+    onCleanupError: error => errors.push(error),
+  });
+  let fail!: (error: Error) => void;
+  live.trackCleanup(
+    new Promise<void>((_, reject) => {
+      fail = reject;
+    }),
+  );
+  const closing = live.close();
+  const failure = new Error('cleanup failed');
+  setImmediate(() => fail(failure));
+  await closing;
+  assert.deepEqual(errors, [failure]);
+});
+
+test('an old heartbeat cannot revoke a newer lease, and loss of the current lease stops its host once', async t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  let number = 0;
+  const lost: string[] = [];
+  let finish!: () => void;
+  const control = new MatchControl(
+    async request => {
+      if (request.action === 'renew') {
+        await new Promise<void>(resolve => {
+          finish = resolve;
+        });
+        return { ok: false, reason: 'control_lost' };
+      }
+      return {
+        ok: true,
+        lease: { matchId: request.matchId, leaseId: request.action === 'acquire' ? String(++number) : 'old' },
+      };
+    },
+    reason => lost.push(reason),
+  );
+  await control.acquire('one');
+  now += 1100;
+  control.observe('one');
+  control.release();
+  await control.acquire('one');
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(control.token('one'), '2');
+  assert.deepEqual(lost, []);
+  now += 1100;
+  control.observe('one');
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  control.reject('2', 'control_lost');
+  assert.deepEqual(lost, ['control_lost']);
+  assert.equal(control.token('one'), undefined);
 });
 
 test('Bridge adapter filters hidden enemies and rejects intents from superseded snapshots', async () => {

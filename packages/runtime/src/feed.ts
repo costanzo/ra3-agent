@@ -38,6 +38,7 @@ export type Feed =
   | {
       connection: 'connected';
       status: Status;
+      mapReady?: boolean;
       sound: SoundStatus | null;
       snapshot: Snapshot | null;
       snapshotReason: SnapshotReason | 'temporarily_unavailable' | null;

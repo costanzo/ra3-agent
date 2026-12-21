@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| Electron 与 Runner | 2026-12-21 [HOST01](verification.md#host01) 完成 13 项修复和隔离演示。允许多端观察，每局只有一个发令方。Launcher、桌面端和独立 Runner 需要一起更新，现有 v0.1.1 包不含本次改动。下一步按 [HOST02](plan.md#hosts) 结合 LAUNCH02、UI02 复核 Windows 实机。 |
 | 启动器源码 | 2026-12-21 [LAUNCH01](verification.md#launch01) 已改为单文件，统一错误响应，修复视野、读图、队列与进程状态。macOS 隔离演示及 Windows 目标检查通过。下列 v0.1.1 包不含本次改动。下一步按 [LAUNCH02](plan.md#launcher) 在 Windows 重新打包并复核托管退出与真实对局，保留 UI02 原验收位置。 |
 | 最新本地包 | 2026-12-20 [PUB03 · v0.1.1 内测版](verification.md#pub03) 位于 `artifacts/releases/v0.1.1/`，可直接运行 `artifacts/portable/v0.1.1/RA3-Agent/RA3-Agent.exe`。包含 `1f56c78` 上的未提交改动，已验解压演示和离线项目。未创建标签或线上 Release。下一步按 UI02 使用本包配套的启动器复核真实对局。[发布说明](v0.1.1.md) · [清单](v0.1.1.json) |
 | 镜头定位 | 2026-12-20 [CAM01 双击定位](verification.md#cam01) 在「无限岛」实机验证游戏失焦时跳转、边缘限位、矿点停留和基地恢复。预览包 `artifacts/camera-01/preview/RA3-Agent.zip`。切换版本时需配套更新启动器。下一次 UI02 复核便携版连续双击和已选中部队时的表现，保留 UI03 与 SOUND01 恢复位置 |

@@ -46,6 +46,17 @@ async function fixture(t: TestContext) {
   return { path, profiles, secrets, states, host };
 }
 
+test('invalid advisor configuration cannot be overwritten with a new profile', async t => {
+  const { host, path } = await fixture(t);
+  const invalid = '[{"invalid":true}]';
+  await writeFile(path, invalid);
+  await host.load();
+  assert.match(host.state.error ?? '', /advisor\.json/);
+  const reply = await host.request({ type: 'save', config: config('https://example.org/v1/chat/completions'), key });
+  assert.equal(reply.ok, false);
+  assert.equal(await readFile(path, 'utf8'), invalid);
+});
+
 test('advisor credentials persist only in safe storage and remain bound to endpoint and protocol', async t => {
   const { profiles, path, secrets, host, states } = await fixture(t);
   const first = config('https://example.org/v1/chat/completions');

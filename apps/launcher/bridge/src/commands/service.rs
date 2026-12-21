@@ -3,12 +3,12 @@ use super::Controls;
 use super::{Input, Reason};
 #[cfg(any(windows, test))]
 use crate::state::GameState;
+use crate::state::control::Control;
 use crate::{
     api::{control::CameraFocus, hud, orders::Receipt, production, sound, unit_command},
     demo::DemoBackend,
 };
 use std::sync::Arc;
-use uuid::Uuid;
 
 #[derive(Clone)]
 pub(crate) enum CommandService {
@@ -37,10 +37,20 @@ impl CommandService {
         Self::Unavailable
     }
 
-    pub(crate) async fn execute(&self, match_id: Uuid, input: Input) -> Result<(), Reason> {
-        match (self, match_id, input) {
+    pub(crate) async fn execute(&self, control: Control, input: Input) -> Result<(), Reason> {
+        match (self, control, input) {
             #[cfg(any(windows, test))]
-            (Self::Native { controls, .. }, id, input) => controls.execute(id, input).await,
+            (Self::Native { controls, state }, control, input) => {
+                // Game reports an inactive pre-submit guard as MatchChanged. Only
+                // clarify that case, preserving any uncertain delivery after submission.
+                let result = controls.execute(control, input).await;
+                if result == Err(Reason::MatchChanged)
+                    && state.check_control(control) == Err(Reason::ControlLost)
+                {
+                    return Err(Reason::ControlLost);
+                }
+                result
+            }
             _ => Err(Reason::UnsupportedSource),
         }
     }
@@ -78,13 +88,14 @@ impl CommandService {
 
     pub(crate) async fn order_production(
         &self,
+        control: Control,
         order: production::Order,
     ) -> Result<Receipt, Reason> {
         if let Self::Demo(demo) = self {
             return demo.order_production(order);
         }
         self.native_order(
-            order.match_id,
+            control,
             Input::Production {
                 building_id: order.building_id,
                 action: order.action,
@@ -93,21 +104,24 @@ impl CommandService {
         .await
     }
 
-    pub(crate) async fn order_hud(&self, order: hud::Order) -> Result<Receipt, Reason> {
+    pub(crate) async fn order_hud(
+        &self,
+        control: Control,
+        order: hud::Order,
+    ) -> Result<Receipt, Reason> {
         if let Self::Demo(demo) = self {
             return demo.order_hud(order);
         }
-        self.native_order(order.match_id, Input::Hud(order.action))
-            .await
+        self.native_order(control, Input::Hud(order.action)).await
     }
 
-    async fn native_order(&self, match_id: Uuid, input: Input) -> Result<Receipt, Reason> {
-        match (self, match_id, input) {
+    async fn native_order(&self, control: Control, input: Input) -> Result<Receipt, Reason> {
+        match (self, control, input) {
             #[cfg(any(windows, test))]
-            (Self::Native { controls, state }, id, input) => {
-                controls.execute(id, input).await.map_err(order_reason)?;
+            (Self::Native { state, .. }, control, input) => {
+                self.execute(control, input).await.map_err(order_reason)?;
                 Ok(Receipt {
-                    sequence: state.next_sequence(id)?,
+                    sequence: state.next_sequence(control.match_id)?,
                 })
             }
             _ => Err(Reason::UnsupportedSource),

@@ -75,12 +75,12 @@ async fn camera_and_unit_can_be_in_flight_together_without_a_camera_backlog() {
     // Poll both sends before reading the dispatch queue. No real game is involved.
     let (camera, unit, ()) = tokio::join!(biased;
         request(state.clone(), ADDR, FOCUS),
-        controls.execute(Uuid::nil(), order),
+        controls.execute(Control {match_id:Uuid::nil(),lease_id:Uuid::nil()}, order),
         async {
             let Request::Camera(camera) = requests.try_recv().unwrap() else { panic!() };
             let Request::Input(unit) = requests.try_recv().unwrap() else { panic!() };
             assert_eq!(camera.focus.target.x, 42.5);
-            assert_eq!(unit.match_id, Uuid::nil());
+            assert_eq!(unit.control.match_id, Uuid::nil());
             assert!(matches!(unit.input, Input::Unit { unit_id: 17, .. }));
             assert_eq!(camera.permit.num_permits(), 1);
             assert_eq!(unit.permit.num_permits(), 1);
@@ -113,29 +113,38 @@ async fn a_full_queue_is_retryable_and_a_closed_queue_is_unavailable() {
         commands: CommandService::native(game.clone(), controls.clone()),
         game,
     };
+    state.game.begin_match(1, 1, None);
+    let match_id = state.game.match_id().unwrap();
+    let headers = authorized(&state.game, match_id);
     let settings = sound::Settings {
         session_id: Uuid::nil(),
         background_enabled: true,
     };
     let movement = || async {
-        let body = br#"{"matchId":"00000000-0000-0000-0000-000000000000","unitMove":{"unitId":42,"direction":"up"}}"#;
-        let response = move_unit(
-            State(state.clone()),
-            with_host(ADDR),
-            Json::from_bytes(body),
+        let body =
+            format!(r#"{{"matchId":"{match_id}","unitMove":{{"unitId":42,"direction":"up"}}}}"#);
+        read_response(
+            move_unit(
+                State(state.clone()),
+                headers.clone(),
+                Json::from_bytes(body.as_bytes()),
+            )
+            .await,
         )
-        .await;
-        read_response(response).await
+        .await
     };
     let production = || async {
-        let body = br#"{"matchId":"00000000-0000-0000-0000-000000000000","buildingId":"55","action":{"type":"sell"}}"#;
-        let response = order_production(
-            State(state.clone()),
-            with_host(ADDR),
-            Json::from_bytes(body),
+        let body =
+            format!(r#"{{"matchId":"{match_id}","buildingId":"55","action":{{"type":"sell"}}}}"#);
+        read_response(
+            order_production(
+                State(state.clone()),
+                headers.clone(),
+                Json::from_bytes(body.as_bytes()),
+            )
+            .await,
         )
-        .await;
-        read_response(response).await
+        .await
     };
     // Leave both queue slots occupied while input still has its own permit.
     let (camera, sound, ()) = tokio::join!(biased;
@@ -199,7 +208,7 @@ async fn command_failures_use_the_same_body_and_status_across_backends() {
             "unavailable",
         ),
     ] {
-        let response = command(with_host(ADDR), Ok(Json(())), async |_| {
+        let response = command(&with_host(ADDR), Ok(Json(())), async |_| {
             Err::<(), _>(reason)
         })
         .await;
@@ -221,6 +230,7 @@ async fn native_movement_and_production_acknowledge_their_own_success_types() {
         commands: CommandService::native(game.clone(), controls),
         game,
     };
+    let headers = authorized(&state.game, match_id);
     let move_body =
         format!(r#"{{"matchId":"{match_id}","unitMove":{{"unitId":12,"direction":"up"}}}}"#);
     let production_body =
@@ -229,7 +239,7 @@ async fn native_movement_and_production_acknowledge_their_own_success_types() {
         async {
             let response = move_unit(
                 State(state.clone()),
-                with_host(ADDR),
+                headers.clone(),
                 Json::from_bytes(move_body.as_bytes()),
             )
             .await;
@@ -239,7 +249,7 @@ async fn native_movement_and_production_acknowledge_their_own_success_types() {
             );
             let response = order_production(
                 State(state.clone()),
-                with_host(ADDR),
+                headers.clone(),
                 Json::from_bytes(production_body.as_bytes()),
             )
             .await;
@@ -253,11 +263,59 @@ async fn native_movement_and_production_acknowledge_their_own_success_types() {
                 let Request::Input(request) = requests.recv().await.unwrap() else {
                     panic!()
                 };
-                assert_eq!(request.match_id, match_id);
+                assert_eq!(request.control.match_id, match_id);
                 request.reply.send(Ok(())).unwrap();
             }
         }
     );
+}
+
+#[tokio::test]
+async fn native_pre_submit_abort_distinguishes_control_loss_from_match_change() {
+    use Reason::{CommandUnconfirmed, ControlLost, MatchChanged};
+    enum Transition {
+        Keep,
+        Release,
+        Switch,
+    }
+    for (transition, reported, expected) in [
+        (Transition::Keep, MatchChanged, MatchChanged),
+        (Transition::Release, MatchChanged, ControlLost),
+        (Transition::Switch, MatchChanged, MatchChanged),
+        (Transition::Release, CommandUnconfirmed, CommandUnconfirmed),
+    ] {
+        let game = Arc::new(GameState::new(Source::Native));
+        game.begin_match(1, 1, None);
+        let match_id = game.match_id().unwrap();
+        let control = game
+            .change_control(Change::Acquire { match_id })
+            .unwrap()
+            .unwrap();
+        let (controls, mut requests) = Controls::native();
+        let service = CommandService::native(game.clone(), controls);
+        let order = Input::Unit {
+            unit_id: 17,
+            order: ra3_agent_game::UnitOrder::Move([100, 0]),
+        };
+        let (result, ()) = tokio::join!(service.execute(control, order), async {
+            let Request::Input(request) = requests.recv().await.unwrap() else {
+                panic!()
+            };
+            match transition {
+                Transition::Keep => {}
+                Transition::Release => {
+                    game.change_control(Change::Release {
+                        match_id,
+                        lease_id: control.lease_id,
+                    })
+                    .unwrap();
+                }
+                Transition::Switch => game.begin_match(2, 1, None),
+            }
+            request.reply.send(Err(reported)).unwrap();
+        });
+        assert_eq!(result, Err(expected));
+    }
 }
 
 #[tokio::test]
@@ -348,4 +406,91 @@ async fn sound_changes_require_local_host_and_current_session() {
             ..
         }
     ));
+}
+
+fn authorized(game: &GameState, match_id: Uuid) -> HeaderMap {
+    let mut headers = with_host(ADDR);
+    let control = game
+        .change_control(Change::Acquire { match_id })
+        .unwrap()
+        .unwrap();
+    headers.insert(
+        "x-ra3-control",
+        control.lease_id.to_string().parse().unwrap(),
+    );
+    headers
+}
+
+#[tokio::test]
+async fn control_has_one_owner_and_stale_or_missing_headers_cannot_order() {
+    let game = Arc::new(GameState::new(Source::Demo));
+    let demo = Arc::new(DemoBackend::new(game.clone()));
+    game.begin_match(1, 2, None);
+    demo.publish(1, crate::demo::capture::demo_sample(5000));
+    let match_id = game.match_id().unwrap();
+    let state = HttpState {
+        commands: CommandService::demo(demo),
+        game,
+    };
+    let body = format!(
+        r#"{{"matchId":"{match_id}","unitId":"starting-0","action":{{"type":"set_stance","stance":"hold_fire"}}}}"#
+    );
+    let issue = |headers| {
+        order_unit(
+            State(state.clone()),
+            headers,
+            Json::from_bytes(body.as_bytes()),
+        )
+    };
+    let old = authorized(&state.game, match_id);
+    let Err(Reason::ControlBusy { conflict_id }) =
+        state.game.change_control(Change::Acquire { match_id })
+    else {
+        panic!("expected control_busy");
+    };
+    let acquire = format!(r#"{{"action":"acquire","matchId":"{match_id}"}}"#);
+    let res = change_control(
+        State(state.clone()),
+        with_host(ADDR),
+        Json::from_bytes(acquire.as_bytes()),
+    )
+    .await;
+    assert_eq!(
+        read_response(res).await,
+        (
+            StatusCode::CONFLICT,
+            format!(r#"{{"reason":"control_busy","conflictId":"{conflict_id}"}}"#)
+        )
+    );
+    assert_eq!(issue(old.clone()).await.status(), StatusCode::OK);
+    let missing = format!(r#"{{"action":"take_over","matchId":"{match_id}"}}"#);
+    assert!(Json::<Change>::from_bytes(missing.as_bytes()).is_err());
+    let body =
+        format!(r#"{{"action":"take_over","matchId":"{match_id}","conflictId":"{conflict_id}"}}"#);
+    let takeover = || {
+        change_control(
+            State(state.clone()),
+            with_host(ADDR),
+            Json::from_bytes(body.as_bytes()),
+        )
+    };
+    assert_eq!(takeover().await.status(), StatusCode::OK);
+    assert_eq!(
+        read_response(takeover().await).await,
+        (StatusCode::CONFLICT, r#"{"reason":"control_lost"}"#.into())
+    );
+    let mut conflict = with_host(ADDR);
+    conflict.insert("x-ra3-control", conflict_id.to_string().parse().unwrap());
+    for headers in [old, conflict, with_host(ADDR)] {
+        assert_eq!(
+            read_response(issue(headers).await).await,
+            (StatusCode::CONFLICT, r#"{"reason":"control_lost"}"#.into())
+        );
+    }
+    assert!(
+        state
+            .game
+            .snapshot()
+            .is_ok_and(|snapshot| snapshot.sequence == 2)
+    );
 }
