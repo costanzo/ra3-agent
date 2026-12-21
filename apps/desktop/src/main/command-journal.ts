@@ -13,12 +13,10 @@ const blockedReasons = new Set([
   'invalid_request',
   'invalid_point',
   'input_busy',
-  'input_failed',
   'input_unavailable',
   'unsupported_source',
   'match_changed',
   'snapshot_unavailable',
-  'game_not_foreground',
   'unit_unavailable',
   'unit_contained',
   'target_unavailable',
@@ -34,14 +32,14 @@ const blockedReasons = new Set([
 ]);
 
 export function manualCommandResult(
-  result: { ok: true } | { ok: false; reason: string; clicksSent?: number },
+  result: { ok: true } | { ok: false; reason: string },
   started: boolean,
 ): CommandUpdate {
   if (result.ok) return { state: 'submitted' };
-  const { reason, clicksSent } = result;
+  const { reason } = result;
   if (!started) return { state: 'not_sent', reason };
-  if (clicksSent || reason === 'request_failed' || reason === 'command_unconfirmed') {
-    return { state: 'unknown', reason, clicksSent };
+  if (reason === 'request_failed' || reason === 'command_unconfirmed') {
+    return { state: 'unknown', reason };
   }
   return { state: blockedReasons.has(reason) ? 'not_sent' : 'rejected', reason };
 }
@@ -84,11 +82,11 @@ export class CommandJournal {
     return id;
   }
 
-  update(id: number | undefined, { state, reason, clicksSent }: CommandUpdate) {
+  update(id: number | undefined, { state, reason }: CommandUpdate) {
     if (!this.active || id === undefined) return;
     const entry = this.entries.get(id);
-    if (!entry || (entry.state === state && entry.reason === reason && entry.clicksSent === clicksSent)) return;
-    this.save({ ...entry, state, reason, clicksSent });
+    if (!entry || (entry.state === state && entry.reason === reason)) return;
+    this.save({ ...entry, state, reason });
   }
 
   read(query: CommandHistoryQuery = {}): CommandHistoryPage {

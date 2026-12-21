@@ -63,11 +63,12 @@ impl GameInspection {
         terrain::read(image, &current.map_path)
     }
 
-    pub fn observe_match(&self, capture_units: bool) -> io::Result<Option<Observation>> {
-        self.readable_game
-            .as_ref()
-            .map(|game| observe_match(game, capture_units))
-            .transpose()
+    pub fn observe_match(&self) -> io::Result<Option<Observation>> {
+        let Some(game) = &self.readable_game else {
+            return Ok(None);
+        };
+        let (process, base) = open_game(game, PROCESS_VM_READ)?;
+        observation::observe(base, |address, bytes| read_memory(&process, address, bytes)).map(Some)
     }
 
     pub fn sound(&self) -> io::Result<Option<SoundStatus>> {
@@ -184,13 +185,4 @@ impl GameInspection {
             active,
         )
     }
-}
-
-fn observe_match(game: &DetectedGame, capture_units: bool) -> io::Result<Observation> {
-    let (process, image_base) = open_game(game, PROCESS_VM_READ)?;
-    observation::observe(
-        image_base,
-        |address, bytes| read_memory(&process, address, bytes),
-        capture_units,
-    )
 }

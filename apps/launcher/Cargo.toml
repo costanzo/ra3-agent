@@ -12,7 +12,6 @@ ra3-agent-bridge = { path = "bridge" }
 ra3-agent-game = { path = "game" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 ctrlc = "3.5"
-libloading = "0.9"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 time = { version = "0.3", features = ["serde-well-known"] }

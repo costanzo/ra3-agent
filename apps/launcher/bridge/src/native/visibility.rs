@@ -41,7 +41,8 @@ impl EnemyVisibility {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ra3_agent_game::{Faction, Unit, WorldObject};
+    use crate::native::mapping::enemy_unit_telemetry;
+    use ra3_agent_game::{Faction, TargetUnitKind, Unit, WorldObject};
 
     fn enemy(id: u32, local_visibility: Option<Visibility>) -> EnemyUnits {
         EnemyUnits {
@@ -61,13 +62,41 @@ mod tests {
                 local_visibility,
                 weapon_mode: None,
                 native_control: None,
-                target_kind: None,
+                target_kind: Some(TargetUnitKind::Infantry),
                 containment: None,
                 container_id: None,
                 can_unload: false,
             }],
             structures: Default::default(),
         }
+    }
+
+    #[test]
+    fn unknown_and_hidden_enemies_are_not_published_as_targets() {
+        let mut visibility = EnemyVisibility::default();
+        let start = Instant::now();
+        let mut published = |delay, sighting| {
+            let mut sample = [enemy(4, sighting)];
+            visibility.update(&mut sample, start + Duration::from_millis(delay));
+            enemy_unit_telemetry(sample[0].units.pop().unwrap())
+        };
+        let cannot_target = |unit: crate::api::telemetry::Unit| {
+            assert!(unit.observation_id.is_none());
+            assert!(unit.target_kind.is_none());
+            assert!(unit.target_id.is_none());
+        };
+        cannot_target(published(0, None));
+        assert_eq!(
+            published(100, Some(Visibility::Visible)).target_id,
+            Some(23)
+        );
+        assert_eq!(published(499, None).target_id, Some(23));
+        cannot_target(published(500, None));
+        assert_eq!(
+            published(600, Some(Visibility::Visible)).target_id,
+            Some(23)
+        );
+        cannot_target(published(601, Some(Visibility::Hidden)));
     }
 
     #[test]

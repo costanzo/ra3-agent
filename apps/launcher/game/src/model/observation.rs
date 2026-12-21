@@ -13,7 +13,8 @@ pub enum Observation {
         power: Option<Power>,
         protocol_points: Option<u32>,
         protocols: Option<Vec<Protocol>>,
-        units: Option<io::Result<MatchUnits>>,
+        /// An incomplete unit scan does not invalidate the verified match identity.
+        units: io::Result<MatchUnits>,
     },
 }
 

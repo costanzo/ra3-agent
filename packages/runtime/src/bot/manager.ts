@@ -304,8 +304,7 @@ export class BotManager implements AgentManager {
     if (!timedOut && (proposal.last === status || (proposal.last === 'unknown' && status !== 'confirmed'))) return;
     proposal.last = status;
     if (timedOut || (status !== 'submitted' && status !== 'unknown')) this.proposals.delete(intent);
-    const retryable =
-      update.state === 'not_sent' ? !update.clicksSent && transient.has(update.reason ?? '') : undefined;
+    const retryable = update.state === 'not_sent' ? transient.has(update.reason ?? '') : undefined;
     this.report(proposal, status, update.reason, retryable);
   }
 }

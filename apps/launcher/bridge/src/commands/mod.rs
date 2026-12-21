@@ -1,13 +1,15 @@
+#[cfg(any(windows, test))]
 mod dispatcher;
 mod errors;
 mod service;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub(crate) mod validation;
 
-pub(crate) use dispatcher::Controls;
 #[cfg(windows)]
-pub(crate) use dispatcher::{CameraRequest, InputRequest, Request};
-pub(crate) use errors::{Failure, Reason};
+pub(crate) use dispatcher::{CameraRequest, InputRequest};
+#[cfg(any(windows, test))]
+pub(crate) use dispatcher::{Controls, Request};
+pub(crate) use errors::Reason;
 pub(crate) use service::CommandService;
 
 use crate::api::{hud, production};

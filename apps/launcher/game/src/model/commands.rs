@@ -76,12 +76,12 @@ pub enum TargetUnitKind {
     Vehicle,
 }
 
-#[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug)]
 pub struct Ability {
     pub id: &'static str,
     pub label: &'static str,
     pub target: TargetKind,
+    #[cfg(any(windows, test))]
     pub(crate) dispatch: AbilityDispatch,
 }
 

@@ -5,9 +5,12 @@ import { dialog, type BrowserWindow } from 'electron';
 import type { Feed } from '../feed';
 import type { BotLibrary, BotReply } from '../bot-api';
 import { isFile } from './bot-project';
+import { stopLauncher } from './launcher-process';
 
 export class BridgeLauncher {
   private process?: ChildProcess;
+  private stopping?: Promise<void>;
+  private closed = false;
   private launchPending = false;
   private path?: string;
   private mode?: 'demo' | 'native';
@@ -31,6 +34,7 @@ export class BridgeLauncher {
   }
 
   async start(window: BrowserWindow, mode: 'demo' | 'native'): Promise<BotReply> {
+    if (this.closed) return { ok: false, reason: '应用正在退出。' };
     if (this.launchPending) return { ok: false, reason: '连接正在切换，请稍后再试。' };
     const connected = this.connected(mode);
     if (connected) return connected;
@@ -56,15 +60,15 @@ export class BridgeLauncher {
         if (answer.canceled || !answer.filePaths[0]) return { ok: false, reason: '未选择启动器，已取消连接。' };
         path = answer.filePaths[0];
       }
-      if (window.isDestroyed()) return { ok: false, reason: '窗口已关闭。' };
+      if (this.closed || window.isDestroyed()) return { ok: false, reason: '窗口已关闭。' };
       const existing = this.connected(mode);
       if (existing) return existing;
 
-      const child = spawn(path, {
+      const child = spawn(path, ['--desktop'], {
         cwd: dirname(path),
         env: { ...process.env, RA3_AGENT_DESKTOP_MODE: mode },
         windowsHide: true,
-        stdio: ['ignore', 'ignore', 'pipe'],
+        stdio: ['pipe', 'ignore', 'pipe'],
       });
       this.process = child;
       this.path = path;
@@ -80,23 +84,24 @@ export class BridgeLauncher {
       child.once('close', () => {
         if (this.process !== child) return;
         this.process = undefined;
+        this.stopping = undefined;
         this.mode = undefined;
         this.changed();
       });
       this.changed();
       for (let attempt = 0; attempt < 40; attempt++) {
-        if (error || this.process !== child) break;
+        if (this.closed || error || this.process !== child) break;
         const result = this.connected(mode);
         if (result) {
-          if (!result.ok) child.kill();
+          if (!result.ok) await this.stopChild(child);
           return result;
         }
         await setTimeout(150);
       }
-      if (this.process === child) child.kill();
+      await this.stopChild(child);
       return {
         ok: false,
-        reason: output.trim() || error?.message || '未能连接启动器，请检查程序及同目录的 Bridge 动态库。',
+        reason: output.trim() || error?.message || '未能连接启动器，请检查启动器程序。',
       };
     } finally {
       this.launchPending = false;
@@ -111,7 +116,7 @@ export class BridgeLauncher {
     try {
       const stopped = await beforeStop();
       if (!stopped.ok) return stopped;
-      if (!child.kill()) return { ok: false, reason: '未能关闭启动器，请重试。' };
+      await this.stopChild(child);
       // The feed can still contain the previous match until the next bridge poll.
       for (let attempt = 0; attempt < 40; attempt++) {
         if (this.process !== child && this.feed().connection !== 'connected') return { ok: true };
@@ -123,7 +128,13 @@ export class BridgeLauncher {
     }
   }
 
+  private stopChild(child: ChildProcess) {
+    if (this.process !== child) return;
+    return (this.stopping ??= stopLauncher(child));
+  }
+
   close() {
-    this.process?.kill();
+    this.closed = true;
+    if (this.process) return this.stopChild(this.process);
   }
 }

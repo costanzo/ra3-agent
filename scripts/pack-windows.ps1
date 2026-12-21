@@ -29,7 +29,7 @@ foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'advisor-worker.cjs', 'allied-
 }
 '{"name":"ra3-agent-desktop","productName":"RA3 Agent","main":"dist/main/index.cjs"}' |
     Set-Content -LiteralPath (Join-Path $ResourceApp 'package.json') -Encoding utf8
-Copy-Item -LiteralPath (Join-Path $Launcher 'ra3-agent-launcher.exe'), (Join-Path $Launcher 'ra3_agent_bridge.dll') -Destination $ResourceLauncher
+Copy-Item -LiteralPath (Join-Path $Launcher 'ra3-agent-launcher.exe') -Destination $ResourceLauncher
 Copy-Item -LiteralPath (Join-Path $Project 'LICENSE') -Destination (Join-Path $Stage 'RA3-Agent-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-baseline.cjs') -Destination $Stage
 Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-infantry-rush.cjs') -Destination $Stage

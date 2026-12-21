@@ -239,7 +239,7 @@ export default class MonitorBot extends Bot {
 
 ### 坐标移动
 
-使用同一次构建的 Launcher、Bridge 和宿主。原生对局加载地图后可指定绝对世界坐标。Bridge 用本局地形插值计算目标高度，向游戏提交一个移动终点，由游戏选择实际路线。无需对齐建筑网格。原生缺少权威通行网格，地图范围内的点仍可能不可达，[无限岛跨坡短测](../../docs/v1/verification.md#move06)已通过。Demo 校验终点格，离线模拟校验地图范围，两者直接更新位置。
+使用配套的启动器和宿主。原生对局加载地图后可指定绝对世界坐标。Bridge 用本局地形插值计算目标高度，向游戏提交一个移动终点，由游戏选择实际路线。无需对齐建筑网格。原生缺少权威通行网格，地图范围内的点仍可能不可达，[无限岛跨坡短测](../../docs/v1/verification.md#move06)已通过。Demo 校验终点格，离线模拟校验地图范围，两者直接更新位置。
 
 ```ts
 import { Bot, createWorld, unitActionReason, type Snapshot } from '@ra3-agent/sdk';
@@ -347,7 +347,7 @@ export default class OpeningBot extends Bot {
 }
 ```
 
-SDK 和 `allied-baseline` 默认自动放置精炼厂，包括扩张与补建。使用配套新版 Launcher 和 Bridge，旧 Bridge 直接创建精炼厂时可能缺少停靠点。原手放版项目请移除开局步骤的 `manualPlacement: true` 和运营策略的 `manualRefineryPlacement: true` 后重新构建。仍需手放的项目可保留这两项。
+SDK 和 `allied-baseline` 默认自动放置精炼厂，包括扩张与补建。使用配套的新版启动器，旧版启动器 直接创建精炼厂时可能缺少停靠点。原手放版项目请移除开局步骤的 `manualPlacement: true` 和运营策略的 `manualRefineryPlacement: true` 后重新构建。仍需手放的项目可保留这两项。
 
 手放步骤照常选址、检查预算并提交 `build`。队列就绪后状态为 `waiting_for_placement`，不会提交 `place`。Electron 在自动指挥时展示提示。没有指定 `position` 时，玩家可改选矿位，实际建成地点决定后续候选。指定了 `position` 时仍需在目标附近放置。已入队的项目消失而未检测到建筑时，计划保留等待状态，避免重复生产。
 

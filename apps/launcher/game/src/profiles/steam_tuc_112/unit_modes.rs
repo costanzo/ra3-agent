@@ -62,7 +62,9 @@ pub(super) fn toggle_active(thing: &[u8]) -> bool {
     has_status(thing, GENERIC_TOGGLE_STATE)
 }
 
+#[cfg(windows)]
 pub(super) const TOGGLE_STATUS_WORD: usize = OBJECT_STATUS + GENERIC_TOGGLE_STATE / 32 * 4;
+#[cfg(windows)]
 pub(super) const TOGGLE_STATUS_MASK: u32 = 1 << (GENERIC_TOGGLE_STATE % 32);
 
 enum ModeFlag {

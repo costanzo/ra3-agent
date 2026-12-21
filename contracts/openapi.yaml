@@ -109,7 +109,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/MatchMap'
         '204':
-          description: No static terrain is available for the current match or capture source.
+          description: Terrain is still loading or unavailable for the current match or capture source.
   /v1/map/{matchId}/preview:
     get:
       operationId: getMatchMapPreview
@@ -193,34 +193,6 @@ paths:
           $ref: '#/components/responses/SoundFailure'
         '503':
           $ref: '#/components/responses/SoundFailure'
-  /v1/command:
-    post:
-      operationId: commandUnit
-      summary: Move a local unit by ID (alias of /v1/move).
-      description: Accepts only unitMove. Pixel-based attack and ability requests are rejected.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NativeUnitMoveRequest'
-      responses:
-        '204':
-          description: The game acknowledged the movement command.
-        '400':
-          $ref: '#/components/responses/InputFailure'
-        '403':
-          $ref: '#/components/responses/InputFailure'
-        '409':
-          $ref: '#/components/responses/InputFailure'
-        '422':
-          $ref: '#/components/responses/InputFailure'
-        '501':
-          $ref: '#/components/responses/InputFailure'
-        '502':
-          $ref: '#/components/responses/InputFailure'
-        '503':
-          $ref: '#/components/responses/InputFailure'
   /v1/move:
     post:
       operationId: moveNativeUnit
@@ -253,7 +225,7 @@ paths:
     post:
       operationId: orderNativeUnit
       summary: Order a local unit to attack, change stance or weapon mode, or use an ability.
-      description: Requires a fresh snapshot of a Steam 1.12 offline skirmish. A direct attack requires nativeControl.directAttack on the attacker and a visible, living enemy in range. Acknowledgement does not establish that the unit fired or damaged its target.
+      description: Requires a fresh snapshot of a Steam 1.12 offline skirmish. An ability targeting an enemy requires that enemy to be visible in the current snapshot. A direct attack requires nativeControl.directAttack on the attacker and a visible, living enemy in range. Acknowledgement does not establish that the unit fired or damaged its target.
       requestBody:
         required: true
         content:
@@ -277,41 +249,11 @@ paths:
           $ref: '#/components/responses/InputFailure'
         '503':
           $ref: '#/components/responses/InputFailure'
-  /v1/build:
-    post:
-      operationId: orderProduction
-      summary: Alias of /v1/production. Uses building IDs and world coordinates.
-      description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ProductionOrder'
-      responses:
-        '200':
-          description: The minimum snapshot sequence to wait for after an accepted order.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProductionReceipt'
-        '400':
-          $ref: '#/components/responses/ProductionFailure'
-        '403':
-          $ref: '#/components/responses/ProductionFailure'
-        '409':
-          $ref: '#/components/responses/ProductionFailure'
-        '502':
-          $ref: '#/components/responses/ProductionFailure'
-        '503':
-          $ref: '#/components/responses/ProductionFailure'
-        '501':
-          $ref: '#/components/responses/ProductionFailure'
   /v1/production:
     post:
       operationId: manageProduction
       summary: Control production, placement, self-repair, or sale for a local building.
-      description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space.
+      description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space. Placing an Allied refinery requires loaded terrain to check the ore node orientation.
       requestBody:
         required: true
         content:
@@ -364,8 +306,8 @@ paths:
   /v1/unit-command:
     post:
       operationId: orderUnit
-      summary: Move a local unit, set its stance, or switch its mode by instance ID.
-      description: Demo mode accepts a world destination or a legacy 100-unit step.
+      summary: Move, attack, set stance, or switch mode by unit instance ID in demo mode.
+      description: Demo mode accepts a world destination or a 100-unit directional step.
       requestBody:
         required: true
         content:
@@ -414,7 +356,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProductionFailure'
     InputFailure:
-      description: The native game order was rejected or interrupted.
+      description: Invalid requests and coordinates return 400. State conflicts, busy input and rejected orders return 409. An unavailable target returns 422.
       content:
         application/json:
           schema:
@@ -803,17 +745,11 @@ components:
     InputFailure:
       type: object
       additionalProperties: false
-      required: [reason, clicksSent]
+      required: [reason]
       properties:
         reason:
           type: string
           enum: [invalid_request, invalid_host, unsupported_source, match_changed, invalid_point, input_busy, input_unavailable, snapshot_unavailable, unit_unavailable, unit_contained, target_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
-        clicksSent:
-          type: integer
-          minimum: 0
-          maximum: 0
-          deprecated: true
-          description: Compatibility field for earlier clients. Always zero.
     Status:
       type: object
       additionalProperties: false
@@ -1153,7 +1089,7 @@ components:
           type: integer
           minimum: 1
           maximum: 4294967294
-          description: Identifier for selecting an observed unit as the target of an ability or a direct attack.
+          description: Identifier for an ability or direct attack target. Enemy targets require confirmed local visibility.
         targetKind:
           type: string
           enum: [infantry, vehicle]

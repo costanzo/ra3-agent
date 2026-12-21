@@ -1687,3 +1687,29 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 | 发布复核 | `node scripts/stage-release.mjs --check docs/v1/v0.1.1.json artifacts/releases/v0.1.1` 通过，五项文件齐全，独立复算 `SHA256SUMS` 四项均一致。v0.1.0 仍通过原清单校验 |
 
 本轮没有签名、创建 Git 标签、上传附件、接入外部模型或操作真实游戏。下一步沿 UI02 用同一便携版复核 CAM01、SOUND01、UI03 和 RUSH09；原版实机记录继续单独保留。
+
+<a id="launch01"></a>
+## LAUNCH01 · 单文件启动器与对局状态
+
+2026-12-21 在 `b9766ab` 基础上修改源码。保留 CLI、Bridge、Game 三个 crate，CLI 直接调用 Bridge。删除 C ABI、动态加载、`/v1/command`、`/v1/build` 和 `clicksSent`。当前入口见[接口说明](../../apps/README.md#指挥和生产接口)。原生移动与单位指令的 `invalid_point` 统一为 400，`command_rejected` 为 409，`target_unavailable` 为 422。结果未知的指令继续等待观测确认。未改动 v0.1.1 发布包。
+
+### 离线回归
+
+| 场景 | 验证结果 |
+| --- | --- |
+| 敌方技能目标 | 映射和提交均要求可见。覆盖未知、隐藏、400 毫秒宽限、再次可见和友方伪装。 |
+| 地形和快照 | 地形后台读取，短暂失败可在同局恢复，格式无效停止重试，成功后复用。切局后丢弃旧地形和预览图。快照从原生采集开始计龄。地图未就绪时拒绝精炼厂放置，避免误用建造场朝向。 |
+| 调度 | 队列满或执行许可被占用返回 `input_busy`，接收端关闭返回不可用。镜头与单位操作保留独立执行许可。 |
+| 进程和采样 | 构建校验失败后可重试。退出清理 PID、声音和对局状态，相同 PID 的新进程重新校验。完整采样区分单位为空、读取失败和退局。 |
+| 生产前置 | 以建筑类型 ID 匹配变体。对照原始目录的 107 个建筑模板和 44 个生产者模板，名称与菜单一致。测试覆盖前置完整性和阵营。 |
+
+### macOS arm64 验证
+
+- `npm run format:check`、`cargo check --locked --manifest-path apps/launcher/Cargo.toml --workspace` 和 Rust 工作区测试通过。Bridge 44 项，Game 23 项，CLI 3 项。Clippy 仍提示观测枚举大小、切片分块和演示计数循环。
+- 单独构建 `-p ra3-agent-launcher`，复制单个程序到空目录。`--demo` 经菜单、载入、局内、过期、退局和下一局。过期时操作返回 `409 snapshot_unavailable`，退局后快照返回 `503 not_in_match`，新局序号从 1 开始，旧局请求返回 `409 match_changed`。旧路由返回 404。独立 Ctrl+C 与 `--desktop` 关闭标准输入均以状态码 0 退出。
+- `npm test` 189 项、`npm --prefix apps/desktop run build`、桌面 `test:agent` 56 项、`test:workbench` 27 项、`test:battle` 20 项通过。`node scripts/test-desktop-demo.mjs` 使用隔离配置与 release 启动器，核对演示启动、无效请求、指令回执、声音开关、快照过期、跨局、停止机器人和结束演示。按便携包目录结构生成文档并核验 12 个包内链接。
+- Release 模式下直接计时快照读取与复制、JSON 响应生成、GET 处理函数。每轮预热 100 次，取三轮 P50 中位数。Demo 每轮 9000 次，9333 字节，分别约 2.75、11.79、14.83 微秒。放大样本每轮 3600 次，400 单位、51 建筑、126779 字节，分别约 29.58、150.92、179.42 微秒。单客户端按 10 Hz 估算，放大样本的深拷贝每秒约 0.30 毫秒，保留现有快照存储。未计网络、并发与真实游戏开销。
+
+### Windows 目标与待验证项
+
+`cargo check --locked --manifest-path apps/launcher/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc` 通过。尚未在 Windows 链接、打包或运行游戏。[LAUNCH02](plan.md#launcher) 先按 [Windows 工作流](../../.github/workflows/windows.yml) 构建并解压新包，核对 `resources/launcher/` 只有启动器 EXE，运行包内演示。关闭桌面端时核对托管子进程退出、外部服务保留。再按 UI02 核对 Steam TUC 1.12 真实对局、切局、技能目标、地形就绪、移动、镜头、精炼厂朝向与生产前置。

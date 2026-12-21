@@ -10,10 +10,7 @@ use crate::{
         Building, Containment, StructuresSnapshot, Unit, UnitIdentity, UnitSnapshot, WorldObject,
     },
 };
-use std::{
-    collections::{HashMap, HashSet},
-    io,
-};
+use std::{collections::HashMap, io};
 
 use super::{capabilities as unit_orders, object_details, unit_modes};
 
@@ -50,7 +47,7 @@ pub(super) fn read_snapshots(
         .collect();
     let mut enemies_readable = true;
     let mut map_structures = StructuresSnapshot::default();
-    let mut completed_structures = HashSet::new();
+    let mut completed_structures = production_catalog::CompletedStructures::default();
     let skirmish =
         read_value(read, game_logic, unit_orders::GAME_MODE).ok() == Some(unit_orders::SKIRMISH);
 
@@ -142,7 +139,7 @@ pub(super) fn read_snapshots(
             } else if let Some(name) = building_catalog::name(template_hash) {
                 sample.structures.count += 1;
                 if player == Some(0) && object_details::structure_ready(thing) {
-                    completed_structures.insert(name);
+                    completed_structures.insert(template_hash);
                 }
                 if sample.structures.buildings.len() < MAX_ROWS
                     && let Some(object) = read_object(read, thing, template_hash, name)
@@ -198,11 +195,8 @@ pub(super) fn read_snapshots(
     if let Some(local) = players.first_mut() {
         for building in &mut local.structures.buildings {
             for option in building.options {
-                let missing = production_catalog::required_structures(option.template_hash)
-                    .iter()
-                    .filter_map(|hash| building_catalog::name(*hash))
-                    .find(|name| !completed_structures.contains(name));
-                if let Some(name) = missing {
+                if let Some(id) = completed_structures.missing_for(option.template_hash) {
+                    let name = building_catalog::name(id).unwrap_or("前置建筑");
                     building
                         .unavailable_options
                         .push((option.template_hash, format!("需要{name}")));

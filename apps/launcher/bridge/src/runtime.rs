@@ -1,9 +1,5 @@
 use crate::{
-    abi::{MODE_DEMO, MODE_NATIVE, StopRequested},
-    api::telemetry::Source,
-    commands::{CommandService, Controls},
-    demo::DemoBackend,
-    state::GameState,
+    api::telemetry::Source, commands::CommandService, demo::DemoBackend, state::GameState,
 };
 use std::{error::Error, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, runtime::Builder, time::sleep};
@@ -11,57 +7,51 @@ use tokio::{net::TcpListener, runtime::Builder, time::sleep};
 pub(crate) const ADDR: &str = "127.0.0.1:38133";
 pub(crate) const CAPTURE_INTERVAL: Duration = Duration::from_millis(100);
 
-pub(crate) fn run(mode: u32, stopped: StopRequested) -> Result<(), Box<dyn Error>> {
-    let source = match mode {
-        MODE_NATIVE => Source::Native,
-        MODE_DEMO => Source::Demo,
-        _ => return Err("invalid bridge capture mode".into()),
-    };
+/// Serve a single launcher session until the caller requests shutdown.
+pub fn run(source: Source, stopped: fn() -> bool) -> Result<(), Box<dyn Error>> {
     Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(serve(source, stopped))
 }
 
-async fn serve(source: Source, stopped: StopRequested) -> Result<(), Box<dyn Error>> {
+async fn serve(source: Source, stopped: fn() -> bool) -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind(ADDR)
         .await
         .map_err(|error| format!("cannot listen on {ADDR}: {error}"))?;
     let state = Arc::new(GameState::new(source));
-    let demo = (source == Source::Demo).then(|| Arc::new(DemoBackend::new(Arc::clone(&state))));
-    let (controls, mut capture) = match source {
+    let (commands, mut capture) = match source {
         #[cfg(windows)]
         Source::Native => {
-            let (controls, requests) = Controls::native();
+            let (controls, requests) = crate::commands::Controls::native();
             let capture = tokio::spawn(crate::native::runtime::run(Arc::clone(&state), requests));
-            (controls, capture)
+            (
+                CommandService::native(Arc::clone(&state), controls),
+                capture,
+            )
         }
         #[cfg(not(windows))]
         Source::Native => (
-            Controls::default(),
+            CommandService::unavailable(),
             tokio::spawn(std::future::pending::<()>()),
         ),
-        Source::Demo => (
-            Controls::default(),
-            tokio::spawn(crate::demo::capture::run(
+        Source::Demo => {
+            let demo = Arc::new(DemoBackend::new(Arc::clone(&state)));
+            let capture = tokio::spawn(crate::demo::capture::run(
                 Arc::clone(&state),
-                Arc::clone(demo.as_ref().expect("demo backend")),
-            )),
-        ),
+                Arc::clone(&demo),
+            ));
+            (CommandService::demo(demo), capture)
+        }
     };
     println!("RA3 Agent bridge listening at http://{ADDR}");
-    let server = axum::serve(
-        listener,
-        crate::api::router(
-            Arc::clone(&state),
-            CommandService::new(state, controls, demo),
-        ),
-    )
-    .with_graceful_shutdown(async move {
-        while stopped() == 0 {
-            sleep(Duration::from_millis(100)).await;
-        }
-    });
+    let server = axum::serve(listener, crate::api::router(state, commands)).with_graceful_shutdown(
+        async move {
+            while !stopped() {
+                sleep(Duration::from_millis(100)).await;
+            }
+        },
+    );
 
     tokio::select! {
         result = server => {

@@ -1,5 +1,6 @@
 use crate::{
     api::sound::{self, Unavailable},
+    commands::Reason,
     state::GameState,
 };
 use ra3_agent_game::{BuildSupport as GameBuildSupport, GameInspection, SoundOutput};
@@ -22,19 +23,19 @@ impl NativeSound {
         state: &GameState,
         inspection: Option<&GameInspection>,
         settings: sound::Settings,
-    ) -> Result<sound::Status, sound::Error> {
+    ) -> Result<sound::Status, Reason> {
         if self.id != settings.session_id {
-            return Err(sound::Error::SessionChanged);
+            return Err(Reason::SessionChanged);
         }
-        let game = inspection.ok_or(sound::Error::Unavailable)?;
+        let game = inspection.ok_or(Reason::SoundUnavailable)?;
         self.pending = Some(settings.background_enabled);
         let reading = game
             .set_background_sound(settings.background_enabled)
             .map_err(|error| {
                 eprintln!("cannot change native RA3 sound: {error}");
-                sound::Error::WriteFailed
+                Reason::SoundWriteFailed
             })?
-            .ok_or(sound::Error::Unavailable)?;
+            .ok_or(Reason::SoundUnavailable)?;
         let status = sound::Status::native(self.id, reading);
         state.set_sound(status);
         Ok(status)

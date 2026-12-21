@@ -1294,11 +1294,9 @@ test('manual command history distinguishes a receipt, a blocked order and an amb
     state: 'rejected',
     reason: 'command_rejected',
   });
-  assert.deepEqual(manualCommandResult({ ok: false, reason: 'input_failed', clicksSent: 1 }, true), {
-    state: 'unknown',
-    reason: 'input_failed',
-    clicksSent: 1,
-  });
+  for (const reason of ['command_unconfirmed', 'request_failed']) {
+    assert.deepEqual(manualCommandResult({ ok: false, reason }, true), { state: 'unknown', reason });
+  }
 });
 
 const sampleScriptInput: ProductionInputV1 = {

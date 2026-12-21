@@ -33,7 +33,7 @@ pub async fn run(state: Arc<GameState>, demo: Arc<DemoBackend>) {
     }
 }
 
-pub(super) fn demo_sample(cycle_ms: u32) -> Telemetry {
+pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
     let seconds = f64::from(cycle_ms) / 1_000.0;
     let switched = (cycle_ms / 4_000).is_multiple_of(2);
     let local_units = [

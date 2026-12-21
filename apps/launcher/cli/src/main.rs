@@ -2,18 +2,19 @@ use std::{
     env,
     error::Error,
     ffi::OsStr,
+    io,
     path::PathBuf,
     process::ExitCode,
     sync::atomic::{AtomicBool, Ordering},
+    thread,
 };
 
-use libloading::{Library, Symbol};
-use ra3_agent_bridge::abi::{LIBRARY_NAME, MODE_DEMO, MODE_NATIVE, RUN_SYMBOL, RunBridge};
+use ra3_agent_bridge::Mode;
 
 static STOPPING: AtomicBool = AtomicBool::new(false);
 
-extern "C" fn is_stopping() -> u32 {
-    u32::from(STOPPING.load(Ordering::Relaxed))
+fn request_stop() {
+    STOPPING.store(true, Ordering::Relaxed);
 }
 
 fn main() -> ExitCode {
@@ -26,21 +27,23 @@ fn main() -> ExitCode {
     }
 }
 
-fn desktop_mode(value: Option<&OsStr>) -> Result<u32, &'static str> {
+fn desktop_mode(value: Option<&OsStr>) -> Result<Mode, &'static str> {
     match value {
-        None => Ok(MODE_NATIVE),
-        Some(mode) if mode == "native" => Ok(MODE_NATIVE),
-        Some(mode) if mode == "demo" => Ok(MODE_DEMO),
-        Some(_) => Err("RA3_AGENT_DESKTOP_MODE must be native or demo"),
+        Some(mode) if mode == "native" => Ok(Mode::Native),
+        Some(mode) if mode == "demo" => Ok(Mode::Demo),
+        _ => Err("RA3_AGENT_DESKTOP_MODE must be native or demo"),
     }
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
-    let mode = match args.next().as_deref() {
-        None => desktop_mode(env::var_os("RA3_AGENT_DESKTOP_MODE").as_deref())?,
-        Some("--native") => MODE_NATIVE,
-        Some("--demo") => MODE_DEMO,
+    let (mode, managed) = match args.next().as_deref() {
+        None | Some("--native") => (Mode::Native, false),
+        Some("--demo") => (Mode::Demo, false),
+        Some("--desktop") => (
+            desktop_mode(env::var_os("RA3_AGENT_DESKTOP_MODE").as_deref())?,
+            true,
+        ),
         Some("--help" | "-h") => {
             println!("Usage: ra3-agent-launcher [--native | --demo | --print-home]");
             return Ok(());
@@ -55,22 +58,15 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Err(format!("unexpected argument {extra}; run with --help").into());
     }
 
-    let library_path =
-        env::current_exe()?.with_file_name(libloading::library_filename(LIBRARY_NAME));
-    let library = unsafe { Library::new(&library_path) }.map_err(|error| {
-        format!(
-            "could not load {}: {error}; build the entire workspace",
-            library_path.display()
-        )
-    })?;
-    // The launcher and its adjacent bridge are built from this workspace.
-    // The bridge blocks until its server and capture task have both shut down.
-    let start: Symbol<'_, RunBridge> = unsafe { library.get(RUN_SYMBOL)? };
-    ctrlc::set_handler(|| STOPPING.store(true, Ordering::Relaxed))?;
-    match start(mode, is_stopping) {
-        0 => Ok(()),
-        status => Err(format!("bridge exited with status {status}").into()),
+    ctrlc::set_handler(request_stop)?;
+    if managed {
+        // Electron owns the write end. EOF also covers an unexpected parent exit.
+        thread::Builder::new().name("desktop".into()).spawn(|| {
+            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            request_stop();
+        })?;
     }
+    ra3_agent_bridge::run(mode, || STOPPING.load(Ordering::Relaxed))
 }
 
 // Same convention as scripts/app-paths.mjs. Querying it never starts the Bridge.
@@ -92,14 +88,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn standalone_launch_defaults_to_native() {
-        assert_eq!(desktop_mode(None), Ok(MODE_NATIVE));
+    fn desktop_launch_requires_an_explicit_mode() {
+        assert!(desktop_mode(None).is_err());
     }
 
     #[test]
     fn desktop_selection_maps_to_bridge_mode() {
-        assert_eq!(desktop_mode(Some(OsStr::new("native"))), Ok(MODE_NATIVE));
-        assert_eq!(desktop_mode(Some(OsStr::new("demo"))), Ok(MODE_DEMO));
+        assert!(matches!(
+            desktop_mode(Some(OsStr::new("native"))),
+            Ok(Mode::Native)
+        ));
+        assert!(matches!(
+            desktop_mode(Some(OsStr::new("demo"))),
+            Ok(Mode::Demo)
+        ));
     }
 
     #[test]

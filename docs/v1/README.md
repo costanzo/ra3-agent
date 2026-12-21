@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 启动器源码 | 2026-12-21 [LAUNCH01](verification.md#launch01) 已改为单文件，统一错误响应，修复视野、读图、队列与进程状态。macOS 隔离演示及 Windows 目标检查通过。下列 v0.1.1 包不含本次改动。下一步按 [LAUNCH02](plan.md#launcher) 在 Windows 重新打包并复核托管退出与真实对局，保留 UI02 原验收位置。 |
 | 最新本地包 | 2026-12-20 [PUB03 · v0.1.1 内测版](verification.md#pub03) 位于 `artifacts/releases/v0.1.1/`，可直接运行 `artifacts/portable/v0.1.1/RA3-Agent/RA3-Agent.exe`。包含 `1f56c78` 上的未提交改动，已验解压演示和离线项目。未创建标签或线上 Release。下一步按 UI02 使用本包配套的启动器复核真实对局。[发布说明](v0.1.1.md) · [清单](v0.1.1.json) |
 | 镜头定位 | 2026-12-20 [CAM01 双击定位](verification.md#cam01) 在「无限岛」实机验证游戏失焦时跳转、边缘限位、矿点停留和基地恢复。预览包 `artifacts/camera-01/preview/RA3-Agent.zip`。切换版本时需配套更新启动器。下一次 UI02 复核便携版连续双击和已选中部队时的表现，保留 UI03 与 SOUND01 恢复位置 |
 | 后台声音 | 2026-12-20 [SOUND01](verification.md#sound01) 桌面启动机器人或启用自动指挥时会按需打开游戏后台声音。独立 Runner 在 `--control` 进入指挥时检查。下次按 UI02 实机切到其他窗口，核对声音持续播放和手动关闭。 |

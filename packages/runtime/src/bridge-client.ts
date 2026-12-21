@@ -73,6 +73,8 @@ export class BridgeClient {
     }
     const previous = this.mapRequest;
     if (previous?.matchId === id && (previous.map || Date.now() < previous.retryAt)) return;
+    // Terrain loads independently of the first snapshot. Retry the initial miss promptly.
+    const retryDelay = previous?.matchId === id ? 3000 : 250;
     const result = request('/v1/map', AbortSignal.timeout(REQUEST_TIMEOUT_MS))
       .then(async response => {
         if (response.status !== 200) return null;
@@ -84,7 +86,7 @@ export class BridgeClient {
     void result.then(map => {
       if (this.mapRequest?.result !== result) return;
       if (map) this.mapRequest.map = map;
-      else this.mapRequest.retryAt = Date.now() + 3000;
+      else this.mapRequest.retryAt = Date.now() + retryDelay;
     });
   }
 
@@ -120,7 +122,6 @@ export class BridgeClient {
         body: JSON.stringify({ matchId, target: { x, y } }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      if (response.status === 404 || response.status === 405) return 'unsupported_source';
       if (!response.headers.get('content-type')?.startsWith('application/json')) return 'request_failed';
       if (response.status === 200) {
         const result = (await response.json()) as CameraFocus;
@@ -222,13 +223,12 @@ export class BridgeClient {
         signal: AbortSignal.any([signal, AbortSignal.timeout(COMMAND_TIMEOUT_MS)]),
       });
       if (response.status === 204) return { ok: true };
-      if (response.status === 404) return { ok: false, reason: 'unsupported_source' };
       if (response.headers.get('content-type')?.startsWith('application/json')) {
-        const failure = (await response.json()) as { reason?: NativeUnitFailure; clicksSent?: number };
-        if (failure.reason) return { ok: false, reason: failure.reason, clicksSent: failure.clicksSent };
+        const { reason } = (await response.json()) as { reason?: NativeUnitFailure };
+        if (reason) return { ok: false, reason };
       }
     } catch {
-      // The game may have received some input before the request was interrupted.
+      // The game may have accepted the command before its receipt was lost.
     }
     return { ok: false, reason: 'request_failed' };
   }

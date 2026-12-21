@@ -9,6 +9,22 @@ use uuid::Uuid;
 
 const STALE_AFTER: Duration = Duration::from_secs(7);
 
+/// Wall and monotonic clocks for the same observation, before processing or publication.
+#[derive(Clone, Copy)]
+pub(crate) struct CaptureTime {
+    pub instant: Instant,
+    utc: OffsetDateTime,
+}
+
+impl CaptureTime {
+    pub fn now() -> Self {
+        Self {
+            instant: Instant::now(),
+            utc: OffsetDateTime::now_utc(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum SnapshotError {
     MatchChanged,
@@ -76,7 +92,7 @@ impl GameState {
         state.current_match = None;
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub fn disconnect(&self) {
         let mut state = self.0.write().expect("game state");
         state.capture_health = None;
@@ -84,6 +100,9 @@ impl GameState {
         state.build_support = BuildSupport::Unknown;
         state.game_phase = GamePhase::WaitingForGame;
         state.current_match = None;
+        state.sound = sound::Status::Unavailable {
+            reason: sound::Unavailable::WaitingForGame,
+        };
     }
 
     pub fn set_phase(&self, phase: GamePhase) {
@@ -115,7 +134,17 @@ impl GameState {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
+    pub(crate) fn needs_terrain(&self, source_key: u64) -> bool {
+        self.0
+            .read()
+            .expect("game state")
+            .current_match
+            .as_ref()
+            .is_some_and(|m| m.source_key == source_key && m.terrain.is_none())
+    }
+
+    #[cfg(any(windows, test))]
     pub(crate) fn set_match_terrain(
         &self,
         source_key: u64,
@@ -151,15 +180,30 @@ impl GameState {
             .clone()
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(test)]
     pub fn publish(&self, source_key: u64, telemetry: Telemetry) {
-        self.publish_with(source_key, telemetry, |_, _, _| {});
+        self.publish_at(source_key, telemetry, CaptureTime::now());
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn publish_at(&self, source_key: u64, telemetry: Telemetry, captured: CaptureTime) {
+        self.store_sample(source_key, telemetry, captured, |_, _, _| {});
     }
 
     pub(crate) fn publish_with(
         &self,
         source_key: u64,
+        telemetry: Telemetry,
+        prepare: impl FnOnce(Uuid, bool, &mut Telemetry),
+    ) {
+        self.store_sample(source_key, telemetry, CaptureTime::now(), prepare);
+    }
+
+    fn store_sample(
+        &self,
+        source_key: u64,
         mut telemetry: Telemetry,
+        captured: CaptureTime,
         prepare: impl FnOnce(Uuid, bool, &mut Telemetry),
     ) {
         let mut state = self.0.write().expect("game state");
@@ -180,11 +224,11 @@ impl GameState {
             Snapshot {
                 match_id: current.id,
                 sequence,
-                captured_at: OffsetDateTime::now_utc(),
+                captured_at: captured.utc,
                 freshness: SnapshotState::Fresh,
                 telemetry,
             },
-            Instant::now(),
+            captured.instant,
         ));
     }
 
@@ -200,7 +244,7 @@ impl GameState {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub(crate) fn with_fresh_snapshot<T>(
         &self,
         match_id: Uuid,
@@ -253,6 +297,7 @@ impl GameState {
         Ok(sample.sequence)
     }
 
+    #[cfg(any(windows, test))]
     pub(crate) fn next_sequence(&self, match_id: Uuid) -> Result<u64, SnapshotError> {
         let state = self.0.read().expect("game state");
         let current = state
@@ -296,7 +341,7 @@ impl GameState {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub fn match_id(&self) -> Option<Uuid> {
         self.0
             .read()
@@ -319,7 +364,7 @@ impl GameState {
         }
         Err(match (state.build_support, state.game_phase) {
             (_, GamePhase::WaitingForGame) => MissingReason::WaitingForGame,
-            #[cfg(windows)]
+            #[cfg(any(windows, test))]
             (BuildSupport::Unsupported, _) => MissingReason::UnsupportedBuild,
             (_, GamePhase::Unknown) => MissingReason::CaptureUnavailable,
             (_, GamePhase::InMatch) if state.source == Source::Native => {
@@ -369,7 +414,6 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
     #[tokio::test]
     async fn map_json_exposes_static_landmarks_only_for_the_active_match() {
         use axum::{Json, body::to_bytes, response::IntoResponse};
@@ -401,6 +445,23 @@ mod tests {
         state.begin_match(2, 2, None);
         state.set_match_terrain(1, terrain());
         assert!(state.match_map().is_none());
+    }
+
+    #[test]
+    fn slow_publication_does_not_refresh_old_observations() {
+        let state = GameState::new(Source::Native);
+        state.begin_match(1, 0, None);
+        let mut captured = CaptureTime::now();
+        captured.instant -= STALE_AFTER;
+        captured.utc -= STALE_AFTER;
+        state.publish_at(1, sample(), captured);
+        let snapshot = state.snapshot().ok().unwrap();
+        assert_eq!(snapshot.captured_at, captured.utc);
+        assert!(matches!(snapshot.freshness, SnapshotState::Stale));
+        assert!(matches!(
+            state.with_fresh_snapshot(snapshot.match_id, |_, _| ()),
+            Err(SnapshotError::Unavailable)
+        ));
     }
 
     #[test]
@@ -438,7 +499,6 @@ mod tests {
         ));
     }
 
-    #[cfg(windows)]
     #[test]
     fn camera_requires_fresh_terrain_from_the_requested_match_and_bounded_xy() {
         use crate::{
@@ -519,7 +579,6 @@ mod tests {
             state.update_snapshot::<SnapshotError>(id, |_| panic!("invalid input")),
             Err(SnapshotError::Unavailable)
         ));
-        #[cfg(windows)]
         assert!(matches!(
             state.with_fresh_snapshot(id, |_, _| ()),
             Err(SnapshotError::Unavailable)

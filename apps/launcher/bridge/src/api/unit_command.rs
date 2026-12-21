@@ -197,6 +197,18 @@ pub enum AbilityTargetKind {
     Infantry,
 }
 
+impl From<ra3_agent_game::TargetKind> for AbilityTargetKind {
+    fn from(kind: ra3_agent_game::TargetKind) -> Self {
+        use ra3_agent_game::TargetKind;
+        match kind {
+            TargetKind::None => Self::None,
+            TargetKind::Position => Self::Position,
+            TargetKind::EnemyVehicle => Self::EnemyVehicle,
+            TargetKind::Infantry => Self::Infantry,
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeMode {

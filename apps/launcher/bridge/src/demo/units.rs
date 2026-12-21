@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use super::capture::demo_navigation_grid;
 use crate::{
-    api::orders::Error,
     api::telemetry::{Position, Unit},
     api::unit_command::{Action, Capabilities, Movement, Stance},
+    commands::Reason,
 };
 
 #[derive(Default)]
@@ -38,7 +38,7 @@ impl DemoUnits {
         }
     }
 
-    pub fn order(&mut self, units: &mut [Unit], id: String, action: Action) -> Result<(), Error> {
+    pub fn order(&mut self, units: &mut [Unit], id: String, action: Action) -> Result<(), Reason> {
         let unit = units
             .iter_mut()
             .find(|unit| {
@@ -46,10 +46,10 @@ impl DemoUnits {
                     .as_ref()
                     .is_some_and(|control| control.instance_id == id)
             })
-            .ok_or(Error::UnitUnavailable)?;
+            .ok_or(Reason::UnitUnavailable)?;
         let control = unit.control.as_mut().expect("found controlled unit");
         if matches!(action, Action::SwitchMode) && control.alternate_mode.is_none() {
-            return Err(Error::ModeUnavailable);
+            return Err(Reason::ModeUnavailable);
         }
         let state = self.0.entry(id).or_default();
         match action {
@@ -65,12 +65,12 @@ impl DemoUnits {
                         position.x = target.x.into();
                         position.y = target.y.into();
                         if !in_bounds(&position) {
-                            return Err(Error::InvalidPoint);
+                            return Err(Reason::InvalidPoint);
                         }
                     }
                 }
                 if unit.object.type_id != "ApolloFighter" && !passable(&position) {
-                    return Err(Error::InvalidPoint);
+                    return Err(Reason::InvalidPoint);
                 }
                 unit.object.position = position.clone();
                 state.position = Some(position);
@@ -83,7 +83,7 @@ impl DemoUnits {
                 std::mem::swap(&mut unit.weapon_mode, &mut control.alternate_mode);
                 state.switched = !state.switched;
             }
-            Action::Attack { .. } => return Err(Error::InvalidRequest),
+            Action::Attack { .. } => return Err(Reason::InvalidRequest),
         }
         Ok(())
     }

@@ -28,22 +28,21 @@ pub(super) const LOCAL_PLAYER: usize = 0x28;
 const MAX_PATH_BYTES: usize = 260;
 const PAGE_BYTES: usize = 4096;
 
-#[cfg(test)]
-fn observe_fixture(
-    image_base: usize,
-    read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
-) -> io::Result<Observation> {
-    observe(image_base, read, false)
+/// Match identity only, also used to recheck the session before an action.
+pub(super) enum MatchState {
+    Menu,
+    Loading,
+    InMatch(LocalMatch),
 }
 
 pub fn observe(
     image_base: usize,
     mut read: impl FnMut(usize, &mut [u8]) -> io::Result<()>,
-    capture_units: bool,
 ) -> io::Result<Observation> {
-    let observation = observe_once(image_base, &mut read)?;
-    let Observation::InMatch { player, .. } = observation else {
-        return Ok(observation);
+    let player = match observe_once(image_base, &mut read)? {
+        MatchState::Menu => return Ok(Observation::Menu),
+        MatchState::Loading => return Ok(Observation::Loading),
+        MatchState::InMatch(player) => player,
     };
     let credits = credits::read_balance(&mut read, image_base, player.player, player.player_id);
     let color = players::read_color(&mut read, player.player);
@@ -51,20 +50,18 @@ pub fn observe(
     let power = players::read_power(&mut read, player.player);
     let protocol_points = players::read_protocol_points(&mut read, player.player);
     let protocols = players::read_protocols(&mut read, player.player);
-    let units = capture_units.then(|| read_match_units(&mut read, image_base, &player));
+    let units = read_match_units(&mut read, image_base, &player);
     match observe_once(image_base, &mut read)? {
-        Observation::InMatch { player: latest, .. } if latest == player => {
-            Ok(Observation::InMatch {
-                player,
-                color,
-                faction,
-                credits,
-                power,
-                protocol_points,
-                protocols,
-                units,
-            })
-        }
+        MatchState::InMatch(latest) if latest == player => Ok(Observation::InMatch {
+            player,
+            color,
+            faction,
+            credits,
+            power,
+            protocol_points,
+            protocols,
+            units,
+        }),
         _ => Ok(Observation::Loading),
     }
 }
@@ -145,50 +142,41 @@ fn read_match_units(
 pub(super) fn observe_once(
     image_base: usize,
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
-) -> io::Result<Observation> {
+) -> io::Result<MatchState> {
     let game_logic = read_value(read, image_base, GAME_LOGIC)? as usize;
     let script_engine = read_value(read, image_base, SCRIPT_ENGINE)? as usize;
     let context = read_value(read, image_base, PLAYER_CONTEXT)? as usize;
     if game_logic == 0 && script_engine == 0 {
-        return Ok(Observation::Menu);
+        return Ok(MatchState::Menu);
     }
     if game_logic < 0x10000 || script_engine < 0x10000 || context < 0x10000 {
-        return Ok(Observation::Loading);
+        return Ok(MatchState::Loading);
     }
 
     let path = read_value(read, game_logic, MAP_PATH)? as usize;
     let player = read_value(read, context, LOCAL_PLAYER)? as usize;
     if path < 0x10000 || player < 0x10000 {
-        return Ok(Observation::Loading);
+        return Ok(MatchState::Loading);
     }
 
     let player_id = read_value(read, player, PLAYER_INDEX)?;
     let team = read_value(read, player, PLAYER_TEAM)? as usize;
     if player_id as usize >= MAX_PLAYERS || team < 0x10000 {
-        return Ok(Observation::Loading);
+        return Ok(MatchState::Loading);
     }
 
     let Some(map_path) = read_map_path(read, path)? else {
-        return Ok(Observation::Loading);
+        return Ok(MatchState::Loading);
     };
-    Ok(Observation::InMatch {
-        player: LocalMatch {
-            player_id,
-            game_logic,
-            script_engine,
-            context,
-            player,
-            team,
-            map_path,
-        },
-        color: None,
-        faction: None,
-        credits: None,
-        power: None,
-        protocol_points: None,
-        protocols: None,
-        units: None,
-    })
+    Ok(MatchState::InMatch(LocalMatch {
+        player_id,
+        game_logic,
+        script_engine,
+        context,
+        player,
+        team,
+        map_path,
+    }))
 }
 
 fn read_map_path(
@@ -259,17 +247,34 @@ pub(super) mod tests {
     #[test]
     fn identifies_local_player_zero_and_discards_menu_state() {
         let mut memory = fixture();
-        let observation = observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes));
+        let state = observe_once(IMAGE, &mut |address, bytes| read(&memory, address, bytes));
         assert!(matches!(
-            observation,
-            Ok(Observation::InMatch { player, color: None, credits: None, power: None, protocol_points: None, units: None, .. }) if player.player_id == 0
+            state,
+            Ok(MatchState::InMatch(player)) if player.player_id == 0
         ));
 
         put_word(&mut memory, IMAGE + GAME_LOGIC, 0);
         put_word(&mut memory, IMAGE + SCRIPT_ENGINE, 0);
         assert!(matches!(
-            observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes)),
+            observe(IMAGE, |address, bytes| read(&memory, address, bytes)),
             Ok(Observation::Menu)
+        ));
+    }
+
+    #[test]
+    fn distinguishes_failed_and_empty_unit_scans_in_a_stable_match() {
+        use super::super::layout::THING_LIST;
+
+        let mut memory = fixture();
+        assert!(matches!(
+            observe(IMAGE, |address, bytes| read(&memory, address, bytes)),
+            Ok(Observation::InMatch { player, units: Err(_), .. }) if player.player_id == 0
+        ));
+        put_word(&mut memory, WORLD + THING_LIST, 0);
+        put_word(&mut memory, WORLD + THING_LIST + 4, 0);
+        assert!(matches!(
+            observe(IMAGE, |address, bytes| read(&memory, address, bytes)),
+            Ok(Observation::InMatch { units: Ok(units), .. }) if units.local.unit_count == 0
         ));
     }
 
@@ -277,19 +282,15 @@ pub(super) mod tests {
     fn rejects_a_match_that_changes_between_reads() {
         let mut memory = fixture();
         let mut world_reads = 0;
-        let observation = observe(
-            IMAGE,
-            |address, bytes| {
-                if address == IMAGE + GAME_LOGIC {
-                    world_reads += 1;
-                    if world_reads == 2 {
-                        put_word(&mut memory, PLAYER + PLAYER_INDEX, 3);
-                    }
+        let observation = observe(IMAGE, |address, bytes| {
+            if address == IMAGE + GAME_LOGIC {
+                world_reads += 1;
+                if world_reads == 2 {
+                    put_word(&mut memory, PLAYER + PLAYER_INDEX, 3);
                 }
-                read(&memory, address, bytes)
-            },
-            true,
-        );
+            }
+            read(&memory, address, bytes)
+        });
         assert!(matches!(observation, Ok(Observation::Loading)));
     }
 
@@ -298,10 +299,10 @@ pub(super) mod tests {
         let mut memory = fixture();
         put_word(&mut memory, PLAYER + PLAYER_INDEX, MAX_PLAYERS as u32);
         assert!(matches!(
-            observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes)),
+            observe(IMAGE, |address, bytes| read(&memory, address, bytes)),
             Ok(Observation::Loading)
         ));
         memory.remove(&(IMAGE + GAME_LOGIC));
-        assert!(observe_fixture(IMAGE, |address, bytes| read(&memory, address, bytes)).is_err());
+        assert!(observe(IMAGE, |address, bytes| read(&memory, address, bytes)).is_err());
     }
 }

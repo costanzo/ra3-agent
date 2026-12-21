@@ -25,7 +25,7 @@ pub enum GamePhase {
 pub enum BuildSupport {
     Unknown,
     Supported,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     Unsupported,
 }
 
@@ -71,11 +71,11 @@ pub(crate) enum WindowState {
 pub(crate) enum CaptureState {
     #[default]
     Unavailable,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     Observed,
     #[cfg(any(windows, test))]
     WindowUnresponsive,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     ReadFailed,
 }
 
@@ -151,7 +151,7 @@ pub(crate) struct OreNode {
     pub(crate) angle: f32,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 impl From<ra3_agent_game::MapTerrain> for Terrain {
     fn from(terrain: ra3_agent_game::MapTerrain) -> Self {
         Self {
@@ -273,7 +273,7 @@ pub struct Protocol {
 pub enum ProtocolState {
     Active,
     Passive,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     Superseded,
     CoolingDown,
 }
@@ -389,7 +389,7 @@ pub struct Position {
 #[serde(rename_all = "snake_case")]
 pub enum MissingReason {
     WaitingForGame,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     UnsupportedBuild,
     CaptureUnavailable,
     NotInMatch,

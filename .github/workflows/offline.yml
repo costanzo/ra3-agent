@@ -52,6 +52,7 @@ jobs:
         run: |
           npm --prefix apps/desktop run build
           npm --prefix apps/desktop run test:agent
+          npm --prefix apps/desktop run test:battle
           npm --prefix apps/desktop run test:workbench
       - name: Verify offline distribution in a clean directory
         run: |

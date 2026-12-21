@@ -1,6 +1,5 @@
 //! Game discovery, match observation, sound control and player input.
 
-#[cfg(any(windows, test))]
 mod catalogs;
 #[cfg(any(windows, test))]
 mod memory;
@@ -12,16 +11,13 @@ mod profiles;
 #[cfg(windows)]
 mod session;
 
-#[cfg(windows)]
-pub use model::ProductionOption;
-pub use model::{ATTACK_DOG, attack_range};
-pub use model::{AbilityTarget, ProductionOrder, Stance, TargetKind, TargetUnitKind, UnitOrder};
-#[cfg(windows)]
+pub use catalogs::buildings::ALLIED_REFINERY;
 pub use model::{
-    Building, BuildingControl, Containment, EnemyUnits, Faction, Health, InputError, LocalMatch,
-    MapLandmarks, MapTerrain, MatchUnits, NativeCapabilities, Observation, Power, ProductionItem,
-    Protocol, ProtocolState, SoundOutput, SoundStatus, StructuresSnapshot, Unit, UnitSnapshot,
-    Visibility, WorldObject,
+    ATTACK_DOG, AbilityTarget, Building, BuildingControl, Containment, EnemyUnits, Faction, Health,
+    InputError, LocalMatch, MapLandmarks, MapTerrain, MatchUnits, NativeCapabilities, Observation,
+    Power, ProductionItem, ProductionOption, ProductionOrder, Protocol, ProtocolState, SoundOutput,
+    SoundStatus, Stance, StructuresSnapshot, TargetKind, TargetUnitKind, Unit, UnitOrder,
+    UnitSnapshot, Visibility, WorldObject, attack_range,
 };
 #[cfg(windows)]
 pub use platform::windows::{

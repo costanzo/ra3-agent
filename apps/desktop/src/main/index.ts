@@ -629,13 +629,17 @@ void app.whenReady().then(async () => {
   });
 });
 
-app.on('before-quit', () => {
+app.once('before-quit', event => {
   advisor?.close();
   bots?.close();
   agent.close();
   client.stop();
-  launcher.close();
   scriptLibrary?.close();
+  const stopped = launcher.close();
+  if (stopped) {
+    event.preventDefault();
+    void stopped.then(() => app.quit());
+  }
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

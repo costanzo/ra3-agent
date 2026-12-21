@@ -196,9 +196,9 @@ try {
   const matchId = '00000000-0000-0000-0000-000000000000';
   const point = { x: 100, y: 100 };
   for (const [path, payload] of [
-    ['/v1/command', { unit: point, action: { type: 'attack', target: point } }],
-    ['/v1/command', { unit: point, action: { type: 'use_ability', button: point } }],
-    ['/v1/build', { producer: point, action: { type: 'place_structure', button: point, target: point } }],
+    ['/v1/move', { unitMove: { unitId: 1, direction: 'up', target: point } }],
+    ['/v1/native-unit-command', { unitId: 1, action: { type: 'attack', playerId: 2, targetId: 3 } }],
+    ['/v1/production', { buildingId: '1', action: { type: 'place', typeId: '1', position: point } }],
     ['/v1/hud-action', { action: { type: 'activate_protocol', protocolId: 1, button: point } }],
     ['/v1/hud-action', { action: { type: 'evacuate', unitId: '1', selection: point, button: point } }],
   ]) {
@@ -207,9 +207,9 @@ try {
       body: JSON.stringify({ matchId, ...payload }), signal: AbortSignal.timeout(2000),
     });
     assert.equal(response.status, 400, path);
-    assert.equal((await response.json()).reason, 'invalid_request', path);
+    assert.deepEqual(await response.json(), { reason: 'invalid_request' }, path);
   }
-  console.log('Legacy pixel orders rejected by command, build and HUD endpoints.');
+  console.log('Invalid movement, attack, production and HUD payloads rejected.');
   const mode = () => evaluate('window.ra3.getAgentStatus().then(s => s.mode)');
   await until('first decision', () => evaluate('window.ra3.getAgentStatus().then(s => s.bot?.sequence !== undefined)'));
   assert.equal(await evaluate('window.ra3.getAgentStatus().then(s => s.bot?.name)'), label);

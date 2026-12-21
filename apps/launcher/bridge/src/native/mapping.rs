@@ -5,7 +5,7 @@ use crate::api::{
         ProductionItem, Protocol, ProtocolState, TargetUnitKind, Unit, UnitIdentity, Visibility,
         WorldObject,
     },
-    unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities, NativeMode, Stance},
+    unit_command::{NativeAbility, NativeCapabilities, NativeMode, Stance},
 };
 use ra3_agent_game::UnitSnapshot;
 use std::collections::HashSet;
@@ -120,13 +120,23 @@ pub(super) fn player_telemetry(
     }
 }
 
-pub(super) fn unit_telemetry(
+pub(super) fn enemy_unit_telemetry(unit: ra3_agent_game::Unit) -> Unit {
+    let visibility = unit
+        .local_visibility
+        .map(Visibility::from)
+        .unwrap_or(Visibility::Unknown);
+    unit_telemetry(unit, false, Some(visibility))
+}
+
+fn unit_telemetry(
     unit: ra3_agent_game::Unit,
     local: bool,
     local_visibility: Option<Visibility>,
 ) -> Unit {
     let valid_id = unit.object_id != 0 && unit.object_id != u32::MAX;
-    let target_kind = if valid_id && !matches!(local_visibility, Some(Visibility::Hidden)) {
+    // Friendly units omit visibility. Enemy units need a confirmed sighting.
+    let observed = valid_id && matches!(local_visibility, None | Some(Visibility::Visible));
+    let target_kind = if observed {
         unit.target_kind.map(|kind| match kind {
             ra3_agent_game::TargetUnitKind::Infantry => TargetUnitKind::Infantry,
             ra3_agent_game::TargetUnitKind::Vehicle => TargetUnitKind::Vehicle,
@@ -153,8 +163,7 @@ pub(super) fn unit_telemetry(
         }),
         unload_container_id: None,
         local_visibility,
-        observation_id: (valid_id && matches!(local_visibility, None | Some(Visibility::Visible)))
-            .then(|| unit.object_id.to_string()),
+        observation_id: observed.then(|| unit.object_id.to_string()),
         faction: Some(unit.faction.into()),
         native_id: (local && valid_id).then_some(unit.object_id),
         target_id: target_kind.map(|_| unit.object_id),
@@ -227,7 +236,7 @@ pub(super) fn building(building: ra3_agent_game::Building) -> Building {
         }),
     }
 }
-#[cfg(windows)]
+
 impl From<ra3_agent_game::NativeCapabilities> for NativeCapabilities {
     fn from(control: ra3_agent_game::NativeCapabilities) -> Self {
         use ra3_agent_game::Stance as GameStance;
@@ -249,12 +258,7 @@ impl From<ra3_agent_game::NativeCapabilities> for NativeCapabilities {
                 .map(|ability| NativeAbility {
                     id: ability.id,
                     label: ability.label,
-                    target: match ability.target {
-                        ra3_agent_game::TargetKind::None => AbilityTargetKind::None,
-                        ra3_agent_game::TargetKind::Position => AbilityTargetKind::Position,
-                        ra3_agent_game::TargetKind::EnemyVehicle => AbilityTargetKind::EnemyVehicle,
-                        ra3_agent_game::TargetKind::Infantry => AbilityTargetKind::Infantry,
-                    },
+                    target: ability.target.into(),
                 })
                 .collect(),
         }

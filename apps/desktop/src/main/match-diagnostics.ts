@@ -47,7 +47,6 @@ type Row =
       action: string;
       state: string;
       reason?: string;
-      clicksSent?: number;
     }
   | { at: number; type: 'bot_error'; matchId: string | null; sequence?: number; message: string };
 type Report = {
@@ -154,7 +153,7 @@ export class MatchDiagnostics {
   }
 
   command(entry: CommandEntry) {
-    const { id, matchId, source, action, state, reason, clicksSent } = entry;
+    const { id, matchId, source, action, state, reason } = entry;
     this.append({
       at: this.now(),
       type: 'command',
@@ -165,7 +164,6 @@ export class MatchDiagnostics {
       action: action.slice(0, 120),
       state,
       reason,
-      clicksSent,
     });
     if (this.previous?.source === 'native' && (reason === 'observation_timeout' || reason === 'request_failed')) {
       this.autoSave('command_timeout');

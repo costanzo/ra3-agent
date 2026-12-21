@@ -3,7 +3,8 @@ import { MatchDiagnostics } from './match-diagnostics';
 import { LocalBotLibrary } from './bot-library';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -18,12 +19,30 @@ import type { Feed, Snapshot } from '../feed';
 import { openCode, upgrade, versions } from './bot-versions';
 import { projectEntry, runNpm } from './bot-project';
 import { Recorder, review } from './bot-recording';
+import { stopLauncher } from './launcher-process';
 import { validateDraft } from './strategy-scripts/compiler';
 import type { ReplayFrame } from '@runtime/bot/replay';
 
 const kit = resolve('dist/kit');
 process.env.npm_config_offline = 'true';
 const npm = (root: string, task: 'install' | 'build') => runNpm(root, task, console.log).result;
+
+test('desktop closes the launcher pipe and waits for a clean exit', async () => {
+  const child = spawn(process.execPath, ['-e', 'process.stdin.resume()']);
+  const closed = once(child, 'close');
+  await stopLauncher(child);
+  assert.equal(child.killed, false);
+  assert.equal(child.exitCode, 0);
+  assert.deepEqual(await closed, [0, null]);
+});
+
+test('desktop terminates a launcher that ignores EOF past the deadline', async () => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  const closed = once(child, 'close');
+  await stopLauncher(child, 50);
+  await closed;
+  assert.equal(child.killed, true);
+});
 
 test('first launch selects Allied, remembers the choice and never auto-starts a saved bot', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-choices-'));

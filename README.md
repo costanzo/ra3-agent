@@ -71,7 +71,7 @@ npm --prefix ../my-ra3-bot run dev
 
 在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](packages/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。通过 [ActionManager](packages/sdk/README.md#任务与指令调度) 可组合行为、设置优先级和预留资金，并查看候选获选或跳过的原因。更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](packages/sdk/README.md)。
 
-在「对战中心」中选「盟军自动对战」并准备对战，先观察，再启用自动指挥。请配套更新 Launcher、Bridge 和脚本。**精炼厂由 Bot 自动选址、生产和放置**，第二座和补建也使用同一流程。无限岛双矿的[实机短测](docs/v1/verification.md#dock02-auto)已验证两辆矿车停靠、返矿和资金增长。
+在「对战中心」中选「盟军自动对战」并准备对战，先观察，再启用自动指挥。请配套更新启动器和脚本。**精炼厂由 Bot 自动选址、生产和放置**，第二座和补建也使用同一流程。无限岛双矿的[实机短测](docs/v1/verification.md#dock02-auto)已验证两辆矿车停靠、返矿和资金增长。
 
 盟军示例可原地展开基地车、[选址开局](packages/sdk/README.md#地图与自动建造)，按[运营规则](packages/sdk/README.md#经济与持续生产)补电、扩张和补员。用 [SquadManager 与小队策略](packages/sdk/README.md#小队与策略)分别管理防守、突击和侦察，可替换路线、目标选择或整套行为。
 

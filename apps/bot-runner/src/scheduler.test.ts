@@ -216,9 +216,10 @@ test('only proven temporary non-delivery permits two fresh retries, never observ
     [{ kind: 'busy', reason: 'input_busy' }, 3],
     [{ kind: 'rejected', reason: 'invalid_point' }, 1],
     [{ kind: 'busy', reason: 'match_changed' }, 1],
-    [{ kind: 'busy', reason: 'input_busy', clicksSent: 1 }, 1],
+    [{ kind: 'unknown', reason: 'command_unconfirmed' }, 1],
+    [{ kind: 'unknown', reason: 'request_failed' }, 1],
   ] as const) {
-    const { advance, agent, sent } = setup(outcome);
+    const { advance, agent, sent, steps } = setup(outcome);
     await advance(1);
     assert.equal(sent.length, 0);
     assert.equal(agent.status.bot?.trace?.candidates[0].selected, true);
@@ -227,6 +228,12 @@ test('only proven temporary non-delivery permits two fresh retries, never observ
     for (let i = 2; i <= 9; i++) await advance(i);
     assert.equal(sent.length, count, outcome.reason);
     assert.equal(new Set(sent.map(intent => intent.sequence)).size, count);
+    if (outcome.kind === 'unknown') {
+      const [result] = steps[2].results;
+      assert.equal(result.status, 'unknown');
+      assert.equal(result.reason, outcome.reason);
+      assert.equal(result.retryable, undefined);
+    }
     agent.close();
   }
 });

@@ -4,9 +4,9 @@ use std::collections::VecDeque;
 use uuid::Uuid;
 
 use crate::{
-    api::orders::Error,
     api::production::{Action, QueueState, TrainingOption},
     api::telemetry::{Building, Health, ProductionItem, Telemetry, Unit, WorldObject},
+    commands::Reason,
 };
 
 pub const BARRACKS_IDS: [&str; 2] = ["demo-barracks-west", "demo-barracks-east"];
@@ -145,20 +145,20 @@ impl DemoProduction {
         sample.local.unit_count = sample.local.units.len() as u32;
     }
 
-    pub fn order(&mut self, building: &mut Building, action: Action) -> Result<(), Error> {
-        let index = barracks_index(building).ok_or(Error::BuildingUnavailable)?;
+    pub fn order(&mut self, building: &mut Building, action: Action) -> Result<(), Reason> {
+        let index = barracks_index(building).ok_or(Reason::BuildingUnavailable)?;
         let queue = &mut self.queues[index];
         match action {
             Action::Train { ref type_id } | Action::TrainFive { ref type_id } => {
                 if building.trainable.iter().flatten().any(|option| {
                     option.type_id == type_id.as_str() && option.disabled_reason.is_some()
                 }) {
-                    return Err(Error::TechLocked);
+                    return Err(Reason::TechLocked);
                 }
                 let unit = OPTIONS
                     .iter()
                     .find(|unit| unit.type_id == type_id.as_str())
-                    .ok_or(Error::UnitUnavailable)?;
+                    .ok_or(Reason::UnitUnavailable)?;
                 let requested = if matches!(action, Action::TrainFive { .. }) {
                     5
                 } else {
@@ -166,30 +166,30 @@ impl DemoProduction {
                 };
                 let count = requested.min(MAX_QUEUE - queue.len());
                 if count == 0 {
-                    return Err(Error::QueueFull);
+                    return Err(Reason::QueueFull);
                 }
                 queue.extend((0..count).map(|_| Job::new(unit.clone())));
             }
             Action::Build { .. } | Action::Place { .. } | Action::Sell | Action::Repair { .. } => {
-                return Err(Error::UnsupportedSource);
+                return Err(Reason::UnsupportedSource);
             }
             Action::Pause { item_id } => {
                 let job = queue
                     .front_mut()
                     .filter(|job| job.id == item_id && !job.paused)
-                    .ok_or(Error::QueueChanged)?;
+                    .ok_or(Reason::QueueChanged)?;
                 job.paused = true;
             }
             Action::Resume { item_id } => {
                 let job = queue
                     .front_mut()
                     .filter(|job| job.id == item_id && job.paused)
-                    .ok_or(Error::QueueChanged)?;
+                    .ok_or(Reason::QueueChanged)?;
                 job.paused = false;
             }
             Action::Cancel { item_id } => {
                 if queue.front().is_none_or(|job| job.id != item_id) {
-                    return Err(Error::QueueChanged);
+                    return Err(Reason::QueueChanged);
                 }
                 queue.pop_front();
             }
@@ -289,7 +289,7 @@ mod tests {
         assert_eq!(barracks.production.as_ref().unwrap().len(), MAX_QUEUE);
         assert!(matches!(
             demo.order(&mut barracks, batch()),
-            Err(Error::QueueFull)
+            Err(Reason::QueueFull)
         ));
     }
 }

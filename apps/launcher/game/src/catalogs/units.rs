@@ -103,3 +103,31 @@ const TEMPLATES: &[(u32, &str, Faction)] = &[
     (0xFF4A8B60, "矿厂核心", Japan),    // JapanRefineryEgg
     (0xFFA811AE, "基洛夫空艇", Soviet), // SovietBomberAircraft
 ];
+
+#[cfg(test)]
+#[test]
+fn unit_ability_targets_agree_with_their_catalog_metadata() {
+    use super::allied_abilities;
+    use crate::model::{AbilityDispatch, TargetKind};
+
+    for &(template, _, _) in TEMPLATES {
+        for ability in allied_abilities::for_unit(template) {
+            match ability.dispatch {
+                AbilityDispatch::Unload => assert_eq!(ability.target, TargetKind::None),
+                AbilityDispatch::Power { hash, target_type } => {
+                    assert_ne!(hash, 0, "{}", ability.id);
+                    assert!(
+                        matches!(
+                            (ability.target, target_type),
+                            (TargetKind::None, 4)
+                                | (TargetKind::Position, 0 | 1 | 3)
+                                | (TargetKind::EnemyVehicle | TargetKind::Infantry, 2)
+                        ),
+                        "{}",
+                        ability.id
+                    );
+                }
+            }
+        }
+    }
+}

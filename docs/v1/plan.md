@@ -215,3 +215,9 @@
 - [x] **SKILL01** 2026-12-19 按用户要求交付 [ra3-bot Skill](../../skills/ra3-bot/SKILL.md)。[独立 Agent 试写、离线建项、模板分发、决策回放和补员规则](verification.md#skill01)通过。已核对 Codex 和 Claude Code 的项目级发现。DeepSeek Harness 自动发现与实际对局效果另行核对，保留其他任务恢复位置。
 
 - [x] **META01** 2026-12-20 按用户要求增加 [机器人元数据](verification.md#meta01)，六个模板、构建文件头、Electron、Runner 和 Skill 已同步。旧项目与旧脚本兼容，独立打包、离线回放和隔离演示通过。实机验证沿用 UI02、RUSH09 的恢复位置。
+
+<a id="launcher"></a>
+## 启动器维护
+
+- [x] **LAUNCH01** 2026-12-21 按用户复审要求完成[启动器重构和离线验证](verification.md#launch01)。新项目无需兼容历史调用，移除动态加载、旧 HTTP 别名与点击回执。修复敌方技能目标、异步读图、通道繁忙与校验失败后的状态清理。已同步契约、Runtime、Electron、打包脚本和开发文档。
+- [ ] **LAUNCH02** 在 Windows 以当前源码重建便携包，验证单文件启动、托管退出和复用外部启动器。结合 UI02 真实单机遭遇战核对切局、地形相关操作、技能视野和生产前置。保留 UI02、UI03、SOUND01 与 RUSH09 的恢复位置。

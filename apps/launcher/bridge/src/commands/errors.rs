@@ -1,129 +1,65 @@
+use crate::state::SnapshotError;
+use ra3_agent_game::InputError;
 use serde::Serialize;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Failure {
-    pub reason: Reason,
-    pub clicks_sent: usize,
-}
-
-impl Failure {
-    pub fn new(reason: Reason) -> Self {
-        Self {
-            reason,
-            clicks_sent: 0,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
-    InvalidRequest,
     InvalidHost,
-    UnsupportedSource,
-    #[cfg(windows)]
-    MatchChanged,
-    #[cfg(windows)]
+    InvalidRequest,
     InvalidPoint,
-    #[cfg(windows)]
-    InputBusy,
-    #[cfg(windows)]
-    InputUnavailable,
-    #[cfg(windows)]
+    UnsupportedSource,
+    MatchChanged,
     SnapshotUnavailable,
-    #[cfg(windows)]
+    InputBusy,
+    InputUnavailable,
     UnitUnavailable,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     UnitContained,
-    #[cfg(windows)]
-    CommandUnavailable,
-    #[cfg(windows)]
-    CommandUnsupportedMatch,
-    #[cfg(windows)]
-    CommandRejected,
-    #[cfg(windows)]
-    CommandUnconfirmed,
-    #[cfg(windows)]
     TargetUnavailable,
-    #[cfg(windows)]
-    NotContained,
-    #[cfg(windows)]
+    BuildingUnavailable,
+    ModeUnavailable,
+    QueueChanged,
+    QueueFull,
     TechLocked,
+    ProtocolUnavailable,
+    NotContained,
+    CommandUnavailable,
+    CommandUnsupportedMatch,
+    CommandRejected,
+    CommandUnconfirmed,
+    SessionChanged,
+    #[serde(rename = "unavailable")]
+    SoundUnavailable,
+    #[cfg(any(windows, test))]
+    #[serde(rename = "busy")]
+    SoundBusy,
+    #[cfg(windows)]
+    #[serde(rename = "write_failed")]
+    SoundWriteFailed,
 }
 
-#[cfg(windows)]
-impl From<ra3_agent_game::InputError> for Failure {
-    fn from(error: ra3_agent_game::InputError) -> Self {
-        Self::new(error.into())
-    }
-}
-
-#[cfg(windows)]
-impl From<ra3_agent_game::InputError> for Reason {
-    fn from(error: ra3_agent_game::InputError) -> Self {
-        use ra3_agent_game::InputError;
+impl From<InputError> for Reason {
+    fn from(error: InputError) -> Self {
         match error {
-            InputError::MatchChanged => Reason::MatchChanged,
-            InputError::InputBusy => Reason::InputBusy,
-            InputError::InputUnavailable => Reason::InputUnavailable,
-            InputError::UnitUnavailable => Reason::UnitUnavailable,
-            InputError::CommandUnavailable => Reason::CommandUnavailable,
-            InputError::CommandUnsupportedMatch => Reason::CommandUnsupportedMatch,
-            InputError::CommandRejected => Reason::CommandRejected,
-            InputError::CommandUnconfirmed => Reason::CommandUnconfirmed,
-            InputError::TargetUnavailable => Reason::TargetUnavailable,
+            InputError::MatchChanged => Self::MatchChanged,
+            InputError::InputBusy => Self::InputBusy,
+            InputError::InputUnavailable => Self::InputUnavailable,
+            InputError::UnitUnavailable => Self::UnitUnavailable,
+            InputError::CommandUnavailable => Self::CommandUnavailable,
+            InputError::CommandUnsupportedMatch => Self::CommandUnsupportedMatch,
+            InputError::CommandRejected => Self::CommandRejected,
+            InputError::CommandUnconfirmed => Self::CommandUnconfirmed,
+            InputError::TargetUnavailable => Self::TargetUnavailable,
         }
     }
 }
 
-pub fn command_error(reason: crate::commands::Reason) -> crate::api::orders::Error {
-    use crate::api::orders::Error;
-
-    match reason {
-        Reason::InvalidHost => Error::InvalidHost,
-        Reason::InvalidRequest => Error::InvalidRequest,
-        Reason::UnsupportedSource => Error::UnsupportedSource,
-        #[cfg(windows)]
-        Reason::MatchChanged => Error::MatchChanged,
-        #[cfg(windows)]
-        Reason::SnapshotUnavailable => Error::SnapshotUnavailable,
-        #[cfg(windows)]
-        Reason::UnitUnavailable => Error::BuildingUnavailable,
-        #[cfg(windows)]
-        Reason::InputBusy => Error::InputBusy,
-        #[cfg(windows)]
-        Reason::CommandUnsupportedMatch => Error::CommandUnsupportedMatch,
-        #[cfg(windows)]
-        Reason::CommandRejected | Reason::TargetUnavailable => Error::CommandRejected,
-        #[cfg(windows)]
-        Reason::CommandUnconfirmed => Error::CommandUnconfirmed,
-        #[cfg(windows)]
-        Reason::NotContained => Error::NotContained,
-        #[cfg(windows)]
-        Reason::TechLocked => Error::TechLocked,
-        #[cfg(windows)]
-        Reason::InvalidPoint => Error::InvalidPoint,
-        #[cfg(windows)]
-        _ => Error::CommandUnavailable,
-    }
-}
-
-#[cfg(windows)]
-impl From<crate::state::SnapshotError> for Reason {
-    fn from(error: crate::state::SnapshotError) -> Self {
+impl From<SnapshotError> for Reason {
+    fn from(error: SnapshotError) -> Self {
         match error {
-            crate::state::SnapshotError::MatchChanged => Self::MatchChanged,
-            crate::state::SnapshotError::Unavailable => Self::SnapshotUnavailable,
-        }
-    }
-}
-
-impl From<crate::state::SnapshotError> for crate::api::orders::Error {
-    fn from(error: crate::state::SnapshotError) -> Self {
-        match error {
-            crate::state::SnapshotError::MatchChanged => Self::MatchChanged,
-            crate::state::SnapshotError::Unavailable => Self::SnapshotUnavailable,
+            SnapshotError::MatchChanged => Self::MatchChanged,
+            SnapshotError::Unavailable => Self::SnapshotUnavailable,
         }
     }
 }

@@ -14,5 +14,4 @@ export type CommandSource = 'manual' | 'agent';
 export interface CommandUpdate {
   state: CommandState;
   reason?: string;
-  clicksSent?: number;
 }

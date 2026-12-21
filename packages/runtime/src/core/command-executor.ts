@@ -295,10 +295,6 @@ export class CommandExecutor {
 
   private receiveResult(lane: string, pending: PendingCommand & { owner: string }, outcome: Submission): void {
     if (this.pending.get(lane) !== pending) return;
-    if (pending.owner === 'external-bot' && outcome.kind !== 'submitted' && outcome.clicksSent) {
-      // An input may already have reached the game. Keep the confirmation window open.
-      outcome = { kind: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent };
-    }
     pending.receipt = { result: outcome, receivedAt: this.now() };
     const { intent } = pending;
     if (
@@ -328,24 +324,14 @@ export class CommandExecutor {
     if (outcome.kind === 'busy') {
       this.moves.finish(pending.intent, 'not_sent');
       this.pending.delete(lane);
-      this.onCommand?.(
-        pending.intent,
-        {
-          state: outcome.clicksSent ? 'unknown' : 'not_sent',
-          reason: outcome.reason,
-          clicksSent: outcome.clicksSent,
-        },
-        pending.owner,
-      );
+      this.onCommand?.(pending.intent, { state: 'not_sent', reason: outcome.reason }, pending.owner);
       this.setCommand(pending.owner, pending.intent, null);
     } else if (outcome.kind === 'rejected' || outcome.kind === 'unavailable') {
       this.finish(lane, pending, outcome.kind);
     } else {
       this.onCommand?.(
         pending.intent,
-        outcome.kind === 'submitted'
-          ? { state: 'submitted' }
-          : { state: 'unknown', reason: outcome.reason, clicksSent: outcome.clicksSent },
+        outcome.kind === 'submitted' ? { state: 'submitted' } : { state: 'unknown', reason: outcome.reason },
         pending.owner,
       );
       this.setCommand(pending.owner, pending.intent, outcome.kind);
@@ -371,12 +357,7 @@ export class CommandExecutor {
       pending.intent,
       outcome === 'observed' ? 'confirmed' : stalledMove ? 'stuck' : 'failed',
     );
-    if (
-      pending.owner === 'external-bot' &&
-      !stalledMove &&
-      outcome !== 'observed' &&
-      (outcome === 'unknown' || detail?.clicksSent)
-    ) {
+    if (pending.owner === 'external-bot' && !stalledMove && outcome === 'unknown') {
       this.uncertainExternalTargets.add(this.target(pending.intent));
     }
     this.onCommand?.(
@@ -384,12 +365,11 @@ export class CommandExecutor {
       outcome === 'observed'
         ? { state: 'confirmed' }
         : {
-            state: detail?.clicksSent ? 'unknown' : outcome === 'unavailable' || detail?.notSent ? 'not_sent' : outcome,
+            state: outcome === 'unavailable' || detail?.notSent ? 'not_sent' : outcome,
             reason:
               outcome === 'unknown' && (pending.owner === 'external-bot' || !detail?.reason)
                 ? 'observation_timeout'
                 : detail?.reason,
-            clicksSent: detail?.clicksSent,
           },
       pending.owner,
     );

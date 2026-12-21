@@ -43,7 +43,7 @@ pub enum QueueState {
     Producing,
     Paused,
     WaitingForFunds,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     ReadyToPlace,
 }
 

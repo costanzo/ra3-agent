@@ -5,11 +5,12 @@ mod units;
 use crate::{
     api::{
         hud,
-        orders::{Error, Receipt},
+        orders::Receipt,
         production as production_api, sound,
         telemetry::{PlayerTelemetry, ProtocolState, TargetUnitKind, Telemetry, Visibility},
         unit_command,
     },
+    commands::Reason,
     state::GameState,
 };
 use production::DemoProduction;
@@ -61,7 +62,7 @@ impl DemoBackend {
             });
     }
 
-    pub(crate) fn order_unit(&self, order: unit_command::Order) -> Result<Receipt, Error> {
+    pub(crate) fn order_unit(&self, order: unit_command::Order) -> Result<Receipt, Reason> {
         match order.action {
             unit_command::Action::Attack {
                 player_id,
@@ -81,18 +82,18 @@ impl DemoBackend {
         }
     }
 
-    pub(crate) fn order_production(&self, order: production_api::Order) -> Result<Receipt, Error> {
+    pub(crate) fn order_production(&self, order: production_api::Order) -> Result<Receipt, Reason> {
         self.apply_order(order.match_id, |simulation, player| {
             let building = player
                 .buildings
                 .iter_mut()
                 .find(|building| building.instance_id.as_deref() == Some(&order.building_id))
-                .ok_or(Error::BuildingUnavailable)?;
+                .ok_or(Reason::BuildingUnavailable)?;
             simulation.production.order(building, order.action)
         })
     }
 
-    pub(crate) fn order_hud(&self, order: hud::Order) -> Result<Receipt, Error> {
+    pub(crate) fn order_hud(&self, order: hud::Order) -> Result<Receipt, Reason> {
         self.apply_order(order.match_id, |simulation, player| {
             match order.action {
                 hud::Action::ActivateProtocol { protocol_id, .. } => {
@@ -100,7 +101,7 @@ impl DemoBackend {
                         protocol.id == protocol_id && protocol.state == ProtocolState::Active
                     });
                     if !active {
-                        return Err(Error::ProtocolUnavailable);
+                        return Err(Reason::ProtocolUnavailable);
                     }
                     simulation
                         .protocol_cooldowns
@@ -115,7 +116,7 @@ impl DemoBackend {
                                 .is_some_and(|control| control.instance_id == unit_id)
                     });
                     if !contained {
-                        return Err(Error::NotContained);
+                        return Err(Reason::NotContained);
                     }
                     simulation.evacuated.insert(unit_id);
                 }
@@ -128,8 +129,8 @@ impl DemoBackend {
     fn apply_order(
         &self,
         match_id: Uuid,
-        apply: impl FnOnce(&mut Simulation, &mut PlayerTelemetry) -> Result<(), Error>,
-    ) -> Result<Receipt, Error> {
+        apply: impl FnOnce(&mut Simulation, &mut PlayerTelemetry) -> Result<(), Reason>,
+    ) -> Result<Receipt, Reason> {
         // Both command application and publication acquire simulation before GameState.
         let mut simulation = self.simulation.lock().expect("demo simulation");
         let sequence = self
@@ -138,16 +139,13 @@ impl DemoBackend {
         Ok(Receipt { sequence })
     }
 
-    pub(crate) fn set_sound(
-        &self,
-        settings: sound::Settings,
-    ) -> Result<sound::Status, sound::Error> {
+    pub(crate) fn set_sound(&self, settings: sound::Settings) -> Result<sound::Status, Reason> {
         let _simulation = self.simulation.lock().expect("demo simulation");
         let sound::Status::Ready { session_id, .. } = self.state.sound() else {
-            return Err(sound::Error::Unavailable);
+            return Err(Reason::SoundUnavailable);
         };
         if session_id != settings.session_id {
-            return Err(sound::Error::SessionChanged);
+            return Err(Reason::SessionChanged);
         }
         let status = sound::Status::demo(session_id, settings.background_enabled);
         self.state.set_sound(status);
@@ -162,7 +160,7 @@ impl Simulation {
         unit_id: &str,
         player_id: u32,
         target_id: &str,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Reason> {
         let attacker = telemetry
             .local
             .units
@@ -179,7 +177,7 @@ impl Simulation {
                         .as_ref()
                         .is_some_and(|control| control.instance_id == unit_id)
             })
-            .ok_or(Error::UnitUnavailable)?;
+            .ok_or(Reason::UnitUnavailable)?;
         let target = telemetry
             .enemies
             .iter_mut()
@@ -192,24 +190,24 @@ impl Simulation {
                         && unit.containment.is_none()
                 })
             })
-            .ok_or(Error::UnitUnavailable)?;
+            .ok_or(Reason::UnitUnavailable)?;
         let (range, damage) = match attacker.object.type_id.as_str() {
             "Peacekeeper" => (160.0, 24.0),
             "JavelinSoldier" => (225.0, 56.0),
             "AttackDog" if target.target_kind == Some(TargetUnitKind::Infantry) => (90.0, 75.0),
-            _ => return Err(Error::UnitUnavailable),
+            _ => return Err(Reason::UnitUnavailable),
         };
         let a = &attacker.object.position;
         let b = &target.object.position;
         if (a.x - b.x).hypot(a.y - b.y) > range {
-            return Err(Error::InvalidPoint);
+            return Err(Reason::InvalidPoint);
         }
         let health = target
             .object
             .health
             .as_mut()
             .filter(|health| health.current > 0.0)
-            .ok_or(Error::UnitUnavailable)?;
+            .ok_or(Reason::UnitUnavailable)?;
         health.current = (health.current - damage).max(0.0);
         self.enemy_health
             .insert((player_id, target_id.into()), health.current);
@@ -262,199 +260,6 @@ mod tests {
     };
     use std::{sync::Barrier, thread};
 
-    #[cfg(windows)]
-    #[test]
-    fn native_evacuation_requires_a_supported_container_on_the_current_passenger() {
-        use crate::commands::{Reason, validation::prepare_hud};
-
-        let state = GameState::new(Source::Native);
-        state.begin_match(1, 2, None);
-        let id = state.match_id().unwrap();
-        let evacuate = |unit: u32| {
-            prepare_hud(
-                &state,
-                id,
-                hud::Action::Evacuate {
-                    unit_id: unit.to_string(),
-                },
-            )
-        };
-        let mut sample = capture::demo_sample(5000);
-        sample.local.units[0].native_id = Some(40);
-        let passenger = &mut sample.local.units[1];
-        passenger.native_id = Some(41);
-        passenger.containment = Some("garrisoned");
-        passenger.unload_container_id = Some(77);
-        state.publish(1, sample);
-        assert_eq!(evacuate(41).unwrap(), 77);
-        assert!(matches!(evacuate(40), Err(Reason::NotContained)));
-        assert!(matches!(evacuate(77), Err(Reason::NotContained)));
-
-        let mut next = capture::demo_sample(5100);
-        next.local.units[1].native_id = Some(41);
-        next.local.units[1].containment = Some("garrisoned");
-        state.publish(1, next);
-        assert!(matches!(evacuate(41), Err(Reason::CommandUnavailable)));
-        assert!(matches!(
-            prepare_hud(&state, id, hud::Action::ActivateProtocol { protocol_id: 1 }),
-            Err(Reason::UnsupportedSource)
-        ));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
-        use crate::api::telemetry::{EnemyTelemetry, Unit};
-        use crate::commands::{Reason, validation::validate_unit};
-        use ra3_agent_game::UnitOrder;
-
-        let state = GameState::new(Source::Native);
-        state.begin_match(1, 2, None);
-        let id = state.match_id().unwrap();
-        let attack = |player_id, target_id, building| {
-            validate_unit(
-                &state,
-                id,
-                40,
-                &mut UnitOrder::Attack {
-                    player_id,
-                    target_id,
-                    building,
-                },
-            )
-        };
-        let mut sample = capture::demo_sample(5000);
-        let attacker = &mut sample.local.units[0];
-        attacker.native_id = Some(40);
-        attacker.native_control = Some(unit_command::NativeCapabilities {
-            direct_attack: Some(true),
-            stance: None,
-            mode: None,
-            abilities: vec![],
-        });
-        attacker.object.type_id = "0x9C5D3BB8".into();
-        let owner = &mut sample.enemies.as_mut().unwrap()[0];
-        let enemy = &mut owner.units[0];
-        enemy.target_id = Some(261);
-        enemy.observation_id = Some("261".into());
-        enemy.object.position = attacker.object.position.clone();
-        enemy.object.position.x += 195.;
-        let building = &mut owner.buildings[0];
-        building.instance_id = Some("262".into());
-        building.object.position = enemy.object.position.clone();
-        state.publish(1, sample.clone());
-        attack(5, 261, false).unwrap();
-        attack(5, 262, true).unwrap();
-        for (player_id, target_id, building) in [
-            (2, 261, false),
-            (3, 262, true),
-            (5, 261, true),
-            (5, 262, false),
-            (5, 0, false),
-            (5, u32::MAX, true),
-            (5, 40, false),
-        ] {
-            assert!(matches!(
-                attack(player_id, target_id, building),
-                Err(Reason::TargetUnavailable)
-            ));
-        }
-        let change = |edit: fn(&mut Unit, &mut EnemyTelemetry)| {
-            let mut next = sample.clone();
-            edit(
-                &mut next.local.units[0],
-                &mut next.enemies.as_mut().unwrap()[0],
-            );
-            state.publish(1, next);
-        };
-        let tank = || attack(5, 261, false);
-        let yard = || attack(5, 262, true);
-        change(|_, e| e.units[0].local_visibility = Some(Visibility::Unknown));
-        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
-        change(|_, e| e.buildings[0].local_visibility = Some(Visibility::Hidden));
-        assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
-        change(|_, e| e.units[0].containment = Some("transported"));
-        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
-        change(|_, e| e.units[0].target_kind = None);
-        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
-        change(|_, e| e.units[0].observation_id = Some("27".into()));
-        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
-        change(|_, e| e.buildings[0].object.health.as_mut().unwrap().current = 0.);
-        assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
-        change(|u, _| u.object.health = None);
-        assert!(matches!(tank(), Err(Reason::UnitUnavailable)));
-        change(|u, _| u.native_control = None);
-        assert!(matches!(tank(), Err(Reason::CommandUnavailable)));
-        change(|u, _| u.containment = Some("garrisoned"));
-        assert!(matches!(tank(), Err(Reason::UnitContained)));
-        change(|u, _| u.object.type_id = "0x139CBC97".into());
-        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
-        let mut dog = sample;
-        dog.local.units[0].object.type_id = "0xDDFC28DE".into();
-        dog.local.units[0].object.position.x += 105.;
-        state.publish(1, dog.clone());
-        assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
-        assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
-        dog.enemies.as_mut().unwrap()[0].units[0].target_kind = Some(TargetUnitKind::Infantry);
-        state.publish(1, dog);
-        attack(5, 261, false).unwrap();
-        state.invalidate_snapshot();
-        assert!(matches!(
-            attack(5, 261, false),
-            Err(Reason::SnapshotUnavailable)
-        ));
-        state.begin_match(2, 2, None);
-        assert!(matches!(attack(5, 261, false), Err(Reason::MatchChanged)));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn native_ability_requires_the_selected_unit_to_still_offer_it() {
-        use crate::commands::{Reason, validation::validate_unit};
-        use ra3_agent_game::{AbilityTarget, UnitOrder};
-        use unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities};
-
-        let state = GameState::new(Source::Native);
-        state.begin_match(1, 2, None);
-        let id = state.match_id().unwrap();
-        let mut sample = capture::demo_sample(5000);
-        sample.local.units[0].native_id = Some(40);
-        sample.local.units[0].native_control = Some(NativeCapabilities {
-            direct_attack: None,
-            stance: None,
-            mode: None,
-            abilities: vec![NativeAbility {
-                id: "test-ability",
-                label: "测试技能",
-                target: AbilityTargetKind::None,
-            }],
-        });
-        sample.local.units[1].native_id = Some(41);
-        sample.local.units[1].containment = None;
-        state.publish(1, sample);
-        let mut action = UnitOrder::UseAbility {
-            id: "test-ability".into(),
-            target: AbilityTarget::None,
-        };
-        validate_unit(&state, id, 40, &mut action).unwrap();
-        assert!(matches!(
-            validate_unit(&state, id, 41, &mut action),
-            Err(Reason::CommandRejected)
-        ));
-        let mut next = capture::demo_sample(5100);
-        next.local.units[0].native_id = Some(40);
-        state.publish(1, next);
-        assert!(matches!(
-            validate_unit(&state, id, 40, &mut action),
-            Err(Reason::CommandRejected)
-        ));
-        state.begin_match(2, 2, None);
-        assert!(matches!(
-            validate_unit(&state, id, 40, &mut action),
-            Err(Reason::MatchChanged)
-        ));
-    }
-
     #[test]
     fn destination_move_checks_the_demo_map() {
         let mut sample = capture::demo_sample(5000);
@@ -505,7 +310,7 @@ mod tests {
         };
         assert!(matches!(
             demo.order_unit(order("enemy-tank-0")),
-            Err(Error::UnitUnavailable)
+            Err(Reason::UnitUnavailable)
         ));
         assert_eq!(
             demo.order_unit(order("enemy-infantry")).unwrap().sequence,
@@ -595,7 +400,7 @@ mod tests {
                     direction: Direction::Right
                 }),
             }),
-            Err(Error::MatchChanged)
+            Err(Reason::MatchChanged)
         ));
     }
 }

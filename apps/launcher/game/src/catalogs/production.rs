@@ -1,20 +1,9 @@
 //! Production options from the RA3 Mod SDK command sets, keyed by Steam template hash.
 
-use super::{buildings as building_catalog, units as unit_catalog};
-
+use super::buildings;
+pub(crate) use super::buildings::ALLIED_REFINERY;
 use crate::model::ProductionOption;
-
-pub(crate) const ALLIED_REFINERY: u32 = 0x8ECE261C;
-
-impl ProductionOption {
-    pub fn name(self) -> Option<&'static str> {
-        if self.structure {
-            building_catalog::name(self.template_hash)
-        } else {
-            unit_catalog::name(self.template_hash)
-        }
-    }
-}
+use std::collections::HashSet;
 
 const fn unit(template_hash: u32, base_cost: i32) -> ProductionOption {
     ProductionOption {
@@ -33,33 +22,49 @@ const fn structure(template_hash: u32, base_cost: i32) -> ProductionOption {
 }
 
 pub(crate) fn options(producer: u32) -> &'static [ProductionOption] {
-    match producer {
-        0x61A093F6 | 0x3C2F364B | 0xECFE8555 => ALLIED_CONSTRUCTION_YARD,
-        0x5B3008B7 | 0x9D00C8D4 | 0x02463532 | 0xE4826FE8 => ALLIED_AIRFIELD,
-        0x509BD329 | 0x9841C73C | 0xD2F9ED39 => ALLIED_BARRACKS,
-        0x7848F598 | 0x1556764C | 0x481671E5 | 0xB784A041 => ALLIED_NAVAL_YARD,
-        0x8209C058 | 0x3DC8001A | 0x5B66BA3F | 0x3C9FFD45 => ALLIED_WAR_FACTORY,
-        0xC16FF13F | 0x95D63EC0 | 0x8B74D99F => SOVIET_CONSTRUCTION_YARD,
-        0xA01D437D | 0xB31C574F | 0x3A752092 => SOVIET_CONSTRUCTION_YARD.split_last().unwrap().1,
-        0xD25BB962 | 0x9B621A7B | 0x40AE3B3C | 0xAF057FC8 => SOVIET_AIRFIELD,
-        0x80D4EA1E | 0xC8AA2152 | 0xC1F60C86 | 0xE8B04E87 => SOVIET_BARRACKS,
-        0x6E1ABB35 | 0x75DDD9D1 | 0x047BE6CA => SOVIET_NAVAL_YARD,
-        0xD50C222E | 0x351C460D | 0x236185A4 => SOVIET_WAR_FACTORY,
-        0x356FA3A9 | 0x4580C4BD => JAPAN_CONSTRUCTION_YARD,
+    match buildings::canonical_id(producer) {
+        0x61A093F6 => ALLIED_CONSTRUCTION_YARD,
+        0x5B3008B7 => ALLIED_AIRFIELD,
+        0x509BD329 => ALLIED_BARRACKS,
+        0x7848F598 => ALLIED_NAVAL_YARD,
+        0x8209C058 => ALLIED_WAR_FACTORY,
+        0xC16FF13F => SOVIET_CONSTRUCTION_YARD,
+        0xA01D437D => SOVIET_CONSTRUCTION_YARD.split_last().unwrap().1,
+        0xD25BB962 => SOVIET_AIRFIELD,
+        0x80D4EA1E => SOVIET_BARRACKS,
+        0x6E1ABB35 => SOVIET_NAVAL_YARD,
+        0xD50C222E => SOVIET_WAR_FACTORY,
+        0x356FA3A9 => JAPAN_CONSTRUCTION_YARD,
         0x04F32965 => JAPAN_BARRACKS,
         0x263DA9AF => JAPAN_NAVAL_YARD,
-        0xA689B39A | 0x144D8BAC => JAPAN_WAR_FACTORY,
+        0xA689B39A => JAPAN_WAR_FACTORY,
         _ => &[],
     }
 }
 
-// GameDependency in the EA RA3 Mod SDK v3. Each listed object is required.
-pub(crate) fn required_structures(template: u32) -> &'static [u32] {
+#[derive(Default)]
+pub(crate) struct CompletedStructures(HashSet<u32>);
+
+impl CompletedStructures {
+    pub(crate) fn insert(&mut self, template: u32) {
+        self.0.insert(buildings::canonical_id(template));
+    }
+
+    pub(crate) fn missing_for(&self, template: u32) -> Option<u32> {
+        required_structures(template)
+            .iter()
+            .copied()
+            .find(|id| !self.0.contains(id))
+    }
+}
+
+// GameDependency in the EA RA3 Mod SDK v3. Each listed canonical ID is required.
+fn required_structures(template: u32) -> &'static [u32] {
     match template {
         0x89B86E3D => &[0x61A093F6],
-        0x8ECE261C | 0x5B3008B7 | 0xEE3E07BD => &[0x89B86E3D],
-        0x8209C058 | 0x7848F598 => &[0x8ECE261C],
-        0xCA9257EB => &[0x5B3008B7, 0x8ECE261C],
+        ALLIED_REFINERY | 0x5B3008B7 | 0xEE3E07BD => &[0x89B86E3D],
+        0x8209C058 | 0x7848F598 => &[ALLIED_REFINERY],
+        0xCA9257EB => &[0x5B3008B7, ALLIED_REFINERY],
         0x69B62705 => &[0xCA9257EB, 0x89B86E3D],
         0xFD87E82A | 0x95D6E965 | 0x53E0EB12 => &[0xCA9257EB],
         0xC45AAEAB | 0x4DF5F9C1 | 0x1769BE29 => &[0xCF8D9F20],
@@ -249,3 +254,63 @@ const JAPAN_WAR_FACTORY: &[ProductionOption] = &[
     unit(0x90B81D3C, 1800), // JapanAntiStructureVehicle
     unit(0x1C2EF767, 5000), // JapanMCV
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_producer_option_and_prerequisite_resolves_in_the_catalogs() {
+        for producer in [
+            0x61A093F6, 0x5B3008B7, 0x509BD329, 0x7848F598, 0x8209C058, 0xC16FF13F, 0xA01D437D,
+            0xD25BB962, 0x80D4EA1E, 0x6E1ABB35, 0xD50C222E, 0x356FA3A9, 0x04F32965, 0x263DA9AF,
+            0xA689B39A,
+        ] {
+            assert!(
+                buildings::name(producer).is_some(),
+                "producer {producer:#x}"
+            );
+            assert!(!options(producer).is_empty(), "producer {producer:#x}");
+            for &option in options(producer) {
+                assert!(option.name().is_some(), "option {option:?}");
+                for &id in required_structures(option.template_hash) {
+                    assert_eq!(buildings::canonical_id(id), id);
+                    assert!(buildings::name(id).is_some(), "prerequisite {id:#x}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn producer_variants_offer_the_same_options() {
+        for (variant, canonical) in [
+            (0xECFE8555, 0x61A093F6),
+            (0x3A752092, 0xA01D437D),
+            (0x144D8BAC, 0xA689B39A),
+        ] {
+            assert_eq!(buildings::canonical_id(variant), canonical);
+            assert_eq!(buildings::name(variant), buildings::name(canonical));
+            assert!(
+                options(variant)
+                    .iter()
+                    .map(|o| o.template_hash)
+                    .eq(options(canonical).iter().map(|o| o.template_hash))
+            );
+        }
+    }
+
+    #[test]
+    fn prerequisites_accept_variants_and_require_all_buildings_of_the_right_faction() {
+        let mut completed = CompletedStructures::default();
+        let allied_tech_center = 0xCA9257EB;
+        completed.insert(0xA6449D0A); // Soviet refinery
+        assert_eq!(completed.missing_for(allied_tech_center), Some(0x5B3008B7));
+        completed.insert(0x02463532); // Allied airfield variant
+        assert_eq!(
+            completed.missing_for(allied_tech_center),
+            Some(ALLIED_REFINERY)
+        );
+        completed.insert(0xD28A8AB1); // Allied refinery variant
+        assert_eq!(completed.missing_for(allied_tech_center), None);
+    }
+}

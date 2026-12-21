@@ -1,6 +1,6 @@
 # RA3 Agent 首版
 
-Rust 启动器加载同目录的 Bridge 动态库，在 `127.0.0.1:38133` 提供本地 HTTP。Electron 展示连接状态、游戏构建、资金、协议点和对局对象。[OpenAPI](../contracts/openapi.yaml)
+Rust 启动器内置 Bridge，在 `127.0.0.1:38133` 提供本地 HTTP。Electron 展示连接状态、游戏构建、资金、协议点和对局对象。[OpenAPI](../contracts/openapi.yaml)
 
 ## 准备对战
 
@@ -103,10 +103,10 @@ Rust 启动器加载同目录的 Bridge 动态库，在 `127.0.0.1:38133` 提供
 
 ## 跑演示
 
-需要 Rust、Node.js 22.12 或更高版本和 npm。在仓库根目录构建 Launcher 和 Bridge。
+需要 Rust、Node.js 22.12 或更高版本和 npm。在仓库根目录构建启动器。
 
 ```sh
-cargo build --manifest-path apps/launcher/Cargo.toml --workspace
+cargo build --locked --manifest-path apps/launcher/Cargo.toml -p ra3-agent-launcher
 ```
 
 在仓库根目录构建并启动 Electron。
@@ -120,7 +120,9 @@ npm --prefix apps/desktop start
 
 在「设置 → 游戏与启动器」打开「演示模式」，回到「对战中心」点「准备对战」。桌面端无需启动参数。
 
-如需独立运行 Launcher，Windows PowerShell 可使用 `& .\apps\launcher\target\debug\ra3-agent-launcher.exe --demo` 启动。启动器和 Bridge 动态库来自同一次构建，放在同一目录。
+如需独立运行 Launcher，Windows PowerShell 可使用 `& .\apps\launcher\target\debug\ra3-agent-launcher.exe --demo` 启动。单独复制这一个程序即可运行。省略参数时进入原生模式，按 Ctrl+C 退出。
+
+桌面端用 `--desktop` 启动子进程，通过 `RA3_AGENT_DESKTOP_MODE` 传入 `native` 或 `demo`。结束连接或退出应用时，桌面端关闭子进程的标准输入，等待最多 3 秒后再强制终止。已在外部运行的启动器仍由启动者管理。
 
 默认策略 `allied-baseline` 组合了防守、侦察、开局和补员。要运行精简的步兵警戒策略，在 Bridge 已启动时用下列命令打开桌面端，进入对局后回到「对战中心」，展开「内置小队指挥」，选择「小队自动指挥」。警戒任务会让可控的空闲步兵原地固守，执行记录可在命令历史中查看。[框架扩展说明](../ARCHITECTURE.md#接入策略和任务)
 
@@ -182,7 +184,7 @@ npm --prefix apps/desktop run build
 - 维和优先打步兵。警犬、战熊或忍者接近己方步兵时最优先，其次是百合子等突击队员，再是帝国武士等反步兵单位。维和受击反击和己方警犬咬人也用这个顺序。
 - 标枪优先打载具。多辆车冲向队友时，先打预计最早撞到人的那辆。没有迫近的碾压风险时，优先打天狗、镰刀等反步兵载具，再打矿车和其他载具。需要躲车的士兵先侧移，安全的标枪负责掩护。
 
-指定目标攻击需要配套的桌面端、Launcher、Bridge 和脚本。选择「盟军双兵营快攻」即可使用随包版本。支持时按当前可见的敌方玩家和对象 ID 发令，建筑与单位分别校验。缺少能力时仍通过站位和姿态让游戏自动选敌。快照没有指出谁正在开火，威胁由兵种、位置和轨迹估计。命令历史中的确认只说明游戏收到攻击指令，实际能否开火及目标是否掉血需要观察对局。[RUSH09](../docs/v1/verification.md#rush09) 已完成离线验证，实机表现待核对。
+指定目标攻击需要配套的桌面端、启动器和脚本。选择「盟军双兵营快攻」即可使用随包版本。支持时按当前可见的敌方玩家和对象 ID 发令，建筑与单位分别校验。缺少能力时仍通过站位和姿态让游戏自动选敌。快照没有指出谁正在开火，威胁由兵种、位置和轨迹估计。命令历史中的确认只说明游戏收到攻击指令，实际能否开火及目标是否掉血需要观察对局。[RUSH09](../docs/v1/verification.md#rush09) 已完成离线验证，实机表现待核对。
 
 脚本会根据可见载具的移动方向预判碾压风险，优先让受威胁的单位分散侧移。对持续可见的矿车，最多向前预测 3.4 秒，停车时仍参考最近 2.6 秒的来路，防止折返。新命令和已在执行的移动都会检查附近的矿车路线。单位共用指令通道，紧急避让仍需逐个执行。见 [RUSH07 离线对照](../docs/v1/verification.md#rush07)。
 
@@ -206,13 +208,13 @@ npm --prefix apps/desktop start -- --agent-strategy=allied-assault
 
 ### 盟军开局
 
-在「对战中心」选择「盟军自动对战」，连接支持地图矿点的 Launcher 和 Bridge，点「启用自动指挥」。旧版独立项目不会随示例自动更新。
+在「对战中心」选择「盟军自动对战」，连接支持地图矿点的启动器，点「启用自动指挥」。旧版独立项目不会随示例自动更新。
 
 1. 实机中 Bot 自动建放发电厂和训练营，随后生产第一座精炼厂。
 2. 队列就绪后 Bot 用本地玩家的放置命令在配对矿点自动建厂。保持自动指挥，无需在游戏里选择建筑。看到厂房落地、原队列清空后，Bot 继续运营，自动放置第二座及补建的精炼厂。
 3. 查看两辆矿车是否到矿、返厂、再次出发，同时核对资金。若报告进入厂中心、持续停留或越界，请保存录制和实机诊断。已入队的建筑被取消后，队列消失不会触发重复扣费。
 
-请配套更新 Launcher、Bridge 和 Bot，旧 Bridge 的放置路径可能导致[矿车异常](../docs/v1/verification.md#dock02-save)。原手放版项目需移除 `manualPlacement`、`manualRefineryPlacement` 并重新构建。开局后 Bot 继续扩张和补员，运行日志中的 `waiting_for_reserve` 表示支出后会低于预留余额。参见[地图与自动建造](../packages/sdk/README.md#地图与自动建造)与[经济与持续生产](../packages/sdk/README.md#经济与持续生产)。
+请配套更新启动器和 Bot，旧版启动器 的放置路径可能导致[矿车异常](../docs/v1/verification.md#dock02-save)。原手放版项目需移除 `manualPlacement`、`manualRefineryPlacement` 并重新构建。开局后 Bot 继续扩张和补员，运行日志中的 `waiting_for_reserve` 表示支出后会低于预留余额。参见[地图与自动建造](../packages/sdk/README.md#地图与自动建造)与[经济与持续生产](../packages/sdk/README.md#经济与持续生产)。
 
 以下为内置策略的手填坐标入口。在 Windows 原生盟军单机遭遇战中展开建造场后，「对战中心 → 内置小队指挥」会提供「盟军开局」。选择建造场，为发电厂、新兵训练营和矿石精炼厂填写游戏世界坐标，再启用计划。「仅观察」展示当前步骤，「自动指挥」在建好后提交放置，看到建筑实际落地才推进。请按地图选取可用建筑用地，精炼厂需要有效的矿点位置。手动接管建造场或选择「结束开局计划」会停止提交该计划的新指令。
 
@@ -264,8 +266,6 @@ npm --prefix apps/desktop run test:agent
 
 移动与原生单位操作返回 `204` 表示已提交。生产与卸载返回 `200` 和后续快照序号。建筑落地、矿车返厂和入账需要分别观察。[完整请求和响应定义](../contracts/openapi.yaml)
 
-**接口兼容性**。请配套使用 Launcher、Bridge 和 Electron。
+原生移动使用 `/v1/move`。技能和按目标 ID 的普通攻击使用 `/v1/native-unit-command`，提交时会重新检查敌方目标的可见性。生产与放置使用 `/v1/production`。地图在后台加载，尚未就绪时，绝对坐标移动、镜头定位和盟军精炼厂放置会返回 `409 snapshot_unavailable`。
 
-- `/v1/command` 仅保留 `/v1/move` 的 `unitMove` 请求。技能和按目标 ID 的普通攻击使用 `/v1/native-unit-command`。
-- `/v1/build` 使用 `/v1/production` 的请求与回执。旧的 `producer`、`button` 和屏幕选点请求返回 `400 invalid_request`。研究升级暂未接入。
-- `/v1/hud-action` 拒绝 `button` 和 `selection`。原生主动协议返回 `unsupported_source`，缺少可用卸载容器时返回 `command_unavailable`。旧错误响应中的 `clicksSent` 保留为 0，以便读取历史诊断。
+失败响应只包含 `reason`。请求或坐标无效返回 400，状态冲突、指令被拒或通道忙返回 409，目标不可用返回 422。`input_busy` 表示可以稍后重试。`command_unconfirmed` 表示执行结果未知，需先核对后续快照。

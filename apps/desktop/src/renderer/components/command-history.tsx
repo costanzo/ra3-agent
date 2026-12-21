@@ -20,10 +20,8 @@ const reasonLabels: Record<string, string> = {
   invalid_request: '请求无效',
   invalid_point: '目标坐标无效',
   input_busy: '已有指令正在处理',
-  input_failed: '游戏输入失败',
   input_unavailable: '游戏输入暂不可用',
   unsupported_source: '当前模式不支持该指令',
-  game_not_foreground: '游戏未处于前台',
   match_changed: '对局已切换',
   match_ended: '对局已结束',
   snapshot_unavailable: '快照暂不可用',
@@ -186,7 +184,6 @@ function HistoryRow({ entry }: { entry: CommandEntry }) {
   const reason = entry.reason && (reasonLabels[entry.reason] ?? '启动器未能完成指令');
   const details = [...(entry.details ?? [])];
   if (reason) details.push(reason);
-  if (entry.clicksSent) details.push(`已发送 ${entry.clicksSent} 次点击`);
   if (entry.targetId) details.push(`对象编号 ${entry.targetId}`);
   return (
     <li>

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     memory::{read_value, word},
-    model::{InputError, LocalMatch, Observation, ProductionOrder, UnitOrder},
+    model::{InputError, LocalMatch, ProductionOrder, UnitOrder},
     platform::windows::process::{OwnedHandle, write_memory},
 };
 use callback::words;
@@ -40,7 +40,7 @@ pub(crate) fn dispatch(
 ) -> Result<(), InputError> {
     let check_match = |read: &mut _| {
         if !active()
-            || !matches!(steam::observe_once(base, read), Ok(Observation::InMatch { player, .. }) if &player == expected)
+            || !matches!(steam::observe_once(base, read), Ok(steam::MatchState::InMatch(player)) if &player == expected)
         {
             return Err(InputError::MatchChanged);
         }

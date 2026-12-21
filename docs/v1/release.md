@@ -88,7 +88,7 @@ R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿�
 
 ### Windows 测试包
 
-[Windows CI](../../.github/workflows/windows.yml)以 Windows x64 Runner 构建和测试 Launcher、Bridge、SDK 与桌面端。它将相邻的 Launcher 和 Bridge 放入便携 Electron 包，在实际桌面进程中启动 Demo，核对菜单、加载、当局快照、过期、退局和不同 ID 的下一局。成功后从该次 Actions 运行的 `ra3-agent-windows-x64` 下载 `RA3-Agent.zip` 及 SHA-256。解压后启动 `RA3-Agent.exe`。项目编译需要在 PATH 安装 Node.js 22.12+ 与 npm。
+[Windows CI](../../.github/workflows/windows.yml)以 Windows x64 Runner 构建和测试 Launcher、Bridge、SDK 与桌面端。它将内置 Bridge 的 `ra3-agent-launcher.exe` 放入便携 Electron 包的 `resources/launcher/`，在实际桌面进程中启动 Demo，核对菜单、加载、当局快照、过期、退局和不同 ID 的下一局。成功后从该次 Actions 运行的 `ra3-agent-windows-x64` 下载 `RA3-Agent.zip` 及 SHA-256。解压后启动 `RA3-Agent.exe`。项目编译需要在 PATH 安装 Node.js 22.12+ 与 npm。
 
 运行 S06 时启用录制。出现采集异常可从「实机诊断」导出 JSON，并记录同一时间的游戏画面。测试包和诊断配合使用，Windows 游戏验收仍按上文 R01 记录。
 

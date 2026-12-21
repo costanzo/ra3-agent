@@ -1,0 +1,486 @@
+use super::*;
+use crate::{
+    api::{telemetry::Source, unit_command},
+    demo::capture,
+};
+
+mod refinery_tests {
+    use super::{
+        Action, Building, OreNode, ProductionOrder, QueueState, Reason, production,
+        production_order, refinery_facing,
+    };
+    use crate::api::telemetry::{Position, ProductionItem, WorldObject};
+    use std::f32::consts::FRAC_PI_4;
+
+    const REFINERY: u32 = 0x8ECE261C;
+
+    #[test]
+    fn ready_yard_preserves_the_manual_replay_placement_fields() {
+        let mut yard = Building {
+            object: WorldObject {
+                type_id: "0x61A093F6".into(),
+                name: "建造场".into(),
+                position: Position {
+                    x: 3976.0574,
+                    y: 2175.7715,
+                    z: 210.,
+                },
+                health: None,
+            },
+            instance_id: Some("237".into()),
+            local_visibility: None,
+            native_control: None,
+            production: Some(vec![ProductionItem {
+                id: None,
+                type_id: "0x8ECE261C".into(),
+                name: None,
+                progress: Some(1.),
+                state: Some(QueueState::ReadyToPlace),
+            }]),
+            trainable: Some(vec![production::TrainingOption {
+                type_id: "0x8ECE261C".into(),
+                name: "精炼厂",
+                cost: 2000,
+                structure: Some(true),
+                disabled_reason: None,
+            }]),
+        };
+        let nodes = [
+            OreNode {
+                x: 3413.9072,
+                y: 2419.7234,
+                angle: -FRAC_PI_4,
+            },
+            OreNode {
+                x: 4156.369,
+                y: 1634.835,
+                angle: 3.0 * FRAC_PI_4,
+            },
+        ];
+        let placement = |x, y| Action::Place {
+            type_id: "0x8ECE261C".into(),
+            position: production::Position { x, y, z: 210. },
+        };
+        assert!(matches!(
+            production_order(
+                std::slice::from_ref(&yard),
+                None,
+                "237",
+                placement(3541.1865, 2292.444)
+            ),
+            Err(Reason::SnapshotUnavailable)
+        ));
+        let place = |yard: &Building, id: &str, x, y| {
+            production_order(
+                std::slice::from_ref(yard),
+                Some(&nodes),
+                id,
+                placement(x, y),
+            )
+        };
+        // Independent f32 words from the two MSG_PLACE_STRUCTURE records in
+        // d0940e68 (frames 643 and 1006). These are explicit snapped sites.
+        for (x, y, expected) in [
+            (
+                3541.1865,
+                2292.444,
+                [0x455d52fc, 0x450f471b, 0x43520000, 0x4016cbe4],
+            ),
+            (
+                4029.0908,
+                1762.114,
+                [0x457bd174, 0x44dc43a6, 0x43520000, 0xbf490fdb],
+            ),
+        ] {
+            let (
+                id,
+                ProductionOrder::Place {
+                    template_hash,
+                    position,
+                    facing: Some(angle),
+                },
+            ) = place(&yard, "237", x, y).unwrap()
+            else {
+                panic!("missing placement or facing")
+            };
+            assert_eq!((id, template_hash), (237, REFINERY));
+            let [x, y, z] = position;
+            assert_eq!([x, y, z, angle].map(f32::to_bits), expected);
+        }
+        assert!(matches!(
+            place(&yard, "238", 3541.1865, 2292.444),
+            Err(Reason::UnitUnavailable)
+        ));
+        yard.production.as_mut().unwrap()[0].state = Some(QueueState::Producing);
+        assert!(matches!(
+            place(&yard, "237", 3541.1865, 2292.444),
+            Err(Reason::CommandRejected)
+        ));
+    }
+
+    #[test]
+    fn snapped_manual_refinery_keeps_the_map_axis_across_site_tolerance() {
+        // map_mp_4_feasel5, first placement from the manual replay.
+        let nodes = [OreNode {
+            x: 5811.0703,
+            y: 3671.2307,
+            angle: 3.0 * FRAC_PI_4,
+        }];
+        for x in [5683.791, 5693.791] {
+            assert_eq!(
+                refinery_facing(REFINERY, [x, 3798.5105, 280.], Some(&nodes)).unwrap(),
+                Some(-FRAC_PI_4)
+            );
+        }
+    }
+
+    #[test]
+    fn opposite_ore_sites_face_their_own_node() {
+        // map_mp_2_rao1, match d134358c, the two ore sites near the same yard.
+        let nodes = [
+            OreNode {
+                x: 4156.369,
+                y: 1634.835,
+                angle: 3.0 * FRAC_PI_4,
+            },
+            OreNode {
+                x: 3413.9072,
+                y: 2419.7234,
+                angle: -FRAC_PI_4,
+            },
+        ];
+        let lower = refinery_facing(REFINERY, [4029.09, 1762.1143, 210.], Some(&nodes))
+            .unwrap()
+            .unwrap();
+        let upper = refinery_facing(REFINERY, [3541.1865, 2292.444, 210.], Some(&nodes))
+            .unwrap()
+            .unwrap();
+        assert!((lower + FRAC_PI_4).abs() < 0.001);
+        assert!((upper - 3.0 * FRAC_PI_4).abs() < 0.001);
+    }
+
+    #[test]
+    fn only_an_unambiguous_paired_refinery_overrides_the_default() {
+        let node = OreNode {
+            x: 100.,
+            y: 400.,
+            angle: 0.,
+        };
+        let site = [280., 400., 10.];
+        let nodes = [node.clone()];
+        assert!(matches!(
+            refinery_facing(REFINERY, site, Some(&[])),
+            Ok(None)
+        ));
+        assert!(matches!(refinery_facing(0x89B86E3D, site, None), Ok(None)));
+        assert!(matches!(
+            refinery_facing(REFINERY, [306., 400., 10.], Some(&nodes)),
+            Ok(None)
+        ));
+        assert!(matches!(
+            refinery_facing(REFINERY, [305., 400., 10.], Some(&nodes)),
+            Ok(Some(_))
+        ));
+        let opposite = OreNode {
+            x: 460.,
+            y: 400.,
+            angle: std::f32::consts::PI,
+        };
+        assert!(matches!(
+            refinery_facing(REFINERY, site, Some(&[node, opposite])),
+            Err(Reason::CommandRejected)
+        ));
+    }
+}
+
+#[test]
+fn movement_elevation_respects_partial_cells_and_edges() {
+    let map = Terrain {
+        name: "slope".into(),
+        width: 150,
+        height: 100,
+        step: 100,
+        columns: 3,
+        rows: 2,
+        water_height: None,
+        landmarks: None,
+        elevations: vec![100., 150., 200., 200., 250., 300.],
+    };
+    assert_eq!(elevation_at(&map, 125., 50.), Some(225.));
+    assert_eq!(elevation_at(&map, 150., 100.), Some(300.));
+    assert_eq!(elevation_at(&map, 151., 100.), None);
+    assert_eq!(elevation_at(&map, f32::NAN, 0.), None);
+}
+
+#[test]
+fn native_evacuation_requires_a_supported_container_on_the_current_passenger() {
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    let evacuate = |unit: u32| {
+        prepare_hud(
+            &state,
+            id,
+            hud::Action::Evacuate {
+                unit_id: unit.to_string(),
+            },
+        )
+    };
+    let mut sample = capture::demo_sample(5000);
+    sample.local.units[0].native_id = Some(40);
+    let passenger = &mut sample.local.units[1];
+    passenger.native_id = Some(41);
+    passenger.containment = Some("garrisoned");
+    passenger.unload_container_id = Some(77);
+    state.publish(1, sample);
+    assert_eq!(evacuate(41).unwrap(), 77);
+    assert!(matches!(evacuate(40), Err(Reason::NotContained)));
+    assert!(matches!(evacuate(77), Err(Reason::NotContained)));
+
+    let mut next = capture::demo_sample(5100);
+    next.local.units[1].native_id = Some(41);
+    next.local.units[1].containment = Some("garrisoned");
+    state.publish(1, next);
+    assert!(matches!(evacuate(41), Err(Reason::CommandUnavailable)));
+    assert!(matches!(
+        prepare_hud(&state, id, hud::Action::ActivateProtocol { protocol_id: 1 }),
+        Err(Reason::UnsupportedSource)
+    ));
+}
+
+#[test]
+fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
+    use crate::api::telemetry::{EnemyTelemetry, Unit};
+    use ra3_agent_game::UnitOrder;
+
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    let attack = |player_id, target_id, building| {
+        validate_unit(
+            &state,
+            id,
+            40,
+            &mut UnitOrder::Attack {
+                player_id,
+                target_id,
+                building,
+            },
+        )
+    };
+    let mut sample = capture::demo_sample(5000);
+    let attacker = &mut sample.local.units[0];
+    attacker.native_id = Some(40);
+    attacker.native_control = Some(unit_command::NativeCapabilities {
+        direct_attack: Some(true),
+        stance: None,
+        mode: None,
+        abilities: vec![],
+    });
+    attacker.object.type_id = "0x9C5D3BB8".into();
+    let owner = &mut sample.enemies.as_mut().unwrap()[0];
+    let enemy = &mut owner.units[0];
+    enemy.target_id = Some(261);
+    enemy.observation_id = Some("261".into());
+    enemy.object.position = attacker.object.position.clone();
+    enemy.object.position.x += 195.;
+    let building = &mut owner.buildings[0];
+    building.instance_id = Some("262".into());
+    building.object.position = enemy.object.position.clone();
+    state.publish(1, sample.clone());
+    attack(5, 261, false).unwrap();
+    attack(5, 262, true).unwrap();
+    for (player_id, target_id, building) in [
+        (2, 261, false),
+        (3, 262, true),
+        (5, 261, true),
+        (5, 262, false),
+        (5, 0, false),
+        (5, u32::MAX, true),
+        (5, 40, false),
+    ] {
+        assert!(matches!(
+            attack(player_id, target_id, building),
+            Err(Reason::TargetUnavailable)
+        ));
+    }
+    let change = |edit: fn(&mut Unit, &mut EnemyTelemetry)| {
+        let mut next = sample.clone();
+        edit(
+            &mut next.local.units[0],
+            &mut next.enemies.as_mut().unwrap()[0],
+        );
+        state.publish(1, next);
+    };
+    let tank = || attack(5, 261, false);
+    let yard = || attack(5, 262, true);
+    change(|_, e| e.units[0].local_visibility = Some(Visibility::Unknown));
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    change(|_, e| e.buildings[0].local_visibility = Some(Visibility::Hidden));
+    assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+    change(|_, e| e.units[0].containment = Some("transported"));
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    change(|_, e| e.units[0].target_kind = None);
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    change(|_, e| e.units[0].observation_id = Some("27".into()));
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    change(|_, e| e.buildings[0].object.health.as_mut().unwrap().current = 0.);
+    assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+    change(|u, _| u.object.health = None);
+    assert!(matches!(tank(), Err(Reason::UnitUnavailable)));
+    change(|u, _| u.native_control = None);
+    assert!(matches!(tank(), Err(Reason::CommandUnavailable)));
+    change(|u, _| u.containment = Some("garrisoned"));
+    assert!(matches!(tank(), Err(Reason::UnitContained)));
+    change(|u, _| u.object.type_id = "0x139CBC97".into());
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    let mut dog = sample;
+    dog.local.units[0].object.type_id = "0xDDFC28DE".into();
+    dog.local.units[0].object.position.x += 105.;
+    state.publish(1, dog.clone());
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+    dog.enemies.as_mut().unwrap()[0].units[0].target_kind = Some(TargetUnitKind::Infantry);
+    state.publish(1, dog);
+    attack(5, 261, false).unwrap();
+    state.invalidate_snapshot();
+    assert!(matches!(
+        attack(5, 261, false),
+        Err(Reason::SnapshotUnavailable)
+    ));
+    state.begin_match(2, 2, None);
+    assert!(matches!(attack(5, 261, false), Err(Reason::MatchChanged)));
+}
+
+#[test]
+fn native_ability_requires_the_selected_unit_to_still_offer_it() {
+    use ra3_agent_game::{AbilityTarget, UnitOrder};
+    use unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities};
+
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    let mut sample = capture::demo_sample(5000);
+    sample.local.units[0].native_id = Some(40);
+    sample.local.units[0].native_control = Some(NativeCapabilities {
+        direct_attack: None,
+        stance: None,
+        mode: None,
+        abilities: vec![NativeAbility {
+            id: "test-ability",
+            label: "测试技能",
+            target: AbilityTargetKind::None,
+        }],
+    });
+    sample.local.units[1].native_id = Some(41);
+    sample.local.units[1].containment = None;
+    state.publish(1, sample);
+    let mut action = UnitOrder::UseAbility {
+        id: "test-ability".into(),
+        target: AbilityTarget::None,
+    };
+    validate_unit(&state, id, 40, &mut action).unwrap();
+    assert!(matches!(
+        validate_unit(&state, id, 41, &mut action),
+        Err(Reason::CommandRejected)
+    ));
+    let mut next = capture::demo_sample(5100);
+    next.local.units[0].native_id = Some(40);
+    state.publish(1, next);
+    assert!(matches!(
+        validate_unit(&state, id, 40, &mut action),
+        Err(Reason::CommandRejected)
+    ));
+    state.begin_match(2, 2, None);
+    assert!(matches!(
+        validate_unit(&state, id, 40, &mut action),
+        Err(Reason::MatchChanged)
+    ));
+}
+
+#[test]
+fn object_abilities_require_visible_enemies_but_allow_friendly_infantry() {
+    use ra3_agent_game::{AbilityTarget, UnitOrder};
+    use unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities};
+
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    let mut sample = capture::demo_sample(5000);
+    let actor = &mut sample.local.units[0];
+    actor.native_id = Some(40);
+    actor.native_control = Some(NativeCapabilities {
+        direct_attack: None,
+        stance: None,
+        mode: None,
+        abilities: vec![
+            NativeAbility {
+                id: "shrink_ray",
+                label: "缩小光线",
+                target: AbilityTargetKind::EnemyVehicle,
+            },
+            NativeAbility {
+                id: "disguise",
+                label: "伪装",
+                target: AbilityTargetKind::Infantry,
+            },
+        ],
+    });
+    let use_on = |ability: &str, target_id| {
+        validate_unit(
+            &state,
+            id,
+            40,
+            &mut UnitOrder::UseAbility {
+                id: ability.into(),
+                target: AbilityTarget::Unit(target_id),
+            },
+        )
+    };
+    let ally = &mut sample.allies.as_mut().unwrap()[0].units[0];
+    ally.target_id = Some(81);
+    ally.target_kind = Some(TargetUnitKind::Infantry);
+    sample.local.units[2].target_id = Some(82);
+    sample.local.units[2].target_kind = Some(TargetUnitKind::Infantry);
+
+    // Even when the old target ID is still present, recheck the latest sighting.
+    for (ability, kind) in [
+        ("shrink_ray", TargetUnitKind::Vehicle),
+        ("disguise", TargetUnitKind::Infantry),
+    ] {
+        for visibility in [
+            Some(Visibility::Visible),
+            Some(Visibility::Hidden),
+            Some(Visibility::Unknown),
+            None,
+        ] {
+            let enemy = &mut sample.enemies.as_mut().unwrap()[0].units[0];
+            enemy.target_id = Some(90);
+            enemy.target_kind = Some(kind);
+            enemy.local_visibility = visibility;
+            state.publish(1, sample.clone());
+            if matches!(visibility, Some(Visibility::Visible)) {
+                use_on(ability, 90).unwrap();
+            } else {
+                assert_eq!(use_on(ability, 90), Err(Reason::TargetUnavailable));
+            }
+        }
+    }
+    use_on("disguise", 81).unwrap();
+    use_on("disguise", 82).unwrap();
+}
+
+#[test]
+fn production_uses_the_requested_match_and_fresh_snapshot() {
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    let prepare = || prepare_production(&state, id, "237", Action::Sell);
+    assert!(matches!(prepare(), Err(Reason::SnapshotUnavailable)));
+    state.publish(1, capture::demo_sample(5000));
+    assert!(matches!(prepare(), Err(Reason::UnitUnavailable)));
+    state.invalidate_snapshot();
+    assert!(matches!(prepare(), Err(Reason::SnapshotUnavailable)));
+    state.begin_match(2, 2, None);
+    assert!(matches!(prepare(), Err(Reason::MatchChanged)));
+}

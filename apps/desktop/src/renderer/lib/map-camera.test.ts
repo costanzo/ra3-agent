@@ -48,7 +48,7 @@ test('平面预览翻转 Y 轴，忽略留白和无效坐标', () => {
   assert.equal(pickMapPoint(bounds, NaN, 0), undefined);
 });
 
-test('视角请求只向当前原生对局提交有效世界坐标，检查回执并兼容旧启动器', async t => {
+test('视角请求只向当前原生对局提交有效世界坐标，检查回执和非预期响应', async t => {
   const matchId = 'test';
   const request = { matchId, target: { x: 129.62, y: 85 } };
   const posted: unknown[] = [];
@@ -91,7 +91,7 @@ test('视角请求只向当前原生对局提交有效世界坐标，检查回�
   reply = () => Response.json({ reason: 'input_busy' }, { status: 409 });
   assert.equal(await client.focusCamera(request), 'input_busy');
   reply = () => new Response(null, { status: 404 });
-  assert.equal(await client.focusCamera(request), 'unsupported_source');
+  assert.equal(await client.focusCamera(request), 'request_failed');
   reply = () => Response.json({ ...request, matchId: 'other' });
   assert.equal(await client.focusCamera(request), 'request_failed');
   reply = () => Response.json({ matchId, target: { x: 0, y: 0 } });
@@ -106,4 +106,35 @@ test('视角请求只向当前原生对局提交有效世界坐标，检查回�
   source = 'demo';
   assert.equal(await (await connect()).focusCamera(request), 'unsupported_source');
   assert.equal(posted.length, 5);
+});
+
+test('首帧早于地形时尽快重读地图，成功后复用同局结果', async t => {
+  const matchId = 'loading';
+  let now = 0;
+  let reads = 0;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const path = new URL(url).pathname;
+    if (path === '/v1/status') return Response.json({ matchId, source: 'native', gamePhase: 'in_match' });
+    if (path === '/v1/snapshot') return Response.json({ matchId, freshness: 'fresh' });
+    if (path === '/v1/map' && ++reads > 1) return Response.json({ matchId, terrain });
+    return new Response(null, { status: 204 });
+  });
+  let next!: () => void;
+  const client = new BridgeClient(() => next());
+  t.after(() => client.stop());
+  const poll = () =>
+    new Promise<void>(resolve => {
+      next = resolve;
+    });
+  const first = poll();
+  client.start();
+  await first;
+  assert.equal(await client.getMatchMap(matchId), null);
+  now += 250;
+  await poll();
+  assert.equal((await client.getMatchMap(matchId))?.matchId, matchId);
+  now += 5000;
+  await poll();
+  assert.equal(reads, 2);
 });

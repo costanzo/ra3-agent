@@ -55,9 +55,9 @@ pub enum Unavailable {
     UnsupportedSource,
     #[cfg(windows)]
     UnsupportedBuild,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     AudioNotReady,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     ReadFailed,
 }
 
@@ -77,17 +77,4 @@ pub enum Output {
 pub struct Settings {
     pub session_id: Uuid,
     pub background_enabled: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Error {
-    InvalidHost,
-    InvalidRequest,
-    SessionChanged,
-    Unavailable,
-    #[cfg(windows)]
-    Busy,
-    #[cfg(windows)]
-    WriteFailed,
 }

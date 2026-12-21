@@ -30,7 +30,7 @@ export type NativeAbility = components['schemas']['NativeAbility'];
 export type NativeAbilityTarget = components['schemas']['NativeAbilityTarget'];
 export type NativeUnitRequest = NativeMoveRequest | NativeUnitOrder;
 export type NativeUnitFailure = components['schemas']['InputFailure']['reason'] | 'request_failed';
-export type NativeUnitResult = { ok: true } | { ok: false; reason: NativeUnitFailure; clicksSent?: number };
+export type NativeUnitResult = { ok: true } | { ok: false; reason: NativeUnitFailure };
 
 export type Feed =
   | { connection: 'connecting' }

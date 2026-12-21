@@ -2,11 +2,11 @@
 
 use super::{
     capabilities::{GAME_MODE, SKIRMISH},
-    observation,
+    observation::{self, MatchState},
 };
 use crate::{
     memory::{checked_address, read_value, valid_pointer, word},
-    model::{InputError, LocalMatch, Observation},
+    model::{InputError, LocalMatch},
 };
 use std::{
     io,
@@ -81,7 +81,7 @@ pub(crate) fn focus(
     let check = |read: &mut _| {
         if !matches!(
             observation::observe_once(base, read),
-            Ok(Observation::InMatch { player, .. }) if &player == expected
+            Ok(MatchState::InMatch(player)) if &player == expected
         ) {
             return Err(MatchChanged);
         }
@@ -171,7 +171,7 @@ mod tests {
 
     fn scene() -> (BTreeMap<usize, u8>, LocalMatch) {
         let mut memory = fixture();
-        let Observation::InMatch { player, .. } =
+        let MatchState::InMatch(player) =
             observation::observe_once(IMAGE, &mut |a, bytes| read(&memory, a, bytes)).unwrap()
         else {
             panic!("missing local player")

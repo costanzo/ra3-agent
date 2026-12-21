@@ -1,6 +1,6 @@
 # RA3 Agent 项目架构
 
-RA3 Agent 显示红色警戒 3 战况，并在 Windows 上支持通过本地 HTTP 按游戏对象 ID 和世界坐标提交指令。Rust 启动器加载 Bridge，Bridge 管理游戏状态和最新快照。Electron 负责轮询和展示。Windows 原生模式为匹配的 Steam TUC 1.12 构建探测对局和本地玩家，采集可识别的单位与资金。
+RA3 Agent 显示红色警戒 3 战况，并在 Windows 上支持通过本地 HTTP 按游戏对象 ID 和世界坐标提交指令。Rust 启动器内置 Bridge，Bridge 管理游戏状态和最新快照。Electron 负责轮询和展示。Windows 原生模式为匹配的 Steam TUC 1.12 构建探测对局和本地玩家，采集可识别的单位与资金。
 
 ## 进程与数据流
 
@@ -15,7 +15,7 @@ flowchart LR
         Capture["Bridge 轮询任务"]
         State["GameState"]
         HTTP["Axum HTTP"]
-        CLI -->|加载动态库并调用 C ABI| Capture
+        CLI -->|调用 Bridge Rust 入口| Capture
         Reader -->|返回对局观测| Capture
         Capture -->|更新| State
         State -->|读取当前状态与快照| HTTP
@@ -37,34 +37,36 @@ flowchart LR
     HTTP -->|127.0.0.1:38133 · HTTP JSON| Main
 ```
 
-启动器和 Electron 分别启动。Bridge 动态库加载在启动器自己的进程中，Game 库通过 Windows API 从外部读取匹配构建的对局状态与单位数据。两个应用通过固定的本地回环地址 `127.0.0.1:38133` 通信。[启动方式](apps/README.md)
+启动器可以独立运行，也可以由 Electron 托管。Bridge 与启动器在同一进程中运行，Game 库通过 Windows API 从外部读取匹配构建的对局状态与单位数据。两个应用通过固定的本地回环地址 `127.0.0.1:38133` 通信。[启动方式](apps/README.md)
 
 ## 模块职责
 
 | 模块 | 职责 | 实现 |
 | --- | --- | --- |
-| `apps/launcher/cli/` | 解析启动模式，定位同目录的动态库，调用 Bridge 入口并处理退出信号。 | [CLI 入口](apps/launcher/cli/src/main.rs) |
+| `apps/launcher/cli/` | 解析启动模式、调用 Bridge 入口并处理退出信号。 | [CLI 入口](apps/launcher/cli/src/main.rs) |
 | `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native/runtime.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/api/http.rs) |
 | `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建、采集对局数据，并读取和控制当前游戏进程的后台声音。 | [进程访问](apps/launcher/game/src/platform/windows/process.rs) · [对局识别](apps/launcher/game/src/profiles/steam_tuc_112/observation.rs) · [后台声音](apps/launcher/game/src/profiles/steam_tuc_112/sound.rs) |
 | `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](packages/runtime/src/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
 | `contracts/` | 以 OpenAPI 3.1 定义 HTTP 路由、字段、响应码和示例。 | [OpenAPI 契约](contracts/openapi.yaml) |
 
-### Rust workspace 与加载边界
+### Rust workspace 与进程生命周期
 
 `apps/launcher/` 是 workspace 根目录。三个成员 `cli`、`bridge` 和 `game` 各自持有清单和源码，共用根目录的 `Cargo.lock`。依赖版本统一写在根清单的 `[workspace.dependencies]`，成员通过 `workspace = true` 继承。Windows 上的编译依赖方向为 `cli → bridge → game`。[workspace 清单](apps/launcher/Cargo.toml)
 
-CLI 通过 Cargo 路径依赖获得 Bridge 的入口签名、模式常量和符号名。Bridge 同时产出 Rust 库 `rlib` 和动态库 `cdylib`。运行时 CLI 使用 `libloading` 打开可执行文件旁边的动态库，通过 C ABI 调用 `ra3_agent_bridge_run_v1`。Bridge 在 Tokio 运行时中运行采集任务和 Axum 服务。收到 Ctrl+C 时，CLI 通过回调通知 Bridge，Bridge 关闭 HTTP 服务并终止采集任务。[共享 ABI](apps/launcher/bridge/src/abi.rs) · [Bridge 生命周期](apps/launcher/bridge/src/runtime.rs)
+CLI 通过 Cargo 路径依赖直接调用 Bridge 的 `run`，传入运行模式和退出回调。Bridge 在 Tokio 运行时中启动采集任务和 Axum 服务。独立运行时，Ctrl+C 通知 Bridge 关闭 HTTP 服务并停止采集。[CLI 入口](apps/launcher/cli/src/main.rs) · [Bridge 生命周期](apps/launcher/bridge/src/runtime.rs)
+
+Electron 创建子进程时指定 `--desktop` 并通过环境变量 `RA3_AGENT_DESKTOP_MODE` 提供模式。托管进程同时监听标准输入，管道关闭就退出。桌面端等待最多 3 秒后再强制终止自己启动的进程。外部启动器只通过 HTTP 连接。[桌面托管](apps/desktop/src/main/bridge-launcher.ts) · [停止流程](apps/desktop/src/main/launcher-process.ts)
 
 ### Rust 内部边界
 
-Bridge 的启动与关闭由 `runtime.rs` 装配。HTTP 处理器调用 `CommandService`，由命令服务选择演示后端或原生请求通道，并生成生产回执。原生通道用一个并发许可覆盖命令执行期间，持续采集的任务可以同时检查对局是否已经变化。
+Bridge 的启动与关闭由 `runtime.rs` 装配。`CommandService` 按模式选择演示后端或 Windows 原生通道。其他平台的原生模式明确标记为不可用。命令错误在 Bridge 内部使用 `Reason`，由 HTTP 层统一映射状态码和响应。原生通道用一个并发许可覆盖命令执行期间，持续采集的任务可以同时检查对局是否已经变化。
 
 | Bridge 模块 | 职责 |
 | --- | --- |
 | `api/` | HTTP 路由、请求解析、响应模型和序列化。 |
 | `commands/` | 命令服务、串行请求通道、快照校验和错误转换。 |
 | `state.rs` | 对局身份、快照序号、新鲜度、状态发布与受锁保护的更新入口。 |
-| `native/` | 原生进程会话与轮询、Game 到 HTTP 模型的转换、声音会话状态。 |
+| `native/` | `runtime.rs` 调度轮询，`session.rs` 跟踪进程与构建，`capture.rs` 管理对局和样本，`terrain.rs` 异步读图，`control.rs` 分派操作，`sound.rs` 管理声音。 |
 | `demo/` | 演示循环、生产队列与单位操作模拟。 |
 
 演示后端独立保存模拟状态。采样和命令执行都先取得模拟锁，再取得状态锁，以同一顺序更新模拟与快照。切局后首份有效样本重建模拟状态，旧对局请求和过期快照在进入更新回调前被拒绝。命令回执递增快照序号，快照的新鲜度继续依据采样时间。
@@ -75,7 +77,7 @@ Bridge 的启动与关闭由 `runtime.rs` 装配。HTTP 处理器调用 `Command
 | `model/` | 观测、单位、建筑、能力、命令和错误类型。 |
 | `platform/windows/` | Windows 进程发现、句柄、内存访问和窗口响应检测。 |
 | `memory.rs` | 32 位地址校验、指针检查和字节解析。 |
-| `catalogs/` | 单位、建筑、生产选项与盟军技能元数据。 |
+| `catalogs/` | 单位、建筑、生产选项与盟军技能元数据。建筑变体映射到统一类型 ID，生产前置按 ID 匹配，名称只用于展示。 |
 | `profiles/steam_tuc_112/` | 已验证构建的内存布局、对局读取、能力读取、声音实现和命令执行。 |
 
 构建内的 `commands/` 将执行流程、参数编码、引擎入口校验和回调安装分别放在 `mod.rs`、`encoding.rs`、`profile.rs`、`callback.rs`。共享命令状态与动作编号定义在 `protocol.rs`，汇编保存在同目录的 `command_callback.s`。回调记录布局、操作编号和引擎地址共同构成与游戏进程通信的约定，修改时需要一起核对。
@@ -93,11 +95,13 @@ Game 模型独立于平台和构建实现。Windows 平台模块使用模型定�
 
 资金读取参考 Ra3-Copilot 的 Steam 版读取位置。Game 库沿本地玩家的资源列表读取第一项，校验 `Money` 类型和玩家归属，并按游戏界面的规则计算显示金额。可用金额随对局状态发送，退局或读取结果不明确时清除。[Game 资金读取](apps/launcher/game/src/profiles/steam_tuc_112/credits.rs) · [参考项目](https://github.com/ProbiusOfficial/Ra3-Copilot)
 
-Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次对局的 `Thing` 对象链表，按本地玩家和队友归属筛选单位。每位玩家最多返回 100 条坐标有效的记录。模板清单由 EA Mod SDK v3 的三阵营常规单位、部分变体和帝国移动核心整理。Bridge 在后台线程采集，采集前后核对对局身份和队友名单。可用的队友资金和单位随同一份快照发布。[玩家关系](apps/launcher/game/src/profiles/steam_tuc_112/players.rs) · [单位读取](apps/launcher/game/src/profiles/steam_tuc_112/units.rs) · [EA Mod SDK v3](https://www.cnclabs.com/downloads/details/1513/)
+Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次对局的 `Thing` 对象链表，按本地玩家和队友归属筛选单位。每位玩家最多返回 100 条坐标有效的记录。模板清单由 EA Mod SDK v3 的三阵营常规单位、部分变体和帝国移动核心整理。Game 将轻量对局身份探测与完整采集分开。完整采集前后核对对局身份和队友名单，单位扫描失败时保留已核实的对局身份。可用的队友资金和单位随同一份快照发布。[玩家关系](apps/launcher/game/src/profiles/steam_tuc_112/players.rs) · [单位读取](apps/launcher/game/src/profiles/steam_tuc_112/units.rs) · [EA Mod SDK v3](https://www.cnclabs.com/downloads/details/1513/)
 
 `GameState` 是启动器进程中的共享状态。Bridge 的采集任务写入，HTTP 处理器读取。它保存当前对局及其最后一份快照。每场新对局分配一个 UUID（`matchId`），首份样本的 `sequence` 为 1，后续每发布一份样本递增一次。退出或切换对局时清空旧快照。
 
-快照包含采集时间、玩家资金、己方单位数量，以及单位类型和世界坐标。Bridge 以单调时钟计算新鲜度，样本保留满七秒后标为 `stale`。过期快照依然属于当前对局，可以继续读取并在界面上标记过期。[状态存储](apps/launcher/bridge/src/state.rs)
+快照包含采集时间、玩家资金、己方单位数量，以及单位类型和世界坐标。原生采集开始时记录时间，Bridge 以单调时钟计算新鲜度，样本满七秒后标为 `stale`。过期快照依然属于当前对局，可以继续读取并在界面上标记过期。[状态存储](apps/launcher/bridge/src/state.rs)
+
+新局开始时，地形和预览图在独立的阻塞任务中读取。短暂读取失败后分别等待 250、1000、3000 毫秒重试，格式无效或不支持时停止。读取前和写入缓存时均检查对局标识，丢弃退局或切局后迟到的结果。[地形加载](apps/launcher/bridge/src/native/terrain.rs)
 
 ## HTTP 与 Electron
 
@@ -107,13 +111,12 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 | --- | --- |
 | `GET /v1/status` | 返回 `200`，包含数据来源、构建及兼容状态、对局阶段、快照状态、当前对局 ID、已识别的本地玩家 ID，以及可用的本地玩家金额。 |
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
+| `GET /v1/map`、`GET /v1/map/{matchId}/preview` | 读取当局地形和预览。未就绪或不可用时返回 `204`。 |
 | `GET /sound`、`PUT /sound` | 读取失焦音频状态，或使用当前 `sessionId` 更新后台声音设置。 |
 | `POST /v1/camera` | 预览功能。按 `matchId` 和 `target: {x, y}` 校验当前单机遭遇战的新鲜快照、地图和坐标。按游戏镜头边界限制中心，读取游戏计算出的视角中心后确认。成功回显请求，无法确认时返回 `command_unconfirmed`。不经过 Bot 指挥、选中或手动接管逻辑。[原生实现](apps/launcher/game/src/profiles/steam_tuc_112/camera.rs) |
-| `POST /v1/move` | 使用己方单位的 `nativeId` 和绝对世界坐标 `target`，兼容 `direction`。Bridge 使用同一份新鲜快照关联的地形对目标高度做双线性插值。Game 验证 Steam 1.12 的引擎入口和单机遭遇战模式。首次执行时安装命令回调，随游戏进程结束释放。回调在模拟线程重新核对单位归属，执行限时指令并确认引擎调用。 |
-| `POST /v1/command` | 与 `/v1/move` 共用处理函数，仅接受 `unitMove`。 |
-| `POST /v1/build` | 与 `/v1/production` 共用处理函数，按建筑实例和类型 ID 处理生产与放置。 |
+| `POST /v1/move` | 使用己方单位的 `nativeId`，指定绝对世界坐标 `target` 或通过 `direction` 微调 100 个世界单位。Bridge 使用同一份新鲜快照关联的地形对目标高度做双线性插值。Game 验证 Steam 1.12 的引擎入口和单机遭遇战模式。首次执行时安装命令回调，随游戏进程结束释放。回调在模拟线程重新核对单位归属，执行限时指令并确认引擎调用。 |
 | `POST /v1/unit-command` | 演示模式按单位实例执行坐标移动、方向微调、设置姿态或切换模式。回执提供等待后续快照的序号。 |
-| `POST /v1/native-unit-command` | 单机遭遇战按己方单位 ID 设置姿态、指定模式或使用已公布的技能。 |
+| `POST /v1/native-unit-command` | 单机遭遇战按己方单位 ID 设置姿态、指定模式、攻击或使用已公布的技能。攻击和技能以敌军为目标时都要核对当前可见性。 |
 | `POST /v1/production` | 按建筑实例操作生产。支持的动作由数据来源和生产者能力决定。 |
 | `POST /v1/hud-action` | 原生模式根据己方单位 ID 查找支持卸载的容器并直接卸载。主动协议释放仅在 Demo 可用。 |
 
@@ -233,7 +236,7 @@ Electron 和演示 Bridge 已验证观察、移动与姿态反馈、手动接管
 
 ## 构建与变更位置
 
-- Rust workspace 一起构建 CLI 和 Bridge，产物输出到同一目标目录。运行时将启动器与同次构建的动态库放在同一目录。[构建和启动](apps/README.md)
+- Rust workspace 将 CLI、Bridge 和 Game 编译为一个启动器可执行文件。Windows 便携包将 `ra3-agent-launcher.exe` 放在 `resources/launcher/`。[构建和启动](apps/README.md)
 - 仓库根目录的 `npm ci` 安装框架工具链，`npm test` 构建 SDK、运行器、示例并运行框架测试。桌面集成测试使用 `npm --prefix apps/desktop run test:agent`。两套构建从同一个契约生成 `contracts/generated/openapi.d.ts`。
 - Electron 构建先通过 `openapi-typescript` 生成 TypeScript 类型，再进行类型检查、用 esbuild 打包 JavaScript，并用 Tailwind 编译本地样式。shadcn/ui 组件源码位于 `src/renderer/components/ui/`。接口变更时同步更新契约、Bridge 的 Rust 响应和 Electron 消费端。[桌面构建](apps/desktop/package.json) · [组件配置](apps/desktop/components.json) · [OpenAPI 契约](contracts/openapi.yaml)
 - 游戏构建适配和内存解析集中在 `game/src/`，对局标识、快照生命周期和新鲜度集中在 `bridge/src/state.rs`。界面布局、排版和配色由设计规范记录。[设计规范](DESIGN.md)

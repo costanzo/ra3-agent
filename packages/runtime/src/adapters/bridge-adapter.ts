@@ -345,7 +345,7 @@ export async function sendIntent(
       },
       new AbortController().signal,
     );
-    return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
+    return result.ok ? { kind: 'submitted' } : failure(result.reason);
   }
   const unit = controllableUnit(frame.world, intent.unitId);
   if (!unit || (unit.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };
@@ -364,7 +364,7 @@ export async function sendIntent(
         },
         new AbortController().signal,
       );
-      return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
+      return result.ok ? { kind: 'submitted' } : failure(result.reason);
     }
     const result = await client.orderUnit({ matchId, unitId, action: { type: 'attack', playerId, targetId } });
     return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
@@ -378,7 +378,7 @@ export async function sendIntent(
       { matchId, unitId: Number(unitId), action },
       new AbortController().signal,
     );
-    return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
+    return result.ok ? { kind: 'submitted' } : failure(result.reason);
   }
   const stance = { type: 'set_stance', stance: action.type === 'set_stance' ? action.stance : 'hold_ground' } as const;
   if (feed.status.source === 'demo') {
@@ -394,24 +394,24 @@ export async function sendIntent(
         }
       : { matchId, unitId: id, action: stance };
   const result = await client.orderNativeUnit(request, new AbortController().signal);
-  return result.ok ? { kind: 'submitted' } : failure(result.reason, result.clicksSent);
+  return result.ok ? { kind: 'submitted' } : failure(result.reason);
 }
 
-function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason, clicksSent?: number): Submission {
+function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason): Submission {
   switch (reason) {
     case 'input_busy':
     case 'queue_changed':
     case 'queue_full':
     case 'snapshot_unavailable':
     case 'match_changed':
-      return { kind: 'busy', reason, clicksSent };
+      return { kind: 'busy', reason };
     case 'command_unsupported_match':
     case 'unsupported_source':
-      return { kind: 'unavailable', reason, clicksSent };
+      return { kind: 'unavailable', reason };
     case 'request_failed':
     case 'command_unconfirmed':
-      return { kind: 'unknown', reason, clicksSent };
+      return { kind: 'unknown', reason };
     default:
-      return { kind: 'rejected', reason, clicksSent };
+      return { kind: 'rejected', reason };
   }
 }
