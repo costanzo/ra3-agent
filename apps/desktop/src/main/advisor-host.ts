@@ -17,6 +17,7 @@ export class AdvisorHost {
   private view: AdvisorView | null = null;
   private error?: string;
   private busy = false;
+  private confirmQuestion?: (accepted: boolean) => void;
   private records: object[] = [];
 
   constructor(
@@ -34,7 +35,13 @@ export class AdvisorHost {
   }
 
   get state(): AdvisorState {
-    return { profiles: this.profiles.list, active: this.active, view: this.view, error: this.error };
+    return {
+      profiles: this.profiles.list,
+      active: this.active,
+      view: this.view,
+      canExport: !!this.records.length,
+      error: this.error,
+    };
   }
 
   report(matchId: string) {
@@ -61,6 +68,7 @@ export class AdvisorHost {
   }
 
   private stop() {
+    this.confirmQuestion?.(false);
     const worker = this.worker;
     this.worker = this.matchId = undefined;
     this.view = null;
@@ -80,8 +88,13 @@ export class AdvisorHost {
       resourceLimits: { maxOldGenerationSizeMb: 128 },
     }));
     this.matchId = matchId;
-    worker.on('message', (view: AdvisorView | null) => {
-      if (worker !== this.worker || (view && view.matchId !== this.matchId)) return;
+    worker.on('message', (view: AdvisorView | null | { accepted: boolean }) => {
+      if (worker !== this.worker) return;
+      if (view && 'accepted' in view) {
+        this.confirmQuestion?.(view.accepted);
+        return;
+      }
+      if (view && view.matchId !== this.matchId) return;
       if (!view) this.records = [];
       if (view?.analyzed && view.analyzed.sequence !== this.view?.analyzed?.sequence && data.config) {
         const { model, protocol, output } = data.config;
@@ -119,14 +132,34 @@ export class AdvisorHost {
     if (this.busy) return { ok: false, reason: '请等待当前操作完成。' };
     this.busy = true;
     try {
-      if (request.type === 'analyze') {
+      if (request.type === 'analyze' || request.type === 'ask') {
         if (!this.view || request.matchId !== this.matchId || this.active === 'local' || this.view.analyzing) {
           return { ok: false, reason: '请等待当前对局的有效快照。' };
         }
+        if (this.view.error === 'budget') return { ok: false, reason: '本局模型用量已达上限。' };
         if (Date.now() - (this.view.budget.lastRequest ?? 0) < 10000) {
           return { ok: false, reason: '两次分析需间隔 10 秒。' };
         }
-        this.post({ type: 'request' });
+        if (request.type === 'ask') {
+          if (request.profileId !== this.active) return { ok: false, reason: '模型已切换，请重新提问。' };
+          const { id, question } = request;
+          if (
+            typeof id !== 'string' ||
+            !/^[a-f0-9-]{36}$/.test(id) ||
+            this.view.replies.some(reply => reply.id === id) ||
+            typeof question !== 'string' ||
+            question.length > 500 ||
+            !question.trim()
+          )
+            return { ok: false, reason: '请输入 1 至 500 字的问题。' };
+          // A scheduled analysis can take the slot between the last view and this message.
+          // Wait only for admission, so a rejected submission keeps the player's draft.
+          const accepted = await new Promise<boolean>(resolve => {
+            this.confirmQuestion = resolve;
+            this.post({ type: 'request', question: { id, text: question.trim() } });
+          });
+          if (!accepted) return { ok: false, reason: '战局已变化或模型正忙，请稍后重新提问。' };
+        } else this.post({ type: 'request' });
       } else if (request.type === 'remove') {
         await this.profiles.remove(request.id);
         if (request.id === this.active) this.close();
@@ -149,6 +182,7 @@ export class AdvisorHost {
           : '无法使用此配置，请检查本机安全存储或重新填写密钥。';
       return { ok: false, reason };
     } finally {
+      this.confirmQuestion = undefined;
       this.busy = false;
     }
   }

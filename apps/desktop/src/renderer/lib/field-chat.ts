@@ -9,7 +9,7 @@ const orders: Record<string, string> = {
   停火: '停止开火',
   警戒: '警戒',
 };
-type Reply = { answer: string } | { group: BattleGroup; task: string };
+type Reply = { answer: string } | { group: BattleGroup; task: string } | { question: string };
 
 // Parse only a single explicit instruction typed by the player. Never parse model output.
 export function fieldReply(
@@ -18,6 +18,7 @@ export function fieldReply(
   report: BattleReport,
   groups: BattleGroup[],
   selected?: BattleGroup,
+  modelEnabled = false,
 ): Reply {
   const query = text
     .normalize('NFKC')
@@ -33,7 +34,11 @@ export function fieldReply(
   const action = command.slice(ordinal?.[0].length ?? name?.name.length ?? 0);
   const task = tasks.find(t => t === action) ?? (Object.hasOwn(orders, action) ? orders[action] : undefined);
   if (task) return group ? { group, task } : { answer: '请先在地图或编组列表中选择目标。' };
-  if (/任务|在做|在干|干什么|当前编组/.test(query))
+  // Only the desktop knows the selected group's assignment. Don't match broad keywords
+  // like “任务” in a strategy question when the model can answer it.
+  const lookup = /^(?:的)?(?:当前编组|(?:当前|现在)?(?:任务(?:是什么)?|在做什么|在干什么))\??$/.test(action);
+  if (modelEnabled && !lookup) return { question: text.trim() };
+  if (lookup || /任务|在做|在干|干什么|当前编组/.test(query))
     return {
       answer: group ? group.name + '有 ' + group.count + ' 个单位，' + group.task + '。' : '当前没有选中编组。',
     };

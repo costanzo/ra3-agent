@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { createLlmClient, type LlmConfig } from '../../../../packages/llm/src';
 import { BattleObserver } from '../../../../packages/advisor/src/facts';
-import { AdvisorSession, type Budget } from '../../../../packages/advisor/src/session';
+import { AdvisorSession, type Budget, type Question } from '../../../../packages/advisor/src/session';
 import type { ReadyFrame } from '@runtime/core/contracts';
 
 export interface AdvisorStart {
@@ -9,7 +9,7 @@ export interface AdvisorStart {
   key?: string;
   budget?: Budget;
 }
-export type AdvisorMessage = { type: 'frame'; frame: ReadyFrame } | { type: 'request' };
+export type AdvisorMessage = { type: 'frame'; frame: ReadyFrame } | { type: 'request'; question?: Question };
 
 const { config, key, budget }: AdvisorStart = workerData;
 const observer = new BattleObserver();
@@ -21,7 +21,11 @@ const session = new AdvisorSession(
 let expiry: NodeJS.Timeout | undefined;
 
 parentPort!.on('message', (message: AdvisorMessage) => {
-  if (message.type === 'request') return session.request();
+  if (message.type === 'request') {
+    const accepted = session.request(message.question);
+    if (message.question) parentPort!.postMessage({ accepted });
+    return;
+  }
   const remaining = 2500 - (Date.now() - message.frame.world.capturedAt);
   if (remaining <= 0) return;
   const facts = observer.observe(message.frame);

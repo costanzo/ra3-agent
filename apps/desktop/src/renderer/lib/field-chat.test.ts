@@ -24,6 +24,30 @@ const snapshot: Snapshot = {
 };
 const ask = (query: string) => fieldReply(query, snapshot, emptyReport, groups, groups[0]);
 
+test('模型模式下快捷问题和策略问题保留原文，明确指令和任务查询仍在本地处理', () => {
+  const model = (query: string) => fieldReply(query, snapshot, emptyReport, groups, groups[0], true);
+  for (const text of [
+    '局势如何',
+    '敌方动向',
+    '经济状况',
+    '如何反制敌方空军？',
+    '1组应该回防吗？',
+    '当前任务如何调整？',
+  ]) {
+    assert.deepEqual(model(text), { question: text });
+  }
+  for (const text of [
+    '请让 ２ 组回防！',
+    '坚守阵地',
+    '3组固守',
+    '当前任务',
+    '第二编组的任务是什么？',
+    '鹰眼一队在做什么',
+  ]) {
+    assert.deepEqual(model(text), ask(text));
+  }
+});
+
 test('只根据明确编号、完整队名或当前选择起草单条指令', () => {
   assert.deepEqual(ask('请让 ２ 组回防！'), { group: groups[1], task: '回防基地' });
   assert.deepEqual(ask('第一编组的任务'), { answer: '游隼二队有 1 个单位，警戒。' });

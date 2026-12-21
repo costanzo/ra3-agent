@@ -484,9 +484,21 @@
   line-height: 1.7;
   margin: 4px 0 0;
 }
+.chat-turn + .chat-turn,
 .chat-line + .chat-line {
   margin-top: 16px;
 }
+.chat-line details {
+  color: var(--muted);
+  font-size: 13px;
+}
+.chat-line summary {
+  cursor: pointer;
+  margin-top: 6px;
+  width: fit-content;
+}
+.chat-line summary:hover { color: var(--text); }
+.chat-line .advisor-failure { color: var(--warn); }
 .chat-line[data-self='true'] {
   display: flex;
   flex-direction: column;

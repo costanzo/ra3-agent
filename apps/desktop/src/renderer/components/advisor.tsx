@@ -185,7 +185,7 @@ function Editor({
         />
       </label>
       <p className="advisor-wide">
-        启用后仅将战局摘要发送到上方地址，包括经济、生产、兵力和可见敌情。模型调用可能产生费用。密钥由系统加密保存。
+        启用后会发送经济、生产、兵力和可见敌情摘要。提问时还会发送本次问题。模型调用可能产生费用。密钥由系统加密保存。
       </p>
       <div className="agent-actions advisor-wide">
         <button disabled={busy} className="agent-button" data-tone="primary">
@@ -287,7 +287,7 @@ export function AdvisorSettings() {
             </p>
           )}
           {!editing && profile && profile !== active && (
-            <p>启用后向 {profile.config.endpoint} 发送战局摘要，可能产生费用。</p>
+            <p>启用后向 {profile.config.endpoint} 发送战局摘要和你提交的问题，可能产生费用。</p>
           )}
           {!editing && !profile && <p>本地提醒不联网。启用模型后，参谋会在对局页给出建议。</p>}
           {editing && (
@@ -320,8 +320,37 @@ const messages = {
   cancelled: '分析已取消。',
   invalid_response: '模型回答未通过格式或证据检查。',
   budget: '本局模型用量已达上限。',
-  outdated: '战况已变化，已丢弃旧建议。',
+  outdated: '战况已变化，请重新分析或提问。',
 };
+
+export function ModelReply({ reply }: { reply?: AdvisorView['replies'][number] }) {
+  if (!reply)
+    return (
+      <p>
+        <small>本次问答已中断，请重新提问。</small>
+      </p>
+    );
+  return (
+    <>
+      <small>模型参谋{reply.historical && ' · 历史回答'}</small>
+      {reply.error ? (
+        <p className="advisor-failure">{messages[reply.error]}</p>
+      ) : reply.answer ? (
+        <>
+          <p>{reply.answer.text}</p>
+          <details>
+            <summary>第 {reply.sequence} 帧 · 查看依据</summary>
+            {reply.answer.sources.map((line, i) => (
+              <p key={i}>{line}</p>
+            ))}
+          </details>
+        </>
+      ) : (
+        <p role="status">模型正在回答…</p>
+      )}
+    </>
+  );
+}
 
 function AdviceRow({ item, source }: { item: AdvisorView['alerts'][number]; source: string }) {
   return (
@@ -341,8 +370,9 @@ function AdviceRow({ item, source }: { item: AdvisorView['alerts'][number]; sour
   );
 }
 
-export function AdvisorPanel({ matchId, fresh }: { matchId: string; fresh: boolean }) {
-  const { state, busy, error, send } = useAdvisor();
+export function useBattleAdvisor(matchId: string) {
+  const advisor = useAdvisor();
+  const { state, busy } = advisor;
   const view = state?.view?.matchId === matchId ? state.view : undefined;
   const [remaining, setRemaining] = useState(0);
   const last = view?.budget.lastRequest;
@@ -359,18 +389,29 @@ export function AdvisorPanel({ matchId, fresh }: { matchId: string; fresh: boole
     }, 500);
     return () => clearInterval(timer);
   }, [last]);
+  const profile = state?.profiles.find(p => p.id === state.active);
+  const blocked = !view
+    ? '等待有效快照…'
+    : view.error === 'budget'
+      ? messages.budget
+      : busy || view.analyzing
+        ? '模型处理中…'
+        : remaining
+          ? remaining + ' 秒后可提问'
+          : undefined;
+  return { ...advisor, matchId, view, profile, remaining, blocked };
+}
+
+export function AdvisorPanel({ advisor, fresh }: { advisor: ReturnType<typeof useBattleAdvisor>; fresh: boolean }) {
+  const { matchId, view, state, busy, error, send, profile, remaining, blocked } = advisor;
   if (!state || (state.active === 'off' && !state.error) || !fresh) return null;
-  const model = state.profiles.find(p => p.id === state.active)?.config.model;
+  const model = profile?.config.model;
   return (
     <section className="advisor-panel" aria-label="分析与提醒">
       <div className="setting-row">
         <strong>{model ? '模型分析' : '本地提醒'}</strong>
         {model && (
-          <button
-            className="agent-button"
-            disabled={busy || !view || view.analyzing || !!remaining || view.error === 'budget'}
-            onClick={() => void send({ type: 'analyze', matchId })}
-          >
+          <button className="agent-button" disabled={!!blocked} onClick={() => void send({ type: 'analyze', matchId })}>
             {view?.analyzing ? '分析中…' : remaining ? remaining + ' 秒后可分析' : '立即分析'}
           </button>
         )}
@@ -409,7 +450,7 @@ export function AdvisorPanel({ matchId, fresh }: { matchId: string; fresh: boole
           {view.summary.map((line, i) => (
             <p key={i}>{line}</p>
           ))}
-          {model && !!view.budget.requests && (
+          {model && state.canExport && (
             <button disabled={busy} className="bot-text-button" onClick={() => void send({ type: 'export', matchId })}>
               导出本局分析
             </button>

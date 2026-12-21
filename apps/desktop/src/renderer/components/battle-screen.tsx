@@ -29,7 +29,7 @@ import { battleGroups, type BattleGroup, type BattleReport, type BattleEvent } f
 import { executeOrder, planOrder, tasks, type FieldOrder, type OrderContext } from '@/lib/field-order';
 import { fieldReply } from '@/lib/field-chat';
 import { canTakeControl, type Battle } from '@/lib/use-battle';
-import { AdvisorPanel } from './advisor';
+import { AdvisorPanel, ModelReply, useBattleAdvisor } from './advisor';
 import { FieldData } from './field-data';
 import { RuntimeLog } from './runtime-log';
 import { MatchMapPanel } from './match-map-panel';
@@ -177,7 +177,7 @@ function Broadcasts({ items }: { items: BattleEvent[] }) {
   );
 }
 
-type ChatLine = { time: number; from: '我' | '本地参谋' | '手动指令'; text: string };
+type ChatLine = { time: number; from: '我' | '本地参谋' | '手动指令'; text: string; questionId?: string };
 type Proposal = { order: FieldOrder; name: string };
 const tabs = { command: '指挥中心', data: '战场数据', logs: '运行日志' };
 type Tab = keyof typeof tabs;
@@ -195,9 +195,15 @@ export function BattleScreen(props: Props) {
   const messages = useRef<HTMLDivElement>(null);
   const selectedRow = useRef<HTMLButtonElement>(null);
   const advisor = useRef<HTMLElement>(null);
+  const analysis = useBattleAdvisor(matchId);
+  const { profile, view } = analysis;
+  const blocked = profile && analysis.blocked;
+  const latest = view?.replies.at(-1);
   const mapButton = useRef<HTMLButtonElement>(null);
   const groups = useMemo(() => battleGroups(snapshot, roster, agent), [snapshot, roster, agent]);
   const active = groups.find(g => g.id === selected) ?? groups[0];
+  const draftBlocked =
+    blocked && draft.trim() && snapshot && 'question' in fieldReply(draft, snapshot, report, groups, active, true);
   const stale = snapshot?.freshness === 'stale' || status.snapshotState === 'stale';
   const fresh = !!snapshot && !stale && status.snapshotState === 'fresh';
   const authorized = agent?.mode === 'control' && canTakeControl(feed, agent) && !battle.busy && !agent.bot?.error;
@@ -258,7 +264,7 @@ export function BattleScreen(props: Props) {
     const el = messages.current;
     if (!el || !canIssue) return;
     el.scrollTop = el.scrollHeight;
-  }, [lines, pending, canIssue]);
+  }, [lines, pending, canIssue, latest?.answer?.text, latest?.error]);
   function closeMap() {
     expand(false);
     requestAnimationFrame(() => mapButton.current?.focus());
@@ -267,8 +273,8 @@ export function BattleScreen(props: Props) {
     if (pending && id !== pending.order.groupId) propose(undefined);
     select(id);
   }
-  function append(from: ChatLine['from'], text: string) {
-    update(prev => [...prev.slice(-99), { from, text, time: report.elapsed }]);
+  function append(from: ChatLine['from'], text: string, questionId?: string) {
+    update(prev => [...prev.slice(-99), { from, text, time: report.elapsed, questionId }]);
   }
   function showAdvisor() {
     if (props.dock.size || window.matchMedia('(max-width: 959px), (max-height: 620px)').matches)
@@ -285,12 +291,22 @@ export function BattleScreen(props: Props) {
     }
     showAdvisor();
   }
-  function ask(question?: string) {
+  async function ask(question?: string) {
     const text = (question ?? draft).trim();
     if (!text || !snapshot || !canIssue || sending) return;
+    const response = fieldReply(text, snapshot, report, groups, active, !!profile);
+    if ('question' in response) {
+      if (!profile || blocked) return;
+      propose(undefined);
+      const id = crypto.randomUUID();
+      if (await analysis.send({ type: 'ask', matchId, profileId: profile.id, id, question: response.question })) {
+        append('我', text, id);
+        if (question === undefined) edit(value => (value === draft ? '' : value));
+      }
+      return;
+    }
     if (question === undefined) edit('');
     append('我', text);
-    const response = fieldReply(text, snapshot, report, groups, active);
     if ('answer' in response) {
       propose(undefined);
       append('本地参谋', response.answer);
@@ -453,15 +469,17 @@ export function BattleScreen(props: Props) {
                 战局参谋
               </h2>
               <button onClick={props.settings} aria-label="配置战局参谋" title="配置战局参谋">
-                本地问答 <Settings2 size={16} />
+                {profile ? (fresh && blocked) || '模型问答' : '本地问答'} <Settings2 size={16} />
               </button>
             </header>
             <div className="field-chat" ref={messages} tabIndex={0}>
-              <AdvisorPanel matchId={matchId} fresh={fresh} />
+              <AdvisorPanel advisor={analysis} fresh={fresh} />
               {!lines.length && (
                 <p className="chat-intro">
                   {fresh
-                    ? '选择地图上的编号或编组，可以查询当前任务、核对兵力或拟定手动指令。'
+                    ? profile
+                      ? '提问会将本次问题和战局摘要发给模型。编组指令仍需手动确认。'
+                      : '选择地图上的编号或编组，可以查询当前任务、核对兵力或拟定手动指令。'
                     : stale
                       ? '等待新的战场快照。'
                       : waiting}
@@ -469,11 +487,18 @@ export function BattleScreen(props: Props) {
               )}
               <div role="log" aria-label="参谋对话">
                 {lines.map((line, i) => (
-                  <div key={i} data-self={line.from === '我'} className="chat-line">
-                    <small>
-                      {line.from}　{clock(line.time)}
-                    </small>
-                    <p>{line.text}</p>
+                  <div key={line.questionId ?? i} className="chat-turn">
+                    <div data-self={line.from === '我'} className="chat-line">
+                      <small>
+                        {line.from}　{clock(line.time)}
+                      </small>
+                      <p>{line.text}</p>
+                    </div>
+                    {line.questionId && (
+                      <div className="chat-line" data-self="false">
+                        <ModelReply reply={fresh ? view?.replies.find(r => r.id === line.questionId) : undefined} />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -508,7 +533,7 @@ export function BattleScreen(props: Props) {
             {!pending && !sending && (
               <div className="field-suggestions">
                 {['局势如何', '敌方动向', '经济状况'].map(q => (
-                  <button key={q} className="agent-button" disabled={!fresh} onClick={() => ask(q)}>
+                  <button key={q} className="agent-button" disabled={!fresh || !!blocked} onClick={() => void ask(q)}>
                     {q}
                   </button>
                 ))}
@@ -518,7 +543,7 @@ export function BattleScreen(props: Props) {
               className="field-composer"
               onSubmit={e => {
                 e.preventDefault();
-                ask();
+                void ask();
               }}
             >
               <textarea
@@ -527,12 +552,18 @@ export function BattleScreen(props: Props) {
                 disabled={!fresh || sending}
                 maxLength={500}
                 value={draft}
-                placeholder={stale ? '快照过期，等待恢复' : '提问或下令，如「让 1 组坚守阵地」'}
+                placeholder={
+                  stale
+                    ? '快照过期，等待恢复'
+                    : profile
+                      ? '向模型提问，或输入编组指令'
+                      : '提问或下令，如「让 1 组坚守阵地」'
+                }
                 onChange={e => edit(e.target.value)}
                 onKeyDown={e => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
-                    ask();
+                    void ask();
                   }
                 }}
               />
@@ -549,7 +580,7 @@ export function BattleScreen(props: Props) {
                   aria-label="发送"
                   className="agent-button"
                   data-tone="primary"
-                  disabled={!fresh || sending || !draft.trim()}
+                  disabled={!fresh || sending || !draft.trim() || !!draftBlocked}
                 >
                   <ArrowUp size={18} />
                 </button>

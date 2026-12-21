@@ -6,7 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 一体化对战 | 2026-12-21 [UI15](verification.md#ui15) 修复了资金变化引起的资源栏抖动。新预览包 `artifacts/ui15/preview/RA3-Agent.zip` 含 [UI13](verification.md#ui13) 窗口拼接和 UI14 头像。按[操作说明](../../apps/README.md#windows-一体化对战)用配套启动器和普通窗口游戏，下一次 UI02 从观察模式复核资源栏、原生输入、焦点与恢复。保留 HOST02、LAUNCH02 及现有内测包。 |
+| 一体化对战 | 2026-12-21 [UI16](verification.md#ui16) 修复切换窗口时的零尺寸和重绘问题。预览包 `artifacts/ui16/preview/RA3-Agent.zip` 含 [UI13](verification.md#ui13)、UI14、[UI15](verification.md#ui15) 与 LLM10。按[操作说明](../../apps/README.md#windows-一体化对战)用配套启动器和普通窗口游戏，下一次 UI02 从观察模式验证游戏保持焦点时自动入局的首帧，再复核资源栏、原生输入和恢复。保留 HOST02、LAUNCH02 及现有内测包。 |
 | 桌面头像 | 2026-12-21 [UI14](verification.md#ui14) 已收录 Steam 原版 215 张对象头像。帝国 12 种常规建筑、10 种核心及 3 种变形单位已在 Electron 测试场景核对。[重新导入](../../apps/README.md#单位和建筑头像)。下一次 UI02 实机核对展开和切换形态，UI13 继续原验收步骤。现有 v0.1.1 包未更新。 |
 | Electron 与 Runner | 2026-12-21 [HOST01](verification.md#host01) 完成 13 项修复和隔离演示。允许多端观察，每局只有一个发令方。Launcher、桌面端和独立 Runner 需要一起更新，现有 v0.1.1 包不含本次改动。下一步按 [HOST02](plan.md#hosts) 结合 LAUNCH02、UI02 复核 Windows 实机。 |
 | 启动器源码 | 2026-12-21 [LAUNCH01](verification.md#launch01) 已改为单文件，统一错误响应，修复视野、读图、队列与进程状态。macOS 隔离演示及 Windows 目标检查通过。下列 v0.1.1 包不含本次改动。下一步按 [LAUNCH02](plan.md#launcher) 在 Windows 重新打包并复核托管退出与真实对局，保留 UI02 原验收位置。 |
@@ -20,7 +20,7 @@
 | 机器人元数据 | 2026-12-20 [META01](verification.md#meta01) 已接入六个模板、Electron 和 Runner。编辑 [bot.json](../../examples/allied-infantry-rush/bot.json) 后在独立项目运行 `npm run bundle`，按[开发者指南](developer.md#命名和分享机器人)导入 `dist/bot.cjs`。独立预览包 `artifacts/meta-01/release/RA3-Agent.zip`。下次实机沿 UI02、RUSH09 核对，保留原验收版本及内测附件 |
 | 编程助手 | [SKILL01](verification.md#skill01) 和 [META01](verification.md#meta01) 离线验证通过。[ra3-bot](../../skills/ra3-bot/SKILL.md) 轻量版随新项目分发。新版完整版 `artifacts/meta-01/skill/ra3-bot.zip` 可从零建项。Codex 和 Claude Code 已识别旧版，下一步按[安装说明](developer.md#bot-skill)在目标 DeepSeek Harness 版本核对发现路径。旧版 `artifacts/skill-01/ra3-bot.zip` 保留 |
 | 用户目录 | 2026-12-20 [HOME01](verification.md#home01) 已更新。桌面端只读取[当前用户目录](../../apps/README.md#home)下的 `config/`，空目录首次启动时只创建默认配置 `settings.json`。工作台、隔离演示和 [v0.1.1 首次启动](verification.md#pub03)复核通过。其他任务保留原恢复位置 |
-| 最近更新 | 2026-12-19。[V1.2 多模型战局参谋](advisor.md)新建配置默认使用 Responses API，保留已有 Chat Completions 与 Anthropic Messages 配置。[LLM08 回环、桌面和隔离演示通过](verification.md#llm08)。更新包位于 `artifacts/advisor-v1.2-responses/RA3-Agent.zip`，原预览包和内测附件未变 |
+| 参谋问答 | 2026-12-21 [LLM10](verification.md#llm10) 修复 [LLM09](verification.md#llm09) 回答随战况变化立即消失。已核对 `artifacts/ui16/preview/RA3-Agent.zip` 包含修复。在「设置 → 战局参谋」重新启用已保存的模型，进入指挥中心，核对「局势如何」的原文、历史标记与依据。[用法和发送范围](advisor.md)。旧预览包和内测附件未变 |
 | 参谋下一步 | [LLM04](plan.md#advisor) 待用已授权的模型端点做真实对照和盲评。[LLM07](verification.md#llm07) 待用户 Windows 实机验证。在「设置 → 战局参谋 → 添加模型」核对 Responses 地址并填写模型 ID 和密钥，也可先选「仅本地提醒」。记录版本、时延、证据时效和切局表现，保留 RUSH07、UI02 与内测发布恢复位置 |
 | 快攻进度 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)在 [RUSH08 指定攻击](verification.md#rush08)基础上增加 [RUSH09 威胁排序与集火](verification.md#rush09)。快攻 51 项离线通过。新版单文件为 `artifacts/rush-09/allied-infantry-rush.cjs`，RUSH08 预览包仍内置旧版 |
 | 桌面入口 | 2026-12-20 [UI12 策略卡片](verification.md#ui12)可直接打开对应机器人详情，查看来源。点「准备对战」仍沿用 [UI01](verification.md#ui01) 的流程，先观察，再启用自动指挥。手动编组指令还需确认，会接管对应单位。[UI02](plan.md#battle-ui) 待下一次获授权的实机对局核对，v0.1.0 附件未变 |

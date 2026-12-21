@@ -11,6 +11,7 @@
     "test:workbench": "esbuild src/main/workbench.test.ts src/main/app-home.test.ts src/main/advisor.test.ts src/main/dock-layout.test.ts src/main/advisor-worker.ts --bundle --platform=node --outdir=dist/main --out-extension:.js=.cjs && node --test dist/main/workbench.test.cjs dist/main/app-home.test.cjs dist/main/advisor.test.cjs dist/main/dock-layout.test.cjs",
     "test:agent": "esbuild src/main/agent/agent.test.ts --bundle --platform=node --outfile=dist/tests/agent.test.cjs && node --test dist/tests/agent.test.cjs",
     "test:battle": "esbuild src/renderer/lib/*.test.ts --bundle --platform=node --outdir=dist/tests --out-extension:.js=.cjs && node --test dist/tests/battle-report.test.cjs dist/tests/field-order.test.cjs dist/tests/field-chat.test.cjs dist/tests/map-label.test.cjs dist/tests/map-camera.test.cjs dist/tests/portrait.test.cjs",
+    "test:dock": "esbuild src/main/game-dock.ts --bundle --platform=node --external:electron --outfile=dist/tests/game-dock.cjs && electron scripts/test-dock.cjs",
     "start": "node scripts/start.mjs"
   },
   "devDependencies": {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
@@ -272,6 +273,38 @@ try {
   await click('局势如何');
   await until('local advisor reply', () => evaluate(`
     /我方.*个单位/.test(document.querySelector('.chat-line[data-self=false] p')?.textContent)`));
+  const questions = [];
+  const model = createServer((req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      questions.push(JSON.parse(JSON.parse(body).messages.at(-1).content));
+      // Even an answer matching the exact command grammar must remain read-only.
+      const content = JSON.stringify({ answer: '让 1 组坚守阵地', evidence: ['army'] });
+      res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+    });
+  });
+  model.listen(0, '127.0.0.1');
+  await once(model, 'listening');
+  try {
+    const config = { protocol: 'chat-completions', model: 'demo-advisor', output: 'json',
+      endpoint: 'http://127.0.0.1:' + model.address().port + '/chat/completions' };
+    assert.ok(await evaluate(`window.ra3.requestAdvisor({type:'save', config:${JSON.stringify(config)}}).then(r => r.ok)`));
+    await until('model chat', () => evaluate("document.querySelector('.field-advisor header').innerText.includes('模型问答')"));
+    await click('敌方动向');
+    await until('validated model reply', () => evaluate(`
+      document.querySelector('.chat-line:last-child details')?.parentElement.querySelector('p').textContent === '让 1 组坚守阵地'`));
+    assert.deepEqual(questions.map(q => q.question), ['敌方动向']);
+    assert.ok(questions[0].evidence.some(e => e.id === 'enemy'));
+    assert.equal(await evaluate("!!document.querySelector('.field-confirm, .field-suggestions button:enabled')"), false);
+    assert.ok(await evaluate("window.ra3.requestAdvisor({type:'select', id:'off'}).then(r => r.ok)"));
+    await until('cleared model reply', () => evaluate("!document.querySelector('.chat-line details')"));
+    console.log('Quick question, actual model route, read-only answer, cooldown and deactivation passed on loopback.');
+  } finally {
+    model.close();
+    model.closeAllConnections();
+  }
   await evaluate(`(() => {
     const input = document.querySelector('.field-composer textarea');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '跨页草稿');

@@ -34,6 +34,7 @@ export class GameDock {
   private ending = false;
   private syncingMinimize = false;
   private readonly icon: BaseWindowConstructorOptions['icon'];
+  private readonly backgroundThrottling: boolean;
 
   constructor(
     options: BaseWindowConstructorOptions,
@@ -44,10 +45,14 @@ export class GameDock {
     this.icon = options.icon;
     this.view = new WebContentsView({ webPreferences: preferences });
     const contents = this.view.webContents;
+    this.backgroundThrottling = contents.getBackgroundThrottling();
     this.normal = Object.assign(new BaseWindow(options), { webContents: contents });
     this.mount(this.normal);
     this.normal.on('resize', () => {
       if (!this.shell) this.fit(this.normal);
+    });
+    this.normal.on('restore', () => {
+      if (!this.shell) this.repaint(this.normal);
     });
     this.normal.on('close', () => this.close());
     this.normal.on('closed', () => {
@@ -62,12 +67,21 @@ export class GameDock {
 
   private fit(win: DesktopWindow) {
     const [width, height] = win.getContentSize();
+    // A hidden or minimized Windows host can report 0×0 until showInactive returns.
+    if (width <= 0 || height <= 0) return;
     this.view.setBounds({ x: 0, y: 0, width, height });
   }
-  private mount(win: DesktopWindow) {
-    win.contentView.addChildView(this.view);
+  private repaint(win: DesktopWindow) {
+    if (this.ending || win.isDestroyed() || this.view.webContents.isDestroyed()) return;
     this.fit(win);
+    this.view.webContents.invalidate();
+  }
+  private mount(win: DesktopWindow, show = false) {
+    win.contentView.addChildView(this.view);
     this.changed(win);
+    if (!show) return this.fit(win);
+    win.showInactive();
+    this.repaint(win);
   }
   private notify(state: DockState) {
     if (!this.ending && !this.view.webContents.isDestroyed()) this.view.webContents.send(feedChannels.layout, state);
@@ -187,10 +201,18 @@ export class GameDock {
         }
       });
       win.on('minimize', () => {
+        if (this.shell !== win) return;
+        win.webContents.setBackgroundThrottling(this.backgroundThrottling);
         if (!this.syncingMinimize) this.send('minimize');
       });
       win.on('restore', () => {
+        if (this.shell !== win) return;
+        win.webContents.setBackgroundThrottling(false);
+        this.repaint(win);
         if (!this.syncingMinimize) this.send('restore');
+      });
+      win.on('resize', () => {
+        if (this.shell === win) this.fit(win);
       });
       win.on('focus', () => this.send('raise'));
       screen.on('display-metrics-changed', this.displayChanged);
@@ -210,16 +232,16 @@ export class GameDock {
     if (!previous || previous.width !== frame.width || previous.height !== frame.height) {
       win.setShape(shape);
       if (first) {
+        // RA3 keeps focus. Resume drawing even if it completely covered the old host.
+        win.webContents.setBackgroundThrottling(false);
         this.normal.contentView.removeChildView(this.view);
-        this.mount(win);
+        this.normal.hide();
+        this.mount(win, true);
       }
       this.notify({ width, height });
     }
     session.lastFrame = line;
-    if (first) {
-      this.normal.hide();
-      win.showInactive();
-    } else if (frame.foreground && !win.isFocused()) win.moveTop();
+    if (!first && frame.foreground && !win.isFocused()) win.moveTop();
   }
 
   private displayChanged = () => this.detach('显示器配置已改变，已恢复独立布局。');
@@ -241,8 +263,8 @@ export class GameDock {
         win.destroy();
       }
       if (!this.normal.isDestroyed() && !this.view.webContents.isDestroyed()) {
-        this.mount(this.normal);
-        if (!this.ending) this.normal.showInactive();
+        this.mount(this.normal, !this.ending);
+        this.view.webContents.setBackgroundThrottling(this.backgroundThrottling);
       }
     }
     this.notify({ error });

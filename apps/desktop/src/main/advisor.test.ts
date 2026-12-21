@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
@@ -265,6 +266,69 @@ test('Chat worker sends only evidence and publishes validated advice, fresh sour
   await waitFor(() => host.state.view?.matchId === 'new-match', 'new match');
   assert.equal(host.state.view?.budget.requests, 0);
   assert.equal(host.state.view?.recommendations.length, 0);
+  assert.equal(calls.length, 1);
+});
+
+test('typed questions are bound to the active profile and match, redacted and separate from exported analysis', async t => {
+  const { host, states } = await fixture(t);
+  const { url, calls } = await endpoint(t);
+  const request = {
+    type: 'ask' as const,
+    id: randomUUID(),
+    profileId: 'off',
+    matchId: 'private-match',
+    question: '现在供电够吗？',
+  };
+  assert.ok(!(await host.request(request)).ok);
+  assert.ok((await host.request({ type: 'select', id: 'local' })).ok);
+  host.receive(frame(request.matchId));
+  await waitFor(() => !!host.state.view, 'local worker');
+  assert.ok(!(await host.request({ ...request, profileId: 'local' })).ok);
+  assert.ok((await host.request({ type: 'save', config: config(url), key })).ok);
+  request.profileId = host.state.active;
+  host.receive(frame(request.matchId));
+  await waitFor(() => !!host.state.view, 'question worker');
+  for (const invalid of [
+    { profileId: 'other' },
+    { matchId: 'other' },
+    { question: ' ' },
+    { question: 'x'.repeat(501) },
+    { id: '' },
+  ]) {
+    assert.ok(!(await host.request({ ...request, ...invalid })).ok);
+  }
+  assert.ok((await host.request(request)).ok);
+  assert.equal(host.state.view?.replies[0]?.id, request.id);
+  await waitFor(() => calls.length === 1 && !!host.state.view?.analyzing, 'queued question');
+  assert.ok(!(await host.request({ ...request, id: randomUUID() })).ok);
+  const { body, response, authorization } = calls[0];
+  assert.equal(authorization, 'Bearer ' + key);
+  const payload = JSON.parse(body);
+  assert.equal(JSON.parse(payload.messages[1].content).question, request.question);
+  assert.doesNotMatch(body, /private-|navigationGrid|sample-private-key/);
+  assert.ok(!body.includes(request.id) && !body.includes(request.profileId));
+  const content = JSON.stringify({ answer: '供电不足，先补电。', evidence: ['power'] });
+  response.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+  await waitFor(() => !!host.state.view?.replies[0]?.answer, 'validated reply');
+  const view = host.state.view!;
+  assert.equal(view.replies[0].id, request.id);
+  assert.equal(view.replies[0].answer?.text, '供电不足，先补电。');
+  assert.deepEqual(view.replies[0].answer?.sources, view.alerts[0].sources);
+  assert.equal(view.budget.requests, 1);
+  assert.equal(view.analyzed, undefined);
+  assert.equal(host.report(request.matchId), undefined);
+  assert.equal(host.state.canExport, false);
+  assert.doesNotMatch(JSON.stringify(states), /sample-private-key|现在供电够吗/);
+  assert.ok(!(await host.request({ ...request, id: randomUUID() })).ok);
+  const recovered = frame(request.matchId, 2);
+  host.receive({ ...recovered, world: { ...recovered.world, power: { generated: 200, consumed: 100 } } });
+  await waitFor(() => !!host.state.view?.replies[0]?.historical, 'historical answer after recovery');
+  assert.deepEqual(host.state.view?.replies[0].answer, view.replies[0].answer);
+  assert.deepEqual(host.state.view?.alerts, []);
+  assert.equal(host.report(request.matchId), undefined);
+  host.receive(frame('next'));
+  await waitFor(() => host.state.view?.matchId === 'next', 'fresh worker after question');
+  assert.deepEqual(host.state.view?.replies, []);
   assert.equal(calls.length, 1);
 });
 
