@@ -1,5 +1,5 @@
 import type { Arbitration } from '@runtime/bot/scheduler';
-import type { Drawing, Point } from '../../../../../packages/sdk/src';
+import type { Drawing, Point } from '../../../../../framework/sdk/src';
 import type { DesktopMatchMap, Snapshot } from '../../feed';
 
 export const layerNames = { resources: '资源', threats: '可见威胁', tasks: '任务', sdk: 'SDK 绘图' };

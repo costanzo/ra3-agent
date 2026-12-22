@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const port = 38133;
 const address = 'http://127.0.0.1:' + port;
-const cli = resolve('apps/bot-runner/dist/cli.cjs');
+const cli = resolve('framework/runner/dist/cli.cjs');
 const binary = 'ra3-agent-launcher' + (process.platform === 'win32' ? '.exe' : '');
 
 function launcherPath(path) {

@@ -46,7 +46,8 @@ flowchart LR
 | `apps/launcher/cli/` | 解析启动模式、调用 Bridge 入口并处理退出信号。 | [CLI 入口](apps/launcher/cli/src/main.rs) |
 | `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native/runtime.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/api/http.rs) |
 | `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建、采集对局数据，并读取和控制当前游戏进程的后台声音。 | [进程访问](apps/launcher/game/src/platform/windows/process.rs) · [对局识别](apps/launcher/game/src/profiles/steam_tuc_112/observation.rs) · [后台声音](apps/launcher/game/src/profiles/steam_tuc_112/sound.rs) |
-| `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](packages/runtime/src/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
+| `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](framework/runtime/src/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
+| `framework/` | npm workspace，包含 SDK、Runtime、Runner、模型客户端和战局参谋。示例随框架构建。 | [工作区清单](framework/package.json) · [构建脚本](framework/scripts/build.mjs) · [Runner](framework/runner/src/cli.ts) |
 | `contracts/` | 以 OpenAPI 3.1 定义 HTTP 路由、字段、响应码和示例。 | [OpenAPI 契约](contracts/openapi.yaml) |
 
 ### Rust workspace 与进程生命周期
@@ -121,9 +122,9 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 | `POST /v1/production` | 按建筑实例操作生产。支持的动作由数据来源和生产者能力决定。 |
 | `POST /v1/hud-action` | 原生模式根据己方单位 ID 查找支持卸载的容器并直接卸载。主动协议释放仅在 Demo 可用。 |
 
-[实时会话](packages/runtime/src/live-session.ts)统一处理 Electron 和 Runner 的轮询、指挥权和发令队列。每个宿主可以独立观察。自动指挥和手动操作都必须取得当前对局的[租约](apps/launcher/bridge/src/state/control.rs)，上述五个单位、生产和 HUD 接口要求 `X-RA3-Control` 请求头。声音与镜头独立。租约在最后一次申请或续期的 5 秒后失效，正常轮询约每秒续期一次。暂停、退局、切换机器人或退出宿主时主动释放。显式接管必须匹配用户确认时的冲突，旧请求无法接管新持有人。原生发令在排队前和提交前检查指挥权。已提交的操作仍可能生效。
+[实时会话](framework/runtime/src/live-session.ts)统一处理 Electron 和 Runner 的轮询、指挥权和发令队列。每个宿主可以独立观察。自动指挥和手动操作都必须取得当前对局的[租约](apps/launcher/bridge/src/state/control.rs)，上述五个单位、生产和 HUD 接口要求 `X-RA3-Control` 请求头。声音与镜头独立。租约在最后一次申请或续期的 5 秒后失效，正常轮询约每秒续期一次。暂停、退局、切换机器人或退出宿主时主动释放。显式接管必须匹配用户确认时的冲突，旧请求无法接管新持有人。原生发令在排队前和提交前检查指挥权。已提交的操作仍可能生效。
 
-主进程和独立 Runner 并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 100 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](packages/runtime/src/bridge-client.ts)
+主进程和独立 Runner 并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 100 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](framework/runtime/src/bridge-client.ts)
 
 地形就绪后，主进程随当前对局的下一次通知发送 `mapReady`。视图以数据来源和对局 ID 区分地图，在地形加载后重新计算坐标范围。进入回放、模拟或批量测试时会废弃已排队的实局操作，离线任务结束后也不会补发。
 
@@ -131,7 +132,7 @@ preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.on
 
 ## TypeScript Agent
 
-共享运行时位于 `packages/runtime/src/`，由 Electron 主进程或独立 Node.js CLI 托管，使用 Bridge OpenAPI 提供的观测和动作。每局装配及有序更新参考 AresSC2 的 Hub，任务认领和生命周期参考 Sharky 的 Manager 与 MicroTask。盟军策略沿用受 CommandCenter 和 UAlbertaBot 启发的编队、生产规划和交战评估。
+共享运行时位于 `framework/runtime/src/`，由 Electron 主进程或独立 Node.js CLI 托管，使用 Bridge OpenAPI 提供的观测和动作。每局装配及有序更新参考 AresSC2 的 Hub，任务认领和生命周期参考 Sharky 的 Manager 与 MicroTask。盟军策略沿用受 CommandCenter 和 UAlbertaBot 启发的编队、生产规划和交战评估。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -179,15 +180,15 @@ flowchart LR
 | `PlacementManager` | 检查坐标范围和已观测建筑中心的占用冲突，按距离排列候选点。固定开局在提交建造与放置前重新检查位置。 |
 | `AttackManager` | 用当前闲置步兵、可见目标、局部交战评估和路径查询生成只读的进攻预览。 |
 
-`onSnapshot` 处理每个新鲜序号，暂停期间也会更新。`onFrame` 运行时通过 `observations` 读取本局查询接口。历史目击只通过 `lastSeen` 查询，参与战术判定的接触与威胁来自当前确认可见数据。演示 Bridge 提供可通行网格，并拒绝进入障碍格的地面移动。原生地形就绪后，默认策略直接提交终点。`CommandExecutor` 在起步时释放指令通道，[MoveTracker](packages/runtime/src/core/move-tracker.ts) 按单位持续跟踪到达与受阻，详见 [SDK 坐标移动](packages/sdk/README.md#坐标移动)。选敌目前用于预览。建筑占地、地形和建造半径由游戏验证。
+`onSnapshot` 处理每个新鲜序号，暂停期间也会更新。`onFrame` 运行时通过 `observations` 读取本局查询接口。历史目击只通过 `lastSeen` 查询，参与战术判定的接触与威胁来自当前确认可见数据。演示 Bridge 提供可通行网格，并拒绝进入障碍格的地面移动。原生地形就绪后，默认策略直接提交终点。`CommandExecutor` 在起步时释放指令通道，[MoveTracker](framework/runtime/src/core/move-tracker.ts) 按单位持续跟踪到达与受阻，详见 [SDK 坐标移动](framework/sdk/README.md#坐标移动)。选敌目前用于预览。建筑占地、地形和建造半径由游戏验证。
 
 ### 接入策略和任务
 
 Manager 类使用 PascalCase 并以 `Manager` 结尾，文件使用 kebab-case 和 `-manager.ts` 后缀，例如 `SquadManager` 对应 `squad-manager.ts`。注册 ID 使用描述职责的稳定字符串，供候选优先级使用。
 
-外部开发者使用 [SDK v1](packages/sdk/README.md) 编写 Bot。桌面端通过 `--bot` 接收编译后的 JS 入口，CLI 通过位置参数接收入口。两者使用同一套 `externalProfile`，每局创建一个 `BotManager` 和独立子进程，通过 JSON IPC 交换快照、命令结果和候选动作。宿主用本局最新快照重新检查指令，再交给现有仲裁器。每次只运行一个 Bot 决策。暂停、切换指挥模式、手动接管、丢失有效快照或切局时，待处理结果失效。录制文件保留每次实际决策使用的输入，离线回放只调用子进程。
+外部开发者使用 [SDK v1](framework/sdk/README.md) 编写 Bot。桌面端通过 `--bot` 接收编译后的 JS 入口，CLI 通过位置参数接收入口。两者使用同一套 `externalProfile`，每局创建一个 `BotManager` 和独立子进程，通过 JSON IPC 交换快照、命令结果和候选动作。宿主用本局最新快照重新检查指令，再交给现有仲裁器。每次只运行一个 Bot 决策。暂停、切换指挥模式、手动接管、丢失有效快照或切局时，待处理结果失效。录制文件保留每次实际决策使用的输入，离线回放只调用子进程。
 
-内置策略在 `packages/runtime/src/strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `packages/runtime/src/index.ts` 的 `agentProfiles`。策略的 `managers` 列表可以混合内置任务 ID 和每局新建的 `AgentManager` 实例。省略列表时，框架依次装配有相应策略规则的防守、侦察、开局和补员 Manager。最小示例见 [allied-sentry](packages/runtime/src/strategies/allied-sentry/index.ts)。
+内置策略在 `framework/runtime/src/strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `framework/runtime/src/index.ts` 的 `agentProfiles`。策略的 `managers` 列表可以混合内置任务 ID 和每局新建的 `AgentManager` 实例。省略列表时，框架依次装配有相应策略规则的防守、侦察、开局和补员 Manager。最小示例见 [allied-sentry](framework/runtime/src/strategies/allied-sentry/index.ts)。
 
 任务 Manager 在 `onFrame` 中按列表顺序读取同一份快照。单位任务通过 `units.claim(id)` 取得控制权，通过 `units.release(id)` 交还单位，再由 `candidate(frame)` 返回意图。框架核对归属、手动接管和在途命令，将执行失败通知原任务。
 
@@ -242,19 +243,19 @@ Electron 和演示 Bridge 已验证观察、移动与姿态反馈、手动接管
 ## 构建与变更位置
 
 - Rust workspace 将 CLI、Bridge 和 Game 编译为一个启动器可执行文件。Windows 便携包将 `ra3-agent-launcher.exe` 放在 `resources/launcher/`。[构建和启动](apps/README.md)
-- 仓库根目录的 `npm ci` 安装框架工具链，`npm test` 构建 SDK、运行器、示例并运行框架测试。桌面集成测试使用 `npm --prefix apps/desktop run test:agent`。两套构建从同一个契约生成 `contracts/generated/openapi.d.ts`。
+- `npm --prefix framework ci` 安装框架工具链，`npm --prefix framework test` 构建 SDK、运行器、示例并运行框架测试。桌面集成测试使用 `npm --prefix apps/desktop run test:agent`。两套构建从同一个契约生成 `contracts/generated/openapi.d.ts`。
 - Electron 构建先通过 `openapi-typescript` 生成 TypeScript 类型，再进行类型检查、用 esbuild 打包 JavaScript，并用 Tailwind 编译本地样式。shadcn/ui 组件源码位于 `src/renderer/components/ui/`。接口变更时同步更新契约、Bridge 的 Rust 响应和 Electron 消费端。[桌面构建](apps/desktop/package.json) · [组件配置](apps/desktop/components.json) · [OpenAPI 契约](contracts/openapi.yaml)
 - 游戏构建适配和内存解析集中在 `game/src/`，对局标识、快照生命周期和新鲜度集中在 `bridge/src/state.rs`。界面布局、排版和配色由设计规范记录。[设计规范](DESIGN.md)
 
 
 ## 离线工作台
 
-[模板打包](scripts/pack-kit.mjs)从锁定依赖和构建产物生成离线包。[项目生成](scripts/bot-kit.mjs)供 CLI 与桌面主进程共用。桌面构建会调用根目录构建，先在两个目录运行 npm ci。安装、版本检测、升级与回退都在主进程执行，渲染层通过受限 IPC 传递模板名和项目 ID。文件选择由主进程完成。
+[模板打包](framework/scripts/pack-kit.mjs)从锁定依赖和构建产物生成离线包。[项目生成](framework/scripts/bot-kit.mjs)供 CLI 与桌面主进程共用。桌面构建会先构建框架。首次构建前，在 `framework/` 和 `apps/desktop/` 分别运行 `npm ci`。安装、版本检测、升级与回退都在主进程执行，渲染层通过受限 IPC 传递模板名和项目 ID。文件选择由主进程完成。
 
-[离线场景](packages/runtime/src/bot/scenario.ts)只依赖 SDK 快照、独立 Bot 进程与调度器，不创建 Bridge 客户端。[回放](packages/runtime/src/bot/replay.ts)在 CLI 流式输出，在桌面按文件、帧数和结果大小限制内存。两者消费同一录制格式。实时图形和耗时由 worker 按帧采集，随调度记录传递，过期时由宿主失效处理和视图共同清空。工作台回归在桌面构建后执行 `npm --prefix apps/desktop run test:workbench`。
+[离线场景](framework/runtime/src/bot/scenario.ts)只依赖 SDK 快照、独立 Bot 进程与调度器，不创建 Bridge 客户端。[回放](framework/runtime/src/bot/replay.ts)在 CLI 流式输出，在桌面按文件、帧数和结果大小限制内存。两者消费同一录制格式。实时图形和耗时由 worker 按帧采集，随调度记录传递，过期时由宿主失效处理和视图共同清空。工作台回归在桌面构建后执行 `npm --prefix apps/desktop run test:workbench`。
 
 ### 批量离线测试
 
-[场景配置](packages/runtime/src/bot/scenario-config.ts)限制总帧数、事件顺序和地图参数。每个场景由 [runMatch](packages/runtime/src/bot/scenario.ts) 创建新的模拟状态、调度器和 Bot 进程。跳过观测时模拟时钟继续走，下一帧重置事件基线。正常结束须等待清理回执和进程退出，再写入结束记录并启动下一局。原先的双局模拟继续使用相同入口。
+[场景配置](framework/runtime/src/bot/scenario-config.ts)限制总帧数、事件顺序和地图参数。每个场景由 [runMatch](framework/runtime/src/bot/scenario.ts) 创建新的模拟状态、调度器和 Bot 进程。跳过观测时模拟时钟继续走，下一帧重置事件基线。正常结束须等待清理回执和进程退出，再写入结束记录并启动下一局。原先的双局模拟继续使用相同入口。
 
-[批量 Runner](apps/bot-runner/src/benchmark.ts)按场景和种子分别运行两份可选的策略，记录进程 RSS 和每帧决策耗时。默认只保存逐局汇总和决策摘要，配置 recordFirst 后另存首轮各场景的 JSONL。运行失败时保留已完成的逐局数据，失败局不计入达标数。参数和复现方法见[回归指南](benchmarks/README.md)。
+[批量 Runner](framework/runtime/src/bot/benchmark.ts)按场景和种子分别运行两份可选的策略，记录进程 RSS 和每帧决策耗时。默认只保存逐局汇总和决策摘要，配置 recordFirst 后另存首轮各场景的 JSONL。运行失败时保留已完成的逐局数据，失败局不计入达标数。参数和复现方法见[回归指南](benchmarks/README.md)。

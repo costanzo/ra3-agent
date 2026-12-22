@@ -1,0 +1,28 @@
+{
+  "name": "ra3-agent-framework",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["sdk", "runtime", "llm", "advisor", "runner"],
+  "scripts": {
+    "format": "npm run format:check -- --write",
+    "format:check": "prettier --config .prettierrc.json --ignore-path ../.gitignore --list-different \"{*/src,examples/*/src,scripts,../apps/*/src,../scripts}/**/*.{ts,tsx,mts,cts}\"",
+    "build": "openapi-typescript ../contracts/openapi.yaml -o ../contracts/generated/openapi.d.ts && tsc -p sdk && tsc --noEmit && node scripts/build.mjs",
+    "test": "npm run build && node --test runner/dist/*.test.cjs scripts/bot-metadata.test.mjs",
+    "advisor:eval": "node runner/dist/advisor-eval.cjs",
+    "bench": "node runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs",
+    "prepack:offline": "npm run build",
+    "pack:offline": "node scripts/pack-offline.mjs",
+    "prepack:skill": "npm run build",
+    "pack:skill": "node scripts/pack-skill.mjs",
+    "precreate:bot": "npm run build",
+    "create:bot": "node scripts/create-bot.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "esbuild-wasm": "^0.28.2",
+    "openapi-typescript": "^7.13.0",
+    "prettier": "3.8.3",
+    "typescript": "^5.9.3"
+  }
+}

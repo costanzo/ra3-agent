@@ -1,8 +1,8 @@
 import { benchmark } from '@runtime/bot/benchmark';
 import type { BenchmarkProgress, BenchmarkPreset } from '../bot-api';
-import { createBot, templates } from '../../../../scripts/bot-kit.mjs';
-import { readScriptMetadata } from '../../../../scripts/bot-metadata.mjs';
-import { apiVersion } from '../../../../packages/sdk/src';
+import { createBot, templates } from '../../../../framework/scripts/bot-kit.mjs';
+import { readScriptMetadata } from '../../../../framework/scripts/bot-metadata.mjs';
+import { apiVersion } from '../../../../framework/sdk/src';
 import { botLabel } from '../bot-label';
 import { openCode, upgrade, versions } from './bot-versions';
 import { Recorder } from '@runtime/bot/recorder';

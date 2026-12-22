@@ -24,17 +24,20 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: |
-            package-lock.json
+            framework/package-lock.json
             apps/desktop/package-lock.json
       - name: Install locked dependencies
         run: |
-          npm.cmd ci
+          npm.cmd --prefix framework ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd --prefix apps/desktop ci
       - name: Check Rust and TypeScript formatting
         run: |
           rustup default stable
           rustup component add rustfmt
-          npm.cmd run format:check
+          cargo fmt --check --all --manifest-path apps/launcher/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd --prefix framework run format:check
       - name: Build and test Windows Launcher and Bridge
         run: |
           cargo test --locked --workspace --manifest-path apps/launcher/Cargo.toml
@@ -42,7 +45,7 @@ jobs:
           cargo build --locked --release --workspace --manifest-path apps/launcher/Cargo.toml
       - name: Build and test desktop
         run: |
-          npm.cmd test
+          npm.cmd --prefix framework test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd --prefix apps/desktop run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -10,7 +10,7 @@ import {
   validTerrain,
   worldToMap,
   type MapBounds,
-} from '../../../../../packages/sdk/src/terrain';
+} from '../../../../../framework/sdk/src/terrain';
 import type { CameraFailure, DesktopMatchMap, Snapshot } from '../../feed';
 import type { BattleGroup } from '@/lib/battle-report';
 import { MapName } from './map-name';

@@ -1,5 +1,5 @@
 import type { BenchmarkReport } from '@runtime/bot/benchmark';
-import type { BotMetadata } from '../../../scripts/bot-metadata.mjs';
+import type { BotMetadata } from '../../../framework/scripts/bot-metadata.mjs';
 
 export type BenchmarkSummary = Pick<
   BenchmarkReport,

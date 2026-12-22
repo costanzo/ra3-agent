@@ -4,7 +4,7 @@ import type { BotReply } from '../../bot-api';
 import type { Arbitration, Candidate } from '@runtime/bot/scheduler';
 import type { ReplayFrame } from '@runtime/bot/replay';
 import { describe } from '@runtime/bot/actions';
-import type { CommandResult, Timing } from '../../../../../packages/sdk/src';
+import type { CommandResult, Timing } from '../../../../../framework/sdk/src';
 
 export type Review = Extract<BotReply, { ok: true }> & { frames: ReplayFrame[] };
 type Trace = Arbitration & { feedback: CommandResult[] };

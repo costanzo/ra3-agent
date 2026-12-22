@@ -1,9 +1,9 @@
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
-import { LlmError } from '../../../../packages/llm/src';
-import { PROMPT_VERSION } from '../../../../packages/advisor/src/engine';
-import { RULES_VERSION } from '../../../../packages/advisor/src/facts';
-import type { Budget } from '../../../../packages/advisor/src/session';
+import { LlmError } from '../../../../framework/llm/src';
+import { PROMPT_VERSION } from '../../../../framework/advisor/src/engine';
+import { RULES_VERSION } from '../../../../framework/advisor/src/facts';
+import type { Budget } from '../../../../framework/advisor/src/session';
 import type { Frame } from '@runtime/core/contracts';
 import type { AdvisorProfiles } from './advisor-profiles';
 import type { AdvisorMessage, AdvisorStart } from './advisor-worker';

@@ -1,5 +1,5 @@
 import { isConstructionYard } from '@runtime/adapters/construction-adapter';
-import { MOVE_STEP } from '../../../../../packages/sdk/src/navigation';
+import { MOVE_STEP } from '../../../../../framework/sdk/src/navigation';
 import type { AgentStatus } from '../../agent-api';
 import type { Feed, Snapshot, UnitOrder } from '../../feed';
 import { unitObservationId } from '../../unit-roster';

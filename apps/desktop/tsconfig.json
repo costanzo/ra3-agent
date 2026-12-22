@@ -10,7 +10,7 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "paths": {
-      "@runtime/*": ["../../packages/runtime/src/*"],
+      "@runtime/*": ["../../framework/runtime/src/*"],
       "@/*": ["./src/renderer/*"]
     }
   },

@@ -17,7 +17,8 @@ import { github, route } from '../../data/catalog';
       <p>在 Steam 的游戏启动选项设置 <code>-runver 1.12</code>，启动红色警戒 3，再在 Windows PowerShell 中运行启动器。</p>
       <pre><code>{String.raw`& .\apps\launcher\target\debug\ra3-agent-launcher.exe --native`}</code></pre>
       <p>另开一个终端，在仓库根目录构建并启动桌面端。</p>
-      <pre><code>{`npm --prefix apps/desktop ci
+      <pre><code>{`npm --prefix framework ci
+npm --prefix apps/desktop ci
 npm --prefix apps/desktop run build
 npm --prefix apps/desktop start`}</code></pre>
     </section>

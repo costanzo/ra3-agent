@@ -23,14 +23,14 @@ npm start -- --benchmark benchmarks/stress.json --report comparison --compare ..
 
 ## 从框架仓库开始
 
-在仓库根目录安装并构建一次，修改框架或示例后重新构建。`npm run bench` 默认运行外部示例 `examples/allied-baseline/dist/bot.cjs`。
+在仓库根目录安装并构建一次，修改框架或示例后重新构建。`npm --prefix framework run bench` 默认运行外部示例 `framework/examples/allied-baseline/dist/bot.cjs`。
 
 ```sh
-npm ci
-npm run build
-npm run bench -- --benchmark benchmarks/smoke.json --report artifacts/smoke
-npm run bench -- --benchmark benchmarks/stress.json --report artifacts/stress
-npm run bench -- --benchmark benchmarks/soak.json --report artifacts/soak
+npm --prefix framework ci
+npm --prefix framework run build
+npm --prefix framework run bench -- --benchmark ../benchmarks/smoke.json --report ../artifacts/smoke
+npm --prefix framework run bench -- --benchmark ../benchmarks/stress.json --report ../artifacts/stress
+npm --prefix framework run bench -- --benchmark ../benchmarks/soak.json --report ../artifacts/soak
 ```
 
 | 文件 | 规模 | 用途 |
@@ -46,7 +46,7 @@ npm run bench -- --benchmark benchmarks/soak.json --report artifacts/soak
 在仓库根目录构建后运行下列命令。报告目录应使用新路径。桌面端在「批量测试」中选择「双兵营快攻 · 2 局」。
 
 ```sh
-node apps/bot-runner/dist/cli.cjs examples/allied-infantry-rush/dist/bot.cjs --benchmark benchmarks/infantry-rush.json --report artifacts/rush-run
+node framework/runner/dist/cli.cjs framework/examples/allied-infantry-rush/dist/bot.cjs --benchmark benchmarks/infantry-rush.json --report artifacts/rush-run
 ```
 
 专用场景使用 `"objective": "infantry_rush"`、10000 初始资金、零采矿收入及 50 初始供电。每座兵营独立排队。每帧 250 毫秒，建造 40 帧，警犬训练 11 帧，其他步兵训练 23 帧。部队接近对方出生点 400 范围时可见静态建造场。结束时要求只放置两座兵营、余额为零、1 犬、20 维和与 16 标枪均在目标 250 范围内。移动指令即时到达，未模拟地形行军、伤害或敌军反击，达标不能证明实机获胜。

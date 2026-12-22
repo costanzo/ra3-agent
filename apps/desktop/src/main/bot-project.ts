@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { readProjectMetadata } from '../../../../scripts/bot-metadata.mjs';
+import { readProjectMetadata } from '../../../../framework/scripts/bot-metadata.mjs';
 
 const extensions = new Set(['.js', '.cjs', '.mjs']);
 

@@ -1,6 +1,6 @@
 # RA3 Agent
 
-[v0.1.0 内测说明](docs/v1/v0.1.0.md) · [开发者指南](docs/v1/developer.md) · [SDK 参考](packages/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
+[v0.1.0 内测说明](docs/v1/v0.1.0.md) · [开发者指南](docs/v1/developer.md) · [SDK 参考](framework/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
 
 红色警戒 3 单机遭遇战的 TypeScript Bot 开发框架。Rust Bridge 提供战场观测和游戏操作，Bot 可以通过命令行独立运行，也可以在 Electron 桌面端预览决策、启停指挥和查看指令记录。
 
@@ -10,11 +10,11 @@
 
 ## 快速开始
 
-需要 Rust、Node.js 22.12 或更高版本，以及 npm。在仓库根目录构建启动器和桌面应用。
+需要 Rust、Node.js 22.12 或更高版本，以及 npm。以下命令从仓库根目录执行。框架和桌面端各自安装依赖，桌面端构建时会先构建框架。
 
 ```sh
 cargo build --locked --manifest-path apps/launcher/Cargo.toml --workspace
-npm ci
+npm --prefix framework ci
 npm --prefix apps/desktop ci
 npm --prefix apps/desktop run build
 npm --prefix apps/desktop start
@@ -32,12 +32,12 @@ npm --prefix apps/desktop start
 
 ### 批量测试
 
-在根目录完成构建后可直接运行外部示例。报告目录必须是新路径。
+只运行框架时，执行 `npm --prefix framework ci` 和 `npm --prefix framework run build` 即可。框架 npm 脚本中的相对路径从 `framework/` 解析，例如 `../benchmarks/` 指向仓库根目录下的场景。报告目录必须是新路径。
 
 ```sh
-npm run bench -- --benchmark benchmarks/smoke.json --report artifacts/smoke
-npm run bench -- --benchmark benchmarks/stress.json --report artifacts/stress
-npm run pack:offline -- artifacts/allied-baseline.tar.gz
+npm --prefix framework run bench -- --benchmark ../benchmarks/smoke.json --report ../artifacts/smoke
+npm --prefix framework run bench -- --benchmark ../benchmarks/stress.json --report ../artifacts/stress
+npm --prefix framework run pack:offline -- ../artifacts/allied-baseline.tar.gz
 ```
 
 [离线回归指南](benchmarks/README.md)说明场景配置、长局内存采样、失败复现和两版 Bot 对比。[独立项目交付](docs/v1/release.md)说明压缩包的校验、安装、回退和实机验收范围。
@@ -48,45 +48,46 @@ npm run pack:offline -- artifacts/allied-baseline.tar.gz
 
 > 使用 ra3-bot。改造这个盟军 Bot，有兵营后优先补齐 3 名标枪和 5 名维和，保留 600 资金。敌人进入基地 280 范围时优先召回最近的维和。离线验证资金不足和玩家接管的情况。
 
-要在空目录从零建项，在本仓库装好依赖后运行 `npm run pack:skill`。将生成的 `artifacts/skills/ra3-bot/` 整个目录[安装到 Codex、Claude Code 或其他 Harness](docs/v1/developer.md#bot-skill)。完整版包含六套模板、SDK、Runner、TypeScript 和离线测试材料。接收方只需 Node.js 22.12+ 与 npm，开发时无需游戏或源码仓库。再次打包请指定新的输出父目录，例如 `npm run pack:skill -- artifacts/next`。
+要在空目录从零建项，在本仓库装好依赖后运行 `npm --prefix framework run pack:skill`。将生成的 `artifacts/skills/ra3-bot/` 整个目录[安装到 Codex、Claude Code 或其他 Harness](docs/v1/developer.md#bot-skill)。完整版包含六套模板、SDK、Runner、TypeScript 和离线测试材料。接收方只需 Node.js 22.12+ 与 npm，开发时无需游戏或源码仓库。再次打包请指定新的输出父目录，例如 `npm --prefix framework run pack:skill -- ../artifacts/next`。
 
 ## 编写第一个 Bot
 
 在「设置 → 游戏与启动器」打开「演示模式」，点「启动演示」单独启动演示服务。在仓库根目录执行以下 PowerShell 命令，创建一个独立项目。目标目录需要尚未存在。
 
 ```powershell
-npm ci
-npm.cmd run create:bot -- ../my-ra3-bot
-npm --prefix ../my-ra3-bot install
-npm --prefix ../my-ra3-bot run dev
+npm.cmd --prefix framework ci
+npm.cmd --prefix framework run create:bot -- ../../my-ra3-bot
+Set-Location ../my-ra3-bot
+npm.cmd install --offline
+npm.cmd run dev
 ```
 
-运行 `npm run dev` 后，命令行运行器默认以观察模式打印决策。编辑 `../my-ra3-bot/src/bot.ts` 后可重新运行以更新 Bot。按 Ctrl+C 停止运行器。
+运行 `npm run dev` 后，命令行运行器默认以观察模式打印决策。编辑项目中的 `src/bot.ts` 后可重新运行以更新 Bot。按 Ctrl+C 停止运行器。
 
-在新项目的 [`bot.json`](packages/sdk/README.md#机器人元数据与单文件分发) 里填写名称、版本和策略说明。保留生成的 `id`，方便后续识别同一机器人的不同版本。在项目目录运行 `npm run bundle` 即可分享 `dist/bot.cjs`。桌面端直接读取脚本里的信息，文件改名后仍显示原来的名称和版本。
+在新项目的 [`bot.json`](framework/sdk/README.md#机器人元数据与单文件分发) 里填写名称、版本和策略说明。保留生成的 `id`，方便后续识别同一机器人的不同版本。在项目目录运行 `npm run bundle` 即可分享 `dist/bot.cjs`。桌面端直接读取脚本里的信息，文件改名后仍显示原来的名称和版本。
 
 在 Electron 的「对战中心」选择「单兵移动教学」即可使用 `hello-bot`。要使用自己的目录，在「机器人」中点「导入项目」，可在应用内安装依赖、构建并观察。
 
-进入对局后可以看到移动预览。点击「启用自动指挥」后，`hello-bot` 会让一名可用的盟军维和步兵前往相对起点 X + 100、Y + 50 的固定位置，进入目标范围后再固守。缺少坐标移动能力时兼容向右步进。也可在「单位 → 操作」输入目标 X、Y，点击「移动到」手动接管。查看 [坐标移动](packages/sdk/README.md#坐标移动) 了解起步确认、到达和受阻。每局只使用一个宿主控制 Bot。
+进入对局后可以看到移动预览。点击「启用自动指挥」后，`hello-bot` 会让一名可用的盟军维和步兵前往相对起点 X + 100、Y + 50 的固定位置，进入目标范围后再固守。缺少坐标移动能力时兼容向右步进。也可在「单位 → 操作」输入目标 X、Y，点击「移动到」手动接管。查看 [坐标移动](framework/sdk/README.md#坐标移动) 了解起步确认、到达和受阻。每局只使用一个宿主控制 Bot。
 
-在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](packages/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。通过 [ActionManager](packages/sdk/README.md#任务与指令调度) 可组合行为、设置优先级和预留资金，并查看候选获选或跳过的原因。更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](packages/sdk/README.md)。
+在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](framework/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。通过 [ActionManager](framework/sdk/README.md#任务与指令调度) 可组合行为、设置优先级和预留资金，并查看候选获选或跳过的原因。更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](framework/sdk/README.md)。
 
 在「对战中心」中选「盟军自动对战」并准备对战，先观察，再启用自动指挥。请配套更新启动器和脚本。**精炼厂由 Bot 自动选址、生产和放置**，第二座和补建也使用同一流程。无限岛双矿的[实机短测](docs/v1/verification.md#dock02-auto)已验证两辆矿车停靠、返矿和资金增长。
 
-盟军示例可原地展开基地车、[选址开局](packages/sdk/README.md#地图与自动建造)，按[运营规则](packages/sdk/README.md#经济与持续生产)补电、扩张和补员。用 [SquadManager 与小队策略](packages/sdk/README.md#小队与策略)分别管理防守、突击和侦察，可替换路线、目标选择或整套行为。
+盟军示例可原地展开基地车、[选址开局](framework/sdk/README.md#地图与自动建造)，按[运营规则](framework/sdk/README.md#经济与持续生产)补电、扩张和补员。用 [SquadManager 与小队策略](framework/sdk/README.md#小队与策略)分别管理防守、突击和侦察，可替换路线、目标选择或整套行为。
 
-另一个独立模板 [allied-infantry-rush](examples/allied-infantry-rush/src/bot.ts) 用 10000 初始资金只建两座兵营，先派警犬侦察，再分四波推进。在「对战中心」选「盟军双兵营快攻」，或在「机器人」新建同名项目。停止 Bot 后，在「批量测试」选择「双兵营快攻 · 2 局」[离线检查出兵与推进](benchmarks/README.md#rush)。对简单电脑的实机胜率待测。
+另一个独立模板 [allied-infantry-rush](framework/examples/allied-infantry-rush/src/bot.ts) 用 10000 初始资金只建两座兵营，先派警犬侦察，再分四波推进。在「对战中心」选「盟军双兵营快攻」，或在「机器人」新建同名项目。停止 Bot 后，在「批量测试」选择「双兵营快攻 · 2 局」[离线检查出兵与推进](benchmarks/README.md#rush)。对简单电脑的实机胜率待测。
 
 ## 代码格式
 
-在仓库根目录执行 `npm ci` 安装锁定版本的 Prettier。Rust 使用工具链自带的 rustfmt，缺少时运行 `rustup component add rustfmt`。
+在仓库根目录执行 `npm --prefix framework ci` 安装锁定版本的 Prettier。Rust 使用工具链自带的 rustfmt，缺少时运行 `rustup component add rustfmt`。
 
 | 命令 | 作用 |
 | --- | --- |
-| `npm run format` | 格式化 Rust 和 TypeScript 源码 |
-| `npm run format:check` | 只检查格式，不改文件。Windows 和 macOS CI 使用同一命令 |
-| `npm run format:rust` | 格式化 `apps/launcher` 下的三个 crate |
-| `npm run format:ts` | 格式化应用、共享包、示例和脚本中的 TypeScript 与 TSX，跳过生成文件和构建产物 |
+| `cargo fmt --all --manifest-path apps/launcher/Cargo.toml` | 格式化启动器的三个 crate |
+| `cargo fmt --check --all --manifest-path apps/launcher/Cargo.toml` | 检查 Rust 格式 |
+| `npm --prefix framework run format` | 应用与框架共用 [Prettier 配置](framework/.prettierrc.json)，跳过生成文件和构建产物 |
+| `npm --prefix framework run format:check` | 检查 TypeScript 和 TSX 格式 |
 
 ## 项目目录
 
@@ -94,11 +95,15 @@ npm --prefix ../my-ra3-bot run dev
 | --- | --- |
 | `apps/launcher/` | Rust workspace，包含启动器 `cli/`、本地 HTTP 服务 `bridge/` 和游戏接入库 `game/` |
 | `apps/desktop/` | Electron、React 和 shadcn/ui 界面 |
-| `apps/bot-runner/` | 命令行运行器、录制和离线回放 |
-| `packages/runtime/` | Node.js 和 Electron 共用的 Bridge 客户端、对局调度、命令仲裁与执行确认 |
-| `packages/sdk/` | Bot 公共类型、行为和路径查询 |
-| `examples/` | 六个可单独运行的 TypeScript Bot |
 | `apps/site/` | Astro 项目站和红色警戒 3 三阵营单位图鉴，[本地运行与部署说明](apps/site/README.md) |
+| `framework/` | AI 框架的 [npm workspace](framework/package.json)，统一构建、测试及打包 |
+| `framework/runner/` | 命令行运行器、录制和离线回放 |
+| `framework/runtime/` | Node.js 和 Electron 共用的 Bridge 客户端、对局调度、命令仲裁与执行确认 |
+| `framework/sdk/` | Bot 公共类型、行为和路径查询 |
+| `framework/llm/`、`framework/advisor/` | 模型客户端和战局参谋 |
+| `framework/examples/` | 六个可单独运行的 TypeScript Bot |
+| `framework/scripts/` | 框架构建、Bot 项目创建和离线打包 |
+| `scripts/` | 跨项目演示验证、Windows 打包和发布工具 |
 | `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义状态、快照、指挥和生产接口 |
 
 ## 致谢

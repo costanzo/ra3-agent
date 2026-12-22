@@ -370,7 +370,7 @@ try {
   await until('control restored', async () => await mode() === 'control');
   console.log('Observation guard, manual handoff, receipt, log and proposal withdrawal passed.');
 
-  const runner = resolve('apps/bot-runner/dist/cli.cjs');
+  const runner = resolve('framework/runner/dist/cli.cjs');
   const peer = join(sandbox, 'peer.cjs');
   await writeFile(peer, 'module.exports = class { static apiVersion = 1; onStep() {} };');
   const other = spawn(process.execPath, [runner, peer], { cwd: sandbox, windowsHide: true });

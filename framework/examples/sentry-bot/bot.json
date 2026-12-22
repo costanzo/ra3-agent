@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../contracts/bot.schema.json",
+  "id": "ra3-agent.sentry-bot",
+  "name": "基地警戒",
+  "version": "0.1.0",
+  "description": "组合基地防守与警戒行为，响应附近威胁。",
+  "author": "RA3 Agent",
+  "faction": "any",
+  "tags": [
+    "警戒",
+    "防守"
+  ],
+  "apiVersion": 1
+}

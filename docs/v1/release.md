@@ -94,10 +94,10 @@ R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿�
 
 ## R04 生成和核验独立项目包
 
-从已完成根目录 npm ci 的仓库执行。使用新的输出路径，系统需有 tar。压缩包内包含项目源码、SDK、Runner、编译器、本地依赖锁、场景、SDK 文档和使用指南。
+在仓库根目录执行，先用 `npm --prefix framework ci` 安装依赖。使用新的输出路径，系统需有 tar。压缩包内包含项目源码、SDK、Runner、编译器、本地依赖锁、场景、SDK 文档和使用指南。
 
 ```sh
-npm run pack:offline -- artifacts/allied-baseline.tar.gz
+npm --prefix framework run pack:offline -- ../artifacts/allied-baseline.tar.gz
 (cd artifacts && shasum -a 256 -c allied-baseline.tar.gz.sha256)
 destination=$(mktemp -d)
 tar -xzf artifacts/allied-baseline.tar.gz -C "$destination"
@@ -108,7 +108,7 @@ npm start -- --benchmark benchmarks/smoke.json --report results
 npm start -- --replay results/candidate-recovery-20261213.jsonl
 ```
 
-- [SDK 参考与教程](../../packages/sdk/README.md) · [工作台、迁移与回退](../../apps/README.md#workbench) · [调试、场景与报告](../../benchmarks/README.md) · [架构](../../ARCHITECTURE.md#离线工作台)
+- [SDK 参考与教程](../../framework/sdk/README.md) · [工作台、迁移与回退](../../apps/README.md#workbench) · [调试、场景与报告](../../benchmarks/README.md) · [架构](../../ARCHITECTURE.md#离线工作台)
 - 如果输出目录已存在，改用新目录并保留旧结果。离线安装缺包时，先核对摘要、vendor 与锁文件。Bot 未达标时按 games.jsonl 的 name 和 seed 单局复现。检查未触发事件、恢复帧、资源和队列。回放报错时按行号检查 JSONL 是否截断。
 - 两种包根目录均包含 `Guide.md` 和 `SDK.md`。用 `node scripts/distribution-docs.mjs --check <解压后的包根目录>` 核对链接与锚点。Windows 包根目录的 `allied-baseline.cjs` 内含 SDK，可以直接选择脚本。
 - [修复版 `b817bbd`](verification.md#rc-recovery) 已按指南复测 D06、包版本、兼容边界和旧包回退。[R05 复核结论](verification.md#r05-slope)记录同一订单三拒后换址、训练改选出兵和[原生验证范围](verification.md#r05-native-scope)。候选包仅供本地验收，未发布 npm 包或远程 Release。

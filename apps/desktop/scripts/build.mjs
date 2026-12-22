@@ -1,6 +1,6 @@
 import { cp, copyFile, mkdir, readdir, readFile, unlink } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { packKit } from '../../../scripts/pack-kit.mjs';
+import { packKit } from '../../../framework/scripts/pack-kit.mjs';
 import { build } from 'esbuild';
 
 const portraitDirectories = ['unit-portraits', 'building-portraits'];
@@ -20,7 +20,7 @@ await build({
   entryPoints: {
     'main/index': 'src/main/index.ts',
     'main/advisor-worker': 'src/main/advisor-worker.ts',
-    'main/bot-worker': '../../packages/runtime/src/bot/worker.ts',
+    'main/bot-worker': '../../framework/runtime/src/bot/worker.ts',
     preload: 'src/preload.ts',
   },
   outdir: 'dist',
@@ -28,7 +28,7 @@ await build({
   bundle: true,
   platform: 'node',
   external: ['electron'],
-  alias: { '@ra3-agent/sdk': '../../packages/sdk/src/index.ts' },
+  alias: { '@ra3-agent/sdk': '../../framework/sdk/src/index.ts' },
   format: 'cjs',
 });
 
@@ -56,7 +56,7 @@ for (const directory of portraitDirectories) {
 }
 await Promise.all([
   ...['hello-bot', 'allied-baseline', 'allied-infantry-rush'].map(name =>
-    copyFile(`../../examples/${name}/dist/bot.cjs`, `dist/main/${name}.cjs`)),
+    copyFile(`../../framework/examples/${name}/dist/bot.cjs`, `dist/main/${name}.cjs`)),
   copyFile('assets/icon.png', 'dist/icon.png'),
   copyFile('assets/icon.ico', 'dist/icon.ico'),
   copyFile('../../design/public/r3.svg', 'dist/renderer/r3.svg'),

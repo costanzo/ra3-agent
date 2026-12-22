@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../contracts/bot.schema.json",
+  "id": "ra3-agent.hello-bot",
+  "name": "单兵移动教学",
+  "version": "0.1.0",
+  "description": "移动一名维和步兵，到达目标后坚守阵地。",
+  "author": "RA3 Agent",
+  "faction": "allies",
+  "tags": [
+    "教学",
+    "移动"
+  ],
+  "apiVersion": 1
+}

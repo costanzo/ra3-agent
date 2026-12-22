@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigFile } from './config-file';
-import { createLlmClient, validateConfig, type LlmConfig } from '../../../../packages/llm/src';
+import { createLlmClient, validateConfig, type LlmConfig } from '../../../../framework/llm/src';
 import type { ModelProfile } from '../advisor-api';
 
 interface Secrets {

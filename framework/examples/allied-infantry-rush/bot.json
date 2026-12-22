@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../contracts/bot.schema.json",
+  "id": "ra3-agent.allied-infantry-rush",
+  "name": "盟军双兵营快攻",
+  "version": "0.1.0",
+  "description": "双兵营持续出兵，集中步兵进攻。",
+  "author": "RA3 Agent",
+  "faction": "allies",
+  "tags": [
+    "快攻",
+    "步兵"
+  ],
+  "apiVersion": 1
+}

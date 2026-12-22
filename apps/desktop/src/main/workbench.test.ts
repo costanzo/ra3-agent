@@ -9,10 +9,14 @@ import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { createBot, templates } from '../../../../scripts/bot-kit.mjs';
-import { metadataBanner, readProjectMetadata, readScriptMetadata } from '../../../../scripts/bot-metadata.mjs';
-import { collect, draw, measure } from '../../../../packages/sdk/src/debug';
-import type { Snapshot as BotSnapshot } from '../../../../packages/sdk/src';
+import { createBot, templates } from '../../../../framework/scripts/bot-kit.mjs';
+import {
+  metadataBanner,
+  readProjectMetadata,
+  readScriptMetadata,
+} from '../../../../framework/scripts/bot-metadata.mjs';
+import { collect, draw, measure } from '../../../../framework/sdk/src/debug';
+import type { Snapshot as BotSnapshot } from '../../../../framework/sdk/src';
 import { overlays } from '../renderer/lib/map-diagnostics';
 import { MatchMapTracker } from '../renderer/lib/map-objects';
 import type { Feed, Snapshot } from '../feed';
@@ -134,12 +138,12 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   };
   const first = await load();
   for (const id of templates) {
-    const source = await readProjectMetadata(resolve('../../examples', id));
+    const source = await readProjectMetadata(resolve('../../framework/examples', id));
     assert.ok(source);
     assert.equal(first.state.templateNames?.[id], source.name);
   }
   for (const item of first.state.items) {
-    const source = await readProjectMetadata(resolve('../../examples', item.id));
+    const source = await readProjectMetadata(resolve('../../framework/examples', item.id));
     assert.ok(source);
     assert.deepEqual(item.metadata, source);
     assert.equal(item.name, source.name);
@@ -298,7 +302,7 @@ test('portable skill creates a project offline and its examples make the documen
   const dir = await mkdtemp(join(tmpdir(), 'ra3-skill-'));
   t.after(() => rm(dir, { recursive: true }));
   const node = (cwd: string, ...args: string[]) => promisify(execFile)(process.execPath, args, { cwd });
-  await node(resolve('../..'), 'scripts/pack-skill.mjs', dir);
+  await node(resolve('../../framework'), 'scripts/pack-skill.mjs', dir);
   const root = join(dir, '独立 Bot');
   const create = () => node(dir, 'ra3-bot/scripts/create.mjs', root, 'production-bot');
   await create();

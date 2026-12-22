@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../contracts/bot.schema.json",
+  "id": "ra3-agent.custom-manager",
+  "name": "自定义敌军查询",
+  "version": "0.1.0",
+  "description": "过滤已被击败的敌军，发现附近威胁时就地固守。",
+  "author": "RA3 Agent",
+  "faction": "any",
+  "tags": [
+    "教学",
+    "防守"
+  ],
+  "apiVersion": 1
+}

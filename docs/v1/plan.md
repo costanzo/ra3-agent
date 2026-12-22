@@ -9,7 +9,7 @@
 <a id="world"></a>
 ## 第一阶段 · World 与集合查询
 
-起点为现有 Snapshot。入口在 [SDK](../../packages/sdk/src/)、[Bridge 适配器](../../packages/runtime/src/adapters/bridge-adapter.ts)、[外部 Bot 映射](../../packages/runtime/src/bot/actions.ts)和 [Runner 测试](../../apps/bot-runner/src/runner.test.ts)。
+起点为现有 Snapshot。入口在 [SDK](../../framework/sdk/src/)、[Bridge 适配器](../../framework/runtime/src/adapters/bridge-adapter.ts)、[外部 Bot 映射](../../framework/runtime/src/bot/actions.ts)和 [Runner 测试](../../framework/runner/src/runner.test.ts)。
 
 - [x] **W01** 梳理 HTTP、WorldView、SDK 三层模型，记录来源、身份、完整性、可见性和模式差异。交付 [数据表及测试输入](world-data.md)。
 - [x] **W02** 定义 World、Player、Unit、Building、Position 的公开类型和缺省语义。确定兼容旧 `onStep(snapshot)` 的入口，加入完整、缺失两类样本及旧脚本编译用例。验收时类型检查通过，能从公开包表达预期输入输出，不要求本步完成所有查询。
@@ -22,7 +22,7 @@
 <a id="managers"></a>
 ## 第二阶段 · 事件与可替换 Manager
 
-依赖 W03–W07。对照 [内部 Manager 契约](../../packages/runtime/src/core/contracts/manager.ts)、[已有实现](../../packages/runtime/src/core/managers/)、[帧管线](../../packages/runtime/src/core/frame-pipeline.ts)和 [worker](../../packages/runtime/src/bot/worker.ts)。先完成基础事件，让 World 和事件可一起用于外部 Bot。
+依赖 W03–W07。对照 [内部 Manager 契约](../../framework/runtime/src/core/contracts/manager.ts)、[已有实现](../../framework/runtime/src/core/managers/)、[帧管线](../../framework/runtime/src/core/frame-pipeline.ts)和 [worker](../../framework/runtime/src/bot/worker.ts)。先完成基础事件，让 World 和事件可一起用于外部 Bot。
 
 - [x] **M01** 建立逐局快照差分器。定义首帧基线、重复或乱序帧、断档恢复、暂停、重载、退局和换局处理。重复输入不重复通知，首帧已有单位不触发一批新建事件，跨局缓存清空。
 - [x] **M02** 提供单位出现、确认创建或销毁、敌人发现和失去视野事件。区分未知、驻留、归属变化和死亡。缺乏可靠证据时仅报告观测变化，测试消失后重现和 ID 复用。
@@ -31,12 +31,12 @@
 - [x] **M05** 实现公开 Manager 注册、依赖排序、替换和生命周期。测试重复名称、循环依赖、失败隔离与每局只清理一次。替换观察或规划模块不能绕过宿主权限。
 - [x] **M06** 先接入 Unit、Building、Economy、Production、Map、Path、Enemy 的只读查询。明确 Resource、Action、Squad 的扩展点，在 B、A、S 阶段分别补全。把 `custom-manager` 改为替换默认实现的可运行示例，并用录制验证替换效果。
 
-实现见 [SDK 事件与 Manager](../../packages/sdk/README.md#事件与-manager)。第三阶段已注册 [action](../../packages/sdk/README.md#任务与指令调度)，负责组织候选，实际发令与确认仍在宿主。第四阶段已注册 [resource](../../packages/sdk/README.md#地图与自动建造)，依赖地图与建筑查询。第六阶段已注册 [squad](../../packages/sdk/README.md#小队与策略)，每帧按当前可控名册维护编组。
+实现见 [SDK 事件与 Manager](../../framework/sdk/README.md#事件与-manager)。第三阶段已注册 [action](../../framework/sdk/README.md#任务与指令调度)，负责组织候选，实际发令与确认仍在宿主。第四阶段已注册 [resource](../../framework/sdk/README.md#地图与自动建造)，依赖地图与建筑查询。第六阶段已注册 [squad](../../framework/sdk/README.md#小队与策略)，每帧按当前可控名册维护编组。
 
 <a id="actions"></a>
 ## 第三阶段 · 指令调度与行为
 
-依赖 M04–M06。入口为 [行为组合](../../packages/sdk/src/behaviors.ts)、[外部调度](../../packages/runtime/src/bot/manager.ts)、[执行确认](../../packages/runtime/src/core/command-executor.ts)。保留每份快照最多一条自动指令和每轮最多 128 个候选的现有边界。
+依赖 M04–M06。入口为 [行为组合](../../framework/sdk/src/behaviors.ts)、[外部调度](../../framework/runtime/src/bot/manager.ts)、[执行确认](../../framework/runtime/src/core/command-executor.ts)。保留每份快照最多一条自动指令和每轮最多 128 个候选的现有边界。
 
 - [x] **A01** 为行为和 ActionManager 增加来源、优先级、有效期、任务 ID、取消与去重规则。保留普通 Action 数组和 `compose()` 的旧顺序。相同输入产生确定的候选顺序。
 - [x] **A02** 统一单位、建筑、生产通道的占用与释放，定义资金预留接口。手动接管优先，旧帧、暂停、重载和换局不遗留可执行候选，在途确认不被重复提交。
@@ -48,7 +48,7 @@
 <a id="building"></a>
 ## 第四阶段 · 地图分析与自动建造
 
-依赖 W04、M06、A02–A06。入口为 [导航](../../packages/sdk/src/navigation.ts)、[选址](../../packages/runtime/src/core/managers/placement-manager.ts)、[开局执行](../../packages/runtime/src/core/opening-run.ts)和[建造适配器](../../packages/runtime/src/adapters/construction-adapter.ts)。先在一张已记录地图验证，再扩展地图。
+依赖 W04、M06、A02–A06。入口为 [导航](../../framework/sdk/src/navigation.ts)、[选址](../../framework/runtime/src/core/managers/placement-manager.ts)、[开局执行](../../framework/runtime/src/core/opening-run.ts)和[建造适配器](../../framework/runtime/src/adapters/construction-adapter.ts)。先在一张已记录地图验证，再扩展地图。
 
 - [x] **B01** 按对局加载地图边界、高度、水位与可用导航数据。统一世界坐标、格点和地图显示转换，区分陆地、水域、不可达与未知。切局丢弃旧地形，测试边缘和缺网格降级。
 - [x] **B02** 建立出生位、己方与队友基地、候选敌方出生位、矿点与扩张点查询，接入 ResourceManager。按距离、可达性和已知威胁排序。用实机地图标注核对，区分推测和可见情报。
@@ -60,7 +60,7 @@
 <a id="production"></a>
 ## 第五阶段 · 经济、扩张与生产
 
-依赖 B06。复用 [生产规划](../../packages/runtime/src/core/production-planner.ts)、[内部经济模块](../../packages/runtime/src/core/managers/economy-manager.ts)和 SDK 补员行为。
+依赖 B06。复用 [生产规划](../../framework/runtime/src/core/production-planner.ts)、[内部经济模块](../../framework/runtime/src/core/managers/economy-manager.ts)和 SDK 补员行为。
 
 - [x] **P01** 汇总可用资金、在途费用、队列剩余成本、预留预算及电力余量。建造与训练共用预算，测试并发预留、释放、未知资金和成本不重复扣除。
 - [x] **P02** 实现按目标数量生产、多生产者选择、队列管理、暂停恢复和优先级。按现存、已排队、已提交分别计数，覆盖取消、损失补充和队列未知。
@@ -71,7 +71,7 @@
 <a id="squads"></a>
 ## 第六阶段 · 小队、战斗与完整对局
 
-依赖 P05。对照 [内置小队](../../packages/runtime/src/strategies/allied-baseline/squad.ts)、[内置进攻](../../packages/runtime/src/strategies/allied-assault/)和 [Agent 回归](../../apps/desktop/src/main/agent/agent.test.ts)。只处理单机游戏内的可用动作。S01–S05 已验收，见[动作能力表](../../packages/sdk/README.md#动作能力表)、[小队测试](../../apps/bot-runner/src/squads.test.ts)和[实机记录](verification.md#s05)。
+依赖 P05。对照 [内置小队](../../framework/runtime/src/strategies/allied-baseline/squad.ts)、[内置进攻](../../framework/runtime/src/strategies/allied-assault/)和 [Agent 回归](../../apps/desktop/src/main/agent/agent.test.ts)。只处理单机游戏内的可用动作。S01–S05 已验收，见[动作能力表](../../framework/sdk/README.md#动作能力表)、[小队测试](../../framework/runner/src/squads.test.ts)和[实机记录](verification.md#s05)。
 
 - [x] **S01** 建立 SDK 动作能力表，逐项对照演示、原生和公开动作。补齐示例所需的移动、姿态、目标交互和技能接口，逐项验证回执。未支持动作提供原因，禁止向不可见对象发出目标操作。
 - [x] **S02** 提供 SquadManager 的创建、编组、角色分配、集结、增援、撤回和解散。测试成员损失、手动释放和多个小队争用同一单位。
@@ -83,7 +83,7 @@
 <a id="desktop"></a>
 ## 第七阶段 · Electron 开发者工作台
 
-2026-12-13 调整顺序。当前使用 macOS，S06 保留 Windows 自然终局验收，离线场景与 D01–D06 已按[工作台验证记录](verification.md#desktop)通过。D01–D02 可独立提前，D03 依赖 A05，D04 依赖 B01。复用 [模板生成](../../scripts/bot-kit.mjs)、[项目管理](../../apps/desktop/src/main/bot-project.ts)和[机器人管理](../../apps/desktop/src/renderer/components/bot-manager.tsx)。按 AGENTS.md 使用 Impeccable 并检查实际渲染。
+2026-12-13 调整顺序。当前使用 macOS，S06 保留 Windows 自然终局验收，离线场景与 D01–D06 已按[工作台验证记录](verification.md#desktop)通过。D01–D02 可独立提前，D03 依赖 A05，D04 依赖 B01。复用 [模板生成](../../framework/scripts/bot-kit.mjs)、[项目管理](../../apps/desktop/src/main/bot-project.ts)和[机器人管理](../../apps/desktop/src/renderer/components/bot-manager.tsx)。按 AGENTS.md 使用 Impeccable 并检查实际渲染。
 
 - [x] **D01** 抽取 CLI 与桌面共用的项目生成逻辑。提供新建项目、目录和模板选择、安装、构建、在 VS Code 打开及错误恢复。测试中文和空格路径、已存在目录、依赖失败、缺编辑器，不覆盖用户文件。
 - [x] **D02** 显示 SDK、Runner、宿主兼容信息。实现版本检测、升级预览、失败回退和项目迁移说明。保留导入脚本、近期项目、文件重载和启动器入口。加载可信代码，重载默认仅观察。
@@ -233,3 +233,7 @@
 
 - [x] **HOST01** 2026-12-21 已修复 Electron 与 Bot Runner 复审的 13 项问题，完成[离线测试和隔离演示](verification.md#host01)。两端共用实时会话、指挥权、录制与子进程收尾逻辑。Bridge 按局限制发令，HTTP 客户端与启动器需同步更新。
 - [ ] **HOST02** 结合 LAUNCH02、UI02 在 Windows 用当前源码重建便携版。在已获授权的单机遭遇战核对桌面与独立 Runner 并行观察、显式接管、延迟生产确认、离线切换、控制台 Ctrl+C、异常退出与下一局。另核对真实地形晚到和同局重连记录。
+
+## 工程目录
+
+- [x] **LAYOUT01** 2026-12-22 按用户要求将 npm 工作区、Runner、示例和框架脚本迁入 `framework/`，保留启动器、桌面端、官网和原型各自的构建入口。[干净安装、回归、离线交付和隔离演示](verification.md#layout01)通过。

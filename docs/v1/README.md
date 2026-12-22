@@ -1,11 +1,12 @@
 # RA3 Agent V1.0 开发交接
 
-目标是让第三方开发者只依赖公开 TypeScript SDK 编写 AI 玩家，能从 Electron 创建、运行、调试项目，也能独立运行和离线复盘。以外部示例 `examples/allied-baseline` 在 Windows Steam TUC 1.12 盟军单机遭遇战的表现检验框架。
+目标是让第三方开发者只依赖公开 TypeScript SDK 编写 AI 玩家，能从 Electron 创建、运行、调试项目，也能独立运行和离线复盘。以外部示例 `framework/examples/allied-baseline` 在 Windows Steam TUC 1.12 盟军单机遭遇战的表现检验框架。
 
 ## 当前交接
 
 | 项目 | 内容 |
 | --- | --- |
+| 工程目录 | 2026-12-22 [LAYOUT01](verification.md#layout01) 框架及示例迁入 [framework/](../../framework/)。从仓库根目录运行 `npm --prefix framework ci` 和 `npm --prefix apps/desktop ci`。桌面构建会先构建框架。下一步仍按 UI02、HOST02、LAUNCH02 的原位置恢复。 |
 | 一体化对战 | 2026-12-21 [UI16](verification.md#ui16) 修复切换窗口时的零尺寸和重绘问题。预览包 `artifacts/ui16/preview/RA3-Agent.zip` 含 [UI13](verification.md#ui13)、UI14、[UI15](verification.md#ui15) 与 LLM10。按[操作说明](../../apps/README.md#windows-一体化对战)用配套启动器和普通窗口游戏，下一次 UI02 从观察模式验证游戏保持焦点时自动入局的首帧，再复核资源栏、原生输入和恢复。保留 HOST02、LAUNCH02 及现有内测包。 |
 | 桌面头像 | 2026-12-21 [UI14](verification.md#ui14) 已收录 Steam 原版 215 张对象头像。帝国 12 种常规建筑、10 种核心及 3 种变形单位已在 Electron 测试场景核对。[重新导入](../../apps/README.md#单位和建筑头像)。下一次 UI02 实机核对展开和切换形态，UI13 继续原验收步骤。现有 v0.1.1 包未更新。 |
 | Electron 与 Runner | 2026-12-21 [HOST01](verification.md#host01) 完成 13 项修复和隔离演示。允许多端观察，每局只有一个发令方。Launcher、桌面端和独立 Runner 需要一起更新，现有 v0.1.1 包不含本次改动。下一步按 [HOST02](plan.md#hosts) 结合 LAUNCH02、UI02 复核 Windows 实机。 |
@@ -17,12 +18,12 @@
 | 桌面工作台 | 2026-12-20 [UI09 演示设置与退出](verification.md#ui09)。从「设置 → 游戏与启动器」开启演示模式，在对战页底栏结束演示。保留 [UI08 地图名称](verification.md#ui08)、[UI07 桌面迁移](verification.md#ui07)与 [UI04–UI06 Web 原型](../../design/README.md)。下一步沿 UI02、UI03 核对真实对局，LLM07 另验真实模型 |
 | 地图编组 | 2026-12-20 [UI11 编号抖动](verification.md#ui11)已在源码修复，五档缩放和隔离演示通过。下次 UI02 实机在小地图和放大地图上观察连续移动时数字与圆框是否同步。 |
 | 战场地图 | 2026-12-19 [UI03 敌方建筑记忆](verification.md#ui03)桌面回放和隔离演示通过。独立预览包 `artifacts/map-visibility-01/RA3-Agent.zip` 基于 HOME01，仅更新地图渲染。下一次实机从侦察前启动，核对撤离后空心方框、重见和拆除后的原址清理。保留 UI02 及其他任务恢复位置 |
-| 机器人元数据 | 2026-12-20 [META01](verification.md#meta01) 已接入六个模板、Electron 和 Runner。编辑 [bot.json](../../examples/allied-infantry-rush/bot.json) 后在独立项目运行 `npm run bundle`，按[开发者指南](developer.md#命名和分享机器人)导入 `dist/bot.cjs`。独立预览包 `artifacts/meta-01/release/RA3-Agent.zip`。下次实机沿 UI02、RUSH09 核对，保留原验收版本及内测附件 |
+| 机器人元数据 | 2026-12-20 [META01](verification.md#meta01) 已接入六个模板、Electron 和 Runner。编辑 [bot.json](../../framework/examples/allied-infantry-rush/bot.json) 后在独立项目运行 `npm run bundle`，按[开发者指南](developer.md#命名和分享机器人)导入 `dist/bot.cjs`。独立预览包 `artifacts/meta-01/release/RA3-Agent.zip`。下次实机沿 UI02、RUSH09 核对，保留原验收版本及内测附件 |
 | 编程助手 | [SKILL01](verification.md#skill01) 和 [META01](verification.md#meta01) 离线验证通过。[ra3-bot](../../skills/ra3-bot/SKILL.md) 轻量版随新项目分发。新版完整版 `artifacts/meta-01/skill/ra3-bot.zip` 可从零建项。Codex 和 Claude Code 已识别旧版，下一步按[安装说明](developer.md#bot-skill)在目标 DeepSeek Harness 版本核对发现路径。旧版 `artifacts/skill-01/ra3-bot.zip` 保留 |
 | 用户目录 | 2026-12-20 [HOME01](verification.md#home01) 已更新。桌面端只读取[当前用户目录](../../apps/README.md#home)下的 `config/`，空目录首次启动时只创建默认配置 `settings.json`。工作台、隔离演示和 [v0.1.1 首次启动](verification.md#pub03)复核通过。其他任务保留原恢复位置 |
 | 参谋问答 | 2026-12-21 [LLM10](verification.md#llm10) 修复 [LLM09](verification.md#llm09) 回答随战况变化立即消失。已核对 `artifacts/ui16/preview/RA3-Agent.zip` 包含修复。在「设置 → 战局参谋」重新启用已保存的模型，进入指挥中心，核对「局势如何」的原文、历史标记与依据。[用法和发送范围](advisor.md)。旧预览包和内测附件未变 |
 | 参谋下一步 | [LLM04](plan.md#advisor) 待用已授权的模型端点做真实对照和盲评。[LLM07](verification.md#llm07) 待用户 Windows 实机验证。在「设置 → 战局参谋 → 添加模型」核对 Responses 地址并填写模型 ID 和密钥，也可先选「仅本地提醒」。记录版本、时延、证据时效和切局表现，保留 RUSH07、UI02 与内测发布恢复位置 |
-| 快攻进度 | 2026-12-19。[双兵营快攻](../../examples/allied-infantry-rush/src/bot.ts)在 [RUSH08 指定攻击](verification.md#rush08)基础上增加 [RUSH09 威胁排序与集火](verification.md#rush09)。快攻 51 项离线通过。新版单文件为 `artifacts/rush-09/allied-infantry-rush.cjs`，RUSH08 预览包仍内置旧版 |
+| 快攻进度 | 2026-12-19。[双兵营快攻](../../framework/examples/allied-infantry-rush/src/bot.ts)在 [RUSH08 指定攻击](verification.md#rush08)基础上增加 [RUSH09 威胁排序与集火](verification.md#rush09)。快攻 51 项离线通过。新版单文件为 `artifacts/rush-09/allied-infantry-rush.cjs`，RUSH08 预览包仍内置旧版 |
 | 桌面入口 | 2026-12-20 [UI12 策略卡片](verification.md#ui12)可直接打开对应机器人详情，查看来源。点「准备对战」仍沿用 [UI01](verification.md#ui01) 的流程，先观察，再启用自动指挥。手动编组指令还需确认，会接管对应单位。[UI02](plan.md#battle-ui) 待下一次获授权的实机对局核对，v0.1.0 附件未变 |
 | 快攻下一步 | 用户自行按[运行说明](../../apps/README.md#双兵营快攻)导入 RUSH09 单文件，在无限岛核对混合敌群中的集火、转火、实际开火与目标掉血。继续检查 RUSH04 攻塔、RUSH05 受击反应、RUSH06 清理电站和自然结算、RUSH07 矿车折返时的避让时机、移动确认和战损。记录版本摘要、出生点和升阳指挥官。[RUSH02](plan.md#rush) 初版负，[RUSH03](verification.md#rush03) 射程版 1 胜 0 负，同版十局还差 9 局。恢复时用该版归档，复查移动超时和延迟收盾 |
 | 内测基线 | 2026-12-18。**首个内测版本为 [v0.1.0](https://github.com/costanzo/ra3-agent/tree/v0.1.0)**。开发里程碑 V1.0 本地验收 47/47。[修复版双包](verification.md#rc-recovery) `b817bbd` 通过[正式实机 9/9](verification.md#r05-b817bbd)、[R05 双项专项](verification.md#r05-slope)和[发布目录复验](verification.md#pub01) |
@@ -64,10 +65,10 @@
 | 入口 | 已有能力与后续工作 |
 | --- | --- |
 | [Launcher](../../apps/launcher/) · [OpenAPI](../../contracts/openapi.yaml) | Rust 采集与本地 HTTP 服务。区分断开、未入局、等待快照、过期和切局。接口变更同步 Rust、契约、Runtime、Electron 和测试 |
-| [Runtime](../../packages/runtime/src/core/) · [内置 Manager](../../packages/runtime/src/core/managers/) | 已有观测、任务、开局、威胁、寻路、仲裁和确认。先复用或提取纯逻辑，宿主保留控制权和最终校验 |
-| [SDK](../../packages/sdk/README.md) · [外部 Bot 宿主](../../packages/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、地图与资源查询、自动建造和基础动作。保留旧脚本及录制兼容，新增能力通过公开入口提供。跨进程仅传可序列化数据 |
-| [内置策略](../../packages/runtime/src/strategies/allied-baseline/) · [外部示例](../../examples/allied-baseline/src/bot.ts) | 同名但入口不同。前者可访问内部管理器，后者在原生盟军开局后管理供电、扩张、持续生产及防守、侦察和固守。以外部示例为里程碑验收对象，禁止从内部路径导入 |
-| [Runner](../../apps/bot-runner/src/cli.ts) · [项目模板](../../scripts/create-bot.mjs) | 已有外部项目生成、录制、离线回放、[双局模拟](../../packages/sdk/README.md#offline)与[批量测试](../../benchmarks/README.md)。回放重算决策，历史反馈不会随新动作改变 |
+| [Runtime](../../framework/runtime/src/core/) · [内置 Manager](../../framework/runtime/src/core/managers/) | 已有观测、任务、开局、威胁、寻路、仲裁和确认。先复用或提取纯逻辑，宿主保留控制权和最终校验 |
+| [SDK](../../framework/sdk/README.md) · [外部 Bot 宿主](../../framework/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、地图与资源查询、自动建造和基础动作。保留旧脚本及录制兼容，新增能力通过公开入口提供。跨进程仅传可序列化数据 |
+| [内置策略](../../framework/runtime/src/strategies/allied-baseline/) · [外部示例](../../framework/examples/allied-baseline/src/bot.ts) | 同名但入口不同。前者可访问内部管理器，后者在原生盟军开局后管理供电、扩张、持续生产及防守、侦察和固守。以外部示例为里程碑验收对象，禁止从内部路径导入 |
+| [Runner](../../framework/runner/src/cli.ts) · [项目模板](../../framework/scripts/create-bot.mjs) | 已有外部项目生成、录制、离线回放、[双局模拟](../../framework/sdk/README.md#offline)与[批量测试](../../benchmarks/README.md)。回放重算决策，历史反馈不会随新动作改变 |
 | [Electron](../../apps/desktop/src/renderer/components/bot-manager.tsx) · [运行说明](../../apps/README.md) | 已有图形化创建、导入、构建、版本管理、运行、决策及地图调试、录制与逐帧对比 |
 
 架构背景见 [ARCHITECTURE.md](../../ARCHITECTURE.md)。用户文档说明当前可用功能，路线图里的 API 名称均为拟议设计，交付后才写入 SDK 使用指南。

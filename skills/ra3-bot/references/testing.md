@@ -11,7 +11,7 @@ npm run bundle
 node --input-type=module -e "import { readScriptMetadata } from './vendor/bot-metadata.mjs'; console.log(await readScriptMetadata('dist/bot.cjs'))"
 ```
 
-将 `dist/bot.cjs` 单独复制到项目外的新目录，使用下文的回放摘要脚本，传入复制后的脚本路径和合适的录制，核对实际决策。若元数据为空，检查打包流程是否保留文件头。旧项目没有 `bundle` 时，可向新模板迁移源码及自定义依赖，并保留原机器人标识。框架仓库则用根目录的 `npm run build` 生成 `examples/<模板>/dist/bot.cjs`。
+将 `dist/bot.cjs` 单独复制到项目外的新目录，使用下文的回放摘要脚本，传入复制后的脚本路径和合适的录制，核对实际决策。若元数据为空，检查打包流程是否保留文件头。旧项目没有 `bundle` 时，可向新模板迁移源码及自定义依赖，并保留原机器人标识。框架仓库则用根目录的 `npm --prefix framework run build` 生成 `framework/examples/<模板>/dist/bot.cjs`。
 
 ## 单兵、威胁和补员
 
@@ -44,7 +44,7 @@ node "<skill>/scripts/replay.mjs" normal.jsonl
 - 普通模拟从已展开的建造场、3500 资金、无兵无兵营开始。两局各 100 帧，`goal_met` 要求至少两座精炼厂和五个单位。检查两局的总结和实际行动。退出码 0 也可能 `goal_missed`。仅守卫、仅补员和快攻不适合这个评分。
 - 故障模式第一局跳帧、可能收到 `unknown`，结尾 `interrupted`，第二局重建。检查没有重复花钱、旧目标或跨局状态残留。
 - 批量测试用 `npm start -- --benchmark "<skill>/assets/kit/infantry-rush.json" --report rush-results`。该专项目标为 10000 资金、两兵营、1 犬、20 维和、16 标枪，全部抵达目标附近。调整波次或兵量后另设断言。常规运营换用 `smoke.json`。仅完整离线 Skill 自带这两个文件，框架和独立离线包也可查 `benchmarks/`。比较两版可追加 `--compare ../old/dist/bot.js`。
-- 框架仓库示例用 `npm run build`，然后 `node apps/bot-runner/dist/cli.cjs examples/sentry-bot/dist/bot.cjs --replay cases.jsonl`，按需替换模板名和参数。
+- 框架仓库示例用 `npm --prefix framework run build`，然后 `node framework/runner/dist/cli.cjs framework/examples/sentry-bot/dist/bot.cjs --replay cases.jsonl`，按需替换模板名和参数。
 
 ## 查首次分歧
 

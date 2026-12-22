@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 const kit = new URL('../assets/kit/', import.meta.url);
 const factory = new URL('bot-kit.mjs', kit);
 if (!existsSync(factory)) {
-  throw new Error('当前为项目版 Skill。已有项目直接编辑 src/bot.ts，新建请使用离线完整版或仓库的 npm run create:bot。');
+  throw new Error('当前为项目版 Skill。已有项目直接编辑 src/bot.ts，新建请使用离线完整版或仓库的 npm --prefix framework run create:bot。');
 }
 const { createBot, templates } = await import(factory);
 const [, , target, template = 'hello-bot', ...extra] = process.argv;

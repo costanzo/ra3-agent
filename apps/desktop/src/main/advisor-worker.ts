@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { createLlmClient, type LlmConfig } from '../../../../packages/llm/src';
-import { BattleObserver } from '../../../../packages/advisor/src/facts';
-import { AdvisorSession, type Budget, type Question } from '../../../../packages/advisor/src/session';
+import { createLlmClient, type LlmConfig } from '../../../../framework/llm/src';
+import { BattleObserver } from '../../../../framework/advisor/src/facts';
+import { AdvisorSession, type Budget, type Question } from '../../../../framework/advisor/src/session';
 import type { ReadyFrame } from '@runtime/core/contracts';
 
 export interface AdvisorStart {

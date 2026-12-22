@@ -1,5 +1,5 @@
-import type { LlmConfig } from '../../../packages/llm/src';
-import type { AdvisorView } from '../../../packages/advisor/src/session';
+import type { LlmConfig } from '../../../framework/llm/src';
+import type { AdvisorView } from '../../../framework/advisor/src/session';
 
 export type { AdvisorView, LlmConfig };
 export type ModelProfile = { id: string; config: LlmConfig; hasKey: boolean };

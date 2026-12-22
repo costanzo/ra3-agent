@@ -1,6 +1,6 @@
 # 验证方法与交接记录
 
-[当前交接](README.md) · [任务清单](plan.md) · [SDK 使用指南](../../packages/sdk/README.md)
+[当前交接](README.md) · [任务清单](plan.md) · [SDK 使用指南](../../framework/sdk/README.md)
 
 ## 选择验证范围
 
@@ -14,19 +14,20 @@
 
 ## 自动化与构建
 
-在仓库根目录使用 PowerShell。需要 Rust、Node.js 22.12+ 和 npm。初次检出或锁文件更新后分别执行 `npm.cmd ci` 和 `npm.cmd --prefix apps/desktop ci`。根目录和桌面构建会写同一份生成类型，依次执行。
+在仓库根目录使用 PowerShell。需要 Rust、Node.js 22.12+ 和 npm。初次检出或锁文件更新后分别执行 `npm.cmd --prefix framework ci` 和 `npm.cmd --prefix apps/desktop ci`。框架和桌面构建会写同一份生成类型，依次执行。
 
 ```powershell
 cargo fmt --check --all --manifest-path apps/launcher/Cargo.toml
 cargo check --locked --manifest-path apps/launcher/Cargo.toml --workspace
 cargo test --locked --manifest-path apps/launcher/Cargo.toml --workspace
-npm.cmd test
+npm.cmd --prefix framework run format:check
+npm.cmd --prefix framework test
 npm.cmd --prefix apps/desktop run test:agent
 npm.cmd --prefix apps/desktop run build
 git diff --check
 ```
 
-根目录 `npm test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../scripts/build.mjs) 显式打包 [runner.test.ts](../../apps/bot-runner/src/runner.test.ts)、[world.test.ts](../../apps/bot-runner/src/world.test.ts)、[events.test.ts](../../apps/bot-runner/src/events.test.ts)、[scheduler.test.ts](../../apps/bot-runner/src/scheduler.test.ts)、[building.test.ts](../../apps/bot-runner/src/building.test.ts)、[economy.test.ts](../../apps/bot-runner/src/economy.test.ts) 和 [squads.test.ts](../../apps/bot-runner/src/squads.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
+`npm --prefix framework test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../framework/scripts/build.mjs) 显式打包 [runner.test.ts](../../framework/runner/src/runner.test.ts)、[world.test.ts](../../framework/runner/src/world.test.ts)、[events.test.ts](../../framework/runner/src/events.test.ts)、[scheduler.test.ts](../../framework/runner/src/scheduler.test.ts)、[building.test.ts](../../framework/runner/src/building.test.ts)、[economy.test.ts](../../framework/runner/src/economy.test.ts) 和 [squads.test.ts](../../framework/runner/src/squads.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
 
 ## 演示与离线回放
 
@@ -46,10 +47,10 @@ npm.cmd --prefix apps/desktop start
 3. 需要录制时，在独立的演示会话使用下列命令。录制时等待出现有效快照，用 Ctrl+C 停止再执行回放。文件名每次新建。不要同时运行两个控制宿主。
 
 ```powershell
-$bot = 'examples/allied-baseline/dist/bot.cjs'
+$bot = 'framework/examples/allied-baseline/dist/bot.cjs'
 $file = Join-Path $env:TEMP ("ra3-" + [guid]::NewGuid() + ".jsonl")
-node apps/bot-runner/dist/cli.cjs $bot --record $file
-node apps/bot-runner/dist/cli.cjs $bot --replay $file
+node framework/runner/dist/cli.cjs $bot --record $file
+node framework/runner/dist/cli.cjs $bot --replay $file
 ```
 
 回放检查相同输入的事件顺序、动作及原因，排除耗时等非确定性字段。当前录制保存 Bot 输入和历史回执，不能模拟新策略对游戏的实际影响。需要长期复用的样本应最小化并移除本机信息，放入受版本控制的测试目录。临时文件和被忽略的构建产物不能作为唯一交接证据。
@@ -76,13 +77,15 @@ node apps/bot-runner/dist/cli.cjs $bot --replay $file
 
 每次按任务编号追加。写明代码基线或改动文件、环境、运行命令或测试名称、结果、未验证项与复现步骤。失败记录保留，修复后追加复测结果。跨局记录较多时拆到独立文档并在这里链接。
 
+2026-12-22 之前的记录保留当时的 npm 命令。复测当前源码时请使用[上方命令](#自动化与构建)，框架脚本的相对路径从 `framework/` 解析。
+
 | 日期 / 任务 | 基线与环境 | 验证与结果 | 未验证或后续 |
 | --- | --- | --- | --- |
 | 2026-12-12 · W01 | `d2b5fa0`，Windows，Node 22.13.0，npm 10.9.2 | 源码与契约比对见[字段表](world-data.md)。上列 Rust 格式、检查和 30 项测试通过，Runner 9 项、桌面 Agent 55 项测试通过，Electron 构建通过 | 仅作开发基线。未启动演示、Electron 窗口或实机，未验证新 World API。下一项 W02 |
-| 2026-12-12 · W02–W06 | `e7f58f9` 之上的 World v1 变更，Windows | 上列格式、编译、构建通过。Rust 30 项、框架 17 项、桌面 Agent 55 项测试通过。新增 [World 回归](../../apps/bot-runner/src/world.test.ts) 覆盖两类输入、控制 ID、可见性、完整性、查询边界与旧录制 | 未提供无可靠数据来源的 idle、游戏时间等查询 |
+| 2026-12-12 · W02–W06 | `e7f58f9` 之上的 World v1 变更，Windows | 上列格式、编译、构建通过。Rust 30 项、框架 17 项、桌面 Agent 55 项测试通过。新增 [World 回归](../../framework/runner/src/world.test.ts) 覆盖两类输入、控制 ID、可见性、完整性、查询边界与旧录制 | 未提供无可靠数据来源的 idle、游戏时间等查询 |
 | 2026-12-12 · W03–W05 原生只读 | Steam TUC 1.12，本地玩家 2，快照序号 21353 | 从同一份 HTTP 数据执行 readFrame → snapshotForBot → createWorld，按归属逐一核对。己方 5 个单位、13 座建筑、3 个可用单位，队友 3 有 35 个单位、17 座建筑，可见敌方单位 2 个 | 未向游戏发令，不能作为 A06 操作验证 |
 | 2026-12-12 · W07 演示与回放 | 本机已有原生服务，另用临时构建将演示 Bridge 绑定到 39133。独立 Electron 配置，观察模式，测试入口只允许 GET | 外部 allied-baseline 加测试记录，经过菜单、载入、对局、过期、退局、再入局。两局 248 帧的己方单位数、队友分组及单位建筑数、可见敌方单位数、中立建筑数和候选动作与 CLI 回放逐帧相符 | 无控制模式验证。复查方法见下方 |
-| 2026-12-12 · W07 独立包 | 仓库外新建 custom-manager 项目 | 五个示例均构建通过。新项目用打包的 SDK、Runner 离线安装，模板和 [World 指南](../../packages/sdk/README.md#world-v1-查询) 的示例均通过独立 tsc，Runner 回放输出 248 帧 | 下一项 M01 |
+| 2026-12-12 · W07 独立包 | 仓库外新建 custom-manager 项目 | 五个示例均构建通过。新项目用打包的 SDK、Runner 离线安装，模板和 [World 指南](../../framework/sdk/README.md#world-v1-查询) 的示例均通过独立 tsc，Runner 回放输出 248 帧 | 下一项 M01 |
 
 ### 2026-12-12 · M01–M06
 
@@ -90,8 +93,8 @@ node apps/bot-runner/dist/cli.cjs $bot --replay $file
 
 | 项目 | 验证依据与结果 |
 | --- | --- |
-| M01–M03 | [差分测试](../../apps/bot-runner/src/events.test.ts) 覆盖首帧、重复、乱序、重置、切局、换主、驻留、ID 复用、名单不完整、可见性、取消建造和电力变化。[映射测试](../../apps/bot-runner/src/world.test.ts) 核对演示训练完成标记不会从原生 ID 推断 |
-| M04 | [宿主测试](../../apps/bot-runner/src/runner.test.ts) 核对暂停、断开、过期、切局、停止和重载。worker 与 CLI 用例检查异步顺序、超时、异常、尾部回执、显式退局和录制结束的区别 |
+| M01–M03 | [差分测试](../../framework/runner/src/events.test.ts) 覆盖首帧、重复、乱序、重置、切局、换主、驻留、ID 复用、名单不完整、可见性、取消建造和电力变化。[映射测试](../../framework/runner/src/world.test.ts) 核对演示训练完成标记不会从原生 ID 推断 |
+| M04 | [宿主测试](../../framework/runner/src/runner.test.ts) 核对暂停、断开、过期、切局、停止和重载。worker 与 CLI 用例检查异步顺序、超时、异常、尾部回执、显式退局和录制结束的区别 |
 | M05–M06 | 依赖排序、重复 ID、缺依赖、环、失败隔离、逆序清理和只清理一次通过。CLI 回放同一目标仍可见但生命值降到零时，替换后的 EnemyManager 不再触发固守。仓库外创建 custom-manager 并离线安装 SDK 和 Runner，模板与指南示例均独立编译和回放成功 |
 | Electron 观察与 CLI 回放 | 独立演示服务绑定 39133，Electron 使用临时配置，测试入口限 GET。经历菜单、载入、观察、过期、退局及再次入局。初测从序号 29 跳到 31，逐帧重建基线会漏报电力变化。改为比较 2500 毫秒内的新鲜端点，显式失效仍重置。复测两局共 248 帧，事件、Manager 更新状态、双方单位数及候选一致。缺电和恢复各一次，两次训练完成，首次退局均收到结果 unknown |
 | 原生只读 | Steam TUC 1.12 单机，连续获取 12 份快照，经 readFrame、snapshotForBot、WorldDiffer 和 Manager 更新，1 份基线、8 份连续帧、3 份短时合帧。两次敌方出现、两次失去观测，未误报阵亡。未在实机发令，建造状态转换仅由合成样本验证，实际落地仍待 B06 |
@@ -102,7 +105,7 @@ node apps/bot-runner/dist/cli.cjs $bot --replay $file
 
 1. 用演示 Bridge 和独立的 Electron 用户目录，在外部 allied-baseline 上临时扩展 `onStep`。每次记录 `snapshot`、`results`、`createWorld` 返回的上述分组统计及父类返回的候选动作。仅观察时回执为空数组。用 `context.log` 同时输出分组供界面核对。
 2. 从「机器人管理」加载编译后的入口，确认观察模式有日志和候选。等待一次过期及下局首帧，按 JSONL 每帧保存一行。回放时关闭记录写入，避免覆盖输入。
-3. 用同一入口执行 `--replay`，按输入顺序对比分组及候选动作，排除耗时。自动化最小复现为 [world.test.ts](../../apps/bot-runner/src/world.test.ts) 中的外部 worker 及 CLI 新旧录制测试。
+3. 用同一入口执行 `--replay`，按输入顺序对比分组及候选动作，排除耗时。自动化最小复现为 [world.test.ts](../../framework/runner/src/world.test.ts) 中的外部 worker 及 CLI 新旧录制测试。
 
 <a id="a06"></a>
 ### 2026-12-12 · A01–A06 · V0.1 基础控制通过
@@ -111,14 +114,14 @@ node apps/bot-runner/dist/cli.cjs $bot --replay $file
 
 | 任务 | 证据与复查方法 |
 | --- | --- |
-| A01–A02 | [调度测试](../../apps/bot-runner/src/scheduler.test.ts) 覆盖旧数组和 compose 顺序、同一指令择优、到期边界、异步取消、预留排除自身、余额临界值与在途保护。每轮最多 128 个候选，每份快照最多一条自动指令 |
-| A03 | 三个同级任务按注册顺序轮转。防守、侦察、补员优先级设为 100、70、0，连续竞争 100 轮，首轮防守获选，任意连续 13 轮都选到三者。固定 N 个互不重复且持续合格的任务与对象组合，每组合每轮一项，等待上界和例外见[调度指南](../../packages/sdk/README.md#任务与指令调度) |
+| A01–A02 | [调度测试](../../framework/runner/src/scheduler.test.ts) 覆盖旧数组和 compose 顺序、同一指令择优、到期边界、异步取消、预留排除自身、余额临界值与在途保护。每轮最多 128 个候选，每份快照最多一条自动指令 |
+| A03 | 三个同级任务按注册顺序轮转。防守、侦察、补员优先级设为 100、70、0，连续竞争 100 轮，首轮防守获选，任意连续 13 轮都选到三者。固定 N 个互不重复且持续合格的任务与对象组合，每组合每轮一项，等待上界和例外见[调度指南](../../framework/sdk/README.md#任务与指令调度) |
 | A04 | 测试临时未发送最多两次重试、拒绝、部分发送、迟到确认、重复回执与 3500 毫秒观测超时。未确认的单位和共享生产通道跨重载受保护，换局清空。观察模式零发令 |
 | A05 | 自动化覆盖改变耗时仍一致、修改策略能发现差异、决策失效不发令、旧录制兼容。仓库外用 `npm.cmd run create:bot -- <新目录> allied-baseline` 创建项目，离线安装打包的 SDK 与 Runner，模板和指南中的 PatrolBot 分别通过独立 tsc 检查。打包 Runner 回放结果见下文 |
 
 #### 外部 allied-baseline 演示与回放
 
-1. 本机 38133 为原生服务，临时演示构建只改监听端口至 39133。用共用 Runtime 加载[编译后的外部示例](../../examples/allied-baseline/src/bot.ts)，仅连接演示服务。初测未触发防守与补员，改为示例专用的防守半径 700、目标 6 名维和步兵和 4 名标枪兵，训练后保留 500 资金。新增警犬按需训练，测试核对名单不完整、已有及在训时不重复申请。
+1. 本机 38133 为原生服务，临时演示构建只改监听端口至 39133。用共用 Runtime 加载[编译后的外部示例](../../framework/examples/allied-baseline/src/bot.ts)，仅连接演示服务。初测未触发防守与补员，改为示例专用的防守半径 700、目标 6 名维和步兵和 4 名标枪兵，训练后保留 500 资金。新增警犬按需训练，测试核对名单不完整、已有及在训时不重复申请。
 2. 先观察再控制，首次侦察移动确认后接管 `starting-9`。四种任务均曾获选，33 次提交全部确认，提交帧无重复，接管后未再向该单位发令。复查可在演示环境用 `externalProfile` 记录 JSONL，在确认回调后调用 `agent.takeOver`，按 `sequence`、任务 ID 和对象 ID 核对。
 3. 初测发现模式切换和接管时有两个输入没有调度结果。加入 `discarded` 行后复测 110 个输入，108 个有效帧的 `matchesRecording` 全为 true，序号 2 和 17 分别在切换模式和接管时失效。用同一入口执行上文的 `--replay`，只比较候选和按历史可用性重算的调度，排除耗时和失效帧。
 4. Electron 使用独立用户目录，测试入口只允许 GET 并指向演示端口。通过 `window.ra3.getAgentStatus()` 核对观察模式下第 2 帧的 `bot.trace`，四种任务均出现且仅 defense 获选。经历菜单、加载、新鲜快照、过期、退局、再入局，新局第 3 帧记录与新对局 ID 一致。图形化逐帧分析留给 D03。
@@ -142,13 +145,13 @@ Steam TUC 1.12 盟军单机遭遇战，对局 `1351b1f6-c915-48c5-a021-aae84a38f
 <a id="b06"></a>
 ### 2026-12-13 · B01–B06 · V0.2 自动开局通过
 
-基于 `63681d5`。Windows Steam TUC 1.12。验收对象是[外部 allied-baseline](../../examples/allied-baseline/src/bot.ts)，使用公开 SDK 和共用 Runtime。内置手填坐标开局仍保留。没有验证自动展开基地车、持续扩张或整局胜负。
+基于 `63681d5`。Windows Steam TUC 1.12。验收对象是[外部 allied-baseline](../../framework/examples/allied-baseline/src/bot.ts)，使用公开 SDK 和共用 Runtime。内置手填坐标开局仍保留。没有验证自动展开基地车、持续扩张或整局胜负。
 
 #### 构建与回归
 
 - Rust 格式与工作区检查通过。使用中的调试版 Bridge 锁住 DLL，默认测试链接报 LNK1104。保留原进程，运行 `cargo test --release --locked --manifest-path apps/launcher/Cargo.toml --workspace`，Bridge 12 项、Game 20 项通过。相同参数的 `cargo build --release` 通过。新解析器测试覆盖对象类型、出生位、缺失和截断，Bridge 测试核对 JSON 字段及跨局丢弃。
-- 根目录 `npm.cmd test` 47 项，桌面 `test:agent` 55 项，Electron 构建通过。见[地图和开局回归](../../apps/bot-runner/src/building.test.ts)，涵盖非整步边缘、偏移格网、旧局异步返回、可见性、资源排序、地块预留、阻塞、水面及最新帧占地变化。验证两座同类建筑、重复帧保护、队列消失、余额、接管、建造场缺失、未知结果、取消恢复及拒绝后最多两次换点。
-- 离线样本用平坦地形、实测基地和两处矿点，通过独立 worker 运行外部脚本，验证三组建造与放置。仓库外用 allied-baseline 模板创建项目，离线安装打包的 SDK 与 Runner，模板和[指南中的 OpeningBot](../../packages/sdk/README.md#地图与自动建造) 均独立编译通过。打包 Runner 对本轮实机 397 个决策帧回放一致，完整地形仅写一次。最后一次放置在确认时立即停止，最终落地证据来自命令观察回调与后续快照。
+- 根目录 `npm.cmd test` 47 项，桌面 `test:agent` 55 项，Electron 构建通过。见[地图和开局回归](../../framework/runner/src/building.test.ts)，涵盖非整步边缘、偏移格网、旧局异步返回、可见性、资源排序、地块预留、阻塞、水面及最新帧占地变化。验证两座同类建筑、重复帧保护、队列消失、余额、接管、建造场缺失、未知结果、取消恢复及拒绝后最多两次换点。
+- 离线样本用平坦地形、实测基地和两处矿点，通过独立 worker 运行外部脚本，验证三组建造与放置。仓库外用 allied-baseline 模板创建项目，离线安装打包的 SDK 与 Runner，模板和[指南中的 OpeningBot](../../framework/sdk/README.md#地图与自动建造) 均独立编译通过。打包 Runner 对本轮实机 397 个决策帧回放一致，完整地形仅写一次。最后一次放置在确认时立即停止，最终落地证据来自命令观察回调与后续快照。
 - 只读 Electron 窗口实测地图坐标及队友标记。隔离演示端口 39133，菜单及载入无标记，对局 21 个标记，过期和退局清零，下一局恢复 21 个，观察模式四任务正常。普通演示没有建造能力。另用本次开局样本模拟 GET 响应，更新采样时间和序号，Electron 地图与 Bot 共用一次地图请求，观察到与实机相同的发电厂选址。未向游戏发令。
 
 #### B01–B03 数据与选址
@@ -174,13 +177,13 @@ Steam TUC 1.12 盟军单机遭遇战，对局 `1351b1f6-c915-48c5-a021-aae84a38f
 <a id="p05"></a>
 ### 2026-12-13 · P01–P05 · V0.3 持续运营通过
 
-基线 `1f70a43`。外部 [allied-baseline](../../examples/allied-baseline/src/bot.ts) 从公开 SDK 使用 [预算](../../packages/sdk/src/economy.ts)、[扩张和生产](../../packages/sdk/src/production.ts)。使用方法见[经济与持续生产](../../packages/sdk/README.md#经济与持续生产)。没有修改 HTTP 契约或游戏采集。
+基线 `1f70a43`。外部 [allied-baseline](../../framework/examples/allied-baseline/src/bot.ts) 从公开 SDK 使用 [预算](../../framework/sdk/src/economy.ts)、[扩张和生产](../../framework/sdk/src/production.ts)。使用方法见[经济与持续生产](../../framework/sdk/README.md#经济与持续生产)。没有修改 HTTP 契约或游戏采集。
 
 | 范围 | 验证与结果 |
 | --- | --- |
 | P01 | `budget` 统一计算，宿主从提交到队列可见只计一次。在途训练 200 时余额 1000，可用 800。余额变为 950、队列余款 150 时仍可用 800。测试还覆盖预留冲突与释放、缺成本、缺队列、余额未知和待放置免扣 |
-| P02–P03 | [生产回归](../../apps/bot-runner/src/economy.test.ts)覆盖多生产者、优先级、暂停恢复、取消、延迟出现、补损、缺电优先、资金不足与恢复。通过 BotProcess 驱动真实外部示例和合成地形，重现首矿落地后旧队列多保留一个样本，验证第二矿、补电、工厂和步兵优先于侦察支出 |
-| P04 | [原生映射测试](../../apps/bot-runner/src/world.test.ts)覆盖工厂锁定、队列折算、产品和可控对象隔离。实机精炼厂依赖发电厂，装甲工厂依赖精炼厂，两者价格均为 2000。训练营开放工程师 `0xE1E9179B`，价格 500。工厂 3728 帧尚未就绪，3824 帧已开放激流 ACV `0x4068B3D7`，价格 750。未训练工程师或车辆。船坞别名仅对照目录 |
+| P02–P03 | [生产回归](../../framework/runner/src/economy.test.ts)覆盖多生产者、优先级、暂停恢复、取消、延迟出现、补损、缺电优先、资金不足与恢复。通过 BotProcess 驱动真实外部示例和合成地形，重现首矿落地后旧队列多保留一个样本，验证第二矿、补电、工厂和步兵优先于侦察支出 |
+| P04 | [原生映射测试](../../framework/runner/src/world.test.ts)覆盖工厂锁定、队列折算、产品和可控对象隔离。实机精炼厂依赖发电厂，装甲工厂依赖精炼厂，两者价格均为 2000。训练营开放工程师 `0xE1E9179B`，价格 500。工厂 3728 帧尚未就绪，3824 帧已开放激流 ACV `0x4068B3D7`，价格 750。未训练工程师或车辆。船坞别名仅对照目录 |
 | 构建和回归 | Rust fmt、locked workspace check、release 测试 32/32 通过。根目录 `npm.cmd test` 56/56 通过。Electron build 和 test:agent 55/55 通过。第四阶段旧录制 397/397 一致 |
 | 演示 | 用同源临时副本在 39133 启动 `--demo`，Electron 只读观察。菜单、载入、对局 21 个标记、过期清空、退局、再次入局通过。防守、补员、侦察、固守四项候选仅选中一项，普通演示不验收建造 |
 | 独立项目与回放 | 用 `create:bot` 生成独立 allied-baseline，离线安装本地打包依赖，示例和指南中的 EconomyBot 编译通过。按实机相同的候选过滤规则，独立 Runner 回放两段 JSONL，2546/2546 和 279/279 决策一致。回放使用已记录的经济计数，零生命值过滤另由合成测试验证 |
@@ -208,15 +211,15 @@ Windows Steam TUC 1.12，构建 `014c-50185c01-00950000-000d3ccd`。新版 Launc
 - 第二段在同一局 4641 帧重新启动受限宿主，沿用已支出 10500 和已训练 10 次，只允许训练营 255 补损。自然损失后，4816 → 4818 和 4873 → 4874 两笔维和训练入队，4873 和 4929 帧分别出现新 ID 338、355。达到 12 次训练上限立即停止。5036 帧只读复核，队列空闲，实际存活 3 名维和、4 名标枪。损失多于可补次数，未恢复满编。4929 帧名册仍有生命为 0 的 259，已在后续代码中剔除零生命值生产计数。
 - 合计 6 座建筑 8100，8 名维和步兵 1600，4 名标枪兵 1200，按目录价 10900，24 条指令确认。实机覆盖了两次补损。完整战斗策略、无人值守连续整局和侦察采购不在此次实机范围。测试后恢复了原生示例在运营目标满足且有余款时采购警犬的行为，已离线回归。
 
-本机忽略目录 `artifacts/economy-check/` 的 `second.jsonl` 和 `loss.jsonl` 分别保存两段录制。可用 `node apps/bot-runner/dist/cli.cjs artifacts/economy-check/only.cjs --replay artifacts/economy-check/second.jsonl` 离线复查，第二段替换文件名。干净检出时用 `npm.cmd test` 运行合成场景。实机授权已结束。
+本机忽略目录 `artifacts/economy-check/` 的 `second.jsonl` 和 `loss.jsonl` 分别保存两段录制。可用 `node framework/runner/dist/cli.cjs artifacts/economy-check/only.cjs --replay artifacts/economy-check/second.jsonl` 离线复查，第二段替换文件名。干净检出时用 `npm.cmd --prefix framework test` 运行合成场景。实机授权已结束。
 
 <a id="s05"></a>
 ### 2026-12-13 · S01–S05 · V0.4 小队协作
 
-基线 `99cfb0e`。实现见 [SDK 能力表](../../packages/sdk/README.md#动作能力表)、[SquadManager](../../packages/sdk/src/squads.ts)、[AlliedSquads](../../packages/sdk/src/squad-strategy.ts)、[宿主动作校验](../../packages/runtime/src/bot/actions.ts)与[外部示例](../../examples/allied-baseline/src/bot.ts)。没有修改 HTTP 契约。
+基线 `99cfb0e`。实现见 [SDK 能力表](../../framework/sdk/README.md#动作能力表)、[SquadManager](../../framework/sdk/src/squads.ts)、[AlliedSquads](../../framework/sdk/src/squad-strategy.ts)、[宿主动作校验](../../framework/runtime/src/bot/actions.ts)与[外部示例](../../framework/examples/allied-baseline/src/bot.ts)。没有修改 HTTP 契约。
 
 - S01 复核可用单位、姿态、双方帧中的可见目标与距离、发送前目标检查和展开位置。指定目标攻击只在演示验证，原生用侵略姿态和移动。基地车展开只验证合成输入、请求映射、建造场出现及超时。实机出生时已有建造场。
-- S02–S04 覆盖多个队争用、死亡、缺失明细、手动接管、主动释放、归还重编、集结、撤回、解散和停止。CLI 合成录制覆盖从可见到失联、无路、更换目标与切局。经济与队伍同轮提案，宿主每帧最多选一条。见 [小队用例](../../apps/bot-runner/src/squads.test.ts)、[宿主用例](../../apps/bot-runner/src/runner.test.ts)和[调度用例](../../apps/bot-runner/src/scheduler.test.ts)。
+- S02–S04 覆盖多个队争用、死亡、缺失明细、手动接管、主动释放、归还重编、集结、撤回、解散和停止。CLI 合成录制覆盖从可见到失联、无路、更换目标与切局。经济与队伍同轮提案，宿主每帧最多选一条。见 [小队用例](../../framework/runner/src/squads.test.ts)、[宿主用例](../../framework/runner/src/runner.test.ts)和[调度用例](../../framework/runner/src/scheduler.test.ts)。
 - S05 使用 Windows Steam TUC 1.12，构建 `014c-50185c01-00950000-000d3ccd`。单机盟军对局 `12264758-121e-4192-9682-b087631f045d`，地图 `map_mp_2_rao1`，建造场 237 在 (3976.06, 2175.77)，初始资金 10000。对手难度未确认。使用单局限定宿主、同一套 Runner 与外部示例，未人为补单。表中箭头为提交流程序号到效果确认帧。
 
 | 快照 | 实机观测 |
@@ -238,21 +241,21 @@ Windows Steam TUC 1.12，构建 `014c-50185c01-00950000-000d3ccd`。新版 Launc
 
 **首局之后的修复与回归**
 
-1. [调度器](../../packages/runtime/src/bot/scheduler.ts)保留其他队员等待同一指令通道时的轮转顺序，避免慢移动让队首连续获选。接管单员时只移除该成员，保留其他小队。原实机录制按当时的宿主拦截原因回放，不能证明新调度在真实游戏中的效果。
+1. [调度器](../../framework/runtime/src/bot/scheduler.ts)保留其他队员等待同一指令通道时的轮转顺序，避免慢移动让队首连续获选。接管单员时只移除该成员，保留其他小队。原实机录制按当时的宿主拦截原因回放，不能证明新调度在真实游戏中的效果。
 2. [Game 窗口检查](../../apps/launcher/game/src/platform/windows/input.rs)用 Windows 无响应信号识别目标进程的可见顶层窗口。[Bridge](../../apps/launcher/bridge/src/native/runtime.rs)发现无响应时拒绝新输入，立即把缓存标为过期并停止刷新序号，保留对局身份。恢复采样后由新快照更新。它不能识别所有暂停和卡死，也无法撤销已发指令。用独立 Win32 测试窗口停止处理消息 7 秒，验证窗口正常、无响应、关闭后的探测结果。另有 [Rust 状态测试](../../apps/launcher/bridge/src/state.rs)覆盖过期、拒绝与恢复。未在第二场实机复测。
 3. 根目录 `npm.cmd test` 66/66，桌面 `test:agent` 55/55 和构建通过。Rust fmt、locked check、build 与测试 33/33 通过。演示使用独立端口 39133 的临时构建，Electron 仅观察，菜单 → 加载 → 新鲜 → 过期 → 菜单 → 下一局，新鲜地图 21 个标记，玩家、队友与可见敌方均可见，过期清空。训练、防守、突击、侦察四组候选只有一个赢家。独立演示控制录制确认移动 225、训练 2、固守 7、指定目标攻击 14 次，退局写入 `left_match`。
 4. 从中文带空格目录创建独立 `allied-baseline` 项目，离线安装、编译 SDK 小队指南和示例、回放实机数据通过。实机 3669 个输入，3667 个有效仲裁全部一致，2 个已失效。演示 250 个输入，249 个有效仲裁全部一致，1 个已失效。临时录制位于本机忽略目录 `artifacts/squad-check/`，用下列命令离线复查。干净检出可运行上述版本控制内的合成测试。
 
 ```powershell
-node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs --replay artifacts/squad-check/live.jsonl
-node apps/bot-runner/dist/cli.cjs examples/allied-baseline/dist/bot.cjs --replay artifacts/squad-check/demo.jsonl
+node framework/runner/dist/cli.cjs framework/examples/allied-baseline/dist/bot.cjs --replay artifacts/squad-check/live.jsonl
+node framework/runner/dist/cli.cjs framework/examples/allied-baseline/dist/bot.cjs --replay artifacts/squad-check/demo.jsonl
 ```
 
 **第二局与采矿问题**
 
 用户自行启动 Launcher 后完成第二次测试。2026-12-13 09:47:06–09:55:45，`d134358c`，Steam TUC 1.12，`map_mp_2_rao1`，出生位 (3976,2176)，初始资金 10000，对手简单。游戏结算画面显示战败。实际确认 5 次建造、5 次放置、4 次训练及 26 次小队动作，另有两次移动超时。两矿落地后未见收入，余额停在 3100，无法达到装甲工厂含预留的 5000 门槛。用户反馈上矿朝向异常、矿车不能交货。决策 P50/P95/P99/最大耗时 0.3/0.6/0.7/2.8 ms，宿主 RSS 55–96 MiB。退局进入 `loading` 时临时宿主直接关闭，名册清空，仅记录到 `onEnd`，缺少 `match_end` 和 `onGameEnd`。实机自然终局已有证据，S06 仍待全流程复验。原始记录为本机 `artifacts/squad-check/final.{log,jsonl}` 和 `hooks.log`。
 
-同日上午短测 `80a18f2a` 换到另一侧出生。第一矿落地后资金一直为 6700，第二矿未入队。用 `artifacts/squad-check/ore.jsonl` 复现第一矿在第 407 帧落地、同帧旧队列仍可见，408 帧误报第二矿 `queue_disappeared`。[BuildOrder](../../packages/sdk/src/build-order.ts) 已按建造场隔离旧记录。修复前新增两项[回归](../../apps/bot-runner/src/building.test.ts)均失败，修复后通过。原录制逐帧重算 407 帧等待，408 帧在 (1228.95,1974.25) 提出第二矿建造。离线重算不能验证入账。
+同日上午短测 `80a18f2a` 换到另一侧出生。第一矿落地后资金一直为 6700，第二矿未入队。用 `artifacts/squad-check/ore.jsonl` 复现第一矿在第 407 帧落地、同帧旧队列仍可见，408 帧误报第二矿 `queue_disappeared`。[BuildOrder](../../framework/sdk/src/build-order.ts) 已按建造场隔离旧记录。修复前新增两项[回归](../../framework/runner/src/building.test.ts)均失败，修复后通过。原录制逐帧重算 407 帧等待，408 帧在 (1228.95,1974.25) 提出第二矿建造。离线重算不能验证入账。
 
 **恢复步骤**
 
@@ -280,7 +283,7 @@ npm --prefix apps/desktop run test:workbench
 
 | 范围 | 证据 |
 | --- | --- |
-| S06 离线 | [宿主测试](../../apps/bot-runner/src/runner.test.ts)区分退局、未知状态、进程消失、断线和对局 ID 缺失，检查清理只做一次和下一局没有遗留接管。[模拟器](../../packages/runtime/src/bot/scenario.ts)从已展开建造场运行外部 allied-baseline，正常两局各 100 帧、6 座新增建筑、10 个单位、结余 9000。独立 Runner 回放 200 帧一致。故障模式首局观测断档、一次未知回执和异常中断，第二局在第 1 帧重新开始并达标。桌面读取同一录制 198 帧一致。未模拟实际游戏卡死或战斗胜负 |
+| S06 离线 | [宿主测试](../../framework/runner/src/runner.test.ts)区分退局、未知状态、进程消失、断线和对局 ID 缺失，检查清理只做一次和下一局没有遗留接管。[模拟器](../../framework/runtime/src/bot/scenario.ts)从已展开建造场运行外部 allied-baseline，正常两局各 100 帧、6 座新增建筑、10 个单位、结余 9000。独立 Runner 回放 200 帧一致。故障模式首局观测断档、一次未知回执和异常中断，第二局在第 1 帧重新开始并达标。桌面读取同一录制 198 帧一致。未模拟实际游戏卡死或战斗胜负 |
 | D01 | 五个模板均在带空格的中文新目录离线安装、构建。拒绝覆盖已有目录，缺编辑器可诊断。首次演示安装从 npm 镜像获取 TypeScript 元数据时返回截断 JSON，改为在本地包中随附锁定编译器后离线重测通过 |
 | D02 | 版本预览、API 99 不兼容、旧包差异、安装失败后原清单与锁文件逐字节恢复、旧依赖重新编译、成功升级后再次构建通过。源码不变 |
 | D03 | Electron 实际窗口查看优先级、阻塞原因、选中项、回执和耗时，含 Manager、demoProduction、squads、onStep。实时历史上限 120 帧，与离线回放分开 |
@@ -294,9 +297,9 @@ npm --prefix apps/desktop run test:workbench
 ### R01–R04 发布前预检
 
 - R01 仍采用[交接页建议](README.md)作为草案。首张复测地图沿用 `map_mp_2_rao1`，目标 Windows Steam TUC 1.12，盟军单机。候选提交、另两张地图、出生位、对手、难度和连续局数待实测固化。
-- R02 已验证五个独立项目和公开 SDK 导入、旧 Bot 与旧录制回归、API 不兼容提示。另用 `npm run create:bot` 生成独立中文路径项目，编译[绘图示例](../../packages/sdk/README.md#offline)和外部模板，在没有 Electron 的进程中运行普通及故障场景。
+- R02 已验证五个独立项目和公开 SDK 导入、旧 Bot 与旧录制回归、API 不兼容提示。另用 `npm run create:bot` 生成独立中文路径项目，编译[绘图示例](../../framework/sdk/README.md#offline)和外部模板，在没有 Electron 的进程中运行普通及故障场景。
 - R03 当前自动化、演示、离线故障结果仅限上述源码与平台。尚缺候选版本多地图连续实机矩阵、性能和长期运行证据。
-- R04 已补充[教程与迁移](../../apps/README.md#workbench)、[SDK](../../packages/sdk/README.md#offline)和[架构](../../ARCHITECTURE.md#离线工作台)。冻结候选后再核对版本、包、锁文件、变更记录并重走 D06。R05 待所有前置条件齐全。
+- R04 已补充[教程与迁移](../../apps/README.md#workbench)、[SDK](../../framework/sdk/README.md#offline)和[架构](../../ARCHITECTURE.md#离线工作台)。冻结候选后再核对版本、包、锁文件、变更记录并重走 D06。R05 待所有前置条件齐全。
 
 <a id="offline-bench"></a>
 ### 2026-12-13 · T01–T03 · macOS 离线回归和交付预检
@@ -309,7 +312,7 @@ npm --prefix apps/desktop run test:workbench
 | [soak](../../benchmarks/soak.json) | 3/3 | 299991 | 24/24 | 0 | 0.1 / 0.1 / 1.9 | 101.3 / 90.7 |
 
 - **T01** 首次压力测试 117/120。山脊地图种子 20261216、20261223 的出生位 1 及种子 20261218 的出生位 2 各有一处矿位因坡度被拒，无法满足双矿目标。修正合成地形矿点生成范围，保留原有选址和目标校验。新增三图 × 两个出生位 × 100 个种子的矿位检查。原 20 组种子、相同事件重跑全部通过。首次失败数据在本机 `artifacts/bench-dev/stress-1/`。
-- **T02** [自动化](../../apps/bot-runner/src/benchmark.test.ts)覆盖场景参数、资源压力、重建、补损、观测断档、未知回执与迟到确认、建筑 ID 稳定性、逐帧回放、配对对照、拒绝覆盖、清理失败和下一局隔离。以旧提交 `e3b4087` 的独立示例及其 SDK 为对照，使用同一 Runner 和 smoke 场景。当前策略 3/3，对照 0/3。旧策略只在 native 分支建造，因此差异说明合成场景适配，不能推导真实对局水平。
+- **T02** [自动化](../../framework/runner/src/benchmark.test.ts)覆盖场景参数、资源压力、重建、补损、观测断档、未知回执与迟到确认、建筑 ID 稳定性、逐帧回放、配对对照、拒绝覆盖、清理失败和下一局隔离。以旧提交 `e3b4087` 的独立示例及其 SDK 为对照，使用同一 Runner 和 smoke 场景。当前策略 3/3，对照 0/3。旧策略只在 native 分支建造，因此差异说明合成场景适配，不能推导真实对局水平。
 - **内存诊断** 最终长测每局 100000 帧，其中 3 帧观测缺失。三局用时 42.1 秒。另用开发中构建运行六局共 600000 个模拟时钟步，6/6 达标，实际耗时 85.5 秒，末段 Runner RSS 约 94 MiB。另一次三局诊断仅在主进程每两秒强制回收后采样，22 个 heapUsed 样本为 5.11–5.32 MiB。样本未显示持续堆积，不能排除更长运行或原生环境的泄漏。诊断数据在本机 `artifacts/bench-dev/heap.jsonl` 和 `after-gc.jsonl`，不并入上表。
 - **T03** 根目录测试 73/73、桌面 Agent 55/55、[工作台](../../apps/desktop/src/main/workbench.test.ts) 4/4。Rust fmt、locked check、build、测试 28/28 通过，macOS 存在未使用代码警告。额外从干净目录按两份 npm 锁文件安装，独立构建、测试和五个模板通过。旧式 onStep Bot 读取无 roster 和仲裁的录制，API 99 正确报错。离线项目包 SHA-256 为 `064f2d3c8d75392d731931c3f5dcf1809a423c36a34c9d6dca856bdd09ef6425`，解压后 npm ci --offline、构建、三局 smoke 和恢复局 207 帧一致性检查通过。包中 Runner 和 worker 的 SHA-256 与最终测试程序一致。
 - **桌面回归** 使用临时用户目录和项目、实际 Electron 窗口和 Rust --demo，文件选择框及写入测试注释由自动化代办。新建、安装、模拟、观察并录制、自动指挥、暂停、重载、停止、打开录制通过。地图 15 个己方、3 个队友、4 个可见敌方标记。过期清零，返回菜单和下一局通过。解压的独立 Runner 复核 37/37 帧一致。未操作真实游戏。
@@ -342,7 +345,7 @@ npm --prefix apps/desktop run test:workbench
 | 第一矿 | 239 → 241 | 438 → 439 | 车 250 从矿点返回厂区 5 次，首次 498 → 542 |
 | 第二矿 | 440 → 441 | 639 → 641 | 车 256 从矿点返回厂区 4 次，首次 699 → 743 |
 
-第 439 帧仍有队列，440 帧清空后立即提出第二矿。按先进入矿点、再进入精炼厂中心各 55 单位范围计数。两矿合计支出 4000，初始 10000，总支出 5300，第二矿落地时余额 4950。只读约 54 秒后余额 6950，整局净入账 2250，与 9 次返厂相符。8 个动作全部确认，宿主自动暂停、名册清空。可用 `node apps/bot-runner/dist/cli.cjs artifacts/squad-check/ore-bot.cjs --replay artifacts/squad-check/dock.jsonl` 在本机回放。1149 个输入中 1148 个有效仲裁一致，1 个失效。历史 demo/live/final 分别 249/3667/5071 个有效仲裁一致。短测未使用完整策略，没有自然终局，不计 S06 或 R03。
+第 439 帧仍有队列，440 帧清空后立即提出第二矿。按先进入矿点、再进入精炼厂中心各 55 单位范围计数。两矿合计支出 4000，初始 10000，总支出 5300，第二矿落地时余额 4950。只读约 54 秒后余额 6950，整局净入账 2250，与 9 次返厂相符。8 个动作全部确认，宿主自动暂停、名册清空。可用 `node framework/runner/dist/cli.cjs artifacts/squad-check/ore-bot.cjs --replay artifacts/squad-check/dock.jsonl` 在本机回放。1149 个输入中 1148 个有效仲裁一致，1 个失效。历史 demo/live/final 分别 249/3667/5071 个有效仲裁一致。短测未使用完整策略，没有自然终局，不计 S06 或 R03。
 
 <a id="windows-package"></a>
 ### 2026-12-13 · T04 Windows 本地验包通过，远端重跑待办
@@ -364,7 +367,7 @@ npm --prefix apps/desktop run test:workbench
 - **旧策略运行**。20:34:24–20:50:12，`545164b8`，`map_mp_2_rao1` 左侧 (1388,1582)，盟军对简单电脑。第 1 帧建造场已展开，资金 10000。确认 6 座建筑落地（2 座发电厂、训练营、2 座精炼厂、装甲工厂）、61 次训练和 1085 次小队动作。三队调度、伤亡和补员均有证据，期末资金 25800。9280 帧决策 P50/P95/P99/最大值 0.3/0.4/0.5/2.0 ms。用户指出中间山崖阻断直行，需从上侧坡道绕入。实机突击队未发现敌方建筑，与敌方出生点的最近距离约 1741。用户退局，未取得自然结算。
 - **退局与下一局**。`loading` 进入暂停，宿主写入 `match_end/left_match`，实际 worker 依次调用 `onGameEnd(result=unknown)`、`onEnd` 各一次，名册清空。下一局 `43ea062a` 用不同进程启动，观察模式下资金保持 10000，无遗留接管、队员或已发送指令。使用原版 Bot 离线回放 9552 帧决策全部一致。录制、回调和报告在本机 `artifacts/s06-live/`。
 - **放置与卸货**。两座精炼厂落点与提交坐标误差均低于 0.00006 世界单位。两辆矿车都曾在入账时与各自精炼厂的中心坐标重合。用户观察到卸货时车身偏靠平台边缘，双矿仍有收入。SDK 使用世界坐标选址，地形采样用于合法性筛查。矿车停靠由游戏处理。需要同矿位、同朝向手动放置的对照才能判断视觉差异。
-- **寻路修复**。[SDK 地形寻路](../../packages/sdk/src/terrain-pathfinder.ts)沿实际移动步长检查水面及相邻采样坡度。盟军示例优先使用已有导航网格，无网格时根据高程寻找陆路。这是地形估算，未包含动态阻挡。用原生录制的高程和三个受阻点重算，39–40 步均到达对面出生点附近并途中升至约 280 高程。右侧出生的反向路线也通过三处起点推演。合成测试覆盖坡道绕行、水面、已有网格及地图缺失。框架 77/77、桌面 Agent 55/55 和工作台 6/6 通过。
+- **寻路修复**。[SDK 地形寻路](../../framework/sdk/src/terrain-pathfinder.ts)沿实际移动步长检查水面及相邻采样坡度。盟军示例优先使用已有导航网格，无网格时根据高程寻找陆路。这是地形估算，未包含动态阻挡。用原生录制的高程和三个受阻点重算，39–40 步均到达对面出生点附近并途中升至约 280 高程。右侧出生的反向路线也通过三处起点推演。合成测试覆盖坡道绕行、水面、已有网格及地图缺失。框架 77/77、桌面 Agent 55/55 和工作台 6/6 通过。
 - **修复版卡死**。20:55:36–20:56:51，`c3d5ff74` 同图右侧出生，窗口在第 750 帧失去响应。双矿落地、采矿已入账，17 个动作已确认，最后是第 638 帧的固守。其后约 11 秒无新指令，尚未执行移动。Bridge 停止发令、缓存标为过期，宿主暂停，Electron 和 Launcher 仍有响应。发现后诊断记录中新增指令为 0。`artifacts/s06-route/diagnostics-2.json` 及该目录下 `profile/diagnostics/` 留存故障。21:01:02 关闭测试宿主，Bot 调用 `onEnd`。游戏仍无响应，卡死原因未知，实际过坡与自然结算待复验。
 
 <a id="s06-complete"></a>
@@ -380,7 +383,7 @@ npm --prefix apps/desktop run test:workbench
 | 自然终局 | 正式结算后 Bridge 进入 `loading`，宿主转为暂停，名册归零。录制恰有一条 `match_end/left_match`，worker 51756 恰好各调用一次 `onGameEnd` 和 `onEnd` |
 | 下一局 | `e3c26cdf` 在同一宿主里启动 worker 40136，观察到第 156 帧，资金仍为 10000，开局名册为空，无人工接管及发令。停宿主后执行该局 `onEnd` |
 
-本机证据目录为 `artifacts/s06-restart/`。主录制 `native.jsonl`，生命周期 `lifecycle.jsonl`，终局与下一局诊断 `diagnostics-5.json` 和 `diagnostics-6.json`。使用 `node apps/bot-runner/dist/cli.cjs artifacts/s06-restart/allied.cjs --replay artifacts/s06-restart/native.jsonl` 可离线复查。本次首局 4012 帧和下一局 154 帧全部一致。测试包装器只附加回调留档，运行原版外部示例。
+本机证据目录为 `artifacts/s06-restart/`。主录制 `native.jsonl`，生命周期 `lifecycle.jsonl`，终局与下一局诊断 `diagnostics-5.json` 和 `diagnostics-6.json`。使用 `node framework/runner/dist/cli.cjs artifacts/s06-restart/allied.cjs --replay artifacts/s06-restart/native.jsonl` 可离线复查。本次首局 4012 帧和下一局 154 帧全部一致。测试包装器只附加回调留档，运行原版外部示例。
 
 **发布前回归**
 
@@ -469,7 +472,7 @@ Node.js 22.13.0 在本机一个含中文与空格的路径中加载最小本地�
 `2d6cbb11-0e7f-4fe3-83dc-2dbba37e90e6` 使用同一候选，20:54:39–21:02:58，约 8 分 19 秒。第 1 帧从左侧建造场 `(1388, 1582, 210)` 和 10000 资金开始。旧局 worker 35636 已结束，新 worker 34572 的初始名册为空，接管前处于观察模式。完成双矿、装甲工厂、三队调度和补员，确认 19 次训练。392 条指令确认 391 条，单位 257 的一次移动确认超时。决策 P95 / P99 为 0.9 / 1.8 ms，桌面 RSS 采样峰值 172 MiB。
 
 - 两座精炼厂中心为 `(1759, 1486, 210)` 和 `(1229, 1974, 210)`。矿车 252 和 261 各返厂 32 和 36 次，靠厂时均有资金增加。第二辆第 665 帧到矿，第 709 帧返厂。
-- 第一轮从第 1187 帧的出击指令到第 2092 帧的撤回指令间隔 90.5 秒，6 名队员仍在。第 2065 帧单位 257 到达 `(2470, 2390, 280)`。全局共 6 名可控单位登高，未确认对侧下坡。保留 [SDK 默认 90 秒出击时限](../../packages/sdk/src/squad-strategy.ts#L95)与实际推进距离供复查。
+- 第一轮从第 1187 帧的出击指令到第 2092 帧的撤回指令间隔 90.5 秒，6 名队员仍在。第 2065 帧单位 257 到达 `(2470, 2390, 280)`。全局共 6 名可控单位登高，未确认对侧下坡。保留 [SDK 默认 90 秒出击时限](../../framework/sdk/src/squad-strategy.ts#L95)与实际推进距离供复查。
 - 结算页显示蓝方盟军战败。该局有一条 `match_end/left_match`，`onGameEnd` 和 `onEnd` 各一次，SDK 为 `unknown`。随后宿主暂停且名册清空。冻结 Runner 重算 4882 帧全部一致。证据在 `artifacts/r03-16a2432/infinity-left-03/`，按对局 ID 提取的 `left.jsonl`、`settlement-left.png`、`replay-left.log` 和 `diagnostics-1.json` 至 `diagnostics-6.json` 对应此局。
 
 `f6e6a3fa-17b3-42a4-ac71-01a4b8470194` 与第 2 局共用同一 Electron、Launcher 和游戏进程。21:04:32–21:10:06，约 5 分 34 秒。新 worker 2484 第 1 帧从观察模式、空名册和 10000 资金开始。自动建成两座发电厂、训练营和两座精炼厂，训练 4 名维和步兵，防守队和突击队均参与防守。59 条指令全部确认。3271 个有效决策帧 P95 / P99 为 0.5 / 0.7 ms，桌面 RSS 采样峰值 172 MiB。截图确认盟军自然战败，`match_end/left_match`、`onGameEnd` 和 `onEnd` 各一次，SDK 为 `unknown`，随后暂停并清空名册。冻结 Runner 回放 3271 帧一致，另有第 1 帧因切换控制模式被丢弃。
@@ -493,7 +496,7 @@ Node.js 22.13.0 在本机一个含中文与空格的路径中加载最小本地�
 <a id="move"></a>
 ### MOVE01–05 坐标移动离线验证
 
-2026-12-14，工作区基线 `3098672`。先完成离线开发，后续实机证据见 [MOVE06](#move06)。本节数据不计入 R03 候选 `16a2432` 的实机结果。SDK 示例和阈值见[坐标移动](../../packages/sdk/README.md#坐标移动)。
+2026-12-14，工作区基线 `3098672`。先完成离线开发，后续实机证据见 [MOVE06](#move06)。本节数据不计入 R03 候选 `16a2432` 的实机结果。SDK 示例和阈值见[坐标移动](../../framework/sdk/README.md#坐标移动)。
 
 | 范围 | 结果和证据 |
 | --- | --- |
@@ -520,7 +523,7 @@ Node.js 22.13.0 在本机一个含中文与空格的路径中加载最小本地�
 
 ![三名步兵跨坡轨迹和地形采样](move06-route.png)
 
-本机 `artifacts/move06-01/` 留有 `probe.cjs`、`desktop.cjs`、`native.jsonl`、`events.jsonl`、`diagnostics.json`、`summary.json` 和三份逐帧轨迹。录制 SHA-256 为 `1f881096fc8d090a211cb54ef46f9f0a3ad88e6a81dbc14fa833699bba2904cc`。根目录运行 `node apps/bot-runner/dist/cli.cjs artifacts/move06-01/probe.cjs --replay artifacts/move06-01/native.jsonl`，1082/1082 帧仲裁一致，0 失效。已确认 `PAUSED`、`STOPPED`，本次 Electron 和 Launcher 退出，游戏留给玩家。
+本机 `artifacts/move06-01/` 留有 `probe.cjs`、`desktop.cjs`、`native.jsonl`、`events.jsonl`、`diagnostics.json`、`summary.json` 和三份逐帧轨迹。录制 SHA-256 为 `1f881096fc8d090a211cb54ef46f9f0a3ad88e6a81dbc14fa833699bba2904cc`。根目录运行 `node framework/runner/dist/cli.cjs artifacts/move06-01/probe.cjs --replay artifacts/move06-01/native.jsonl`，1082/1082 帧仲裁一致，0 失效。已确认 `PAUSED`、`STOPPED`，本次 Electron 和 Launcher 退出，游戏留给玩家。
 
 本次验证专项移动，没有运行完整策略或等待自然结算，不计入 R03。跨坡已确认，仍须在完整对局观察作战、撤退和补员。
 
@@ -758,7 +761,7 @@ node --test scripts/audit-dock-save.test.mjs scripts/audit-harvest.test.mjs
 
 **本地交付**。工作区基于 `49863ed`。独立目录 `artifacts/dock02-manual-ui/RA3-Agent/` 包含 `RA3-Agent.exe`、`allied-baseline.cjs` 和使用说明。脚本与示例构建产物 SHA-256 均为 `d2d1e70f1136d54d1c2369e32243c1bb50684833ab6b866cb0797767149f155a`。请保留整个目录，在「机器人管理」选择同目录脚本。旧包与已有用户项目不会自动更新。
 
-- [外部盟军示例](../../examples/allied-baseline/src/bot.ts) 在原生开局和经济扩张中分别使用 `manualPlacement`、`manualRefineryPlacement`。SDK 默认行为不变。其他自动操作仍走 API，无模拟输入。内置手填坐标计划不使用此模式。
+- [外部盟军示例](../../framework/examples/allied-baseline/src/bot.ts) 在原生开局和经济扩张中分别使用 `manualPlacement`、`manualRefineryPlacement`。SDK 默认行为不变。其他自动操作仍走 API，无模拟输入。内置手填坐标计划不使用此模式。
 - 精炼厂就绪后进入 `waiting_for_placement`，不提交放置指令。Electron 概览和当前机器人管理页提示玩家在游戏中吸附放置。保持自动指挥，确认新建筑与原队列清除后继续。未指定精确坐标时允许改选空闲矿点。仅取消队列不会触发重新付费，需在同一建造场手动重新生产并放置。
 
 **离线证据**
@@ -820,9 +823,9 @@ Steam TUC 1.12，无限岛右侧 2 号盟军，单机局 `26dba7b7-8877-4e1e-9cd
 
 **终局和证据**。录制 `match_end`、`onGameEnd`、`onEnd` 各一次，原生结果 `unknown`，原因 `left_match`。胜负取自用户和截图。退局后暂停、名册和小队清空，宿主记录 `STOPPED`，Launcher 已退出。退出后有一条 GPU 通道警告。原策略 12358 帧逐帧验证全部一致，无丢弃。证据目录 `artifacts/dock03-manual-01/` 含 `native.jsonl`（SHA-256 `28d9965278fac1d6e488d77398519f2b105438f266e8f096aba12740c7a05971`）、`settlement.png`、15 份诊断、`review.json`、`route.json`、`loss.json`、`replay.json` 和生命周期日志。实测版原先从工作区解析 SDK，构建新版前已将当时的 SDK 复制到原包并复核回放一致。
 
-**实测后修复**。序号 8366 失去建造场，9974 损失发电厂后进入缺电。12011 到 12349 期间电力已覆盖消耗，但未达到 85 余量，旧版一直等待无法执行的补电。修改 [AlliedEconomy](../../packages/sdk/src/production.ts)，完整快照中没有建造场且供电足够时，保留补电计划并允许现有生产者在预留资金约束下补员。负电力、快照不完整、建造场暂时不可用、生产队列占用仍按原规则处理。
+**实测后修复**。序号 8366 失去建造场，9974 损失发电厂后进入缺电。12011 到 12349 期间电力已覆盖消耗，但未达到 85 余量，旧版一直等待无法执行的补电。修改 [AlliedEconomy](../../framework/sdk/src/production.ts)，完整快照中没有建造场且供电足够时，保留补电计划并允许现有生产者在预留资金约束下补员。负电力、快照不完整、建造场暂时不可用、生产队列占用仍按原规则处理。
 
-- [回归用例](../../apps/bot-runner/src/economy.test.ts) 在旧版复现，修复后通过。运行 `node artifacts/dock03-manual-01/compare.mjs` 对同一原始输入比较两个版本。新版在 12011 即提出训练标枪兵，当时余额 10957，发电 100、用电 75。窗口内 332 个输入帧出现训练提案，旧版为零。录制没有这些新提案的执行反馈，不能计为排产数量。缺电时无训练提案，原有精炼厂提示和生产时机一致。
+- [回归用例](../../framework/runner/src/economy.test.ts) 在旧版复现，修复后通过。运行 `node artifacts/dock03-manual-01/compare.mjs` 对同一原始输入比较两个版本。新版在 12011 即提出训练标枪兵，当时余额 10957，发电 100、用电 75。窗口内 332 个输入帧出现训练提案，旧版为零。录制没有这些新提案的执行反馈，不能计为排产数量。缺电时无训练提案，原有精炼厂提示和生产时机一致。
 - 新包 `artifacts/dock03-manual-01/RA3-Agent/` 将 SDK 打入脚本，`allied-baseline.cjs` SHA-256 为 `393e5095f33b2b9cebc2e5b3bd387563da521b8f1bbaa47734002abe01c3d3e7`。已通过 Demo 菜单、加载、有效及过期快照、退局、新局和旧像素请求拒绝。未用修复版再开实机。Rust fmt、workspace check、43 项 Rust 测试、框架 91 项、桌面构建、Agent 56 项和审计 13 项通过。沙箱临时目录访问受限的用例已在当前用户权限下复跑。
 
 **下一步**。新增 [Windows 合成快照测试](../../apps/launcher/bridge/src/demo/mod.rs)覆盖技能按单位校验、能力消失、切局、容器解析及缺能力拒绝。DOCK03 仍缺另行授权的原生技能与卸载验证，以及补员修复的实机确认。后续策略优化可复查 5711–7032 标枪兵缺员约 132 秒且连续排了 18 名维和步兵，以及上方矿点反复补建的成本。两项策略未在本轮调整。DOCK02 全自动放置继续暂停，里程碑仍为 44/47。
@@ -878,7 +881,7 @@ Steam TUC 1.12，无限岛右侧 2 号盟军，单机局 `26dba7b7-8877-4e1e-9cd
 
 **实现与回归**。对照原版 Steam TUC 1.12 本地玩家放置流程和[手动命令](#dock02-commands)。此前放置在模拟更新前直接进入生产组件，建筑能出现，但[存档](#dock02-save)中上方厂的排队点、接触记录均为零。[新版 Game](../../apps/launcher/game/src/profiles/steam_tuc_112/commands/command_callback.s) 仍检查本局、玩家、建造场、生产组件、模板和已完成队列。仅盟军精炼厂改由游戏本地玩家消息流提交 521，参数依次为建造场对象 ID、模板、数量 1、世界坐标、朝向。消息流不可用时拒绝，不走旧放置路径。入队只表示提交，宿主按后续快照确认落地。其他建筑、生产、HTTP 契约和 SDK 调用方式不变。未模拟输入、移动矿车、平移建筑或改写重播。
 
-[外部示例](../../examples/allied-baseline/src/bot.ts) 恢复自动开局、扩张及补建，SDK 保留可选手放。新增[回归用例](../../apps/bot-runner/src/building.test.ts)在首厂已落地而旧队列仍就绪时复现错误的第二次放置提案。[BuildOrder](../../packages/sdk/src/build-order.ts) 现在等原建造场的这笔精炼厂队列清除再结束开局。回归覆盖已提交未确认期间的去重、第二个矿点和损失后重新选址。
+[外部示例](../../framework/examples/allied-baseline/src/bot.ts) 恢复自动开局、扩张及补建，SDK 保留可选手放。新增[回归用例](../../framework/runner/src/building.test.ts)在首厂已落地而旧队列仍就绪时复现错误的第二次放置提案。[BuildOrder](../../framework/sdk/src/build-order.ts) 现在等原建造场的这笔精炼厂队列清除再结束开局。回归覆盖已提交未确认期间的去重、第二个矿点和损失后重新选址。
 
 **原生短测**。Windows x64，Steam TUC 1.12，2026-12-16 21:47–21:48，单局 `befce0a0-b279-41b1-b7ed-c6516ef8e1a5`。无限岛右侧 2 号位，盟军，初始 10000。按本次授权，使用公开 SDK 的受限建造顺序，外层限制为同一局同一建造场，依次建放发电厂和两座精炼厂。预检首次在游戏识别前停止，零发令。等待支持的构建识别完成后，实际 6 次提交全部确认。无训练、移动、矿车指令或额外支出。第二座落地后继续采样 45 秒，21:48:53 记录 STOPPED。该次授权已用完，不复用单局脚本。
 
@@ -898,7 +901,7 @@ Steam TUC 1.12，无限岛右侧 2 号盟军，单机局 `26dba7b7-8877-4e1e-9cd
 $d = 'artifacts/dock02-auto-521'
 node scripts/audit-harvest.mjs "$d/native.jsonl" "$d/original.RA3Replay"
 node scripts/audit-dock-save.mjs "<本局新存档.RA3Skirmish>"
-node apps/bot-runner/dist/cli.cjs "$d/mine.cjs" --replay "$d/native.jsonl"
+node framework/runner/dist/cli.cjs "$d/mine.cjs" --replay "$d/native.jsonl"
 ```
 
 | 文件 | SHA-256 |
@@ -968,7 +971,7 @@ node apps/bot-runner/dist/cli.cjs "$d/mine.cjs" --replay "$d/native.jsonl"
 - 通过打包的桌面主进程创建五个模板，拒绝同名覆盖。五个入口仅导入公开 SDK，锁文件仅含三份本地依赖。逐一离线安装、编译、模拟并回放，各 200/200。四个教学模板行为与基准一致，盟军示例两局均达标，获选的 16 次移动均为坐标移动。
 - 独立项目普通模拟两局达标，故障模拟中断后新局从第 1 帧恢复并达标，回放 200/200、198/198，快速报告回放 207/207。旧版无仲裁行录制、方向步进、调试线和计时可用。桌面和 Runner 均拒绝 API 99，模拟拒绝控制模式。MOVE06 回放 1082/1082，Windows 根目录脚本回放普通模拟 200/200。
 - D06 通过 Electron IPC 新建、安装并编辑 hello-bot，构建、观察、Demo 控制、暂停、重载回观察、停止。移动和固守确认，桌面与独立 Runner 回放均 9/9。解压 EXE 另测 Demo 菜单、加载、有效与过期快照、退局、新局和旧像素请求拒绝。旧包回退使用 [`337e148`](#rc-manual) 的原始独立包，核验摘要后离线安装、编译，快速测试 3/3，恢复 6/6，回放 207/207。
-- **旧录制有一帧行为差异**。`2ed6254` 编译脚本运行时加载所安装的 SDK。原 9552 帧全等断言在新包失败。对同一脚本与原始录制复测，`337e148` 为 9552/9552，新 SDK 为 9551/9552。序号 409 首厂已落地，建造场仍有 `refinery, ready=false`。旧版提出训练维和步兵，新版按[队列修复](../../packages/sdk/src/build-order.ts)等待清队列，记录 `placement_observed`。410 起重新一致，411 均申请二矿。回放使用录制的原反馈，不能推断改变决策后实机将如何运行。精确复现旧行为需保留旧包与锁文件。见 `compatibility-diff.json`、`extra.json`、`runner-results.json`、`desktop-template-results.jsonl` 及 `zip-demo.log`。
+- **旧录制有一帧行为差异**。`2ed6254` 编译脚本运行时加载所安装的 SDK。原 9552 帧全等断言在新包失败。对同一脚本与原始录制复测，`337e148` 为 9552/9552，新 SDK 为 9551/9552。序号 409 首厂已落地，建造场仍有 `refinery, ready=false`。旧版提出训练维和步兵，新版按[队列修复](../../framework/sdk/src/build-order.ts)等待清队列，记录 `placement_observed`。410 起重新一致，411 均申请二矿。回放使用录制的原反馈，不能推断改变决策后实机将如何运行。精确复现旧行为需保留旧包与锁文件。见 `compatibility-diff.json`、`extra.json`、`runner-results.json`、`desktop-template-results.jsonl` 及 `zip-demo.log`。
 
 **R03 本地验证**。Rust 格式和锁定检查、43 项 Rust 测试、91 项框架测试、56 项 Agent、6 项工作台、13 项审计和桌面构建均通过。独立包读取安装版地形记录，三图八个出生位的两套开局选址和路线预检通过，见 `map-preflight.json`。三套离线报告分别保存在同名目录，决策耗时不含 IPC。
 
@@ -1031,7 +1034,7 @@ node apps/bot-runner/dist/cli.cjs "$d/mine.cjs" --replay "$d/native.jsonl"
 <a id="r05-recovery"></a>
 ### 2026-12-17 · R05 补建与生产恢复，离线通过，待实机
 
-**范围**。在 [`86cd246` 九局](#r03-matrix)之后修改 [BuildOrder](../../packages/sdk/src/build-order.ts)、[选址](../../packages/sdk/src/placement.ts)、[生产计划](../../packages/sdk/src/production.ts)和[外部示例](../../examples/allied-baseline/src/bot.ts)。本轮没有启动游戏或发令。旧双包 SHA-256 与 [冻结记录](#rc-auto) 一致。当前工作区未提交，独立测试包仅供离线检查，R05 保持待验证。
+**范围**。在 [`86cd246` 九局](#r03-matrix)之后修改 [BuildOrder](../../framework/sdk/src/build-order.ts)、[选址](../../framework/sdk/src/placement.ts)、[生产计划](../../framework/sdk/src/production.ts)和[外部示例](../../framework/examples/allied-baseline/src/bot.ts)。本轮没有启动游戏或发令。旧双包 SHA-256 与 [冻结记录](#rc-auto) 一致。当前工作区未提交，独立测试包仅供离线检查，R05 保持待验证。
 
 **补建**。原计划的三次自动放置都被拒后，已就绪的建筑一直占用建造场。[Pool Party](r03-86cd246-pool.md#补建阻塞) 第一、三局分别持续 252、450 个快照，其中第三局缺少首矿的 296 个快照仍有其他候选。现在运营阶段的电厂和工厂共用 `PlacementRecovery`，按当局建造场和建筑类型记住拒绝位置。前三次均明确被拒后，原场同类队列仍就绪才继续。每次至少间隔 1 秒，最多再尝试三个新址，排除距被拒位置不足 60 单位的点及规划半径内有可见活单位的点。无空位时等待。已提出的恢复请求等回执，未知结果不重发。默认开局、手放、指定位置和精炼厂配对规则保持原样。实际拒绝原因仍不明。
 
@@ -1050,7 +1053,7 @@ node apps/bot-runner/dist/cli.cjs "$d/mine.cjs" --replay "$d/native.jsonl"
 
 **检查与复现**。本机证据目录为 `artifacts/r05-recovery-86cd246/`，以下脚本均在该目录，命令从仓库根运行。
 
-- [定向测试](../../apps/bot-runner/src/economy.test.ts)修复前 4 项失败，补充保护测试后最终建造与经济 30/30。Rust 格式、锁定工作区检查、桌面构建通过。测试共 217 项，Rust 43、框架 97、桌面 Agent 56、工作台 6、采矿与存档审计 15。见 `tests-red.log`、`tests-guards-ok.log` 和 `check-*.log`。
+- [定向测试](../../framework/runner/src/economy.test.ts)修复前 4 项失败，补充保护测试后最终建造与经济 30/30。Rust 格式、锁定工作区检查、桌面构建通过。测试共 217 项，Rust 43、框架 97、桌面 Agent 56、工作台 6、采矿与存档审计 15。见 `tests-red.log`、`tests-guards-ok.log` 和 `check-*.log`。
 - smoke、stress、soak 分别达标 3/3、120/120、3/3，事件恢复 6/6、440/440、24/24。三组无运行异常，见 `bench-*.log`。独立项目测试包 `allied-baseline.tar.gz` 的 SHA-256 为 `c6684b30d86b818268909313094f973da0f2ff5b7d9ef32fdb386c1762de3fb3`。空缓存离线安装、编译、11 处包内链接、独立 smoke 3/3 和恢复场景回放 207/207 通过。旧版只实现 `onStep` 的 Bot 正常响应，旧示例加载新 SDK 后也复现该模拟的 207 帧。
 - `npm test` 后运行 `node artifacts/r05-recovery-86cd246/replay-nine.cjs review`，将新输出 `review.json` 与 `replay-final.json` 对照。运行 `node artifacts/r05-recovery-86cd246/check-recovery.cjs` 核对基线与模拟分支。另见 `standalone.json`、`desktop-bot.json` 和 `check-recovery.log`。原 `blocked.cjs` 依赖旧 SDK，修复前输出保留在 `blocked-before.log`。
 
@@ -1215,9 +1218,9 @@ node apps/bot-runner/dist/cli.cjs "$d/mine.cjs" --replay "$d/native.jsonl"
 <a id="rush01"></a>
 ### 2026-12-19 · RUSH01 双兵营快攻离线验收
 
-新增独立 SDK 模板 [allied-infantry-rush](../../examples/allied-infantry-rush/src/bot.ts)。两座兵营共 1000，1 条警犬 200，20 名维和步兵 4000，16 名标枪兵 4800。累计目标包含已损失的兵员。原双矿示例、内置策略和历史发布附件不变。
+新增独立 SDK 模板 [allied-infantry-rush](../../framework/examples/allied-infantry-rush/src/bot.ts)。两座兵营共 1000，1 条警犬 200，20 名维和步兵 4000，16 名标枪兵 4800。累计目标包含已损失的兵员。原双矿示例、内置策略和历史发布附件不变。
 
-- **构建与回归**。Windows Node.js 22.13.0。`npm.cmd test` 104/104，含 [7 项快攻测试](../../apps/bot-runner/src/infantry-rush.test.ts)。`npm.cmd --prefix apps/desktop run build` 通过，`test:agent` 56/56，`test:workbench` 6/6。六个模板均能离线安装和编译，新模板在独立项目中用随附 Runner 跑通两个场景。Rust workspace 的 `cargo fmt --check --all` 与 `cargo check --locked --workspace` 通过。
+- **构建与回归**。Windows Node.js 22.13.0。`npm.cmd test` 104/104，含 [7 项快攻测试](../../framework/runner/src/infantry-rush.test.ts)。`npm.cmd --prefix apps/desktop run build` 通过，`test:agent` 56/56，`test:workbench` 6/6。六个模板均能离线安装和编译，新模板在独立项目中用随附 Runner 跑通两个场景。Rust workspace 的 `cargo fmt --check --all` 与 `cargo check --locked --workspace` 通过。
 - **专项验证**。从仓库根目录按[双兵营快攻](../../benchmarks/README.md#rush)运行，增加 `--compare apps/desktop/dist/main/allied-infantry-rush.cjs` 核对独立打包入口。结果保存在本机 `artifacts/rush-01/report.md` 和同目录 JSONL。双方各 2/2 达标，配对决策无差异。每局 600 帧，首条侦察移动在模拟时间 13.75 秒，两座兵营在 21 秒时同时有训练订单，四波首条进攻指令分别在 44、71.75、97.75、125.25 秒。每波 5 维和、4 标枪。两局各花费 10000。测试另行重算 1200 帧，全部一致。
 - **边界**。合成输入覆盖训练拒绝后的改派、迟到确认、战损、预算、出生点排除、战争迷雾、手动接管、临时协防、超 90 秒持续进攻、前后排分离、姿态拒绝和绕开失败位置。读取 R05 三图九份历史开局地形，模拟队列就绪与首营落地，各有两处候选通过 SDK 选址检查。未向游戏提交放置。
 - **桌面端**。用隔离的 Electron 渲染窗口和模拟项目列表，在 1080 与 680 像素宽度检查项目模板和「批量测试 → 双兵营快攻 · 2 局」。按钮请求为 `benchmark / infantry-rush`，截图与模拟请求在本机 `artifacts/rush-visual/`。
@@ -1251,7 +1254,7 @@ Windows Steam TUC 1.12，构建 `014c-50185c01-00950000-000d3ccd`。用户手动
 <a id="rush03"></a>
 ### 2026-12-19 · RUSH03 射击位置和武器切换
 
-首局后用户指出步兵过度靠近目标、没有使用盾牌和激光锁定。保持双营和四波编制，调整[接敌走位](../../examples/allied-infantry-rush/src/combat.ts)和[武器模式](../../examples/allied-infantry-rush/src/weapons.ts)。维和、标枪的目标距离为 110、180，优先选择己方一侧的落点，避免敌军占用的位置。新敌人出现时改派越过射击位置的长距离移动。维和生命下降后举盾窗口 2.2 秒，随后 3.5 秒内不再触发。标枪抵达可见建筑附近后尝试激光锁定。SDK 和 Runner 使用已有的原生 `set_mode`，以同单位后续快照确认，缺少读数时跳过。未增加 HTTP 字段。
+首局后用户指出步兵过度靠近目标、没有使用盾牌和激光锁定。保持双营和四波编制，调整[接敌走位](../../framework/examples/allied-infantry-rush/src/combat.ts)和[武器模式](../../framework/examples/allied-infantry-rush/src/weapons.ts)。维和、标枪的目标距离为 110、180，优先选择己方一侧的落点，避免敌军占用的位置。新敌人出现时改派越过射击位置的长距离移动。维和生命下降后举盾窗口 2.2 秒，随后 3.5 秒内不再触发。标枪抵达可见建筑附近后尝试激光锁定。SDK 和 Runner 使用已有的原生 `set_mode`，以同单位后续快照确认，缺少读数时跳过。未增加 HTTP 字段。
 
 **同帧离线对照**。首局 303 次步兵移动中 192 次落点距当帧存活敌兵中心不足 1。按相同序号、同一单位重算，改版其中 172 次提出新落点，20 次未提议移动，直接落在原敌兵中心的次数为 0。完整 4004 帧中有 5810 条进攻移动候选，均未落在可见活敌兵中心 1 以内。见首局目录的 `range.json`。旧轨迹无武器模式字段，不能模拟换武器或推断胜负。
 
@@ -1275,9 +1278,9 @@ Windows Steam TUC 1.12，构建 `014c-50185c01-00950000-000d3ccd`。用户手动
 
 **范围**。保留其他脚本、模板、历史包和双兵营四波编制。只使用 SDK 提供的可见敌人、建筑记忆、单位状态和地图。没有实机发令。构建出的独立示例 `examples/allied-infantry-rush/dist/bot.cjs` 的 SHA-256 为 `2297afd0d2e80107d565452137f6aa83ff70e6e56860bfe36d6809c70b66c788`。
 
-- [避让](../../examples/allied-infantry-rush/src/evasion.ts)根据相邻样本估算敌车与己方步兵的相对运动，预判 1.6 秒，最远 240，半宽 65。贴近时允许无 ID 避让。侧移优先级 100，检查水面、边界、已失败的落点、其他车辆和塔区。已开始的安全侧移短暂保留。SDK 没有逐车碾压等级，车类和运动轨迹用于估计风险。
-- [建筑选择](../../examples/allied-infantry-rush/src/intelligence.ts)综合地面火力覆盖、接近路径、前线距离、残血和当前目标。发现对地塔优先找暴露电厂，通常优先拆兵营、重工，再考虑建造场和矿场，墙最后。纯防空塔不划对地危险区。敌人供电和具体开火目标无法直接控制。
-- [攻塔](../../examples/allied-infantry-rush/src/towers.ts)同时检查已有命令与新移动线段。普通塔和高级塔的估算半径为 320、420，外加 75 集结。维和与警犬绕行或后撤。标枪生命值已知时须至少剩 55%，身边有敌车或正在侧移时不计入攻塔人数。可见普通塔至少需 3 人，高级塔或火力交叠需 4 人。保留 180 的标枪射击弧，避开其他塔，减员后重新评估。视野丢失时不强攻，兵力到达塔外集结线并连续 2 秒未见塔后解除记忆，近距离 200 内保持原有 1 秒复查。
+- [避让](../../framework/examples/allied-infantry-rush/src/evasion.ts)根据相邻样本估算敌车与己方步兵的相对运动，预判 1.6 秒，最远 240，半宽 65。贴近时允许无 ID 避让。侧移优先级 100，检查水面、边界、已失败的落点、其他车辆和塔区。已开始的安全侧移短暂保留。SDK 没有逐车碾压等级，车类和运动轨迹用于估计风险。
+- [建筑选择](../../framework/examples/allied-infantry-rush/src/intelligence.ts)综合地面火力覆盖、接近路径、前线距离、残血和当前目标。发现对地塔优先找暴露电厂，通常优先拆兵营、重工，再考虑建造场和矿场，墙最后。纯防空塔不划对地危险区。敌人供电和具体开火目标无法直接控制。
+- [攻塔](../../framework/examples/allied-infantry-rush/src/towers.ts)同时检查已有命令与新移动线段。普通塔和高级塔的估算半径为 320、420，外加 75 集结。维和与警犬绕行或后撤。标枪生命值已知时须至少剩 55%，身边有敌车或正在侧移时不计入攻塔人数。可见普通塔至少需 3 人，高级塔或火力交叠需 4 人。保留 180 的标枪射击弧，避开其他塔，减员后重新评估。视野丢失时不强攻，兵力到达塔外集结线并连续 2 秒未见塔后解除记忆，近距离 200 内保持原有 1 秒复查。
 
 **旧局同帧对照**。用 `--replay` 逐帧重算 RUSH02 和 RUSH03 的 `native.jsonl`，按序号对齐。对当帧可见存活的升阳普通塔，若维和从当前位置到移动终点的线段离塔最近距离小于 320 且比起点更近，记一次危险移动。原候选包括未选中的命令。新候选只代表策略在旧快照下的提案。
 
@@ -1288,7 +1291,7 @@ Windows Steam TUC 1.12，构建 `014c-50185c01-00950000-000d3ccd`。用户手动
 
 RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。重算时这 13 人在各自归零前 2 秒内均有避让提案。快照无法确认伤害来源，重算不会改变历史轨迹，也不能证明实机能及时撤出或降低战损。
 
-**回归与证据**。根目录 `npm.cmd test` 120/120，含 [Rush 测试](../../apps/bot-runner/src/infantry-rush.test.ts) 22 项。桌面构建、代理 56/56、工作台 7/7、Rust 工作区格式和锁定依赖检查通过。独立示例和桌面入口的静态场景各 2/2，配对决策一致。临时目录受限的 Node 用例在沙箱外复核。本机 `artifacts/rush-04/` 保留 `audit.cjs`、`audit-2.json`、`audit-3.json`、`verified/report.md` 和测试日志。
+**回归与证据**。根目录 `npm.cmd test` 120/120，含 [Rush 测试](../../framework/runner/src/infantry-rush.test.ts) 22 项。桌面构建、代理 56/56、工作台 7/7、Rust 工作区格式和锁定依赖检查通过。独立示例和桌面入口的静态场景各 2/2，配对决策一致。临时目录受限的 Node 用例在沙箱外复核。本机 `artifacts/rush-04/` 保留 `audit.cjs`、`audit-2.json`、`audit-3.json`、`verified/report.md` 和测试日志。
 
 **待实机**。下次获授权后，在无限岛、盟军对简单升阳、10000 资金的单机局记录实际发令延迟、避车轨迹、维和进入塔区人数、标枪攻塔时人数和撤退效果。核对估算半径、迷雾复查，以及没有足够标枪且无其他目标时是否停滞。新版单独统计，保留 RUSH03 归档版本的 1 胜和待测 9 局。
 
@@ -1297,7 +1300,7 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 **范围**。在 `4bc661e` 上调整双兵营快攻。SDK 原生快照没有伤害来源或当前射击目标，不能点名攻击。用进攻中的维和在敌方建筑或建筑目标 240 内生命下降作为触发条件。即使没有武器模式读数或该帧暂不可发令，也记录本次受击。仅让受击者暂时退出常规进攻决策。独立示例 SHA-256 为 `409385c374e8bd308f1bd1ac2b98cc464b0a57148af2afa990d27e10edf53529`。
 
-**[受击决策](../../examples/allied-infantry-rush/src/response.ts)**。维和剩余生命至少 45%、近处有可反击步兵且没有近身载具时，原生模式先换位，尝试让敌兵比建筑更近且仍在射击距离内，再收盾、固守。仅在支持直接攻击的环境向合法目标发出攻击命令。若首次受击 1.2 秒后仍然掉血，或血量不足、无法有效反击，改为脱离。避车和撤出塔区优先。检查原路线是否被载具拦住，塔火交叠时尝试短距离脱身。连续 2.6 秒未受伤后恢复常规决策。
+**[受击决策](../../framework/examples/allied-infantry-rush/src/response.ts)**。维和剩余生命至少 45%、近处有可反击步兵且没有近身载具时，原生模式先换位，尝试让敌兵比建筑更近且仍在射击距离内，再收盾、固守。仅在支持直接攻击的环境向合法目标发出攻击命令。若首次受击 1.2 秒后仍然掉血，或血量不足、无法有效反击，改为脱离。避车和撤出塔区优先。检查原路线是否被载具拦住，塔火交叠时尝试短距离脱身。连续 2.6 秒未受伤后恢复常规决策。
 
 **旧局同帧复核**。按帧序号重算两份原始录制。筛选每次维和掉血后仍存活、距可见存活敌方建筑不超过 240、可接令且未手动接管的单位。每名单位每帧计一次，可包含同一人的连续受击。按新提案的任务分类。
 
@@ -1315,12 +1318,12 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 **问题与复现**。用户报告建造场消失后仍剩电站和多座哨塔，步兵停止推进。本机桌面诊断中，该局第 2220–2524 帧出现 7 条连续的移动确认超时，每条约 5 秒。诊断没有单位位置、移动终点或建筑血量，无法确认当时每个单位的行为。用三座塔包围电站、只剩两名标枪和五名维和的合成场景复现。旧版在建造场归零 7 秒后未提出推进移动。塔群要求 4 名健康标枪，守在外围的部队没有等到足够的援军。
 
-**修改**。[目标选择](../../examples/allied-infantry-rush/src/intelligence.ts)在已知建造场和兵营、重工消失后提高受保护电站的优先级。己方训练结束或确认进入残局后，目标 6 秒未掉血则启动[清理逻辑](../../examples/allied-infantry-rush/src/cleanup.ts)。尚未见到过建造场且仍在训练时，只有附近未发现建造场或生产建筑才采用较长的 12 秒等待。普通开局保留集结规则。
+**修改**。[目标选择](../../framework/examples/allied-infantry-rush/src/intelligence.ts)在已知建造场和兵营、重工消失后提高受保护电站的优先级。己方训练结束或确认进入残局后，目标 6 秒未掉血则启动[清理逻辑](../../framework/examples/allied-infantry-rush/src/cleanup.ts)。尚未见到过建造场且仍在训练时，只有附近未发现建造场或生产建筑才采用较长的 12 秒等待。普通开局保留集结规则。
 
 - 标枪先尝试分散到较少穿越塔区的射击位置。没有附近标枪时维和可立即参与。继续 6 秒无伤害则换角度并让维和支援，持续掉血时保留火力。开始清理后再过 18 秒无伤害且另有目标时，轮换目标并保留原址。失去电站后仍按塔有火力处理。受击反应、避车和手动接管继续优先。
 - 卡住或失败的落点立即改选。对明确拒绝或确认超时的坐标，同一单位 15 秒内避开该点及半径 30 的区域，并降低其清理移动的优先级。共享通道仍可能等待游戏确认。
 
-**离线验证**。根目录 132/132，含 [Rush 34 项](../../apps/bot-runner/src/infantry-rush.test.ts)。合成残局每帧仅执行一条候选，模拟到达终点，仅在标枪处于侵略姿态、激光锁定且距建筑 195 内时扣除模拟血量。先清电站，再清三座塔。另覆盖单个维和、受击撤离、持续伤害不换位、超时改点及目标轮换。重新计算 RUSH02 和 RUSH03 的 6080 帧，沿用 RUSH05 口径，241 次可接令的受击仍有移动提案。
+**离线验证**。根目录 132/132，含 [Rush 34 项](../../framework/runner/src/infantry-rush.test.ts)。合成残局每帧仅执行一条候选，模拟到达终点，仅在标枪处于侵略姿态、激光锁定且距建筑 195 内时扣除模拟血量。先清电站，再清三座塔。另覆盖单个维和、受击撤离、持续伤害不换位、超时改点及目标轮换。重新计算 RUSH02 和 RUSH03 的 6080 帧，沿用 RUSH05 口径，241 次可接令的受击仍有移动提案。
 
 桌面构建、代理 56/56、工作台 7/7、Rust 格式和锁定依赖检查通过。两份脚本静态场景各 2/2，配对决策相同。本机证据在 `artifacts/rush-06/` 下的测试日志、`verified/report.md` 和 `audit-*.json`。独立示例 SHA-256 为 `dc1552ae49d62445ad7c39910ab6bbce17553e7135960ea81cf8b4bbe84e0555`，已导入的桌面构建 `apps/desktop/dist/main/allied-infantry-rush.cjs` 为 `45dcd59883a0d96530edffb8001be0536175fdf3018c7b3b82bdb1432ccb0275`。未替换预览包内置脚本。
 
@@ -1331,11 +1334,11 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 **实机观察**。用户反馈大量步兵被一辆矿车碾压。只读采样从该局第 2529 帧开始，首个样本仅见己方一名标枪和一名维和。敌方 261 号帝国采矿车（`0x92CDE50F`）已识别为载具，驶至精炼厂附近约 (4055, 1736)，停约 1 秒后折返。采样没有覆盖大部队损失前的过程，无法逐人确认死因。
 
-当时的桌面诊断按指令 ID 去重后有 389 条移动，379 条已确认，确认耗时中位数 156 毫秒，P90 为 248 毫秒，另有 10 条状态未知。[宿主调度](../../packages/runtime/src/bot/scheduler.ts)共用单位发令通道。旧版只根据相邻两帧预测 1.6 秒，矿车停车后预测缩到车身附近，侧移提案也需要逐人执行。
+当时的桌面诊断按指令 ID 去重后有 389 条移动，379 条已确认，确认耗时中位数 156 毫秒，P90 为 248 毫秒，另有 10 条状态未知。[宿主调度](../../framework/runtime/src/bot/scheduler.ts)共用单位发令通道。旧版只根据相邻两帧预测 1.6 秒，矿车停车后预测缩到车身附近，侧移提案也需要逐人执行。
 
-**修改**。[避让逻辑](../../examples/allied-infantry-rush/src/evasion.ts)对可见矿车向前预测最多 3.4 秒、350 个坐标单位，预警半宽 85。连续观测时用最近 2.6 秒的来路估计返程，失去视野、采样断档或位置跳变后清除历史。按危险程度分配分散的落点，安全且在执行的侧移最多保护 3.2 秒。对附近矿车检查旧移动和新路线，普通行军预留 125 的间距。受击或塔下撤退允许走较窄出口。安全位置的标枪可以在队友躲车时切回常规导弹。游戏仍负责原生选敌、寻路和开火。
+**修改**。[避让逻辑](../../framework/examples/allied-infantry-rush/src/evasion.ts)对可见矿车向前预测最多 3.4 秒、350 个坐标单位，预警半宽 85。连续观测时用最近 2.6 秒的来路估计返程，失去视野、采样断档或位置跳变后清除历史。按危险程度分配分散的落点，安全且在执行的侧移最多保护 3.2 秒。对附近矿车检查旧移动和新路线，普通行军预留 125 的间距。受击或塔下撤退允许走较窄出口。安全位置的标枪可以在队友躲车时切回常规导弹。游戏仍负责原生选敌、寻路和开火。
 
-**离线对照**。使用[同一组测试](../../apps/bot-runner/src/infantry-rush.test.ts)和宿主调度器，九人密集编队，每 50 毫秒采样一次。模拟步兵每秒走 50，直冲矿车每秒走 100，折返矿车停车 0.9 秒后每秒走 50。表中用时从测试接触阶段开始算到第九人首次获选侧移。距离为各采样点中最近的车兵间距。
+**离线对照**。使用[同一组测试](../../framework/runner/src/infantry-rush.test.ts)和宿主调度器，九人密集编队，每 50 毫秒采样一次。模拟步兵每秒走 50，直冲矿车每秒走 100，折返矿车停车 0.9 秒后每秒走 50。表中用时从测试接触阶段开始算到第九人首次获选侧移。距离为各采样点中最近的车兵间距。
 
 | 合成场景 | 发令间隔 | 旧版用时 | 新版用时 | 旧版最近距离 | 新版最近距离 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -1356,9 +1359,9 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 **状态**　离线验证、Windows 预览包与隔离演示通过。用户自行实机测试。本轮没有向实机发令，未记录新版胜负。
 
-**改动**　[SDK](../../packages/sdk/README.md#指定目标攻击) 的 `attack` 绑定一名己方单位、敌方玩家和可见目标。省略 `targetType` 按单位处理，攻击建筑传 `building`。原生按己方单位开放能力，宿主与游戏接口复核身份、敌我关系、可见性、存活和距离。原生 `confirmed` 仅确认游戏接令，不能推断命中。相同攻击限频 1.5 秒，允许立即改派或撤离。
+**改动**　[SDK](../../framework/sdk/README.md#指定目标攻击) 的 `attack` 绑定一名己方单位、敌方玩家和可见目标。省略 `targetType` 按单位处理，攻击建筑传 `building`。原生按己方单位开放能力，宿主与游戏接口复核身份、敌我关系、可见性、存活和距离。原生 `confirmed` 仅确认游戏接令，不能推断命中。相同攻击限频 1.5 秒，允许立即改派或撤离。
 
-[快攻](../../examples/allied-infantry-rush/src/combat.ts)在射程内让标枪优先集火矿车，对可见建筑使用激光锁定。维和拆楼时受击可转攻步兵或撤离。避车和塔区撤退优先。目标丢失时重新选择。无掉血进展时，单位目标等待 2.4 秒、建筑等待 6 秒后可重试。缺少指定攻击能力时沿用站位和姿态。
+[快攻](../../framework/examples/allied-infantry-rush/src/combat.ts)在射程内让标枪优先集火矿车，对可见建筑使用激光锁定。维和拆楼时受击可转攻步兵或撤离。避车和塔区撤退优先。目标丢失时重新选择。无掉血进展时，单位目标等待 2.4 秒、建筑等待 6 秒后可重试。缺少指定攻击能力时沿用站位和姿态。
 
 **验证记录**　使用 `df5602f` 加本轮指定攻击改动隔离打包，未合入同期参谋改动。本机证据在 `artifacts/rush-08/`。
 
@@ -1378,7 +1381,7 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 <a id="rush09"></a>
 ### 2026-12-19 · RUSH09 威胁排序与集火
 
-**改动**　原版维和偏向近处步兵，标枪对可指定攻击的载具优先选矿车。[新版](../../examples/allied-infantry-rush/src/targeting.ts)按[单位表](../../apps/launcher/game/src/catalogs/units.rs)和[避让预警](../../examples/allied-infantry-rush/src/evasion.ts)为可见敌人排序。各射手只在本次能攻击的目标中选择，保留兵种分工、武器切换、避车和撤出塔区的规则。
+**改动**　原版维和偏向近处步兵，标枪对可指定攻击的载具优先选矿车。[新版](../../framework/examples/allied-infantry-rush/src/targeting.ts)按[单位表](../../apps/launcher/game/src/catalogs/units.rs)和[避让预警](../../framework/examples/allied-infantry-rush/src/evasion.ts)为可见敌人排序。各射手只在本次能攻击的目标中选择，保留兵种分工、武器切换、避车和撤出塔区的规则。
 
 - 维和与警犬优先处理距离己方步兵 90 以内的敌犬、战熊和忍者，再考虑突击队员、反步兵兵种、较远的近战单位、其他步兵和工程师。维和拆楼受击时沿用这个顺序选择反击对象。
 - 标枪优先掩护遭遇碾压危险的步兵，包括正在等待指令确认的队友。多车同时逼近时比较预计进入危险范围的时间。没有迫近的载具时，先处理天狗等反步兵载具，其次是矿车，再是其他载具。矿车停车后仍保留来路预警。
@@ -1388,7 +1391,7 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 | 范围 | 结果 | 证据 |
 | --- | --- | --- |
-| [合成对局](../../apps/bot-runner/src/infantry-rush.test.ts) | RUSH08 预览包脚本在新增 5 项中均未达到新要求，RUSH09 单文件 51/51 通过。覆盖射程、拒绝后改派、反击、集火和天狗与碾压载具间转火。双车场景中，预计 650 ms 进入危险范围的坦克优先于 750 ms 的矿车，够不到坦克的标枪选择矿车 | `before.log`、`after.log` |
+| [合成对局](../../framework/runner/src/infantry-rush.test.ts) | RUSH08 预览包脚本在新增 5 项中均未达到新要求，RUSH09 单文件 51/51 通过。覆盖射程、拒绝后改派、反击、集火和天狗与碾压载具间转火。双车场景中，预计 650 ms 进入危险范围的坦克优先于 750 ms 的矿车，够不到坦克的标枪选择矿车 | `before.log`、`after.log` |
 | 回归与构建 | 工作区框架 183/183，桌面构建、代理 56/56、工作台 18/18 通过，含模板离线安装与编译。首次运行 5 项受用户临时目录权限影响，正常权限下复测通过。Rust 格式和锁定依赖检查通过 | `tests-verified.log`、`desktop.log`、`agent.log`、`workbench.log` |
 | 双场景与历史回放 | 独立示例和桌面单文件各 2/2 达标，1200 帧配对决策一致。RUSH02、RUSH03 共 6080 帧，近建筑受击且可接令的 241 次维和移动提案与 RUSH08 一致。旧录制无指定攻击能力，仅核对回退 | `verified/report.md`、`audit-2.json`、`audit-3.json` |
 
@@ -1530,7 +1533,7 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 [计划](plan.md#advisor) · [公共适配层](advisor.md#boundary) · [工程量](advisor.md#estimate)
 
-在 `abac25c` 工作区只读复核[正式九局](#r05-b817bbd)。本机输入为 `artifacts/r05-b817bbd-{pool,canals,infinity}/0[1-3]-*/native.jsonl`，排除专项。按 [Recording](../../packages/runtime/src/bot/protocol.ts) 流式统计，9 个不同对局共 54,679 条快照、54,677 条仲裁、2 条失效记录、9 条退局记录。逐局末帧与首帧 `capturedAt` 之差合计 5,591.058 秒，代表采样跨度。九局均无达到 2,500 毫秒的相邻采样断档，该项需另造测试。
+在 `abac25c` 工作区只读复核[正式九局](#r05-b817bbd)。本机输入为 `artifacts/r05-b817bbd-{pool,canals,infinity}/0[1-3]-*/native.jsonl`，排除专项。按 [Recording](../../framework/runtime/src/bot/protocol.ts) 流式统计，9 个不同对局共 54,679 条快照、54,677 条仲裁、2 条失效记录、9 条退局记录。逐局末帧与首帧 `capturedAt` 之差合计 5,591.058 秒，代表采样跨度。九局均无达到 2,500 毫秒的相邻采样断档，该项需另造测试。
 
 ### 单模型请求量模拟
 
@@ -1541,7 +1544,7 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 | 无限岛 | 18,703 | 93 | 61 | 30 | 15 | 37 | 40 |
 | 合计 | 54,679 | 275 | 181 | 89 | 33 | 102 | 108 |
 
-1. 固定节拍按每局采样跨度除以周期向下取整，首帧不发请求。受压规则逐帧检查我方有 ID、生命值大于零的[盟军精炼厂](../../packages/sdk/src/catalog.ts)。以平面距离 500 为界，至少 3 个当前可见、生命值大于零的敌方单位连续出现 2 秒时触发一次。每厂独立计时，跌破阈值、断档或 `resetEvents` 后重计，同帧多厂合并。
+1. 固定节拍按每局采样跨度除以周期向下取整，首帧不发请求。受压规则逐帧检查我方有 ID、生命值大于零的[盟军精炼厂](../../framework/sdk/src/catalog.ts)。以平面距离 500 为界，至少 3 个当前可见、生命值大于零的敌方单位连续出现 2 秒时触发一次。每厂独立计时，跌破阈值、断档或 `resetEvents` 后重计，同帧多厂合并。
 2. 表中最后两列均为定时加受压的总请求数。从首帧开始，距上次请求满 60 秒发起定时分析，受压可提前触发，每次发起后重新计时。10 秒冷却期内共遇到 7 个触发帧。丢弃得 102 次，到期复核仍有 6 次持续受压，保留后共 108 次。相比每 30 秒固定请求，后者减少约 40%。只测这一类事件，未计模型延迟、重试、提问和其他触发源。
 3. [无限岛首局](r05-b817bbd-infinity.md#rebuild) 259 号精炼厂在 4365 帧触发，4450 帧附近可见 7 个存活敌军，4642 帧厂房消失。首次触发至消失相隔 28.197 秒，实际建议可用时间还需扣除请求和校验耗时。该段可用于验证触发与建议失效。
 4. Pool Party 第三局第 31 帧携带地形，随后该决策失效。第 32 帧同时要求 `reuseTerrain` 和 `resetEvents`。读录制时应保留同局静态地形，重建事件基线。旧局地形不能用于新局。
@@ -1569,7 +1572,7 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 | 范围 | 本机结果 |
 | --- | --- |
 | Windows 目标构建 | Rust 工作区格式、锁定依赖检查、离线 release 构建通过。未改 Rust 源码、Bridge HTTP 契约和游戏命令 |
-| 框架 | `npm.cmd test` 165/165。[双协议契约](../../apps/bot-runner/src/llm.test.ts)、[观测与录制](../../apps/bot-runner/src/advisor-facts.test.ts)、[调度与失效](../../apps/bot-runner/src/advisor-engine.test.ts)、[离线评测](../../apps/bot-runner/src/advisor-eval.test.ts)均通过。模拟端点覆盖限流、超时、取消、重定向、截断、拒绝、无效证据和用量缺失 |
+| 框架 | `npm.cmd test` 165/165。[双协议契约](../../framework/runner/src/llm.test.ts)、[观测与录制](../../framework/runner/src/advisor-facts.test.ts)、[调度与失效](../../framework/runner/src/advisor-engine.test.ts)、[离线评测](../../framework/runner/src/advisor-eval.test.ts)均通过。模拟端点覆盖限流、超时、取消、重定向、截断、拒绝、无效证据和用量缺失 |
 | 九局重算 | `npm.cmd run advisor:eval -- --r05 artifacts --mock --report artifacts/advisor-check/verified-eval`。54,679 个输入，跳过 2 条失效决策。33 个受压触发时点，模拟请求 108 次。[27 个时点](#llm-samples)与 LLM00 一致。两组替身各 27/27，生成 `report.json`、`review.json`。模拟通过只说明数据链路可用 |
 | Electron | 桌面构建、Agent 56/56、工作台 13/13。[参谋宿主测试](../../apps/desktop/src/main/advisor.test.ts)含安全存储替身、篡改地址后拒绝复用密钥、禁用和纯本地零请求、回环 HTTP、切模型中止、迟到丢弃、报告隔离和断流清理 |
 | 演示窗口 | 原生启动器占用 38133，未停止或接管。仅在 `artifacts/advisor-check/` 复制件中将 Bridge 和桌面连接改到 38297，使用独立临时配置启动 `--demo`。不启动 Bot 时，通过设置保存回环端点，在对局手动分析，看到 1 次请求、423 个模拟 token、来源帧、供电依据和摘要。经过菜单、载入、有效快照、过期、退局和新局，旧建议已清空 |
@@ -1588,7 +1591,7 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 | 范围 | 本机结果 |
 | --- | --- |
-| 公共客户端与录制评测 | [本地 HTTP 契约](../../apps/bot-runner/src/llm.test.ts)验证默认及显式 `responses`、Bearer 鉴权、`store: false`、三种输出格式、推理和进度过滤、文本拼接、拒答、截断及异常响应。[评测 CLI](../../apps/bot-runner/src/advisor-eval.test.ts)通过回环端点验证相同证据、截断不采纳、用量和模拟费用统计。旧协议回归通过 |
+| 公共客户端与录制评测 | [本地 HTTP 契约](../../framework/runner/src/llm.test.ts)验证默认及显式 `responses`、Bearer 鉴权、`store: false`、三种输出格式、推理和进度过滤、文本拼接、拒答、截断及异常响应。[评测 CLI](../../framework/runner/src/advisor-eval.test.ts)通过回环端点验证相同证据、截断不采纳、用量和模拟费用统计。旧协议回归通过 |
 | 构建和回归 | 当前工作区 `npm.cmd test` 177/177，桌面构建、工作台 14/14、Agent 56/56，Rust 格式与锁定依赖离线检查通过。基于 `df5602f` 仅叠加参谋改动的独立副本框架 168/168、工作台 14/14、Agent 56/56、桌面构建通过。两个目录的测试数量差异来自工作区其他开发 |
 | 桌面与密钥 | [宿主和线程测试](../../apps/desktop/src/main/advisor.test.ts)覆盖协议变更后旧凭据不可复用、证据脱敏、最终建议及用量。Electron 验证新建时默认 OpenAI 和 `/v1/responses`，切换预设和协议、清空旧密钥输入、保存与重新编辑正常。检查 1046 × 723 和 646 × 467 内容区，未见横向溢出，Impeccable 检测无结果 |
 | 隔离演示 | 仅演示副本使用 38297 和临时用户目录。模拟 Responses 返回推理、进度和最终回答，界面只显示最终建议和可追溯的供电依据。1 次请求、423 个模拟 token。菜单、载入、有效快照、过期、退局和下一局通过，旧建议已清空。日志及截图在 `artifacts/responses-check/` |
@@ -1638,12 +1641,12 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 <a id="meta01"></a>
 ## META01 · 机器人元数据和单文件打包
 
-2026-12-20，Windows x64。按用户要求将机器人信息放入 [bot.json](../../examples/allied-infantry-rush/bot.json)。[六个模板](../../scripts/bot-kit.mjs)共用 [Schema](../../contracts/bot.schema.json) 和 [静态文件头读写](../../scripts/bot-metadata.mjs)。独立项目保留 `npm run build` 开发入口，新增 `npm run bundle` 交付入口。使用方法见 [SDK 指南](../../packages/sdk/README.md#机器人元数据与单文件分发) 和 [Skill](../../skills/ra3-bot/SKILL.md)。
+2026-12-20，Windows x64。按用户要求将机器人信息放入 [bot.json](../../framework/examples/allied-infantry-rush/bot.json)。[六个模板](../../framework/scripts/bot-kit.mjs)共用 [Schema](../../contracts/bot.schema.json) 和 [静态文件头读写](../../framework/scripts/bot-metadata.mjs)。独立项目保留 `npm run build` 开发入口，新增 `npm run bundle` 交付入口。使用方法见 [SDK 指南](../../framework/sdk/README.md#机器人元数据与单文件分发) 和 [Skill](../../skills/ra3-bot/SKILL.md)。
 
 | 验证 | 本机结果 |
 | --- | --- |
 | 框架与桌面 | `npm.cmd test` 188/188，桌面构建通过，`test:workbench` 25/25、`test:agent` 56/56、`test:battle` 16/16。Rust 格式、锁定依赖工作区检查和 release 编译通过。日志在 `artifacts/meta-01/` |
-| 兼容与刷新 | [文件头测试](../../scripts/bot-metadata.test.mjs)覆盖 BOM、解释器行、注释结束符、重复构建、残缺与超限内容。[工作台测试](../../apps/desktop/src/main/workbench.test.ts)核对旧项目和旧脚本回退、重复导入、选中、恢复、重载、同一元数据 ID 的多个副本、本地标签和 API 不兼容。Windows 文件监听实测脚本与项目均可从 v1.0.0 重载到 v1.2.0 |
+| 兼容与刷新 | [文件头测试](../../framework/scripts/bot-metadata.test.mjs)覆盖 BOM、解释器行、注释结束符、重复构建、残缺与超限内容。[工作台测试](../../apps/desktop/src/main/workbench.test.ts)核对旧项目和旧脚本回退、重复导入、选中、恢复、重载、同一元数据 ID 的多个副本、本地标签和 API 不兼容。Windows 文件监听实测脚本与项目均可从 v1.0.0 重载到 v1.2.0 |
 | Electron | 检查 1060×760 和 660×530 实际窗口，含已改名脚本及长文本。截图见 `artifacts/meta-01/` 的 `home.png`、`manager.png`、`script.png`、`narrow.png` 和 `long.png`。源码版与解压版均通过 [隔离演示](../../scripts/test-desktop-demo.mjs)，在选择器、预览、详情、运行状态和历史记录核对名称与版本，覆盖菜单、加载、新鲜快照、过期、退局与切局 |
 | 编程助手 | 完整包 `artifacts/meta-01/skill/ra3-bot.zip`，SHA-256 为 `80264817d436a2b75f844aa1970821168c496d5dca12e75963ea43337c7c84e2`。解压后通过 Skill 校验。空 npm 缓存离线建项，普通入口和独立脚本信息一致。Node 22.13.0 在特定中文目录复现 [R02 路径问题](#r02-candidate)，同目录 Node 24.24.0 构建通过。单文件移出项目改名后，报告仍显示「双兵营 演练 v0.1.0」，快攻 2/2、轻量 Skill 回放 1200/1200 帧一致 |
 | 交付样本 | `artifacts/meta-01/release/` 下的 `RA3-Agent.zip` 与 `allied-baseline.tar.gz` 解压后各通过 12 个包内链接检查。独立项目离线安装后 `npm run bundle` 通过，快速测试 3/3。官方 `allied-infantry-rush.cjs` 两局 1200 帧均达标。报告在同目录的 `smoke/`、`infantry-rush/` |
@@ -1655,7 +1658,7 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 2026-12-20，Windows x64。复用[后台声音](../../apps/README.md#后台声音)开关和当前声音会话。桌面端在机器人启动成功和进入自动指挥时各检查一次。独立 Runner 仅在进入自动指挥时检查。
 
-- [Bridge 客户端测试](../../apps/bot-runner/src/runner.test.ts)覆盖音频延迟就绪、取消等待、按新会话开启、已开启时跳过、合并并发请求和启动器忙时不循环写入。桌面构建和框架 189/189、工作台 25/25、Agent 56/56、对战 19/19 通过。
+- [Bridge 客户端测试](../../framework/runner/src/runner.test.ts)覆盖音频延迟就绪、取消等待、按新会话开启、已开启时跳过、合并并发请求和启动器忙时不循环写入。桌面构建和框架 189/189、工作台 25/25、Agent 56/56、对战 19/19 通过。
 - [隔离演示](../../scripts/test-desktop-demo.mjs)使用临时用户目录和独立端口 38473。准备对战后核对 `/sound` 与 Electron 状态，手动关闭后观察期间保持关闭，进入自动指挥时开启。停止保留开关，关闭后重新启动观察再次开启。菜单、载入、快照过期、退局和下一局通过。独立 Runner 观察时保持关闭，`--control` 接管时开启，手动关闭后保持关闭。
 - 日志在 `artifacts/sound-01/` 的 `framework-final.log`、`demo.log` 和 `runner-demo.log`。Rust 工作区锁定依赖检查通过，演示副本格式检查通过。当前工作区的格式差异仅涉及并行开发的 CAM01。
 
@@ -1736,8 +1739,8 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 | 复审项 | 修复与验证 |
 | --- | --- |
 | 1　跨进程指挥 | [Bridge](../../apps/launcher/bridge/src/state/control.rs) 按对局发放 5 秒租约。所有发令入口校验 `X-RA3-Control`。接管时必须匹配确认过的冲突。测试覆盖续期、过期、转移、旧确认、旧令牌、切局，以及原生预校验时失权与未知回执的区分。 |
-| 2、3、13　生产、重试与放置 | [执行器](../../packages/runtime/src/core/command-executor.ts) 保存已观察到效果的序号，按回执要求的最低序号确认。临时队列出现后消失、回执迟到和断线均有回归。最后一次重试仍失败时，调度器、策略与回放一致收到 `retryable: false`。观察预览不会消耗放置尝试或等待不存在的回执。 |
-| 4、7　实时与离线 | [LiveSession](../../packages/runtime/src/live-session.ts) 统一轮询、指挥权与命令排队。暂停和进入离线操作会废弃待发指令。覆盖请求排队、授权迟到、离线后立即恢复和旧续期回调。独立 Runner 的 `--control` 在首个可操作帧获准后直接指挥，桌面机器人保持先观察。 |
+| 2、3、13　生产、重试与放置 | [执行器](../../framework/runtime/src/core/command-executor.ts) 保存已观察到效果的序号，按回执要求的最低序号确认。临时队列出现后消失、回执迟到和断线均有回归。最后一次重试仍失败时，调度器、策略与回放一致收到 `retryable: false`。观察预览不会消耗放置尝试或等待不存在的回执。 |
+| 4、7　实时与离线 | [LiveSession](../../framework/runtime/src/live-session.ts) 统一轮询、指挥权与命令排队。暂停和进入离线操作会废弃待发指令。覆盖请求排队、授权迟到、离线后立即恢复和旧续期回调。独立 Runner 的 `--control` 在首个可操作帧获准后直接指挥，桌面机器人保持先观察。 |
 | 5、11　配置与工作台 | 配置缺失时允许首次初始化。坏 JSON、部分损坏的条目和并发修改不会被默认列表覆盖。停止运行中的 A 不会取消项目 B 的安装或升级，仍能取消待启动的 Bot。 |
 | 6、12　地图与历史 | 地形就绪后重新计算坐标范围，迟到的跨局结果丢弃。历史按来源和对局 ID 合并，保留中断标记、实际观察时长和事件时间。 |
 | 8、9、10　退出与录制 | 回放逐局等待 `onEnd` 和进程退出，显式退局、中断、隐式切局及文件结束均有测试。覆盖清理失败、Ctrl+C、快照及仲裁写入失败、退局写入失败和文件关闭失败。旧机器人迟到的回调无法写入新录制。 |
@@ -1795,7 +1798,7 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 
 对 LLM09 包内参谋线程提交「局势如何」，本机 Chat Completions 模拟服务返回引用供电的回答。第 52 ms 收到回答，第 156 ms 用电从 80 增到 120，发电仍为 100。旧版随即删除回答，界面只剩「回答已失效」。旧版诊断不含提问和响应，无法据此判定用户那次请求的具体触发条件。
 
-[参谋线程](../../packages/advisor/src/session.ts)现在区分聊天和实时建议。同一局连续观测时，已校验的回答在依据变化或来源帧满 30 秒后保留原文及来源并标为「历史回答」，包括返回前依据已变的情况。错误提示也会保留。实时建议仍会撤回。断档、快照过期、切换模型和切局会清理本段会话并拒收迟到响应。
+[参谋线程](../../framework/advisor/src/session.ts)现在区分聊天和实时建议。同一局连续观测时，已校验的回答在依据变化或来源帧满 30 秒后保留原文及来源并标为「历史回答」，包括返回前依据已变的情况。错误提示也会保留。实时建议仍会撤回。断档、快照过期、切换模型和切局会清理本段会话并拒收迟到响应。
 
 - Windows 桌面构建、格式和 Rust 锁定依赖离线检查通过。参谋及 LLM 测试 36/36、桌面参谋宿主 9/9、对战 26/26。相同帧变化下新版保留回答和原始依据，未新增请求。见 `artifacts/llm10/{before,after}.log`。
 - 隐藏 Electron 演示副本在 1060×760、660×530、1500×960 验证快捷提问、历史标记、原始供电明细及 HTTP 401。截图见 `artifacts/llm10/{answer,answer-min,detail,error}.png`。
@@ -1817,3 +1820,14 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - 预览包 `artifacts/ui16/preview/RA3-Agent.zip` 基于 02e461b 与工作区改动，包含 LLM10。SHA-256 为 `14040176c9de1b0eaab64b2bedfb8e063283f9953a7458b4fe260c884f5848c7`。已核对解压后的主进程、preload、参谋线程、渲染脚本和样式，未覆盖旧包。
 
 下次 UI02 在游戏窗口遮挡桌面端时点击「开始游戏」，保持游戏焦点，不手动切窗，确认右侧和底部能直接出现并持续刷新。再检查最小化、还原和连续两局，保留 UI13、UI15 的原验收位置。
+
+<a id="layout01"></a>
+## LAYOUT01 · 框架目录迁移
+
+2026-12-22，Windows，基线 `c13d997`。在[框架工作区](../../framework/package.json)统一管理五个包，第三方依赖锁定版本不变。公共契约、基准场景与跨项目脚本留在仓库根目录。
+
+- 在无构建产物的副本执行 `npm --prefix framework ci --offline` 和 `npm --prefix framework test`，203 项通过。框架与应用 TypeScript 格式、桌面构建、Agent 57 项、对战 26 项、工作台 36 项和跨项目脚本 26 项通过。项目站使用 Node.js 24.24.0 构建，已核对安装指南。
+- Rust 格式、锁定依赖检查、构建和 81 项测试通过，跳过 1 项需交互式桌面的测试。[控制权演示](../../scripts/test-control-demo.mjs)和 [Electron 演示](../../scripts/test-desktop-demo.mjs)通过，覆盖独立 Runner、读图、快照过期、退局和新局。
+- 用 `create:bot` 生成项目，在项目目录离线安装并打包。按[离线指南](../../benchmarks/README.md)解压 `pack:offline` 产物，包内链接核对、离线安装、构建、3 局模拟和恢复场景 207 帧回放一致性检查通过。
+
+未重发便携包或启动真实游戏。UI02、HOST02、LAUNCH02 仍待原计划的实机验证。

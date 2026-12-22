@@ -31,9 +31,9 @@ export async function verifyDocs(root) {
 export async function writeDocs(root, windows = false) {
   const source = path => new URL('../' + path, import.meta.url);
   const kit = 'resources/app/dist/kit/';
-  const sdk = (await readFile(source('packages/sdk/README.md'), 'utf8'))
-    .replaceAll('../../examples/allied-baseline/src/bot.ts', windows ? kit + 'allied-baseline.ts' : 'src/bot.ts')
-    .replaceAll('../../examples/custom-manager/src/bot.ts', windows ? kit + 'custom-manager.ts' : 'custom-manager.ts')
+  const sdk = (await readFile(source('framework/sdk/README.md'), 'utf8'))
+    .replaceAll('../examples/allied-baseline/src/bot.ts', windows ? kit + 'allied-baseline.ts' : 'src/bot.ts')
+    .replaceAll('../examples/custom-manager/src/bot.ts', windows ? kit + 'custom-manager.ts' : 'custom-manager.ts')
     .replaceAll('../../docs/v1/verification.md#move06', 'Guide.md#move06')
     .replaceAll('../../apps/README.md#版本与依赖', 'Guide.md#dependencies');
   await copyFile(source('docs/v1/developer.md'), join(root, 'Guide.md'));

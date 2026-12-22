@@ -17,14 +17,14 @@
 
 ## 录制评测
 
-在仓库根目录完成 `npm.cmd run build` 后运行。每次选择尚不存在的报告目录，省略 `--report` 时默认在用户目录的 `reports` 下新建。以下前两条命令无需密钥或网络。
+在仓库根目录完成 `npm.cmd --prefix framework run build` 后运行。评测参数中的相对路径从 `framework/` 解析。每次选择尚不存在的报告目录，省略 `--report` 时默认在用户目录的 `reports` 下新建。以下前两条命令无需密钥或网络。
 
 ```powershell
-npm.cmd run advisor:eval -- --file path/to/native.jsonl --at 90 --report artifacts/advisor-single
-npm.cmd run advisor:eval -- --r05 artifacts --mock --report artifacts/advisor-mock
+npm.cmd --prefix framework run advisor:eval -- --file path/to/native.jsonl --at 90 --report ../artifacts/advisor-single
+npm.cmd --prefix framework run advisor:eval -- --r05 ../artifacts --mock --report ../artifacts/advisor-mock
 ```
 
-`--file` 可重复，`--at` 为相对首帧的采样秒数。省略则取下文三个时点。`--r05 artifacts` 依赖本机九局原始录制，不包含在仓库和预览包。可加 `--group dev` 或 `--group holdout` 分组运行。默认只计算规则，`--mock` 生成两组模拟回答。
+`--file` 可重复，`--at` 为相对首帧的采样秒数。省略则取下文三个时点。`--r05 ../artifacts` 依赖本机九局原始录制，不包含在仓库和预览包。可加 `--group dev` 或 `--group holdout` 分组运行。默认只计算规则，`--mock` 生成两组模拟回答。
 
 真实对照需显式指定 `--live` 和两个配置文件。`protocol` 省略时默认为 `responses`，客户端按配置的完整地址发送请求。下例需替换模型 ID。第二份若使用 DeepSeek，填写 `chat-completions` 和 `https://api.deepseek.com/chat/completions`。使用 Claude 时填写 `anthropic` 和 `https://api.anthropic.com/v1/messages`，选择 `text` 或已验证的 `schema`。
 
@@ -40,8 +40,8 @@ npm.cmd run advisor:eval -- --r05 artifacts --mock --report artifacts/advisor-mo
 HTTPS 密钥仅由当次评测进程按顺序读取环境变量 `RA3_ADVISOR_KEY_1` 和 `RA3_ADVISOR_KEY_2`。不要在配置中写密钥。可选 `price` 对象包括 `currency`（三位大写货币代码）、`inputPerMillion` 和 `outputPerMillion`（各自每百万 token 的单价）。价格或用量缺失时费用为未知。
 
 ```powershell
-npm.cmd run advisor:eval -- --r05 artifacts --live --model a.json --model b.json --report artifacts/advisor-pair
-npm.cmd run advisor:eval -- --grade artifacts/advisor-pair
+npm.cmd --prefix framework run advisor:eval -- --r05 ../artifacts --live --model ../a.json --model ../b.json --report ../artifacts/advisor-pair
+npm.cmd --prefix framework run advisor:eval -- --grade ../artifacts/advisor-pair
 ```
 
 第一条会发送选定时点的摘要。先盲审 `review.json`，为每个有效回答填写事实准确、优先级合适、可执行、误报、重复、严重错误六个布尔值，以及 `versusRules`（`better`、`same`、`worse`）和原因 `reason`。第二条本地读取评分与 `report.json` 解盲。报告含规则与提示词版本、延迟、过期率、失败原因和用量。只有实连的完整 27 个时点及 9 个保留样本才计算达标标记。
@@ -51,12 +51,12 @@ npm.cmd run advisor:eval -- --grade artifacts/advisor-pair
 
 | 位置 | 负责 | 验收方式 |
 | --- | --- | --- |
-| `packages/llm` | 通用消息、模型配置、能力声明、协议转换、取消、错误和用量归一 | 用与游戏无关的消息跑同一套契约测试。包不依赖 RA3、Electron 或 Bot |
-| `packages/advisor` | 只读事实、事件、短期记忆、提示词、调度、证据与时效校验 | 注入任意 `LlmClient`，相同观测生成相同事实，输出格式按能力选择。不得按厂商分支或取得发令接口 |
+| `framework/llm` | 通用消息、模型配置、能力声明、协议转换、取消、错误和用量归一 | 用与游戏无关的消息跑同一套契约测试。包不依赖 RA3、Electron 或 Bot |
+| `framework/advisor` | 只读事实、事件、短期记忆、提示词、调度、证据与时效校验 | 注入任意 `LlmClient`，相同观测生成相同事实，输出格式按能力选择。不得按厂商分支或取得发令接口 |
 | 录制评测入口 | 顺序读 JSONL、固定评测样本、比较规则与模型、导出脱敏报告 | 无密钥、无网络也能完成本地回归。实连评测单独启用 |
 | Electron 宿主 | 管理配置与凭据、接收实时帧、隔离分析任务、通过受限 IPC 显示建议 | 不等待推理，不把密钥、原始响应或任意请求能力交给 Bot 和渲染进程 |
 
-仓库共享两个私有 TypeScript workspace。入口见[公共客户端](../../packages/llm/src/index.ts)、[战局事实](../../packages/advisor/src/facts.ts)、[实时调度](../../packages/advisor/src/session.ts)、[评测](../../apps/bot-runner/src/advisor-eval-run.ts)和[桌面宿主](../../apps/desktop/src/main/advisor-host.ts)。SDK、Bot API 和 Bridge HTTP 契约保持兼容。
+仓库共享两个私有 TypeScript workspace。入口见[公共客户端](../../framework/llm/src/index.ts)、[战局事实](../../framework/advisor/src/facts.ts)、[实时调度](../../framework/advisor/src/session.ts)、[评测](../../framework/runner/src/advisor-eval-run.ts)和[桌面宿主](../../apps/desktop/src/main/advisor-host.ts)。SDK、Bot API 和 Bridge HTTP 契约保持兼容。
 
 ### 以协议为单位复用适配器
 
@@ -71,7 +71,7 @@ npm.cmd run advisor:eval -- --grade artifacts/advisor-pair
 
 新增兼容端点先跑配置和响应测试。新增协议只增加适配器、注册项和测试。支持清单记录实际端点、模型 ID、验证日期及能力，区分模拟通过、实连通过和待验证。首期保留扩展点，流式输出和工具调用另行验收。
 
-最小调用接口见[公共契约](../../packages/llm/src/contracts.ts)。
+最小调用接口见[公共契约](../../framework/llm/src/contracts.ts)。
 
 ```ts
 type Message = { role: 'system' | 'user' | 'assistant'; text: string }
@@ -94,14 +94,14 @@ interface LlmClient {
 
 - 参谋按能力选择 JSON Schema、JSON 或带格式要求的文本。各路径都在本地校验同一份建议结构。截断、拒绝、无效引用和解析失败不展示，保留本地告警。
 - 公共层区分鉴权、参数或能力不支持、限流、服务不可用、超时、取消和响应格式错误。保留可用的重试等待时间。首轮评测不重试，实时请求只在有效期和预算内对暂时错误重试至多一次。禁止静默切换服务商。
-- 远程调用默认关闭。启用前显示数据范围与目标端点，远程使用 HTTPS，本地服务可显式选择回环地址。凭据绑定端点，切换地址需重新绑定。桌面由主进程安全存储，评测进程单独取密钥。[Bot 子进程](../../packages/runtime/src/bot/process.ts)会继承环境变量，须隔离凭据并测试日志、诊断、录制、IPC 和子进程环境。
+- 远程调用默认关闭。启用前显示数据范围与目标端点，远程使用 HTTPS，本地服务可显式选择回环地址。凭据绑定端点，切换地址需重新绑定。桌面由主进程安全存储，评测进程单独取密钥。[Bot 子进程](../../framework/runtime/src/bot/process.ts)会继承环境变量，须隔离凭据并测试日志、诊断、录制、IPC 和子进程环境。
 
 <a id="data"></a>
 ## 战局数据与实时响应
 
-1. **录制输入。** 按 [Recording](../../packages/runtime/src/bot/protocol.ts) 顺序读取 SDK Snapshot，复用 [World](../../packages/sdk/src/world.ts) 和 [WorldDiffer](../../packages/sdk/src/events.ts)。[Bot 回放](../../packages/runtime/src/bot/replay.ts)会启动 Bot，回调也不含完整快照，参谋评测需独立读取。按[现有 worker](../../packages/runtime/src/bot/worker.ts)恢复同局地形，跳过失效决策，重建差分基线，隔离不同对局。
+1. **录制输入。** 按 [Recording](../../framework/runtime/src/bot/protocol.ts) 顺序读取 SDK Snapshot，复用 [World](../../framework/sdk/src/world.ts) 和 [WorldDiffer](../../framework/sdk/src/events.ts)。[Bot 回放](../../framework/runtime/src/bot/replay.ts)会启动 Bot，回调也不含完整快照，参谋评测需独立读取。按[现有 worker](../../framework/runtime/src/bot/worker.ts)恢复同局地形，跳过失效决策，重建差分基线，隔离不同对局。
 2. **实时输入。** 在[主进程](../../apps/desktop/src/main/index.ts)的 `readFrame` 之后旁路订阅。实时 Frame 与录制 Snapshot [分属两层](world-data.md)，分别映射到同一份只读事实，用配对样本核对一致性。人工游戏且未启动 Bot 时也能分析，缺少的 Bot 任务、预算和回执标为未知。
-3. **本地计算。** 保留最近 30 秒资金、队列、电力、兵力与受损趋势。按建造场、精炼厂和生产建筑统计附近可见敌军。区分当前观测、上次可见时间、推测和未知。沿用[可见性过滤](../../packages/runtime/src/adapters/bridge-adapter.ts)，避免把离开视野当成阵亡。自动和手动分析只外发摘要和短证据编号，排除整份录制、地图网格、玩家名、路径和日志。模型提问另附本次问题原文，请勿输入密钥等敏感信息。
+3. **本地计算。** 保留最近 30 秒资金、队列、电力、兵力与受损趋势。按建造场、精炼厂和生产建筑统计附近可见敌军。区分当前观测、上次可见时间、推测和未知。沿用[可见性过滤](../../framework/runtime/src/adapters/bridge-adapter.ts)，避免把离开视野当成阵亡。自动和手动分析只外发摘要和短证据编号，排除整份录制、地图网格、玩家名、路径和日志。模型提问另附本次问题原文，请勿输入密钥等敏感信息。
 4. **建议输出。** 最多三条，每条含优先级、判断、建议、证据编号和失效条件。宿主附加对局、来源帧、时间和配置版本，限制有效期。只接受本次请求提供的证据。模型不能发令。将建议与原始快照分开记录，保留模型、提示词和规则版本以便复查。
 5. **调度与失效。** 紧急风险先由本地规则即时提示。模型候选策略为 60 秒定时、持续受压提前触发、两次请求至少间隔 10 秒。冷却期只保留最新仍成立的风险。每局最多一个在途请求，设置超时和每局请求、token 上限。返回时核对最新帧是否新鲜、同局、证据仍成立且未超期，允许正常推进到新帧。断线、快照过期、关闭、切换模型及切局时取消并拒收迟到结果。退局清空本局记忆。
 

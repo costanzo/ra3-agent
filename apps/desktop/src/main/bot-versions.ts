@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
-import { installKit, packages } from '../../../../scripts/bot-kit.mjs';
-import { apiVersion } from '../../../../packages/sdk/src';
+import { installKit, packages } from '../../../../framework/scripts/bot-kit.mjs';
+import { apiVersion } from '../../../../framework/sdk/src';
 import type { Versions } from '../bot-api';
 import { describeProject, isFile } from './bot-project';
 
