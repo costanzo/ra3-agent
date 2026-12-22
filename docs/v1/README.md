@@ -6,6 +6,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 最新测试包 | 2026-12-22 [UI19 恢复一体化地图比例](verification.md#ui19) 位于 `artifacts/ui19/preview/RA3-Agent.zip`。右栏恢复原地图高度和编组间距，保留 [UI18 参谋覆盖式抽屉](verification.md#ui18)。[操作说明](../../apps/README.md#windows-一体化对战)。下一次 UI02 用配套启动器核对实机地图、蒙层拦截和焦点恢复，保留 UI16、HOST02 和 LAUNCH02 的恢复位置。 |
+| 目录迁移测试包 | 2026-12-22 [目录迁移后预览包](verification.md#layout01-preview) 基于 `72c49aa`，位于 `artifacts/layout01/preview/RA3-Agent.zip`。解压演示和离线回放通过。下一次 UI02、HOST02、LAUNCH02 用包内配套启动器复核真实对局，保留 UI16 和内测版。 |
 | 工程目录 | 2026-12-22 [LAYOUT01](verification.md#layout01) 框架及示例迁入 [framework/](../../framework/)。从仓库根目录运行 `npm --prefix framework ci` 和 `npm --prefix apps/desktop ci`。桌面构建会先构建框架。下一步仍按 UI02、HOST02、LAUNCH02 的原位置恢复。 |
 | 一体化对战 | 2026-12-21 [UI16](verification.md#ui16) 修复切换窗口时的零尺寸和重绘问题。预览包 `artifacts/ui16/preview/RA3-Agent.zip` 含 [UI13](verification.md#ui13)、UI14、[UI15](verification.md#ui15) 与 LLM10。按[操作说明](../../apps/README.md#windows-一体化对战)用配套启动器和普通窗口游戏，下一次 UI02 从观察模式验证游戏保持焦点时自动入局的首帧，再复核资源栏、原生输入和恢复。保留 HOST02、LAUNCH02 及现有内测包。 |
 | 桌面头像 | 2026-12-21 [UI14](verification.md#ui14) 已收录 Steam 原版 215 张对象头像。帝国 12 种常规建筑、10 种核心及 3 种变形单位已在 Electron 测试场景核对。[重新导入](../../apps/README.md#单位和建筑头像)。下一次 UI02 实机核对展开和切换形态，UI13 继续原验收步骤。现有 v0.1.1 包未更新。 |

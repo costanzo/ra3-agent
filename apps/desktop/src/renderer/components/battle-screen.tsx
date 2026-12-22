@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   ArrowUp,
   Banknote,
   Building2,
+  ChevronDown,
+  ChevronUp,
   Clock3,
   Eye,
   Flag,
@@ -29,7 +31,7 @@ import { battleGroups, type BattleGroup, type BattleReport, type BattleEvent } f
 import { executeOrder, planOrder, tasks, type FieldOrder, type OrderContext } from '@/lib/field-order';
 import { fieldReply } from '@/lib/field-chat';
 import { canTakeControl, type Battle } from '@/lib/use-battle';
-import { AdvisorPanel, ModelReply, useBattleAdvisor } from './advisor';
+import { AdvisorPanel, ModelReply, replyPreview, useBattleAdvisor } from './advisor';
 import { FieldData } from './field-data';
 import { RuntimeLog } from './runtime-log';
 import { MatchMapPanel } from './match-map-panel';
@@ -37,6 +39,7 @@ import { MapName } from './map-name';
 import { BattleBar } from './battle';
 import { RecentCommands } from './command-history';
 import type { GameDockControls } from '@/lib/use-game-dock';
+import { useAdvisorDrawer } from '@/lib/use-advisor-drawer';
 import { clock } from './workspace';
 
 type Props = {
@@ -58,7 +61,15 @@ type Props = {
   dock: GameDockControls;
 };
 const number = (value?: number | null) => value?.toLocaleString('zh-CN') ?? '—';
-function Resources({ mapName, status, report, snapshot, dock, metrics }: Props & { metrics?: boolean }) {
+function Resources({
+  mapName,
+  status,
+  report,
+  snapshot,
+  dock,
+  metrics,
+  inert,
+}: Props & { metrics?: boolean; inert?: boolean }) {
   const credit = number(snapshot?.player.credits ?? status.localPlayerCredits);
   const power = snapshot?.player.power;
   const consumed = number(power?.consumed);
@@ -68,7 +79,7 @@ function Resources({ mapName, status, report, snapshot, dock, metrics }: Props &
   const delta = report.netCredits;
   const change = (delta != null && delta > 0 ? '+' : '') + number(delta);
   return (
-    <div className="field-resources">
+    <div className="field-resources" inert={inert}>
       {!metrics && (
         <div>
           <h1>
@@ -182,6 +193,13 @@ type Proposal = { order: FieldOrder; name: string };
 const tabs = { command: '指挥中心', data: '战场数据', logs: '运行日志' };
 type Tab = keyof typeof tabs;
 
+function latestReply(line: ChatLine | undefined, { view, error }: ReturnType<typeof useBattleAdvisor>) {
+  if (error) return error;
+  if (line?.questionId) return replyPreview(view?.replies.find(r => r.id === line.questionId));
+  if (line && line.from !== '我') return line.text;
+  return view?.alerts[0]?.suggestion;
+}
+
 export function BattleScreen(props: Props) {
   const { matchId, feed, battle, roster, report, snapshot, status, objects, waiting, visible } = props;
   const { agent } = battle;
@@ -194,21 +212,31 @@ export function BattleScreen(props: Props) {
   const [sending, setSending] = useState(false);
   const messages = useRef<HTMLDivElement>(null);
   const selectedRow = useRef<HTMLButtonElement>(null);
-  const advisor = useRef<HTMLElement>(null);
   const analysis = useBattleAdvisor(matchId);
   const { profile, view } = analysis;
   const blocked = profile && analysis.blocked;
   const latest = view?.replies.at(-1);
   const mapButton = useRef<HTMLButtonElement>(null);
   const groups = useMemo(() => battleGroups(snapshot, roster, agent), [snapshot, roster, agent]);
+  const docked = !!props.dock.size;
+  const viewMap = visible && tab === 'command';
+  const drawer = useAdvisorDrawer(docked && viewMap && !large);
+  const collapsed = docked && !drawer.isOpen;
   const active = groups.find(g => g.id === selected) ?? groups[0];
   const draftBlocked =
     blocked && draft.trim() && snapshot && 'question' in fieldReply(draft, snapshot, report, groups, active, true);
   const stale = snapshot?.freshness === 'stale' || status.snapshotState === 'stale';
   const fresh = !!snapshot && !stale && status.snapshotState === 'fresh';
+  const intro = !fresh
+    ? stale
+      ? '等待新的战场快照。'
+      : waiting
+    : profile
+      ? '提问会将本次问题和战局摘要发给模型。编组指令仍需手动确认。'
+      : '选择地图上的编号或编组，可以查询当前任务、核对兵力或拟定手动指令。';
   const authorized = agent?.mode === 'control' && canTakeControl(feed, agent) && !battle.busy && !agent.bot?.error;
   const context = useRef<OrderContext | null>(null);
-  const canIssue = fresh && visible && tab === 'command' && !large;
+  const canIssue = fresh && viewMap && !large;
   const batch = useRef(0);
   // An interrupted batch must not resume after a brief pause, stale sample or bot switch.
   useLayoutEffect(
@@ -251,20 +279,41 @@ export function BattleScreen(props: Props) {
     observer.observe(list);
     return () => observer.disconnect();
   }, [active?.id, canIssue]);
+  const onEscape = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || e.repeat) return;
+    if (large) closeMap();
+    else if (drawer.isOpen) drawer.close();
+    else if (docked && pending) cancelOrder();
+  });
   useEffect(() => {
     if (!visible) expand(false);
-    if (!large) return;
-    const close = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeMap();
-    };
+    if (!viewMap || (!large && !docked)) return;
+    const close = (e: KeyboardEvent) => onEscape(e);
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [large, visible]);
+  }, [large, visible, viewMap, docked]);
   useLayoutEffect(() => {
     const el = messages.current;
     if (!el || !canIssue) return;
     el.scrollTop = el.scrollHeight;
   }, [lines, pending, canIssue, latest?.answer?.text, latest?.error]);
+  useLayoutEffect(() => {
+    const el = messages.current;
+    if (!el || !docked) return;
+    let follow = true;
+    const onScroll = () => {
+      if (el.clientHeight) follow = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    };
+    const observer = new ResizeObserver(() => {
+      if (follow && el.clientHeight) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    el.addEventListener('scroll', onScroll);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener('scroll', onScroll);
+    };
+  }, [docked]);
   function closeMap() {
     expand(false);
     requestAnimationFrame(() => mapButton.current?.focus());
@@ -277,8 +326,9 @@ export function BattleScreen(props: Props) {
     update(prev => [...prev.slice(-99), { from, text, time: report.elapsed, questionId }]);
   }
   function showAdvisor() {
-    if (props.dock.size || window.matchMedia('(max-width: 959px), (max-height: 620px)').matches)
-      advisor.current?.scrollIntoView({ block: 'end' });
+    if (docked) drawer.open();
+    else if (window.matchMedia('(max-width: 959px), (max-height: 620px)').matches)
+      drawer.panel.current?.scrollIntoView({ block: 'end' });
   }
   function prepare(group: BattleGroup, task: string) {
     changeGroup(group.id);
@@ -297,6 +347,7 @@ export function BattleScreen(props: Props) {
     const response = fieldReply(text, snapshot, report, groups, active, !!profile);
     if ('question' in response) {
       if (!profile || blocked) return;
+      if (docked) drawer.open();
       propose(undefined);
       const id = crypto.randomUUID();
       if (await analysis.send({ type: 'ask', matchId, profileId: profile.id, id, question: response.question })) {
@@ -308,9 +359,14 @@ export function BattleScreen(props: Props) {
     if (question === undefined) edit('');
     append('我', text);
     if ('answer' in response) {
+      if (docked) drawer.open();
       propose(undefined);
       append('本地参谋', response.answer);
     } else prepare(response.group, response.task);
+  }
+  function cancelOrder() {
+    propose(undefined);
+    append('手动指令', '已取消指令。');
   }
   async function confirm() {
     if (!pending || sending || !context.current || active?.id !== pending.order.groupId) return;
@@ -325,7 +381,6 @@ export function BattleScreen(props: Props) {
       setSending(false);
     }
   }
-  const viewMap = visible && tab === 'command';
   const { dock } = props;
   return (
     <>
@@ -391,9 +446,15 @@ export function BattleScreen(props: Props) {
         <span className="sr-only" id="phase">
           {stale ? '快照已过期' : fresh ? '对局中' : waiting}
         </span>
-        {tab !== 'logs' && <Resources {...props} />}
-        <div hidden={tab !== 'command'} className="command-board" data-expanded={large}>
-          <div className="tactical-map">
+        {tab !== 'logs' && <Resources {...props} inert={drawer.isOpen} />}
+        <div
+          hidden={tab !== 'command'}
+          className="command-board"
+          data-expanded={large}
+          data-dragging={docked ? drawer.dragging : undefined}
+          data-overlay={docked ? drawer.isOpen : undefined}
+        >
+          <div className="tactical-map" inert={drawer.isOpen}>
             {viewMap && (
               <MatchMapPanel
                 matchId={matchId}
@@ -417,12 +478,14 @@ export function BattleScreen(props: Props) {
               </button>
             )}
           </div>
-          <section hidden={large} className="field-groups" aria-label="我方编组">
+          <section hidden={large} inert={drawer.isOpen} className="field-groups" aria-label="我方编组">
             <h2>
               我方编组
-              <button className="bot-text-button" onClick={showAdvisor}>
-                查看参谋
-              </button>
+              {!docked && (
+                <button className="bot-text-button" onClick={showAdvisor}>
+                  查看参谋
+                </button>
+              )}
             </h2>
             <div className="group-rows">
               {!groups.length && <p className="workspace-muted">{snapshot ? '暂无已识别单位' : waiting}</p>}
@@ -440,7 +503,7 @@ export function BattleScreen(props: Props) {
                       {group.squad ? group.unit : '按兵种'} × {group.count}
                     </small>
                   </span>
-                  <span>{group.task}</span>
+                  <span title={docked ? group.task : undefined}>{group.task}</span>
                 </button>
               ))}
             </div>
@@ -462,8 +525,27 @@ export function BattleScreen(props: Props) {
             </div>
           </section>
           {!large && !dock.size && <Broadcasts items={report.events} />}
-          <section ref={advisor} hidden={large} className="field-advisor" aria-label="战局参谋">
+          {docked && (
+            <button
+              className="advisor-backdrop"
+              aria-label="收起战局参谋"
+              tabIndex={-1}
+              onMouseDown={e => e.preventDefault()}
+              onClick={drawer.close}
+            />
+          )}
+          <section ref={drawer.panel} hidden={large} className="field-advisor" aria-label="战局参谋">
             <header>
+              {docked && (
+                <button
+                  className="advisor-grip"
+                  aria-label={drawer.isOpen ? '收起战局参谋' : '展开战局参谋'}
+                  aria-controls="advisor-chat"
+                  aria-expanded={drawer.isOpen}
+                  title="拖动或按上下方向键展开、收起，按 Esc 收起"
+                  {...drawer.handleProps}
+                />
+              )}
               <h2>
                 <Headset size={18} />
                 战局参谋
@@ -471,20 +553,31 @@ export function BattleScreen(props: Props) {
               <button onClick={props.settings} aria-label="配置战局参谋" title="配置战局参谋">
                 {profile ? (fresh && blocked) || '模型问答' : '本地问答'} <Settings2 size={16} />
               </button>
-            </header>
-            <div className="field-chat" ref={messages} tabIndex={0}>
-              <AdvisorPanel advisor={analysis} fresh={fresh} />
-              {!lines.length && (
-                <p className="chat-intro">
-                  {fresh
-                    ? profile
-                      ? '提问会将本次问题和战局摘要发给模型。编组指令仍需手动确认。'
-                      : '选择地图上的编号或编组，可以查询当前任务、核对兵力或拟定手动指令。'
-                    : stale
-                      ? '等待新的战场快照。'
-                      : waiting}
-                </p>
+              {docked && (
+                <button
+                  className="advisor-toggle"
+                  aria-controls="advisor-chat"
+                  aria-expanded={drawer.isOpen}
+                  onClick={drawer.toggle}
+                >
+                  {drawer.isOpen ? '收起' : '展开'}
+                  {drawer.isOpen ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+                </button>
               )}
+            </header>
+            {collapsed && !pending && !sending && (
+              <button
+                className="advisor-preview"
+                aria-controls="advisor-chat"
+                aria-expanded="false"
+                onClick={drawer.open}
+              >
+                <span>{fresh ? (latestReply(lines.at(-1), analysis) ?? intro) : intro}</span>
+              </button>
+            )}
+            <div className="field-chat" id="advisor-chat" ref={messages} tabIndex={0} hidden={collapsed}>
+              <AdvisorPanel advisor={analysis} fresh={fresh} />
+              {!lines.length && <p className="chat-intro">{intro}</p>}
               <div role="log" aria-label="参谋对话">
                 {lines.map((line, i) => (
                   <div key={line.questionId ?? i} className="chat-turn">
@@ -518,13 +611,7 @@ export function BattleScreen(props: Props) {
                 >
                   确认下达
                 </button>
-                <button
-                  className="agent-button"
-                  onClick={() => {
-                    propose(undefined);
-                    append('手动指令', '已取消指令。');
-                  }}
-                >
+                <button className="agent-button" onClick={cancelOrder}>
                   取消
                 </button>
               </div>
@@ -541,23 +628,33 @@ export function BattleScreen(props: Props) {
             )}
             <form
               className="field-composer"
+              hidden={docked && !!pending}
               onSubmit={e => {
                 e.preventDefault();
                 void ask();
               }}
             >
+              {docked && active && (
+                <span className="composer-group" title={active.name}>
+                  {groups.indexOf(active) + 1} 组
+                </span>
+              )}
               <textarea
                 aria-label="向参谋提问或下令"
-                rows={2}
+                rows={docked ? 1 : 2}
                 disabled={!fresh || sending}
                 maxLength={500}
                 value={draft}
                 placeholder={
                   stale
                     ? '快照过期，等待恢复'
-                    : profile
-                      ? '向模型提问，或输入编组指令'
-                      : '提问或下令，如「让 1 组坚守阵地」'
+                    : docked
+                      ? profile
+                        ? '向模型提问或下令'
+                        : '提问或下令'
+                      : profile
+                        ? '向模型提问，或输入编组指令'
+                        : '提问或下令，如「让 1 组坚守阵地」'
                 }
                 onChange={e => edit(e.target.value)}
                 onKeyDown={e => {
@@ -568,7 +665,7 @@ export function BattleScreen(props: Props) {
                 }}
               />
               <div>
-                {active && (
+                {!docked && active && (
                   <>
                     <span className="group-index">{groups.indexOf(active) + 1}</span>
                     <span>{active.name}</span>

@@ -1831,3 +1831,50 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - 用 `create:bot` 生成项目，在项目目录离线安装并打包。按[离线指南](../../benchmarks/README.md)解压 `pack:offline` 产物，包内链接核对、离线安装、构建、3 局模拟和恢复场景 207 帧回放一致性检查通过。
 
 未重发便携包或启动真实游戏。UI02、HOST02、LAUNCH02 仍待原计划的实机验证。
+
+<a id="layout01-preview"></a>
+### 2026-12-22 · Windows 便携预览包
+
+基于干净提交 `72c49aa`，用 [Windows 打包脚本](../../scripts/pack-windows.ps1)生成 `artifacts/layout01/preview/RA3-Agent.zip`，SHA-256 为 `0aba714ce5156d9c1fa47664b245ceb24d9433bad854057df79c6aa1c0a4087d`。旧包保持不变。
+
+- Rust Release 构建、格式和依赖检查通过。Rust 81 项通过，跳过 1 项交互式桌面测试。框架 203 项、桌面端 119 项通过。
+- 解压后 356 个文件逐一校验一致，包内 12 个链接通过检查。解压版启动器与 Electron 隔离演示覆盖并行观察、指挥互斥、接管、读图、快照过期、退局、新局和托管退出。
+- 使用包内 SDK 和 Runner 创建 `allied-baseline` 项目，离线安装和构建成功，3 局模拟通过，恢复场景回放 207 帧决策一致。UI02、HOST02 和 LAUNCH02 的真实游戏验证仍待进行。
+
+<a id="ui17"></a>
+### 2026-12-22 · UI17 一体化战局参谋上拉
+
+按用户确认的预览调整[指挥中心](../../apps/desktop/src/renderer/components/battle-screen.tsx)的[一体化布局](../../apps/desktop/src/renderer/game-dock.css)。[高度控制](../../apps/desktop/src/renderer/lib/use-advisor-drawer.ts)随可用空间变化，提问时展开，空编组缩为一行。输入框随内容增高。独立窗口继续使用原布局，编组指令仍需手动确认。
+
+- 框架 203 项、桌面对战 26 项、工作台 36 项、Agent 57 项通过。TypeScript 格式检查、桌面构建、Rust 格式、锁定依赖检查和 Release 构建通过。
+- 在隔离的 Electron 渲染器中加载包内界面、历史「无限岛」快照和模拟 IPC，检查 2560 × 1400、1920 × 1040、1480 × 846、1280 × 720 四档逻辑尺寸。852 像素宽侧栏有编组时，参谋默认高 517，展开高 763，正文可见高度从 358 增至 604。无编组时默认高 646。最窄 364 像素侧栏仍可操作编组、快捷问题和确认按钮。
+- `artifacts/ui17/verified/checks.json` 与同目录截图记录拖动、方向键、收起、提问、取消指令、过期撤销、地图与标签切换、草稿、模拟长回答和浅色主题。未接入真实模型。
+- [打包脚本](../../scripts/pack-windows.ps1)基于 `72c49aa` 和本次工作区变更生成 `artifacts/ui17/preview/RA3-Agent.zip`，SHA-256 为 `c8b8bf7797c24805c348100fb9f544c703aa8e7ae9f2cb138e779fe649e1f07f`。包内 12 个链接和解压后 356 个文件核对通过。旧包未变。
+- 为避开运行中的启动器，在解压副本中使用端口 48137 的同源码演示启动器、主进程和 Runner，渲染器保持原样。[隔离演示](../../scripts/test-desktop-demo.mjs)覆盖独立窗口菜单、载入、回环问答、手动接管、快照过期、退局、新局和托管退出，见 `artifacts/ui17/demo.log`。
+
+此版联动布局已由 UI18 的覆盖式抽屉替代。实机检查接续 UI18。
+
+<a id="ui18"></a>
+### 2026-12-22 · UI18 一体化战局参谋覆盖式抽屉
+
+[指挥中心](../../apps/desktop/src/renderer/components/battle-screen.tsx)仅在一体化模式下为参谋预留固定的 222 像素。[抽屉](../../apps/desktop/src/renderer/lib/use-advisor-drawer.ts)展开至[右栏内容区](../../apps/desktop/src/renderer/game-dock.css)高度的 78%。蒙层覆盖地图标题、地图和编组，底层设为 `inert`。提问或拟定指令时展开，后台回复只更新预览。收起保留草稿、编组和待确认指令。
+
+- 在隔离的 Electron 窗口中加载包内渲染器、历史「无限岛」快照和模拟 IPC。2560 × 1400、1920 × 1040、1480 × 846、1280 × 720 四档逻辑尺寸下，展开和收起时地图、编号、编组、指令区及底栏坐标与尺寸一致。1920 × 1040 时参谋从 222 增至 739 像素，地图高度保持 475，编组保持 157。最窄 364 像素侧栏仍显示两行编组。
+- 通过输入事件检查鼠标与触摸拖动、取消手势、键盘操作和减少动态效果。上拉时底层无法聚焦，点击地图放大按钮所在的蒙层只收起参谋，收起后同一点可放大地图。另测草稿、对话滚动位置、待确认时两次 Esc、过期撤销、空编组、模拟长回答、历史标记、错误、主题及切回独立窗口。记录见 `artifacts/ui18/verified/checks.json`、`collapsed.png` 和 `expanded.png`。
+- 框架 203 项、桌面对战 26 项、工作台 36 项、Agent 57 项通过。Rust 格式、锁定依赖检查、Release 构建、TypeScript 格式、桌面构建和 Windows 窗口拼接与恢复测试通过。
+- 基于 `72c49aa` 与工作区变更[打包](../../scripts/pack-windows.ps1)到 `artifacts/ui18/preview/RA3-Agent.zip`，SHA-256 为 `393d9c4fedee8ed75e7cf9150fb0252c82b21d0ecc678b93485ade96d6756099`。包内 12 个链接和解压后 356 个文件校验通过，保留 UI17。
+- 仅在解压测试副本使用端口 48137 的同源码演示启动器、主进程和 Runner。[独立窗口演示](../../scripts/test-desktop-demo.mjs)覆盖菜单、载入、本地回环问答、指挥权、手动接管、快照过期、退局、新局和托管退出，见 `artifacts/ui18/demo.log`。未连接真实游戏或外部模型。
+
+下一次 UI02 用 UI18 配套启动器沿用 UI16 首帧步骤，在真实对局核对连续拖动时的蒙层、收起后选择移动编组、中文输入法和点回游戏的键盘焦点。保留 UI13、UI15、HOST02 与 LAUNCH02 待验项。
+
+<a id="ui19"></a>
+### 2026-12-22 · UI19 恢复一体化地图比例
+
+按用户原截图和 `72c49aa` 的[一体化样式](../../apps/desktop/src/renderer/game-dock.css)恢复小地图高度、编组行距和单双列断点。空编组保留禁用的指令按钮。参谋收起时使用剩余高度，至少 222 像素。展开仍覆盖上层，保留 UI18 的蒙层和交互。
+
+- 在隔离 Electron 窗口中加载包内渲染器和历史「无限岛」数据。2560 × 1400 逻辑尺寸下，地图从 UI18 有编组时的 792、无编组时的 916 恢复至 532 像素，编组高 294，参谋收起高 348，展开高 1010。1920 × 1040、1480 × 846、1280 × 720 的地图分别高 333、245、176 像素。最小窗口为编组保留两行空间。
+- `artifacts/ui19/verified/checks.json` 及同目录截图记录地图和编组坐标、蒙层拦截、触摸、键盘、手动确认、快照过期与独立窗口恢复。桌面构建、格式检查、对战 26 项、工作台 36 项、Agent 57 项通过。
+- [便携包](../../scripts/pack-windows.ps1)位于 `artifacts/ui19/preview/RA3-Agent.zip`，SHA-256 为 `06a0cbf8d15c1dfe8ac87ccb0b350955c45b7183933ee4401bfd1f4b3f3a8967`。包内 12 个链接、解压后 356 个文件校验通过。UI18 包已保留。
+- 解压测试副本沿用 UI18 的端口 48137 隔离演示。首次手动结束演示后记录的 `interrupted` 为 `true`，与 UI14 记录一致。同一副本独立复跑全部通过，见 `artifacts/ui19/demo.log` 和 `demo-repeat.log`。未改动退局记录逻辑，HOST02 继续跟踪。
+
+尚未连接真实游戏。下一次 UI02 用 UI19 配套启动器核对开局、编组出现和参谋展开时地图的位置，继续 UI16、UI18、HOST02 与 LAUNCH02 原验收项。

@@ -323,30 +323,38 @@ const messages = {
   outdated: '战况已变化，请重新分析或提问。',
 };
 
+function replyText(reply?: AdvisorView['replies'][number]) {
+  if (!reply) return '本次问答已中断，请重新提问。';
+  return reply.error ? messages[reply.error] : (reply.answer?.text ?? '模型正在回答…');
+}
+
+export function replyPreview(reply?: AdvisorView['replies'][number]) {
+  return (reply?.historical ? '历史回答 · ' : '') + replyText(reply);
+}
+
 export function ModelReply({ reply }: { reply?: AdvisorView['replies'][number] }) {
   if (!reply)
     return (
       <p>
-        <small>本次问答已中断，请重新提问。</small>
+        <small>{replyText(reply)}</small>
       </p>
     );
   return (
     <>
       <small>模型参谋{reply.historical && ' · 历史回答'}</small>
-      {reply.error ? (
-        <p className="advisor-failure">{messages[reply.error]}</p>
-      ) : reply.answer ? (
-        <>
-          <p>{reply.answer.text}</p>
-          <details>
-            <summary>第 {reply.sequence} 帧 · 查看依据</summary>
-            {reply.answer.sources.map((line, i) => (
-              <p key={i}>{line}</p>
-            ))}
-          </details>
-        </>
-      ) : (
-        <p role="status">模型正在回答…</p>
+      <p
+        className={reply.error ? 'advisor-failure' : undefined}
+        role={!reply.error && !reply.answer ? 'status' : undefined}
+      >
+        {replyText(reply)}
+      </p>
+      {!reply.error && reply.answer && (
+        <details>
+          <summary>第 {reply.sequence} 帧 · 查看依据</summary>
+          {reply.answer.sources.map((line, i) => (
+            <p key={i}>{line}</p>
+          ))}
+        </details>
       )}
     </>
   );
