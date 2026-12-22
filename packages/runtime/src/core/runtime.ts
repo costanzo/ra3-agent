@@ -1,9 +1,3 @@
-import type {
-  ScriptActivation,
-  ScriptActivationResult,
-  ScriptPreview,
-  ScriptPreviewDecision,
-} from '../strategy-script';
 import { CommandExecutor, type AgentCommandObserver } from './command-executor';
 import type {
   AgentMode,
@@ -14,10 +8,8 @@ import type {
   StrategyProfile,
   SubmitIntent,
 } from './contracts';
-import type { PreparedScript } from './managers/reinforcement-script-manager';
 import { StrategyManager } from './managers/strategy-manager';
 import { createMatch } from './match';
-import { productionInput } from './production-planner';
 
 type MatchSession = ReturnType<typeof createMatch>;
 
@@ -39,7 +31,6 @@ export class AgentRuntime {
     private readonly onChange: (status: AgentStatus) => void,
     now: () => number = Date.now,
     onCommand?: AgentCommandObserver,
-    private readonly defaultScript?: () => PreparedScript | null,
     private readonly assaultStrategyId?: string,
   ) {
     this.commands = new CommandExecutor(
@@ -110,7 +101,6 @@ export class AgentRuntime {
         : this.managedBotName
           ? { name: this.managedBotName, actions: [], skipped: [], logs: [] }
           : undefined,
-      reinforcementScript: session?.production?.script.status ?? null,
       canObserve: frame.world !== null && !session?.policies.bot?.error,
       canControl: this.canControl,
       assault: {
@@ -197,13 +187,7 @@ export class AgentRuntime {
       } = frame;
       if (this.session && sequence < this.session.lastSequence) return;
       if (!this.defaultSession) {
-        this.defaultSession = createMatch(
-          matchId,
-          sequence,
-          this.managedStrategies ?? this.strategies,
-          this.commands,
-          this.defaultScript,
-        );
+        this.defaultSession = createMatch(matchId, sequence, this.managedStrategies ?? this.strategies, this.commands);
         if (this.previousSession?.matchId === matchId)
           this.defaultSession.pipeline.inheritTakeOvers(this.previousSession.pipeline);
         this.previousSession = undefined;
@@ -225,7 +209,6 @@ export class AgentRuntime {
       for (const session of this.sessions) {
         session.lastSequence = frame.world.sequence;
         session.pipeline.observe(frame);
-        session.production?.script.apply(frame.world.sequence, this.commands.productionBusy);
       }
     }
     this.advance();
@@ -255,7 +238,6 @@ export class AgentRuntime {
       frame.world.sequence,
       this.strategies,
       this.commands,
-      this.defaultScript,
       assaultStrategyId,
     );
     const { pipeline } = this.assaultSession;
@@ -356,59 +338,6 @@ export class AgentRuntime {
       if (session.matchId === matchId) session.pipeline.returnControl(unitId);
     }
     if (this.previousSession?.matchId === matchId) this.previousSession.pipeline.returnControl(unitId);
-  }
-
-  setReinforcementScript(request: ScriptActivation, target: PreparedScript | null): ScriptActivationResult {
-    const session = this.session;
-    if (!session?.production || request.matchId !== session.matchId || this.frame.matchId !== session.matchId) {
-      return { ok: false, reason: '对局已切换或暂不可用' };
-    }
-    const { script } = session.production;
-    if (request.revision !== script.status.revision) return { ok: false, reason: '补员脚本状态已更新，请重试' };
-    if (request.action === 'activate' && (!target || target.ref.id !== request.versionId)) {
-      return { ok: false, reason: '找不到可用的脚本版本' };
-    }
-    script.request(request.action, request.action === 'activate' ? target : null, session.lastSequence);
-    this.publish();
-    return { ok: true };
-  }
-
-  async previewReinforcement(matchId: string, run: PreparedScript['preview']): Promise<ScriptPreview> {
-    const { session, frame } = this;
-    if (!session?.production || !frame.world || frame.matchId !== matchId)
-      return { ok: false, reason: '等待当前对局的有效快照和补员任务' };
-    const { world } = frame;
-    const { production, policies } = session;
-    const { script } = production;
-    const active = script.active;
-    try {
-      const input = productionInput(world);
-      const [currentGoal, draftGoal] = await Promise.all([
-        active ? active.preview(input) : (policies.productionGoal ?? null),
-        run(input),
-      ]);
-      if (this.session !== session || this.frame.world?.sequence !== world.sequence || script.active !== active) {
-        return { ok: false, reason: '试跑期间对局快照或脚本已更新，请重试' };
-      }
-      const compare = (goal: ScriptPreviewDecision['goal'], useBuiltin: boolean): ScriptPreviewDecision => {
-        const plan = production.preview(world, useBuiltin ? undefined : goal);
-        return {
-          goal,
-          state: plan.state,
-          next: plan.state === 'ready' ? plan.intent.action.kind : null,
-          buildingId: plan.state === 'ready' ? plan.intent.buildingId : undefined,
-        };
-      };
-      return {
-        ok: true,
-        sequence: world.sequence,
-        active: active?.ref ?? null,
-        current: compare(currentGoal, !active),
-        draft: compare(draftGoal, false),
-      };
-    } catch (error) {
-      return { ok: false, reason: error instanceof Error ? error.message : '脚本试跑失败' };
-    }
   }
 
   private isCurrentMatch(matchId: string | null): boolean {

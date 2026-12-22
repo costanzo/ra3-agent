@@ -138,7 +138,7 @@ preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.on
 | `core/contracts/` | 定义 `AgentManager`、战场视图、共享观测、动作意图、策略与桌面状态。 |
 | `core/` | `AgentRuntime` 管理对局、模式和快照。`match.ts` 装配每局 Manager。`FramePipeline` 先更新共享观测，再运行任务并仲裁命令。 |
 | `core/managers/` | `SquadManager` 分配防守小队，`ScoutManager` 推进巡逻，`BuildOrderManager` 决定开局步骤，`ProductionManager` 负责补员。 |
-| `core/managers/` | `StrategyManager` 选择策略，`UnitRoleManager` 管理认领和手动接管，`ReinforcementScriptManager` 管理补员脚本版本。 |
+| `core/managers/` | `StrategyManager` 选择策略，`UnitRoleManager` 管理认领和手动接管。 |
 | `strategies/allied-baseline/` | 默认策略，提供开局顺序、补员目标与预算、编队与局部交战评估、侦察规则，以及各任务的候选优先级。 |
 | `strategies/allied-sentry/` | 扩展示例。组合内置侦察与自定义步兵警戒任务，警戒任务认领空闲步兵并下达固守指令。 |
 | `strategies/allied-assault/` | 进攻策略。认领 3 名维和步兵、2 名标枪导弹兵和 2 条警犬，按队列补员，满编集结后推进。 |
@@ -172,7 +172,7 @@ flowchart LR
 | `OpponentStrategyManager` | 按对手和基地跟踪连续可见接触。确认同一对手有两座同时可见的建造场后，保留本局扩张记录。 |
 | `BuildingManager` | 读取各建造场的队列，判断建造、待放置与资金状态，并按建造场保存最近一次自动建造请求的确认或失败结果。 |
 | `CombatManager` | 按策略的距离和血量阈值评估局部兵力，供防守任务使用。 |
-| `EconomyManager` | 汇总资金、现有步兵、队列和剩余费用，计算电力余量，供补员脚本和任务查询。 |
+| `EconomyManager` | 汇总资金、现有步兵、队列和剩余费用，计算电力余量，供各任务查询。 |
 | `AbilityManager` | 查询快照公开的协议点、协议状态和已知冷却。 |
 | `PathManager` | 提供方向步进查询，供旧录制、缺地图时的降级和自定义策略使用。 |
 | `TargetingManager` | 按距离从当前可见且有观测身份的敌军中选择候选。盟军观察模式通过 Agent 状态返回 `targetPreview`。 |
@@ -191,7 +191,7 @@ Manager 类使用 PascalCase 并以 `Manager` 结尾，文件使用 kebab-case �
 
 任务 Manager 在 `onFrame` 中按列表顺序读取同一份快照。单位任务通过 `units.claim(id)` 取得控制权，通过 `units.release(id)` 交还单位，再由 `candidate(frame)` 返回意图。框架核对归属、手动接管和在途命令，将执行失败通知原任务。
 
-策略可用 `actionOrder` 返回候选任务 ID 的优先顺序，默认使用模块列表顺序。调用 `defer` 的任务在异步结果就绪前保留自己的优先级。盟军小队撤退、侦察返程可以先于补员执行，普通集结等待补员决策。同一快照至多提交一条自动命令。沿用 `chooseAction` 的策略仍在所有候选就绪后选择。
+策略可用 `actionOrder` 返回候选任务 ID 的优先顺序，默认使用模块列表顺序。调用 `defer` 的任务在异步结果就绪前保留自己的优先级。盟军小队撤退、侦察返程优先于补员，补员优先于普通集结。同一快照至多提交一条自动命令。沿用 `chooseAction` 的策略仍在所有候选就绪后选择。
 
 盟军策略检测到两个或更多己方建造场时，按受威胁基地建立独立防守小队。在多个基地受威胁时，待招募步兵优先归入距离最近的防区。各组独立维护编队、补位和撤退进度。威胁解除时释放该基地的小队和单位认领。同一帧由共享仲裁器发令，撤退优先，同类动作按基地威胁排序。
 

@@ -1,6 +1,6 @@
 import type { MatchObservations, OpeningStep, StrategyProfile } from '../../core/contracts';
 import { assessCombat, combatThresholds } from './combat-evaluator';
-import { baselineReinforcementGoal, planReinforcements } from './production';
+import { planReinforcements } from './production';
 import { scoutPolicy } from './scout';
 import { decideSquad, defendBase, selectSquad, updateSquad } from './squad';
 
@@ -29,7 +29,6 @@ export const alliedBaseline = {
         return kind !== 'refinery' || !observations.opponents.underPressure();
       },
       production: planReinforcements,
-      productionGoal: baselineReinforcementGoal,
       squad: {
         targetPreviewRadius: combatThresholds.threatRadius,
         select: selectSquad,

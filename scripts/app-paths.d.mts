@@ -4,7 +4,6 @@ export function appPaths(root?: string): {
   config: string;
   settings: string;
   robots: string;
-  strategyScripts: string;
   advisor: string;
   bots: string;
   recordings: string;

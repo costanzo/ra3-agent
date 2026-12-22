@@ -1,4 +1,3 @@
-import type { ScriptRef } from '../../strategy-script';
 import type { ConstructionKind, WorldPoint } from './construction';
 import type { Soldier } from './world';
 import type { AttackOrder, MoveOrder, TrainableKind } from '../../../../sdk/src';
@@ -18,7 +17,6 @@ export interface TrainIntent<Kind extends TrainableKind = TrainableKind> {
   sequence: number;
   buildingId: string;
   action: { type: 'train'; kind: Kind };
-  script?: ScriptRef;
   label?: string;
 }
 

@@ -1,11 +1,11 @@
 ---
 name: ra3-bot
-description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编写、修改和调试 TypeScript Bot、盟军开局与小队策略、桌面补员脚本。适用于 @ra3-agent/sdk、bot.json 元数据、单文件打包、离线模拟和 JSONL 决策回放。"
+description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编写、修改和调试 TypeScript Bot、盟军开局与小队策略。适用于 @ra3-agent/sdk、bot.json 元数据、单文件打包、离线模拟和 JSONL 决策回放。"
 ---
 
 # RA3 Bot 脚本开发
 
-先判断用户要交付什么。只在桌面「策略脚本」里写 `reinforcement(input: ProductionInputV1)` 时，直接按[补员规则](references/reinforcement.md)交付函数和测试 JSON。其余按外部 Bot 处理。战局参谋只提供建议，地图脚本和 MOD 另有工具链。
+用公开 SDK 编写外部 Bot。自定义补员和生产策略见[生产指南](references/production.md)。战局参谋只提供建议，地图脚本和 MOD 另有工具链。
 
 ## 找到可运行的起点
 

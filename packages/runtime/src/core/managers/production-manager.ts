@@ -1,10 +1,8 @@
-import type { ReinforcementGoalV1 } from '../../strategy-script';
 import type {
   AgentMode,
   AgentManager,
   CommandFailure,
   Frame,
-  FrameContext,
   Intent,
   ProductionPlanner,
   ReadyFrame,
@@ -12,21 +10,8 @@ import type {
   ReinforcementStatus,
   WorldView,
 } from '../contracts';
-import { planReinforcementGoal } from '../production-planner';
-import type { ReinforcementScriptManager, ScriptPlan } from './reinforcement-script-manager';
 
-type ProductionPlan =
-  | ReinforcementPlan
-  | {
-      state:
-        | 'disabled'
-        | 'paused'
-        | 'waiting_for_opening'
-        | 'pending'
-        | 'unknown'
-        | 'unavailable'
-        | Extract<ScriptPlan, string>;
-    };
+type ProductionPlan = ReinforcementPlan | { state: Exclude<ReinforcementStatus['state'], ReinforcementPlan['state']> };
 
 export class ProductionManager implements AgentManager {
   readonly id = 'reinforcement';
@@ -34,11 +19,10 @@ export class ProductionManager implements AgentManager {
   private readonly manual = new Set<string>();
   private readonly rejected = new Set<string>();
   private suspended?: 'unknown' | 'unavailable';
-  private lastPlan?: { sequence: number; plan: ReinforcementPlan; script?: Exclude<ScriptPlan, string> };
+  private lastPlan?: { sequence: number; plan: ReinforcementPlan };
 
   constructor(
     private readonly planner: ProductionPlanner,
-    readonly script: ReinforcementScriptManager,
     private readonly pending: () => boolean,
     private readonly savingForOpening: () => boolean,
   ) {}
@@ -54,19 +38,6 @@ export class ProductionManager implements AgentManager {
 
   canControl(frame: ReadyFrame): boolean {
     return this.enabled && frame.canTrain;
-  }
-
-  onFrame({ frame, mode, observations, defer }: FrameContext): void {
-    const active = this.script.active;
-    if (!active || this.plan(frame, mode).state !== 'script_evaluating') return;
-    const revision = this.script.status.revision;
-    defer(
-      active.evaluate(observations.economy.production(frame.world)),
-      goal => this.script.accept(frame.world.sequence, revision, goal),
-      error => {
-        this.script.fail(revision, error instanceof Error ? error.message : '脚本运行失败');
-      },
-    );
   }
 
   candidate(frame: ReadyFrame) {
@@ -97,21 +68,15 @@ export class ProductionManager implements AgentManager {
     if (this.savingForOpening()) return { state: 'waiting_for_opening' };
     if (!frame.canTrain) return { state: 'no_producer' };
     const { world } = frame;
-    const script = this.script.plan(world.sequence);
-    if (typeof script === 'string') return { state: script };
-    if (this.lastPlan?.sequence === world.sequence && this.lastPlan.script === script) return this.lastPlan.plan;
-    const planned = this.preview(world, script?.goal);
-    const plan =
-      script && planned.state === 'ready'
-        ? { ...planned, intent: { ...planned.intent, script: script.version } }
-        : planned;
-    this.lastPlan = { sequence: world.sequence, plan, script };
+    if (this.lastPlan?.sequence === world.sequence) return this.lastPlan.plan;
+    const plan = this.planTraining(world);
+    this.lastPlan = { sequence: world.sequence, plan };
     return plan;
   }
 
-  preview(world: WorldView, goal?: ReinforcementGoalV1 | null): ReinforcementPlan {
+  private planTraining(world: WorldView): ReinforcementPlan {
     const excluded = new Set([...this.manual, ...this.rejected]);
-    const plan = goal === undefined ? this.planner(world, excluded) : planReinforcementGoal(world, excluded, goal);
+    const plan = this.planner(world, excluded);
     if (plan.state === 'ready') {
       const { intent } = plan;
       const producer = world.production?.producers.get(intent.buildingId);

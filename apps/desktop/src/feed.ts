@@ -17,15 +17,6 @@ import type {
 } from '@runtime/feed';
 import type { AgentMode, AgentStatus } from './agent-api';
 import type { CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery } from './command-history';
-import type {
-  ScriptActivation,
-  ScriptActivationResult,
-  ScriptDraft,
-  ScriptLibrarySnapshot,
-  ScriptPreview,
-  ScriptSaveResult,
-  ScriptValidation,
-} from './strategy-script';
 import type { OpeningPlan } from './opening-plan';
 import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 
@@ -59,12 +50,6 @@ export interface DesktopApi {
   orderNativeUnit(order: NativeUnitRequest): Promise<NativeUnitResult>;
   getCommandHistory(query?: CommandHistoryQuery): Promise<CommandHistoryPage>;
   onCommandHistoryChanged(callback: (change: CommandHistoryChange) => void): () => void;
-  getScriptLibrary(): Promise<ScriptLibrarySnapshot>;
-  validateScript(draft: ScriptDraft): Promise<ScriptValidation>;
-  previewScript(draft: ScriptDraft, matchId: string): Promise<ScriptPreview>;
-  saveScript(draft: ScriptDraft): Promise<ScriptSaveResult>;
-  activateScript(request: ScriptActivation): Promise<ScriptActivationResult>;
-  setScriptPreset(id: string | null): Promise<ScriptActivationResult>;
   getAgentStatus(): Promise<AgentStatus>;
   onAgentStatusChanged(callback: (status: AgentStatus) => void): () => void;
   setAgentMode(mode: AgentMode, matchId: string | null): Promise<AgentStatus>;

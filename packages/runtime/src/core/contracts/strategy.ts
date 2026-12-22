@@ -1,4 +1,3 @@
-import type { ReinforcementGoalV1, ScriptPlanState } from '../../strategy-script';
 import type { BotStatus } from './status';
 import type { AttackPreviewPolicy } from '../managers/attack-manager';
 import type { ConstructionIntent, Intent, ScoutIntent, SquadIntent, TrainIntent } from './commands';
@@ -79,7 +78,7 @@ export interface ScoutPolicy {
 
 export type ReinforcementPlan<Kind extends TrainableUnitKind = InfantryKind> =
   | { state: 'ready'; intent: TrainIntent<Kind> }
-  | { state: Exclude<ScriptPlanState, 'ready'> };
+  | { state: 'target_met' | 'insufficient_funds' | 'waiting_for_queue' | 'no_producer' | 'data_unavailable' };
 
 export type ProductionPlanner = (world: WorldView, excluded: ReadonlySet<string>) => ReinforcementPlan;
 
@@ -119,7 +118,6 @@ export interface StrategyPolicies {
   ) => ConstructionKind | undefined;
   readonly saveOpeningFunds?: (kind: ConstructionKind, observations: MatchObservations) => boolean;
   readonly production?: ProductionPlanner;
-  readonly productionGoal?: ReinforcementGoalV1;
   readonly squad?: SquadPolicy;
   readonly scout?: ScoutPolicy;
   readonly attackPreview?: AttackPreviewPolicy;

@@ -1,10 +1,7 @@
-import { budget } from '../../../sdk/src/economy';
-import type { ProductionInputV1, ReinforcementGoalV1 } from '../strategy-script';
-import type { InfantryKind, ProductionPlanner, ReinforcementPlan, TrainableUnitKind, WorldView } from './contracts';
+import type { Snapshot } from '../../../sdk/src';
+import type { ReinforcementPlan, TrainableUnitKind, WorldView } from './contracts';
 
-const trainingOrder: readonly InfantryKind[] = ['peacekeeper', 'javelin'];
-
-export function productionInput(world: WorldView): ProductionInputV1 {
+export function productionInput(world: WorldView): Snapshot['economy'] {
   const production = world.production;
   const owned = production?.infantry ?? { peacekeeper: 0, javelin: 0 };
   const queued = { peacekeeper: 0, javelin: 0 };
@@ -22,21 +19,6 @@ export function productionInput(world: WorldView): ProductionInputV1 {
     queued,
     remainingQueueCost: production?.remainingQueueCost ?? 0,
   };
-}
-
-export function planReinforcementGoal(
-  world: WorldView,
-  excluded: Parameters<ProductionPlanner>[1],
-  goal: ReinforcementGoalV1 | null,
-): ReinforcementPlan {
-  const input = productionInput(world);
-  const { owned, queued } = input;
-  const { available } = budget(input, goal?.reserveCredits);
-  if (!world.production || available === null) return { state: 'data_unavailable' };
-  if (!goal) return { state: 'script_waiting' };
-  const deficits = trainingOrder.filter(kind => owned[kind] + queued[kind] < goal.targets[kind]);
-  if (!deficits.length) return { state: 'target_met' };
-  return planUnitTraining(world, excluded, deficits, available);
 }
 
 export function planUnitTraining<Kind extends TrainableUnitKind>(

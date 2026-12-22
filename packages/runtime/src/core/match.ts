@@ -14,7 +14,6 @@ import { OpponentStrategyManager } from './managers/opponent-strategy-manager';
 import { PathManager } from './managers/path-manager';
 import { PlacementManager } from './managers/placement-manager';
 import { ProductionManager } from './managers/production-manager';
-import { ReinforcementScriptManager, type PreparedScript } from './managers/reinforcement-script-manager';
 import { ScoutManager } from './managers/scout-manager';
 import type { StrategyManager } from './managers/strategy-manager';
 import { SquadManager } from './managers/squad-manager';
@@ -29,7 +28,6 @@ export function createMatch(
   sequence: number,
   strategies: StrategyManager,
   commands: CommandExecutor,
-  defaultScript?: () => PreparedScript | null,
   strategyId?: string,
 ) {
   const { strategy, policies } = strategies.startMatch(matchId, strategyId);
@@ -78,12 +76,7 @@ export function createMatch(
   };
   const production =
     entries.includes('reinforcement') && policies.production
-      ? new ProductionManager(
-          policies.production,
-          new ReinforcementScriptManager(defaultScript?.() ?? null),
-          () => commands.productionBusy,
-          savingForOpening,
-        )
+      ? new ProductionManager(policies.production, () => commands.productionBusy, savingForOpening)
       : undefined;
   const defense =
     entries.includes('squad') && policies.squad

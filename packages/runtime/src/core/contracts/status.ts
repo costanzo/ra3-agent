@@ -1,6 +1,5 @@
-import type { ReinforcementScriptStatus, ScriptPlanState } from '../../strategy-script';
 import type { ConstructionKind, OpeningStep, WorldPoint } from './construction';
-import type { OpeningDecision, ScoutProgress } from './strategy';
+import type { OpeningDecision, ReinforcementPlan, ScoutProgress } from './strategy';
 import type { InfantryKind } from './world';
 import type { TargetPreview } from '../managers/targeting-manager';
 import type { OpponentStrategyReport } from '../managers/opponent-strategy-manager';
@@ -14,15 +13,13 @@ export interface ReinforcementStatus {
   enabled: boolean;
   canEnable: boolean;
   state:
-    | ScriptPlanState
+    | ReinforcementPlan['state']
     | 'disabled'
     | 'paused'
     | 'waiting_for_opening'
     | 'pending'
     | 'unknown'
-    | 'unavailable'
-    | 'script_evaluating'
-    | 'script_switching';
+    | 'unavailable';
   next: InfantryKind | null;
   command: { unit: InfantryKind; state: CommandState } | null;
 }
@@ -60,7 +57,6 @@ export interface AgentStatus {
   mode: AgentMode;
   matchId: string | null;
   strategy: { id: string; version: number } | null;
-  reinforcementScript: ReinforcementScriptStatus | null;
   canObserve: boolean;
   canControl: boolean;
   assault: { active: boolean; canStart: boolean };

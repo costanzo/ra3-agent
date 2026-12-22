@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { AgentStatus, ReinforcementStatus, ScoutingStatus } from '../../agent-api';
 import { OpeningControls } from './opening-controls';
 import { placementHint } from './placement-hint';
-import { StrategyScriptEditor } from './strategy-script-editor';
 import { namedUnitLabel, type UnitRosterView } from '../../unit-roster';
 
 const reasons: Record<AgentStatus['reason'], string> = {
@@ -41,9 +40,6 @@ const reinforcementStates: Record<ReinforcementStatus['state'], string> = {
   pending: '等待训练队列确认',
   unknown: '训练结果未确认，补员已暂停',
   unavailable: '本局暂不可自动训练',
-  script_evaluating: '正在评估补员脚本',
-  script_switching: '等待切换补员脚本',
-  script_waiting: '补员脚本选择等待',
 };
 
 const scoutingStates: Record<ScoutingStatus['state'], string> = {
@@ -76,7 +72,6 @@ function scoutingReport(scout: ScoutingStatus, observing: boolean): string {
 export function AgentControls({ roster, status }: { roster?: UnitRosterView; status?: AgentStatus }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
-  const [scriptEditor, setScriptEditor] = useState<'initial' | 'open' | 'hidden'>('initial');
 
   async function updateStatus(change: (matchId: string | null) => Promise<AgentStatus>) {
     if (!status || pending) return;
@@ -180,15 +175,6 @@ export function AgentControls({ roster, status }: { roster?: UnitRosterView; sta
           >
             {scouting?.active ? '停止侦察' : '近程侦察'}
           </button>
-          <button
-            className="agent-button"
-            type="button"
-            aria-expanded={scriptEditor === 'open'}
-            aria-controls={scriptEditor === 'initial' ? undefined : 'strategy-script-editor'}
-            onClick={() => setScriptEditor(current => (current === 'open' ? 'hidden' : 'open'))}
-          >
-            策略脚本
-          </button>
         </div>
       )}
       {bot && status?.canObserve && mode !== 'paused' && bot.sequence !== undefined && (
@@ -267,7 +253,6 @@ export function AgentControls({ roster, status }: { roster?: UnitRosterView; sta
           onPlan={plan => void updateStatus(id => window.ra3.setAgentOpening(plan, id))}
         />
       )}
-      {scriptEditor !== 'initial' && <StrategyScriptEditor status={status} hidden={scriptEditor === 'hidden'} />}
     </section>
   );
 }

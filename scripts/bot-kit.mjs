@@ -40,7 +40,7 @@ export async function installKit(kit, vendor) {
 export async function copySkill(source, destination) {
   const files = [
     'SKILL.md', 'agents/openai.yaml', 'scripts/create.mjs', 'scripts/probe.mjs', 'scripts/replay.mjs',
-    'references/production.md', 'references/reinforcement.md', 'references/tactics.md', 'references/testing.md',
+    'references/production.md', 'references/tactics.md', 'references/testing.md',
   ];
   for (const name of files) {
     const file = join(destination, name);

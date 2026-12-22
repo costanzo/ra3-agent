@@ -21,7 +21,6 @@ import { projectEntry, runNpm } from './bot-project';
 import { Recorder } from '@runtime/bot/recorder';
 import { review } from './bot-recording';
 import { stopLauncher } from './launcher-process';
-import { validateDraft } from './strategy-scripts/compiler';
 import type { ReplayFrame } from '@runtime/bot/replay';
 
 const kit = resolve('dist/kit');
@@ -306,22 +305,12 @@ test('portable skill creates a project offline and its examples make the documen
   await assert.rejects(create(), /已存在/);
   const skill = join(root, '.agents/skills/ra3-bot');
   assert.ok(!(await readdir(skill)).includes('assets'));
-  const example = async (name: string, language = 'ts') => {
+  const example = async (name: string) => {
     const guide = await readFile(join(skill, 'references', name + '.md'), 'utf8');
-    const code = guide
-      .replaceAll('\r\n', '\n')
-      .split('```' + language + '\n')[1]
-      ?.split('\n```')[0];
-    assert.ok(code, name + ' ' + language);
+    const code = guide.replaceAll('\r\n', '\n').split('```ts\n')[1]?.split('\n```')[0];
+    assert.ok(code, name);
     return code;
   };
-  const { validation } = validateDraft({
-    name: '补员示例',
-    source: await example('reinforcement'),
-    tests: await example('reinforcement', 'json'),
-  });
-  assert.ok(validation.ok, JSON.stringify(validation));
-  assert.equal(validation.tests.length, 8);
   for (const name of ['tactics', 'production']) {
     await writeFile(join(root, 'src', name + '.ts'), await example(name));
   }

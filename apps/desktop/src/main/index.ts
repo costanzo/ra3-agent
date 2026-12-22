@@ -39,8 +39,6 @@ import { agentProfiles, configureAgent } from '@runtime/index';
 import type { Intent } from '@runtime/core/contracts';
 import { CommandJournal, manualCommandResult } from './command-journal';
 import { describeAgent, describeManual } from './command-labels';
-import { registerScriptHandlers } from './strategy-scripts/ipc';
-import { ScriptLibrary } from './strategy-scripts/library';
 import { MatchRoster } from './match-roster';
 import { unitRosterChannels } from '../unit-roster';
 
@@ -49,7 +47,6 @@ const iconPath = join(__dirname, process.platform === 'win32' ? '../icon.ico' : 
 
 let window: DesktopWindow | null = null;
 let dock: GameDock | undefined;
-let scriptLibrary: ScriptLibrary | undefined;
 let diagnostics: MatchDiagnostics | undefined;
 let advisor: AdvisorHost | undefined;
 const nativeAvailable = process.platform === 'win32';
@@ -90,7 +87,6 @@ const live = new LiveSession({
       journal.update(agentEntries.get(intent), update);
     }
   },
-  defaultScript: () => scriptLibrary?.defaultScript() ?? null,
   async confirmTakeover() {
     const current = window;
     if (!current || current.isDestroyed()) return false;
@@ -373,8 +369,6 @@ void app.whenReady().then(async () => {
       };
     }
   });
-  scriptLibrary = new ScriptLibrary(paths.strategyScripts, join(__dirname, 'strategy-worker.cjs'));
-  await scriptLibrary.initialize();
   bots = new LocalBotLibrary(
     paths.robots,
     __dirname,
@@ -433,12 +427,6 @@ void app.whenReady().then(async () => {
     }
     return advisor?.request(request);
   });
-  registerScriptHandlers(
-    scriptLibrary,
-    agent,
-    event => event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame,
-    activeFrame,
-  );
   ipcMain.on(feedChannels.dock, (event, action: unknown) => {
     if (event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame)
       dock?.action(action, client.feed);
@@ -673,7 +661,6 @@ app.once('before-quit', event => {
   bots?.close();
   event.preventDefault();
   const stopped = live.close();
-  scriptLibrary?.close();
   void Promise.allSettled([stopped, launcher.close()]).then(() => app.quit());
 });
 app.on('window-all-closed', () => {

@@ -3,7 +3,6 @@ import { BridgeClient } from './bridge-client';
 import type { ControlError } from './control';
 import { CommandGate, type AgentCommandObserver } from './core/command-executor';
 import type { AgentStatus, Frame, Intent } from './core/contracts';
-import type { PreparedScript } from './core/managers/reinforcement-script-manager';
 import type { AgentRuntime } from './core/runtime';
 import type { Feed } from './feed';
 import type { configureAgent } from './index';
@@ -13,7 +12,6 @@ interface Options {
   autoControl?: boolean;
   offline?: () => boolean;
   confirmTakeover?: () => Promise<boolean>;
-  defaultScript?: () => PreparedScript | null;
   onCommand?: AgentCommandObserver;
   onStatus: (status: AgentStatus) => void;
   onControlError: (reason: ControlError) => void;
@@ -60,7 +58,6 @@ export class LiveSession {
       },
       Date.now,
       options.onCommand,
-      options.defaultScript,
     );
   }
 

@@ -41,7 +41,6 @@ export function appPaths(root = agentHome()) {
     config,
     settings,
     robots: join(config, 'robots.json'),
-    strategyScripts: join(config, 'strategy-scripts.json'),
     advisor: join(config, 'advisor.json'),
     bots: directory('bots'),
     recordings: directory('recordings'),
