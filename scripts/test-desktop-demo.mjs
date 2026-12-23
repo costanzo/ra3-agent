@@ -115,6 +115,9 @@ try {
   console.log('Desktop started its own connection without starting a bot.');
   async function checkHome() {
     await until('battle setup', () => evaluate("!!document.querySelector('.workspace-body[data-page=play] .setup')"));
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.app-sidebar nav button')].map(button => button.innerText.trim())"),
+      ['对战中心', '机器人', '对战记录', '设置']);
+    assert.ok(await evaluate("!document.querySelector('.app-sidebar [aria-expanded], .app-sidebar[data-collapsed]')"));
     assert.ok(await evaluate(`!document.querySelector('.workspace-title .connection, .observations, .home-preview') &&
       !/最近对战|战术示意图|启动器|launcher/i.test(document.body.innerText)`));
     assert.ok(await evaluate(`(() => {
@@ -169,12 +172,7 @@ try {
   await until('restore Allied bot', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-baseline'"));
   assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => s.activeId)'), null);
   console.log('Manage robots opens built-in, project and script details without starting a bot.');
-  await click('收起侧边栏');
-  await shown('.app-sidebar[data-collapsed=true]');
   await checkHome();
-  assert.equal(await evaluate("localStorage.getItem('desktop-nav')"), 'compact');
-  await click('展开侧边栏');
-  await shown('.app-sidebar[data-collapsed=false]');
   assert.equal(await evaluate("document.querySelector('.setup input[name=mode]') === null"), true);
   await click('设置');
   await click('战局参谋');

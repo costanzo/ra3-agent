@@ -1962,3 +1962,14 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - 一体化布局采用离屏 Electron 和离线战况，核对 2560 × 1400、1920 × 1040、1280 × 740。关闭时选择栏高 56 px。启停模型前后地图高度分别保持 532、333、196 px。验证拖动遮罩、键盘收起、长模型名、展开时切换和关闭后恢复交互。见 `artifacts/ui26/final-dock/checks.json` 和同目录截图。
 
 未连接真实游戏或服务商。UI02 接续 UI25 和更早的实机验收，LLM04、LLM07 和 SOUND01 仍待实测。
+
+<a id="ui27"></a>
+### 2026-12-23 · UI27 固定工作台导航
+
+[工作台](../../apps/desktop/src/renderer/components/workspace.tsx)移除侧栏开关和折叠状态，忽略旧版保存的 `desktop-nav`。宽窗口固定显示四项图标和文字，「设置」保留在底部。窗口宽度不超过 880 px 时沿用顶部导航。对局内的战局参谋交互保持不变。
+
+- 基于 `1b7cfa8` 和工作区改动生成 `artifacts/ui27/preview/RA3-Agent.zip`，SHA-256 为 `8008659f27fe11f26852bf800879f47c193a3a4d33c73893b20cc24d4d4b13bf`。已核验 12 个包内链接、解压后的 355 个文件和 Release 启动器。
+- 格式检查、桌面构建、Impeccable 扫描通过。框架 203 项、桌面对战 30 项、Agent 56 项、工作台 46 项通过。
+- Windows Electron [隔离演示](../../scripts/test-desktop-demo.mjs)使用 48137 和禁用实机采集的解压副本。写入旧折叠偏好后重载，确认完整导航。645、880、881 px 下导航文字可见，页面无横向溢出。核对首页、设置、机器人和对战记录，演示对局覆盖参谋模型切换、菜单、快照过期、退局和新局。见 `artifacts/ui27/` 的 `demo.log`、`legacy-nav.png`、`settings.png` 和 `settings-*.png`。
+
+未连接真实游戏或服务商。UI02、HOST02、LAUNCH02、LLM04、LLM07 和 SOUND01 沿用原实机验收步骤。

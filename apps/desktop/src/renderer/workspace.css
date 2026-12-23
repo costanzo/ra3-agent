@@ -167,35 +167,6 @@ h2 svg {
   flex: 1;
   width: calc(100% - 2 * var(--workspace-padding));
 }
-@media (min-width: 881px) {
-  .app-sidebar[data-collapsed='true'] {
-    width: 68px;
-    padding-inline: 10px;
-  }
-  .app-sidebar[data-collapsed='true'] .brand span {
-    display: none;
-  }
-  .app-sidebar[data-collapsed='true'] nav button {
-    justify-content: center;
-    min-height: 44px;
-    padding: 0;
-  }
-  .app-sidebar[data-collapsed='true'] nav span {
-    position: absolute;
-    left: calc(100% + 8px);
-    visibility: hidden;
-    pointer-events: none;
-    padding: 6px 10px;
-    white-space: nowrap;
-    border-radius: 6px;
-    background: var(--text);
-    color: var(--canvas);
-    font-size: 13px;
-  }
-  .app-sidebar[data-collapsed='true'] nav button:is(:hover, :focus-visible) span {
-    visibility: visible;
-  }
-}
 .desktop-workspace .battle-bar {
   position: sticky;
   top: 0;
@@ -337,9 +308,6 @@ h2 svg {
   .desktop-workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
-  }
-  .app-sidebar button.nav-toggle {
-    display: none;
   }
   .app-sidebar {
     position: static;

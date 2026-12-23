@@ -6,7 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最新测试包 | 2026-12-23 [UI26 对局内切换参谋模型](verification.md#ui26) 位于 `artifacts/ui26/verified/RA3-Agent.zip`。包含 [UI25 战场播报](verification.md#ui25) 和 [UI24 单列对战中心](verification.md#ui24)。下一次 UI02 实机复核关闭参谋后的编组操作、多目标进入视野、[UI22 自动准备对局](verification.md#ui22)、切换模式和 [UI20 手动操作](verification.md#ui20)，继续 UI19、UI18、UI16、HOST02 和 LAUNCH02 的验收。 |
+| 最新测试包 | 2026-12-23 [UI27 固定工作台导航](verification.md#ui27) 位于 `artifacts/ui27/preview/RA3-Agent.zip`。包含 [UI26 对局内切换参谋模型](verification.md#ui26)、[UI25 战场播报](verification.md#ui25) 和 [UI24 单列对战中心](verification.md#ui24)。下一次 UI02 实机复核关闭参谋后的编组操作、多目标进入视野、[UI22 自动准备对局](verification.md#ui22)、切换模式和 [UI20 手动操作](verification.md#ui20)，继续 UI19、UI18、UI16、HOST02 和 LAUNCH02 的验收。 |
 | 目录迁移测试包 | 2026-12-22 [目录迁移后预览包](verification.md#layout01-preview) 基于 `72c49aa`，位于 `artifacts/layout01/preview/RA3-Agent.zip`。解压演示和离线回放通过。下一次 UI02、HOST02、LAUNCH02 用包内配套启动器复核真实对局，保留 UI16 和内测版。 |
 | 工程目录 | 2026-12-22 [LAYOUT01](verification.md#layout01) 框架及示例迁入 [framework/](../../framework/)。从仓库根目录运行 `npm --prefix framework ci` 和 `npm --prefix apps/desktop ci`。桌面构建会先构建框架。下一步仍按 UI02、HOST02、LAUNCH02 的原位置恢复。 |
 | 一体化对战 | 2026-12-21 [UI16](verification.md#ui16) 修复切换窗口时的零尺寸和重绘问题。预览包 `artifacts/ui16/preview/RA3-Agent.zip` 含 [UI13](verification.md#ui13)、UI14、[UI15](verification.md#ui15) 与 LLM10。按[操作说明](../../apps/README.md#windows-一体化对战)用配套启动器和普通窗口游戏，下一次 UI02 从观察模式验证游戏保持焦点时自动入局的首帧，再复核资源栏、原生输入和恢复。保留 HOST02、LAUNCH02 及现有内测包。 |

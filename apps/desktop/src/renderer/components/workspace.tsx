@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, ChevronRight, History, PanelLeftClose, PanelLeftOpen, Play, Settings } from 'lucide-react';
+import { Bot, ChevronRight, History, Play, Settings } from 'lucide-react';
 import type { LocalBot } from '../../bot-api';
 import type { Feed } from '../../feed';
 import { saveObservation, type BattleReport, type RecordRow } from '@/lib/battle-report';
@@ -17,16 +17,13 @@ const pages = [
 export type Page = (typeof pages)[number]['id'] | 'battle';
 
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('desktop-nav') === 'compact');
-  const toggle = collapsed ? '展开侧边栏' : '收起侧边栏';
-  const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   return (
-    <aside className="app-sidebar" data-collapsed={collapsed}>
+    <aside className="app-sidebar">
       <button className="brand" aria-label="RA3 Agent 首页" onClick={() => navigate('play')}>
         <i className="brand-mark" aria-hidden="true" />
         <span>RA3 Agent</span>
       </button>
-      <nav id="navigation" aria-label="主导航">
+      <nav aria-label="主导航">
         {pages.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -39,19 +36,6 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
             <span>{label}</span>
           </button>
         ))}
-        <button
-          className="nav-toggle"
-          aria-label={toggle}
-          aria-controls="navigation"
-          aria-expanded={!collapsed}
-          onClick={() => {
-            localStorage.setItem('desktop-nav', collapsed ? 'full' : 'compact');
-            setCollapsed(!collapsed);
-          }}
-        >
-          <Toggle size={18} />
-          <span>{toggle}</span>
-        </button>
       </nav>
     </aside>
   );
