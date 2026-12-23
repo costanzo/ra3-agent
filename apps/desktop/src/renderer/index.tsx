@@ -5,7 +5,6 @@ import type { UnitRosterView } from '../unit-roster';
 import { BattleBar, BattleSetup, Settings } from '@/components/battle';
 import { useBattle } from '@/lib/use-battle';
 import { useGameDock } from '@/lib/use-game-dock';
-import { AgentControls } from '@/components/agent-controls';
 import { BotManagerPage } from '@/components/bot-manager';
 import { emptyMap, MatchMapTracker, type MapObjects } from '@/lib/map-objects';
 import { BattleReportTracker, emptyReport, type BattleReport } from '@/lib/battle-report';
@@ -181,14 +180,6 @@ function MatchOverview() {
               <Records records={records} showAll={() => navigate('history')} />
             </>
           )}
-          <div hidden={page !== 'play' || !!battle.active}>
-            {!battle.active && (
-              <details className="squad-tools">
-                <summary>内置小队指挥</summary>
-                <AgentControls roster={currentRoster} status={battle.agent} />
-              </details>
-            )}
-          </div>
           {visitedBots && (
             <div hidden={page !== 'bots'}>
               <header className="workspace-title">

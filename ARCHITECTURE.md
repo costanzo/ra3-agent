@@ -140,7 +140,7 @@ preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.on
 | `core/` | `AgentRuntime` 管理对局、模式和快照。`match.ts` 装配每局 Manager。`FramePipeline` 先更新共享观测，再运行任务并仲裁命令。 |
 | `core/managers/` | `SquadManager` 分配防守小队，`ScoutManager` 推进巡逻，`BuildOrderManager` 决定开局步骤，`ProductionManager` 负责补员。 |
 | `core/managers/` | `StrategyManager` 选择策略，`UnitRoleManager` 管理认领和手动接管。 |
-| `strategies/allied-baseline/` | 默认策略，提供开局顺序、补员目标与预算、编队与局部交战评估、侦察规则，以及各任务的候选优先级。 |
+| `strategies/allied-baseline/` | 框架内部策略，提供开局顺序、补员目标与预算、编队与局部交战评估、侦察规则，以及各任务的候选优先级。 |
 | `strategies/allied-sentry/` | 扩展示例。组合内置侦察与自定义步兵警戒任务，警戒任务认领空闲步兵并下达固守指令。 |
 | `strategies/allied-assault/` | 进攻策略。认领 3 名维和步兵、2 名标枪导弹兵和 2 条警犬，按队列补员，满编集结后推进。 |
 | `adapters/` | 把 Bridge 快照转为战场视图，过滤未确认可见的敌军，并把意图转换成演示或原生模式的请求。 |
@@ -188,7 +188,9 @@ Manager 类使用 PascalCase 并以 `Manager` 结尾，文件使用 kebab-case �
 
 外部开发者使用 [SDK v1](framework/sdk/README.md) 编写 Bot。桌面端通过 `--bot` 接收编译后的 JS 入口，CLI 通过位置参数接收入口。两者使用同一套 `externalProfile`，每局创建一个 `BotManager` 和独立子进程，通过 JSON IPC 交换快照、命令结果和候选动作。宿主用本局最新快照重新检查指令，再交给现有仲裁器。每次只运行一个 Bot 决策。暂停、切换指挥模式、手动接管、丢失有效快照或切局时，待处理结果失效。录制文件保留每次实际决策使用的输入，离线回放只调用子进程。
 
-内置策略在 `framework/runtime/src/strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `framework/runtime/src/index.ts` 的 `agentProfiles`。策略的 `managers` 列表可以混合内置任务 ID 和每局新建的 `AgentManager` 实例。省略列表时，框架依次装配有相应策略规则的防守、侦察、开局和补员 Manager。最小示例见 [allied-sentry](framework/runtime/src/strategies/allied-sentry/index.ts)。
+桌面端只运行用户启动的 SDK 机器人。未启动或停止机器人时，运行时保留观测和手动接管记录，任务列表为空。随包的「盟军自动对战」使用 [SDK 示例](framework/examples/allied-baseline/src/bot.ts)。
+
+框架内部开发和回归测试使用的策略在 `framework/runtime/src/strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `framework/runtime/src/index.ts` 的 `agentProfiles`。策略的 `managers` 列表可以混合内置任务 ID 和每局新建的 `AgentManager` 实例。省略列表时，框架依次装配有相应策略规则的防守、侦察、开局和补员 Manager。最小示例见 [allied-sentry](framework/runtime/src/strategies/allied-sentry/index.ts)。
 
 任务 Manager 在 `onFrame` 中按列表顺序读取同一份快照。单位任务通过 `units.claim(id)` 取得控制权，通过 `units.release(id)` 交还单位，再由 `candidate(frame)` 返回意图。框架核对归属、手动接管和在途命令，将执行失败通知原任务。
 
@@ -238,7 +240,7 @@ Manager 类使用 PascalCase 并以 `Manager` 结尾，文件使用 kebab-case �
 6. **核心与策略分层（已实现）。** 提取默认盟军策略，将对局调度、任务归属、生产执行、命令仲裁和效果确认保留在核心。通过替代策略验证开局顺序和任务优先级可独立替换。
 7. **自主进攻与进阶规划。** 原生快照读取敌方单位对本地玩家的迷雾状态。短暂读不到有效值时最多沿用 400 毫秒内的上次确认状态，过后标为 `unknown`。指定目标攻击使用当前对局的敌方玩家、对象类别和 ID，发令时重新读取可见性。游戏接令和目标掉血分别记录。等观测、命令和对局数据经过实机校准，再引入建造顺序搜索与局部战斗模拟。
 
-Electron 和演示 Bridge 已验证观察、移动与姿态反馈、手动接管、暂停、快照过期和切局。补员演示覆盖从预览、排产确认到新单位完成，达到储备目标后停止加单。侦察演示中，后备步兵经过三个路点后回到起点，防守小队始终保有三名成员。匹配原生接口形态的本地模拟服务验证了 Electron 开局表单和六次建造、放置请求。Agent 回归测试补充验证资金预留、未知回执、名册空缺、遭遇敌军和单位观测丢失。Windows 实机进度见 [V1.0 验证记录](docs/v1/verification.md)。[运行与测试](apps/README.md#小队指挥)
+Electron 和演示 Bridge 已验证观察、移动与姿态反馈、手动接管、暂停、快照过期和切局。补员演示覆盖从预览、排产确认到新单位完成，达到储备目标后停止加单。侦察演示中，后备步兵经过三个路点后回到起点，防守小队始终保有三名成员。匹配原生接口形态的本地模拟服务验证了 Electron 开局表单和六次建造、放置请求。Agent 回归测试补充验证资金预留、未知回执、名册空缺、遭遇敌军和单位观测丢失。Windows 实机进度见 [V1.0 验证记录](docs/v1/verification.md)。[当前 SDK 示例的运行与测试](apps/README.md#外部示例的小队)
 
 ## 构建与变更位置
 

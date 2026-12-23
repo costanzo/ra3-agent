@@ -52,10 +52,6 @@ const api: DesktopApi = {
   },
   getAgentStatus: () => ipcRenderer.invoke(agentChannels.get),
   setAgentMode: (mode, matchId) => ipcRenderer.invoke(agentChannels.mode, mode, matchId),
-  setAgentAssault: (enabled, matchId) => ipcRenderer.invoke(agentChannels.assault, enabled, matchId),
-  setAgentReinforcements: (enabled, matchId) => ipcRenderer.invoke(agentChannels.reinforcement, enabled, matchId),
-  setAgentScouting: (enabled, matchId) => ipcRenderer.invoke(agentChannels.scouting, enabled, matchId),
-  setAgentOpening: (plan, matchId) => ipcRenderer.invoke(agentChannels.opening, plan, matchId),
   onAgentStatusChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, status: AgentStatus) => callback(status);
     ipcRenderer.on(agentChannels.changed, receive);

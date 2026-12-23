@@ -48,7 +48,13 @@ function setup(native = false) {
     memberIds: ['u1', 'u2', 'u3'],
     members: units,
   };
-  const agent = { mode: 'control', matchId: 'one', canObserve: true, canControl: true } as AgentStatus;
+  const agent = {
+    mode: 'control',
+    matchId: 'one',
+    canObserve: true,
+    canControl: true,
+    bot: { sequence: 1 },
+  } as AgentStatus;
   const read = () => ({ feed, agent, groups: [group] });
   const plan = (task = '坚守阵地') => {
     const order = planOrder(feed, group, task);
@@ -112,6 +118,14 @@ test('权限变更、快照过期、切局或成员身份变化时不发送，�
     await executeOrder(proposal, mode === 'missing' ? () => null : read);
   }
   assert.equal(calls, 0);
+});
+
+test('没有机器人或未收到首次决策时，不允许通过编组指令发令', async () => {
+  const { agent, plan, read } = setup();
+  const pending = { ...agent, bot: { ...agent.bot!, sequence: undefined } };
+  for (const status of [pending, { ...agent, bot: undefined }]) {
+    assert.match(await executeOrder(plan(), () => ({ ...read(), agent: status })), /指挥权限或快照已变化/);
+  }
 });
 
 test('中途暂停或指令未确认后停止发送并明示部分结果', async () => {

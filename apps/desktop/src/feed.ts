@@ -17,7 +17,6 @@ import type {
 } from '@runtime/feed';
 import type { AgentMode, AgentStatus } from './agent-api';
 import type { CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery } from './command-history';
-import type { OpeningPlan } from './opening-plan';
 import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 
 import type { BotLibrary, BotReply, BotRequest } from './bot-api';
@@ -53,10 +52,6 @@ export interface DesktopApi {
   getAgentStatus(): Promise<AgentStatus>;
   onAgentStatusChanged(callback: (status: AgentStatus) => void): () => void;
   setAgentMode(mode: AgentMode, matchId: string | null): Promise<AgentStatus>;
-  setAgentAssault(enabled: boolean, matchId: string | null): Promise<AgentStatus>;
-  setAgentReinforcements(enabled: boolean, matchId: string | null): Promise<AgentStatus>;
-  setAgentScouting(enabled: boolean, matchId: string | null): Promise<AgentStatus>;
-  setAgentOpening(plan: OpeningPlan | null, matchId: string | null): Promise<AgentStatus>;
 }
 
 export const feedChannels = {

@@ -133,10 +133,9 @@ test('按真实编组分配，兵种分组保留无 ID 的明细和名册中不�
       faction: 'allies',
     })),
   });
-  const agent = { matchId: 'match', mode: 'observe', phase: 'rally', canObserve: true } as AgentStatus;
-  const [group, free] = battleGroups(snap, roster, agent);
+  const [group, free] = battleGroups(snap, roster);
   assert.equal(group.name, '鹰眼一队');
-  assert.equal(group.task, '计划集结');
+  assert.equal(group.task, '已编组');
   assert.deepEqual(group.memberIds, ['a', 'b', 'c']);
   assert.equal(group.count, 3);
   assert.deepEqual(group.position, { x: 20, y: 50, z: 0 });

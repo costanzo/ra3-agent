@@ -100,6 +100,9 @@ try {
     return !!mark?.getBoundingClientRect().width && getComputedStyle(mark).maskImage.includes('r3.svg');
   })()`));
   await until('saved bot selection', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-infantry-rush'"));
+  assert.equal(await evaluate("document.body.textContent.includes('内置小队指挥')"), false);
+  assert.ok(await evaluate(`['setAgentAssault', 'setAgentReinforcements', 'setAgentScouting', 'setAgentOpening']
+    .every(name => !(name in window.ra3))`));
   assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => s.activeId)'), null);
   assert.ok((await evaluate("window.ra3.requestBot({type:'select', id:'allied-baseline'})")).ok);
   assert.equal(JSON.parse(await readFile(robots, 'utf8')).selectedId, 'allied-baseline');
@@ -331,6 +334,7 @@ try {
   assert.doesNotMatch(buildings, /瞬息发电机/);
   await click('运行日志');
   await click('采集');
+  assert.ok(await evaluate("!!document.querySelector('.runtime-log .squad-report') && !document.querySelector('.squad-report button')"));
   await shown('.runtime-lines [data-kind="采集"]');
   assert.equal(await evaluate(`document.querySelectorAll('.runtime-lines [data-kind]:not([data-kind="采集"])').length`), 0);
   await click('指挥中心');
@@ -438,6 +442,24 @@ try {
   await click('停止机器人');
   await until('bot stopped without closing demo', () => evaluate(
     "window.ra3.getBotLibrary().then(s => s.ownedLauncher === 'demo' && !s.activeId)"));
+  await until('manual match', () => evaluate("document.querySelector('.battle-bar')?.innerText.includes('手动对局')"));
+  await shown('.field-composer textarea:enabled');
+  assert.equal(await evaluate("!!document.querySelector('.group-actions button:enabled, .field-confirm')"), false);
+  await click('战场数据');
+  await click('单位');
+  await shown('.field-data [aria-label="我方单位"] .unit-group-trigger');
+  await evaluate(`document.querySelector('.field-data [aria-label="我方单位"] .unit-group-trigger').click()`);
+  await click('操作');
+  await shown('.unit-control .unit-action-button:enabled');
+  await click('指挥中心');
+  assert.ok(await evaluate(`(async () => {
+    const s = await window.ra3.getAgentStatus();
+    if (!s.matchId || !s.canObserve || s.bot || s.canControl || s.mode !== 'paused') return false;
+    for (const mode of ['observe', 'control']) {
+      if ((await window.ra3.setAgentMode(mode, s.matchId)).mode !== 'paused') return false;
+    }
+    return !/仅观察|自动指挥|内置小队/.test(document.querySelector('.battle-bar').innerText);
+  })()`));
   assert.equal((await read('/sound'))?.backgroundEnabled, true);
   await disableSound();
   await click('选择机器人');

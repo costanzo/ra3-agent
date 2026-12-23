@@ -232,9 +232,12 @@ export function BattleScreen(props: Props) {
       ? '等待新的战场快照。'
       : waiting
     : profile
-      ? '提问会将本次问题和战局摘要发给模型。编组指令仍需手动确认。'
-      : '选择地图上的编号或编组，可以查询当前任务、核对兵力或拟定手动指令。';
-  const authorized = agent?.mode === 'control' && canTakeControl(feed, agent) && !battle.busy && !agent.bot?.error;
+      ? '提问会将本次问题和战局摘要发给模型。' + (battle.active ? '编组指令仍需手动确认。' : '')
+      : battle.active
+        ? '选择地图上的编号或编组，可以查询当前任务、核对兵力或拟定手动指令。'
+        : '选择地图上的编号或编组，可以核对兵力。手动操作单位请前往「战场数据」。';
+  const authorized =
+    !!battle.active && agent?.mode === 'control' && canTakeControl(feed, agent) && !battle.busy && !agent.bot?.error;
   const context = useRef<OrderContext | null>(null);
   const canIssue = fresh && viewMap && !large;
   const batch = useRef(0);
@@ -331,6 +334,11 @@ export function BattleScreen(props: Props) {
       drawer.panel.current?.scrollIntoView({ block: 'end' });
   }
   function prepare(group: BattleGroup, task: string) {
+    if (!battle.active) {
+      append('手动指令', '请先在对战中心选择机器人并启动观察。');
+      showAdvisor();
+      return;
+    }
     changeGroup(group.id);
     const plan = planOrder(feed, group, task);
     if (typeof plan === 'string' || agent?.mode === 'paused' || agent?.matchId !== matchId) {
@@ -512,7 +520,8 @@ export function BattleScreen(props: Props) {
                 <button
                   key={task}
                   className="agent-button"
-                  disabled={!fresh || !active || sending}
+                  disabled={!fresh || !active || !battle.active || sending}
+                  title={!battle.active ? '请先选择机器人并启动观察' : undefined}
                   onClick={() => {
                     if (!active) return;
                     append('我', active.name + ' · ' + task);
@@ -602,7 +611,7 @@ export function BattleScreen(props: Props) {
                   {pending.name} × {pending.order.count} · {pending.order.task}
                 </strong>
                 <p>{pending.order.description}。手动接管后，机器人不再调度这些单位。</p>
-                {!authorized && <p>先点「{battle.active ? '启用自动指挥' : '小队自动指挥'}」，再确认下达。</p>}
+                {!authorized && <p>先点「启用自动指挥」，再确认下达。</p>}
                 <button
                   className="agent-button"
                   data-tone="primary"
@@ -640,7 +649,7 @@ export function BattleScreen(props: Props) {
                 </span>
               )}
               <textarea
-                aria-label="向参谋提问或下令"
+                aria-label={battle.active ? '向参谋提问或下令' : '向参谋提问'}
                 rows={docked ? 1 : 2}
                 disabled={!fresh || sending}
                 maxLength={500}
@@ -648,13 +657,17 @@ export function BattleScreen(props: Props) {
                 placeholder={
                   stale
                     ? '快照过期，等待恢复'
-                    : docked
+                    : !battle.active
                       ? profile
-                        ? '向模型提问或下令'
-                        : '提问或下令'
-                      : profile
-                        ? '向模型提问，或输入编组指令'
-                        : '提问或下令，如「让 1 组坚守阵地」'
+                        ? '向模型提问'
+                        : '向参谋提问'
+                      : docked
+                        ? profile
+                          ? '向模型提问或下令'
+                          : '提问或下令'
+                        : profile
+                          ? '向模型提问，或输入编组指令'
+                          : '提问或下令，如「让 1 组坚守阵地」'
                 }
                 onChange={e => edit(e.target.value)}
                 onKeyDown={e => {

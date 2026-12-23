@@ -4,7 +4,6 @@ import { LiveSession } from '@runtime/live-session';
 import { MatchControl } from '@runtime/control';
 import type { CommandHistoryChange } from '../../command-history';
 import type { Feed, ProductionOrder, Snapshot } from '../../feed';
-import { parseOpeningPlan } from '../../opening-plan';
 import { readFrame, sendIntent } from '@runtime/adapters/bridge-adapter';
 import { CommandGate } from '@runtime/core/command-executor';
 import type {
@@ -1084,28 +1083,6 @@ function constructionWorld(
   };
 }
 
-test('opening configuration requires finite coordinates and distinct ground positions', () => {
-  assert.deepEqual(parseOpeningPlan(opening, openingSteps), opening);
-  assert.equal(
-    parseOpeningPlan(
-      { ...opening, locations: { ...opening.locations, refinery: { x: Infinity, y: 1, z: 2 } } },
-      openingSteps,
-    ),
-    undefined,
-  );
-  assert.equal(
-    parseOpeningPlan(
-      {
-        ...opening,
-        locations: { ...opening.locations, refinery: { ...opening.locations.barracks, z: 5 } },
-      },
-      openingSteps,
-    ),
-    undefined,
-  );
-  assert.equal(parseOpeningPlan({ ...opening, locations: {} }, openingSteps), undefined);
-});
-
 test('saving for an opening refinery delays discretionary training', () => {
   const sent: Intent[] = [];
   const runtime = createAgent(
@@ -1361,10 +1338,8 @@ test('an alternate strategy reorders the opening and chooses squad work before t
     ['barracks', 'power_plant'],
   );
   assert.equal(runtime.status.opening.canConfigure, true);
-  const plan = parseOpeningPlan(opening, runtime.status.opening.steps);
-  assert.ok(plan);
-  assert.equal(plan.locations.refinery, undefined);
-  runtime.setOpening(plan, 'one');
+  const { power_plant, barracks } = opening.locations;
+  runtime.setOpening({ yardId: opening.yardId, locations: { power_plant, barracks } }, 'one');
   runtime.setReinforcements(true, 'one');
   runtime.setMode('control', 'one');
   assert.ok('unitId' in sent[0] && sent[0].unitId === 'second');

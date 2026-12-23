@@ -5,7 +5,7 @@ html {
 }
 ::selection { color: #111410; background: var(--accent); }
 main:focus { outline: none; }
-button:focus-visible, .setup :is(select, summary):focus-visible, .squad-tools > summary:focus-visible {
+button:focus-visible, .setup :is(select, summary):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -36,7 +36,7 @@ button:focus-visible, .setup :is(select, summary):focus-visible, .squad-tools > 
 }
 .battle-error button { flex: none; }
 
-.setup, .squad-tools { max-width: 508px; margin-inline: auto; }
+.setup { max-width: 508px; margin-inline: auto; }
 .setup { padding-block: clamp(16px, 8vh, 96px) 26px; }
 .setup h1 { margin-bottom: 28px; font-size: 30px; }
 .setup-fields { display: grid; gap: 24px; }
@@ -79,10 +79,6 @@ button.agent-button[data-tone="primary"]:enabled:hover { background: #d6efaa; }
 .setup.waiting { text-align: center; }
 .setup.waiting h1 { margin-bottom: 10px; }
 .setup.waiting p { margin-bottom: 22px; font-size: 15px; }
-.squad-tools { padding-top: 16px; border-top: 1px solid var(--line); }
-.squad-tools > summary { font-size: 13px; color: var(--muted); cursor: pointer; width: fit-content; }
-.squad-tools[open] { max-width: none; }
-.squad-tools .agent-controls { margin-top: 14px; }
 
 .settings { max-width: 780px; margin: 10px auto; }
 .settings > section { padding-block: 24px; border-top: 1px solid var(--line); font-size: 14px; }

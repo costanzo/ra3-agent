@@ -4,7 +4,7 @@ import type { Feed } from '../../feed';
 import type { UnitRosterView } from '../../unit-roster';
 import { battleStatus, type Battle } from '@/lib/use-battle';
 import { useCommandHistory } from '@/lib/use-command-history';
-import { AgentControls } from './agent-controls';
+import { SquadReport } from './squad-report';
 import { CommandHistory } from './command-history';
 
 type Props = { feed: Feed; battle: Battle; roster?: UnitRosterView };
@@ -119,10 +119,10 @@ export function RuntimeLog({ feed, battle, roster }: Props) {
         <summary>指令详情</summary>
         {showHistory && <CommandHistory />}
       </details>
-      {battle.active && agent && (
+      {battle.active && agent?.bot && (
         <details className="runtime-detail">
           <summary>小队动态与调试</summary>
-          <AgentControls roster={roster} status={agent} />
+          <SquadReport roster={roster} agent={agent} status={status} />
         </details>
       )}
     </section>

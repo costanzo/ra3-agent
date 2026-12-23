@@ -1878,3 +1878,15 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - 解压测试副本沿用 UI18 的端口 48137 隔离演示。首次手动结束演示后记录的 `interrupted` 为 `true`，与 UI14 记录一致。同一副本独立复跑全部通过，见 `artifacts/ui19/demo.log` 和 `demo-repeat.log`。未改动退局记录逻辑，HOST02 继续跟踪。
 
 尚未连接真实游戏。下一次 UI02 用 UI19 配套启动器核对开局、编组出现和参谋展开时地图的位置，继续 UI16、UI18、HOST02 与 LAUNCH02 原验收项。
+
+<a id="ui20"></a>
+### 2026-12-23 · UI20 移除桌面内置小队指挥
+
+删除[对战中心](../../apps/desktop/src/renderer/index.tsx)的旧面板和对战栏入口。[主进程](../../apps/desktop/src/main/index.ts)移除 `--agent-strategy` 和进攻、补员、侦察、开局计划四个专用 IPC。停止机器人后保留本局观测和手动操作，不加载框架内部策略。运行 SDK 机器人时，[运行日志](../../apps/desktop/src/renderer/components/runtime-log.tsx)保留只读小队动态。
+
+- 框架 203 项、桌面对战 27 项、Agent 56 项、工作台 36 项通过。工作台的临时项目测试在沙箱内受目录权限限制，放行后复跑通过。TypeScript 格式检查、桌面构建、Rust 格式、锁定依赖检查及 Release 构建通过。
+- 基于 `394be28` 和工作区改动生成 `artifacts/ui20/preview/RA3-Agent.zip`，SHA-256 为 `ee5e893eebf9da93644fe02644c55518cff400ad331447077ee9b7c65f13d925`。核验包内 12 个链接，解压后 356 个文件与打包目录逐一比对一致。保留 UI19 包。
+- [隔离演示](../../scripts/test-desktop-demo.mjs)仅在解压副本中改用端口 48137 的演示启动器、主进程和 Runner。覆盖菜单、载入、观察、自动指挥、编组手动接管、日志、快照过期、退局和新局。停止机器人后验证旧 API 不可用，不能直接切到观察或自动指挥，仍能打开单位操作面板、重新启动机器人并结束演示。见 `artifacts/ui20/demo.log`。
+- 在 Electron 中核对无记录、有记录和局中返回首页的布局，检查手动对局的底栏和参谋输入框。见 `artifacts/ui20/` 中的 `home.png`、`home-records.png`、`home-after-match.png`、`manual.png`。Impeccable 检查无新增提示。
+
+未连接真实游戏。下次 UI02 使用配套启动器核对停止机器人后的手动操作和重新启动观察，继续 UI16 首帧、UI18 蒙层和焦点恢复、UI19 地图比例、HOST02 与 LAUNCH02 原验收项。

@@ -6,7 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 最新测试包 | 2026-12-22 [UI19 恢复一体化地图比例](verification.md#ui19) 位于 `artifacts/ui19/preview/RA3-Agent.zip`。右栏恢复原地图高度和编组间距，保留 [UI18 参谋覆盖式抽屉](verification.md#ui18)。[操作说明](../../apps/README.md#windows-一体化对战)。下一次 UI02 用配套启动器核对实机地图、蒙层拦截和焦点恢复，保留 UI16、HOST02 和 LAUNCH02 的恢复位置。 |
+| 最新测试包 | 2026-12-23 [UI20 删除桌面内置小队指挥](verification.md#ui20) 位于 `artifacts/ui20/preview/RA3-Agent.zip`。停止机器人后返回手动对局。[操作说明](../../apps/README.md#准备对战)。下一次 UI02 实机核对手动操作和重新启动观察，继续 [UI19 地图比例](verification.md#ui19)、[UI18 参谋抽屉](verification.md#ui18)、UI16、HOST02 和 LAUNCH02 的验收。 |
 | 目录迁移测试包 | 2026-12-22 [目录迁移后预览包](verification.md#layout01-preview) 基于 `72c49aa`，位于 `artifacts/layout01/preview/RA3-Agent.zip`。解压演示和离线回放通过。下一次 UI02、HOST02、LAUNCH02 用包内配套启动器复核真实对局，保留 UI16 和内测版。 |
 | 工程目录 | 2026-12-22 [LAYOUT01](verification.md#layout01) 框架及示例迁入 [framework/](../../framework/)。从仓库根目录运行 `npm --prefix framework ci` 和 `npm --prefix apps/desktop ci`。桌面构建会先构建框架。下一步仍按 UI02、HOST02、LAUNCH02 的原位置恢复。 |
 | 一体化对战 | 2026-12-21 [UI16](verification.md#ui16) 修复切换窗口时的零尺寸和重绘问题。预览包 `artifacts/ui16/preview/RA3-Agent.zip` 含 [UI13](verification.md#ui13)、UI14、[UI15](verification.md#ui15) 与 LLM10。按[操作说明](../../apps/README.md#windows-一体化对战)用配套启动器和普通窗口游戏，下一次 UI02 从观察模式验证游戏保持焦点时自动入局的首帧，再复核资源栏、原生输入和恢复。保留 HOST02、LAUNCH02 及现有内测包。 |
@@ -69,7 +69,7 @@
 | [Launcher](../../apps/launcher/) · [OpenAPI](../../contracts/openapi.yaml) | Rust 采集与本地 HTTP 服务。区分断开、未入局、等待快照、过期和切局。接口变更同步 Rust、契约、Runtime、Electron 和测试 |
 | [Runtime](../../framework/runtime/src/core/) · [内置 Manager](../../framework/runtime/src/core/managers/) | 已有观测、任务、开局、威胁、寻路、仲裁和确认。先复用或提取纯逻辑，宿主保留控制权和最终校验 |
 | [SDK](../../framework/sdk/README.md) · [外部 Bot 宿主](../../framework/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、地图与资源查询、自动建造和基础动作。保留旧脚本及录制兼容，新增能力通过公开入口提供。跨进程仅传可序列化数据 |
-| [内置策略](../../framework/runtime/src/strategies/allied-baseline/) · [外部示例](../../framework/examples/allied-baseline/src/bot.ts) | 同名但入口不同。前者可访问内部管理器，后者在原生盟军开局后管理供电、扩张、持续生产及防守、侦察和固守。以外部示例为里程碑验收对象，禁止从内部路径导入 |
+| [内置策略](../../framework/runtime/src/strategies/allied-baseline/) · [外部示例](../../framework/examples/allied-baseline/src/bot.ts) | 前者用于框架内部开发与回归测试。桌面端的「盟军自动对战」运行后者，停止后不加载内部策略。以 SDK 示例为里程碑验收对象，禁止从内部路径导入。 |
 | [Runner](../../framework/runner/src/cli.ts) · [项目模板](../../framework/scripts/create-bot.mjs) | 已有外部项目生成、录制、离线回放、[双局模拟](../../framework/sdk/README.md#offline)与[批量测试](../../benchmarks/README.md)。回放重算决策，历史反馈不会随新动作改变 |
 | [Electron](../../apps/desktop/src/renderer/components/bot-manager.tsx) · [运行说明](../../apps/README.md) | 已有图形化创建、导入、构建、版本管理、运行、决策及地图调试、录制与逐帧对比 |
 

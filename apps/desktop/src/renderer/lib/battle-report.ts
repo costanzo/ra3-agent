@@ -50,11 +50,6 @@ function groupTask(group: BattleGroup, snapshot: Snapshot, agent?: AgentStatus) 
         return '计划' + labels[planned.action.type];
       }
     }
-    // AgentStatus.phase is a single defense decision, not a task for every squad.
-    if (!agent.bot && group.squad?.id === 'defense' && agent.phase !== 'waiting') {
-      return (agent.mode === 'observe' ? '计划' : '') + { rally: '集结', hold: '固守', retreat: '撤回' }[agent.phase];
-    }
-    if (!agent.bot && group.squad?.id === 'assault' && agent.assault.active) return '进攻编组';
   }
   const stances = new Set(
     group.members.map(u => (u.containment ? undefined : (u.control?.stance ?? u.nativeControl?.stance))),

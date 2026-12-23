@@ -23,8 +23,9 @@ export function battleStatus(feed: Feed, agent?: AgentStatus) {
   if (!feed.snapshot || feed.status.matchId !== agent?.matchId) return '等待战场数据';
   if (feed.snapshot.freshness === 'stale') return '快照已过期';
   if (!agent?.canObserve) return '等待新快照';
+  if (!agent.bot) return '对局中';
   if (agent.mode === 'paused') return '已暂停';
-  if (agent.bot && agent.bot.sequence === undefined) return '等待首次决策';
+  if (agent.bot.sequence === undefined) return '等待首次决策';
   if (!agent.canControl) return '暂无可指挥对象';
   return agent.mode === 'control' ? '自动指挥中' : '仅观察';
 }
@@ -39,7 +40,7 @@ export function canTakeControl(feed: Feed, agent?: AgentStatus) {
     agent.canObserve &&
     agent.matchId === feed.status.matchId &&
     agent.matchId === feed.snapshot.matchId &&
-    (!agent.bot || agent.bot.sequence !== undefined)
+    agent.bot?.sequence !== undefined
   );
 }
 

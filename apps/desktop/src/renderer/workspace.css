@@ -345,10 +345,6 @@ h2 svg {
   overflow: hidden;
   margin-bottom: 0;
 }
-.workspace-body .squad-tools {
-  max-width: none;
-  margin-top: 25px;
-}
 .launch + .observations {
   margin-top: 36px;
 }

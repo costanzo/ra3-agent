@@ -13,7 +13,6 @@ import { desktopHome } from './app-home';
 import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
-import { parseOpeningPlan } from '../opening-plan';
 import {
   feedChannels,
   type CameraFocus,
@@ -35,7 +34,8 @@ import { LiveSession } from '@runtime/live-session';
 import { readFrame } from '@runtime/adapters/bridge-adapter';
 import { checkAttack } from '@runtime/core/attack';
 import { externalProfile } from '@runtime/bot/manager';
-import { agentProfiles, configureAgent } from '@runtime/index';
+import { StrategyManager } from '@runtime/core/managers/strategy-manager';
+import { AgentRuntime } from '@runtime/core/runtime';
 import type { Intent } from '@runtime/core/contracts';
 import { CommandJournal, manualCommandResult } from './command-journal';
 import { describeAgent, describeManual } from './command-labels';
@@ -59,8 +59,10 @@ const roster = new MatchRoster(view => {
 });
 const unitLabel = (matchId: string, unitId: string) => roster.labelForUnit(matchId, unitId);
 const agentEntries = new WeakMap<Intent, number>();
+// Keep observations and manual handoffs across bot changes without a fallback commander.
+const manual = new StrategyManager([{ id: 'manual', version: 1, create: () => ({ managers: [] }) }], 'manual');
 const live = new LiveSession({
-  createAgent: configureAgent(agentProfiles, app.commandLine.getSwitchValue('agent-strategy') || undefined),
+  createAgent: (...args) => new AgentRuntime(manual, ...args),
   offline: () => !!bots?.offline,
   beforeFrame(feed, frame, pollMs) {
     diagnostics?.observe(feed, pollMs);
@@ -498,65 +500,13 @@ void app.whenReady().then(async () => {
       return agent.status;
     if (bots?.offline) return agent.status;
     if (mode === 'paused') return live.pause();
+    if (!bots?.state.activeId) return agent.status;
     agent.receive(activeFrame());
-    if (mode === 'control' && bots?.state.activeId && agent.status.bot?.sequence === undefined) return agent.status;
     if (mode === 'control') {
-      if (!agent.status.canControl) return agent.status;
+      if (!agent.status.canControl || agent.status.bot?.sequence === undefined) return agent.status;
       return live.enable(matchId, () => agent.setMode('control', matchId));
     }
     return live.observe(matchId);
-  });
-  ipcMain.handle(agentChannels.reinforcement, (event, enabled: unknown, matchId: unknown) => {
-    if (
-      event.sender !== window?.webContents ||
-      event.senderFrame !== event.sender.mainFrame ||
-      typeof enabled !== 'boolean' ||
-      (matchId !== null && typeof matchId !== 'string')
-    )
-      return agent.status;
-    if (bots?.offline) return agent.status;
-    if (enabled) agent.receive(activeFrame());
-    return agent.setReinforcements(enabled, matchId);
-  });
-  ipcMain.handle(agentChannels.assault, (event, enabled: unknown, matchId: unknown) => {
-    if (
-      event.sender !== window?.webContents ||
-      event.senderFrame !== event.sender.mainFrame ||
-      typeof enabled !== 'boolean' ||
-      (matchId !== null && typeof matchId !== 'string')
-    )
-      return agent.status;
-    if (bots?.offline) return agent.status;
-    if (!enabled) return agent.setAssault(false, matchId);
-    agent.receive(activeFrame());
-    if (!agent.status.assault.canStart) return agent.status;
-    return live.enable(matchId, () => agent.setAssault(true, matchId));
-  });
-  ipcMain.handle(agentChannels.scouting, (event, enabled: unknown, matchId: unknown) => {
-    if (
-      event.sender !== window?.webContents ||
-      event.senderFrame !== event.sender.mainFrame ||
-      typeof enabled !== 'boolean' ||
-      (matchId !== null && typeof matchId !== 'string')
-    )
-      return agent.status;
-    if (bots?.offline) return agent.status;
-    if (enabled) agent.receive(activeFrame());
-    return agent.setScouting(enabled, matchId);
-  });
-  ipcMain.handle(agentChannels.opening, (event, value: unknown, matchId: unknown) => {
-    if (
-      event.sender !== window?.webContents ||
-      event.senderFrame !== event.sender.mainFrame ||
-      (matchId !== null && typeof matchId !== 'string')
-    )
-      return agent.status;
-    if (bots?.offline) return agent.status;
-    if (value === null) return agent.setOpening(null, matchId);
-    agent.receive(activeFrame());
-    const plan = parseOpeningPlan(value, agent.status.opening.steps);
-    if (!plan) return agent.status;
-    return agent.setOpening(plan, matchId);
   });
   ipcMain.handle(feedChannels.sound, (event, settings?: SoundSettings): Promise<SoundFailure | null> | SoundFailure => {
     if (

@@ -36,10 +36,10 @@ export function BattleBar({
   children,
 }: Props & { back?: () => void; setup?: () => void; children?: ReactNode }) {
   const { active, agent, changingMode, changeMode, busy, request, pending } = battle;
-  if (!active && !back && !setup && (!agent || agent.mode === 'paused' || agent.bot)) return null;
-  const controlling = agent?.mode === 'control';
-  const observing = agent?.mode === 'observe';
-  const label = active ? botName(active) : agent?.mode === 'paused' ? '手动对局' : '内置小队';
+  if (!active && !back && !setup) return null;
+  const controlling = !!active && agent?.mode === 'control';
+  const observing = !!active && agent?.mode === 'observe';
+  const label = active ? botName(active) : '手动对局';
   const ready = canTakeControl(feed, agent);
   return (
     <section className="battle-bar" aria-label="当前指挥">
@@ -64,12 +64,12 @@ export function BattleBar({
             暂停
           </button>
         )}
-        {!observing && agent?.canObserve && (
+        {active && !observing && agent?.canObserve && (
           <button className="agent-button" disabled={busy} onClick={() => void changeMode('observe')}>
             仅观察
           </button>
         )}
-        {!controlling && agent?.matchId && (active || observing) && (
+        {active && !controlling && agent?.matchId && (
           <button
             className="agent-button"
             data-tone="primary"
@@ -77,7 +77,7 @@ export function BattleBar({
             disabled={busy || !ready}
             onClick={() => void changeMode('control')}
           >
-            {active ? '启用自动指挥' : '小队自动指挥'}
+            启用自动指挥
           </button>
         )}
         {observing && (
