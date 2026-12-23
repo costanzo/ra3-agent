@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUp,
@@ -16,7 +16,6 @@ import {
   PanelsTopLeft,
   X,
   Radio,
-  Settings2,
   ShieldMinus,
   Swords,
   TrendingUp,
@@ -31,7 +30,7 @@ import { battleGroups, type BattleGroup, type BattleReport, type BattleEvent } f
 import { executeOrder, planOrder, tasks, type FieldOrder, type OrderContext } from '@/lib/field-order';
 import { fieldReply } from '@/lib/field-chat';
 import { canTakeControl, type Battle } from '@/lib/use-battle';
-import { AdvisorPanel, ModelReply, replyPreview, useBattleAdvisor } from './advisor';
+import { AdvisorPanel, AdvisorSwitch, ModelReply, replyPreview, useBattleAdvisor } from './advisor';
 import { FieldData } from './field-data';
 import { RuntimeLog } from './runtime-log';
 import { MatchMapPanel } from './match-map-panel';
@@ -56,8 +55,7 @@ type Props = {
   mapName: string;
   onMapName: (name: string) => void;
   back: () => void;
-  settings: () => void;
-  connection: ReactNode;
+  gameSettings: () => void;
   dock: GameDockControls;
 };
 const number = (value?: number | null) => value?.toLocaleString('zh-CN') ?? '—';
@@ -159,7 +157,6 @@ const icons = {
   新增: UserPlus,
   减少: ShieldMinus,
   发现: Eye,
-  视野: Eye,
   电力: Zap,
 };
 function Broadcasts({ items }: { items: BattleEvent[] }) {
@@ -188,7 +185,7 @@ function Broadcasts({ items }: { items: BattleEvent[] }) {
   );
 }
 
-type ChatLine = { time: number; from: '我' | '本地参谋' | '手动指令'; text: string; questionId?: string };
+type ChatLine = { time: number; from: '我' | '编组' | '手动指令'; text: string; questionId?: string };
 type Proposal = { order: FieldOrder; name: string };
 const tabs = { command: '指挥中心', data: '战场数据', logs: '运行日志' };
 type Tab = keyof typeof tabs;
@@ -210,6 +207,7 @@ export function BattleScreen(props: Props) {
   const [lines, update] = useState<ChatLine[]>([]);
   const [pending, propose] = useState<Proposal>();
   const [sending, setSending] = useState(false);
+  const [receipt, setReceipt] = useState('');
   const messages = useRef<HTMLDivElement>(null);
   const selectedRow = useRef<HTMLButtonElement>(null);
   const analysis = useBattleAdvisor(matchId);
@@ -220,22 +218,17 @@ export function BattleScreen(props: Props) {
   const groups = useMemo(() => battleGroups(snapshot, roster, agent), [snapshot, roster, agent]);
   const docked = !!props.dock.size;
   const viewMap = visible && tab === 'command';
-  const drawer = useAdvisorDrawer(docked && viewMap && !large);
+  const drawer = useAdvisorDrawer(!!profile && docked && viewMap && !large);
   const collapsed = docked && !drawer.isOpen;
   const active = groups.find(g => g.id === selected) ?? groups[0];
-  const draftBlocked =
-    blocked && draft.trim() && snapshot && 'question' in fieldReply(draft, snapshot, report, groups, active, true);
+  const draftBlocked = blocked && draft.trim() && 'question' in fieldReply(draft, groups, active);
   const stale = snapshot?.freshness === 'stale' || status.snapshotState === 'stale';
   const fresh = !!snapshot && !stale && status.snapshotState === 'fresh';
   const intro = !fresh
     ? stale
       ? '等待新的战场快照。'
       : waiting
-    : profile
-      ? '提问会将本次问题和战局摘要发给模型。' + (battle.active ? '编组指令仍需手动确认。' : '')
-      : battle.active
-        ? '选择地图上的编号或编组，可以查询当前任务、核对兵力或拟定手动指令。'
-        : '选择地图上的编号或编组，可以核对兵力。手动操作单位请前往「战场数据」。';
+    : '提问会将本次问题和战局摘要发给模型。' + (battle.active ? '编组指令仍需手动确认。' : '');
   const authorized =
     !!battle.active && agent?.mode === 'control' && canTakeControl(feed, agent) && !battle.busy && !agent.bot?.error;
   const context = useRef<OrderContext | null>(null);
@@ -268,7 +261,12 @@ export function BattleScreen(props: Props) {
   }, [fresh, agent?.mode, agent?.matchId, agent?.bot?.error, matchId]);
   useLayoutEffect(() => {
     propose(undefined);
+    setReceipt('');
   }, [battle.active?.id]);
+  useLayoutEffect(() => {
+    update([]);
+    setReceipt('');
+  }, [profile?.id]);
   useLayoutEffect(() => {
     const row = selectedRow.current;
     const list = row?.parentElement;
@@ -316,7 +314,7 @@ export function BattleScreen(props: Props) {
       observer.disconnect();
       el.removeEventListener('scroll', onScroll);
     };
-  }, [docked]);
+  }, [docked, profile?.id]);
   function closeMap() {
     expand(false);
     requestAnimationFrame(() => mapButton.current?.focus());
@@ -326,14 +324,20 @@ export function BattleScreen(props: Props) {
     select(id);
   }
   function append(from: ChatLine['from'], text: string, questionId?: string) {
+    if (!profile && from === '手动指令') {
+      setReceipt(text);
+      return;
+    }
     update(prev => [...prev.slice(-99), { from, text, time: report.elapsed, questionId }]);
   }
   function showAdvisor() {
+    if (!profile) return;
     if (docked) drawer.open();
     else if (window.matchMedia('(max-width: 959px), (max-height: 620px)').matches)
       drawer.panel.current?.scrollIntoView({ block: 'end' });
   }
   function prepare(group: BattleGroup, task: string) {
+    setReceipt('');
     if (!battle.active) {
       append('手动指令', '请先在对战中心选择机器人并启动观察。');
       showAdvisor();
@@ -351,10 +355,10 @@ export function BattleScreen(props: Props) {
   }
   async function ask(question?: string) {
     const text = (question ?? draft).trim();
-    if (!text || !snapshot || !canIssue || sending) return;
-    const response = fieldReply(text, snapshot, report, groups, active, !!profile);
+    if (!profile || !text || !snapshot || !canIssue || sending) return;
+    const response = fieldReply(text, groups, active);
     if ('question' in response) {
-      if (!profile || blocked) return;
+      if (blocked) return;
       if (docked) drawer.open();
       propose(undefined);
       const id = crypto.randomUUID();
@@ -369,12 +373,12 @@ export function BattleScreen(props: Props) {
     if ('answer' in response) {
       if (docked) drawer.open();
       propose(undefined);
-      append('本地参谋', response.answer);
+      append('编组', response.answer);
     } else prepare(response.group, response.task);
   }
   function cancelOrder() {
     propose(undefined);
-    append('手动指令', '已取消指令。');
+    if (profile) append('手动指令', '已取消指令。');
   }
   async function confirm() {
     if (!pending || sending || !context.current || active?.id !== pending.order.groupId) return;
@@ -389,7 +393,37 @@ export function BattleScreen(props: Props) {
       setSending(false);
     }
   }
+  const orderFeedback = (
+    <>
+      {pending && (
+        <div className="field-confirm" role="group" aria-label="待确认指令">
+          <strong>
+            {pending.name} × {pending.order.count} · {pending.order.task}
+          </strong>
+          <p>{pending.order.description}。手动接管后，机器人不再调度这些单位。</p>
+          {!authorized && <p>先点「启用自动指挥」，再确认下达。</p>}
+          <button
+            className="agent-button"
+            data-tone="primary"
+            disabled={!canIssue || !authorized || active?.id !== pending.order.groupId}
+            onClick={() => void confirm()}
+          >
+            确认下达
+          </button>
+          <button className="agent-button" onClick={cancelOrder}>
+            取消
+          </button>
+        </div>
+      )}
+      {sending && <p role="status">正在逐个提交指令…</p>}
+    </>
+  );
   const { dock } = props;
+  const source = (
+    <button className="connection" title="打开游戏设置" onClick={props.gameSettings}>
+      {status.source === 'demo' ? '演示对局' : '实机对局'}
+    </button>
+  );
   return (
     <>
       {dock.size && (
@@ -398,7 +432,7 @@ export function BattleScreen(props: Props) {
             <i className="brand-mark" />
             <span>RA3 Agent</span>
           </button>
-          {props.connection}
+          {source}
           <button onClick={() => dock.toggle(false)} title="恢复独立窗口">
             <PanelsTopLeft size={16} />
             独立窗口
@@ -441,7 +475,7 @@ export function BattleScreen(props: Props) {
                 <span>一体化</span>
               </button>
             )}
-            {props.connection}
+            {source}
           </div>
         )}
       </header>
@@ -458,6 +492,7 @@ export function BattleScreen(props: Props) {
         <div
           hidden={tab !== 'command'}
           className="command-board"
+          data-advisor={profile ? 'on' : 'off'}
           data-expanded={large}
           data-dragging={docked ? drawer.dragging : undefined}
           data-overlay={docked ? drawer.isOpen : undefined}
@@ -489,7 +524,7 @@ export function BattleScreen(props: Props) {
           <section hidden={large} inert={drawer.isOpen} className="field-groups" aria-label="我方编组">
             <h2>
               我方编组
-              {!docked && (
+              {!docked && profile && (
                 <button className="bot-text-button" onClick={showAdvisor}>
                   查看参谋
                 </button>
@@ -515,7 +550,12 @@ export function BattleScreen(props: Props) {
                 </button>
               ))}
             </div>
-            <div className="group-actions" role="group" aria-label="编组指令">
+            <div
+              className="group-actions"
+              role="group"
+              aria-label="编组指令"
+              hidden={!profile && (!!pending || sending)}
+            >
               {tasks.map(task => (
                 <button
                   key={task}
@@ -524,7 +564,7 @@ export function BattleScreen(props: Props) {
                   title={!battle.active ? '请先选择机器人并启动观察' : undefined}
                   onClick={() => {
                     if (!active) return;
-                    append('我', active.name + ' · ' + task);
+                    if (profile) append('我', active.name + ' · ' + task);
                     prepare(active, task);
                   }}
                 >
@@ -532,9 +572,18 @@ export function BattleScreen(props: Props) {
                 </button>
               ))}
             </div>
+            {!profile && orderFeedback}
+            {!profile && receipt && (
+              <div className="order-receipt" role="status">
+                <span>{receipt}</span>
+                <button className="bot-text-button" aria-label="关闭指令回执" onClick={() => setReceipt('')}>
+                  <X size={15} />
+                </button>
+              </div>
+            )}
           </section>
           {!large && !dock.size && <Broadcasts items={report.events} />}
-          {docked && (
+          {docked && profile && (
             <button
               className="advisor-backdrop"
               aria-label="收起战局参谋"
@@ -545,7 +594,7 @@ export function BattleScreen(props: Props) {
           )}
           <section ref={drawer.panel} hidden={large} className="field-advisor" aria-label="战局参谋">
             <header>
-              {docked && (
+              {docked && profile && (
                 <button
                   className="advisor-grip"
                   aria-label={drawer.isOpen ? '收起战局参谋' : '展开战局参谋'}
@@ -559,22 +608,22 @@ export function BattleScreen(props: Props) {
                 <Headset size={18} />
                 战局参谋
               </h2>
-              <button onClick={props.settings} aria-label="配置战局参谋" title="配置战局参谋">
-                {profile ? (fresh && blocked) || '模型问答' : '本地问答'} <Settings2 size={16} />
-              </button>
-              {docked && (
+              <AdvisorSwitch advisor={analysis} sending={sending} />
+              {docked && profile && (
                 <button
                   className="advisor-toggle"
                   aria-controls="advisor-chat"
                   aria-expanded={drawer.isOpen}
+                  aria-label={drawer.isOpen ? '收起对话' : '展开对话'}
+                  title={drawer.isOpen ? '收起对话' : '展开对话'}
                   onClick={drawer.toggle}
                 >
-                  {drawer.isOpen ? '收起' : '展开'}
-                  {drawer.isOpen ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+                  {drawer.isOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
                 </button>
               )}
             </header>
-            {collapsed && !pending && !sending && (
+            {(!profile || !fresh) && analysis.error && <p role="alert">{analysis.error}</p>}
+            {profile && collapsed && !pending && !sending && (
               <button
                 className="advisor-preview"
                 aria-controls="advisor-chat"
@@ -584,49 +633,31 @@ export function BattleScreen(props: Props) {
                 <span>{fresh ? (latestReply(lines.at(-1), analysis) ?? intro) : intro}</span>
               </button>
             )}
-            <div className="field-chat" id="advisor-chat" ref={messages} tabIndex={0} hidden={collapsed}>
-              <AdvisorPanel advisor={analysis} fresh={fresh} />
-              {!lines.length && <p className="chat-intro">{intro}</p>}
-              <div role="log" aria-label="参谋对话">
-                {lines.map((line, i) => (
-                  <div key={line.questionId ?? i} className="chat-turn">
-                    <div data-self={line.from === '我'} className="chat-line">
-                      <small>
-                        {line.from}　{clock(line.time)}
-                      </small>
-                      <p>{line.text}</p>
-                    </div>
-                    {line.questionId && (
-                      <div className="chat-line" data-self="false">
-                        <ModelReply reply={fresh ? view?.replies.find(r => r.id === line.questionId) : undefined} />
+            {profile && (
+              <div className="field-chat" id="advisor-chat" ref={messages} tabIndex={0} hidden={collapsed}>
+                <AdvisorPanel advisor={analysis} fresh={fresh} />
+                {!lines.length && <p className="chat-intro">{intro}</p>}
+                <div role="log" aria-label="参谋对话">
+                  {lines.map((line, i) => (
+                    <div key={line.questionId ?? i} className="chat-turn">
+                      <div data-self={line.from === '我'} className="chat-line">
+                        <small>
+                          {line.from}　{clock(line.time)}
+                        </small>
+                        <p>{line.text}</p>
                       </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-            {pending && (
-              <div className="field-confirm" role="group" aria-label="待确认指令">
-                <strong>
-                  {pending.name} × {pending.order.count} · {pending.order.task}
-                </strong>
-                <p>{pending.order.description}。手动接管后，机器人不再调度这些单位。</p>
-                {!authorized && <p>先点「启用自动指挥」，再确认下达。</p>}
-                <button
-                  className="agent-button"
-                  data-tone="primary"
-                  disabled={!canIssue || !authorized || active?.id !== pending.order.groupId}
-                  onClick={() => void confirm()}
-                >
-                  确认下达
-                </button>
-                <button className="agent-button" onClick={cancelOrder}>
-                  取消
-                </button>
+                      {line.questionId && (
+                        <div className="chat-line" data-self="false">
+                          <ModelReply reply={fresh ? view?.replies.find(r => r.id === line.questionId) : undefined} />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
-            {sending && <p role="status">正在逐个提交指令…</p>}
-            {!pending && !sending && (
+            {profile && orderFeedback}
+            {profile && !pending && !sending && (
               <div className="field-suggestions">
                 {['局势如何', '敌方动向', '经济状况'].map(q => (
                   <button key={q} className="agent-button" disabled={!fresh || !!blocked} onClick={() => void ask(q)}>
@@ -635,67 +666,63 @@ export function BattleScreen(props: Props) {
                 ))}
               </div>
             )}
-            <form
-              className="field-composer"
-              hidden={docked && !!pending}
-              onSubmit={e => {
-                e.preventDefault();
-                void ask();
-              }}
-            >
-              {docked && active && (
-                <span className="composer-group" title={active.name}>
-                  {groups.indexOf(active) + 1} 组
-                </span>
-              )}
-              <textarea
-                aria-label={battle.active ? '向参谋提问或下令' : '向参谋提问'}
-                rows={docked ? 1 : 2}
-                disabled={!fresh || sending}
-                maxLength={500}
-                value={draft}
-                placeholder={
-                  stale
-                    ? '快照过期，等待恢复'
-                    : !battle.active
-                      ? profile
-                        ? '向模型提问'
-                        : '向参谋提问'
-                      : docked
-                        ? profile
-                          ? '向模型提问或下令'
-                          : '提问或下令'
-                        : profile
-                          ? '向模型提问，或输入编组指令'
-                          : '提问或下令，如「让 1 组坚守阵地」'
-                }
-                onChange={e => edit(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void ask();
-                  }
+            {profile && (
+              <form
+                className="field-composer"
+                hidden={docked && !!pending}
+                onSubmit={e => {
+                  e.preventDefault();
+                  void ask();
                 }}
-              />
-              <div>
-                {!docked && active && (
-                  <>
-                    <span className="group-index">{groups.indexOf(active) + 1}</span>
-                    <span>{active.name}</span>
-                  </>
+              >
+                {docked && active && (
+                  <span className="composer-group" title={active.name}>
+                    {groups.indexOf(active) + 1} 组
+                  </span>
                 )}
-                <button
-                  type="submit"
-                  title="发送 (Enter)"
-                  aria-label="发送"
-                  className="agent-button"
-                  data-tone="primary"
-                  disabled={!fresh || sending || !draft.trim() || !!draftBlocked}
-                >
-                  <ArrowUp size={18} />
-                </button>
-              </div>
-            </form>
+                <textarea
+                  aria-label={battle.active ? '向参谋提问或下令' : '向参谋提问'}
+                  rows={docked ? 1 : 2}
+                  disabled={!fresh || sending}
+                  maxLength={500}
+                  value={draft}
+                  placeholder={
+                    stale
+                      ? '快照过期，等待恢复'
+                      : !battle.active
+                        ? '向模型提问'
+                        : docked
+                          ? '向模型提问或下令'
+                          : '向模型提问，或输入编组指令'
+                  }
+                  onChange={e => edit(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void ask();
+                    }
+                  }}
+                />
+                <div>
+                  {!docked && active && (
+                    <>
+                      <span className="group-index">{groups.indexOf(active) + 1}</span>
+                      <span>{active.name}</span>
+                    </>
+                  )}
+                  <button
+                    type="submit"
+                    title="发送 (Enter)"
+                    aria-label="发送"
+                    className="agent-button"
+                    data-tone="primary"
+                    disabled={!fresh || sending || !draft.trim() || !!draftBlocked}
+                  >
+                    <ArrowUp size={18} />
+                  </button>
+                </div>
+              </form>
+            )}
           </section>
         </div>
         <div className="battle-detail" hidden={tab !== 'data'}>

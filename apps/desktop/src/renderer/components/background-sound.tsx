@@ -1,15 +1,7 @@
 import { useState } from 'react';
 import type { Feed, SoundFailure, SoundStatus } from '../../feed';
 
-type Ready = Extract<SoundStatus, { state: 'ready' }>;
 type Unavailable = Extract<SoundStatus, { state: 'unavailable' }>;
-
-const outputs: Record<Ready['output'], string> = {
-  unmuted: '声音未静音',
-  muted: '声音已静音',
-  fading_in: '声音淡入中',
-  fading_out: '声音淡出中',
-};
 
 const unavailable: Record<Unavailable['reason'], string> = {
   waiting_for_game: '等待游戏',
@@ -20,7 +12,7 @@ const unavailable: Record<Unavailable['reason'], string> = {
 };
 
 const failures: Record<SoundFailure, string> = {
-  busy: '启动器忙，请重试',
+  busy: '暂时无法切换，请稍后再试',
   session_changed: '游戏已切换',
   unavailable: '音频未就绪',
   write_failed: '切换失败',
@@ -37,13 +29,11 @@ export function BackgroundSound({ sound, connection }: { sound: SoundStatus | nu
     ? '正在切换'
     : failure
       ? failures[failure]
-      : sound?.state === 'ready'
-        ? outputs[sound.output]
-        : sound?.state === 'unavailable'
-          ? unavailable[sound.reason]
-          : connection === 'connected'
-            ? '音频状态不可用'
-            : '';
+      : sound?.state === 'unavailable'
+        ? unavailable[sound.reason]
+        : !ready && connection === 'connected'
+          ? '音频状态不可用'
+          : '';
 
   async function toggle() {
     if (!ready || pending) return;
@@ -81,9 +71,11 @@ export function BackgroundSound({ sound, connection }: { sound: SoundStatus | nu
           </span>
         )}
       </button>
-      <span id="sound-detail" className="sound-detail" role="status" data-error={failure !== null}>
-        {detail}
-      </span>
+      {detail && (
+        <span id="sound-detail" className="sound-detail" role="status" data-error={failure !== null}>
+          {detail}
+        </span>
+      )}
     </div>
   );
 }

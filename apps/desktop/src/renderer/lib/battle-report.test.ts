@@ -227,14 +227,133 @@ test('隐藏目标不参与播报，只有连续可见且生命值归零才报�
         }),
       ),
     );
-  assert.match(capture(1, 'visible', 100).events[0].text, /1 个敌方目标/);
+  const first = capture(1, 'visible', 100);
+  assert.equal(first.events[0].text, '发现敌方维和步兵');
   const lost = capture(2, 'hidden', 0);
-  assert.equal(lost.events[0].kind, '视野');
-  assert(!lost.events.some(e => e.kind === '消灭'));
-  assert.equal(capture(3, 'visible', 50).events[0].kind, '发现');
+  assert.equal(lost.events, first.events);
+  const returned = capture(3, 'visible', 50);
+  assert.equal(returned.events[0].kind, '发现');
+  assert.notEqual(returned.events[0].id, first.events[0].id);
   const destroyed = capture(4, 'visible', 0);
   assert.equal(destroyed.events[0].kind, '消灭');
   assert(!JSON.stringify(destroyed).includes('不可见敌人'));
+});
+
+test('同批敌军按名称汇总，忽略不可见单位、驻军和建筑，视野闪烁不重复计数', () => {
+  const tracker = new BattleReportTracker();
+  const enemy = (id: string, name = '坦克杀手') => ({
+    ...unit(id),
+    typeId: name,
+    name,
+    localVisibility: 'visible' as const,
+  });
+  const yard = {
+    typeId: 'yard',
+    name: '帝国建造场',
+    position: { x: 2, y: 4, z: 0 },
+    health: null,
+    production: null,
+  };
+  const capture = (sequence: number, ms: number, units: Snapshot['units'], buildings: Snapshot['buildings'] = []) =>
+    tracker.receive(
+      feed(
+        sample(sequence, {
+          capturedAt: new Date(ms).toISOString(),
+          enemies: [{ playerId: 2, unitCount: units.length, units, buildings }],
+        }),
+      ),
+    );
+  capture(1, 0, []);
+  const a = enemy('a');
+  const b = enemy('b');
+  const c = enemy('c', '帝国武士');
+  const first = capture(
+    2,
+    950,
+    [a, b, { ...enemy('hidden'), localVisibility: 'hidden' }, { ...enemy('held'), containment: 'garrisoned' }],
+    [{ ...yard, localVisibility: 'unknown' }],
+  );
+  assert.equal(first.events[0].text, '发现敌方坦克杀手 ×2');
+  const second = capture(3, 1050, [b, c], [{ ...yard, localVisibility: 'visible' }]);
+  assert.deepEqual(second.events, [
+    { ...first.events[0], text: '发现敌方坦克杀手 ×2、帝国武士 ×1、帝国建造场 ×1' },
+    first.events[1],
+  ]);
+  assert.equal(first.events[0].text, '发现敌方坦克杀手 ×2');
+  assert.equal(capture(4, 1250, [a, b, c], [{ ...yard, localVisibility: 'hidden' }]).events, second.events);
+  assert.equal(capture(5, 1650, [], []).events, second.events);
+  const next = capture(6, 1950, [enemy('d')]);
+  assert.equal(next.events.length, 3);
+  assert.equal(next.events[0].text, '发现敌方坦克杀手');
+  assert.equal(next.events[1], second.events[0]);
+});
+
+test('同批我方新增、训练完成、生产订单和敌方发现各自播报', () => {
+  const tracker = new BattleReportTracker();
+  const barracks = {
+    instanceId: 'yard',
+    typeId: 'yard',
+    name: '兵营',
+    position: { x: 2, y: 4, z: 0 },
+    health: null,
+  };
+  tracker.receive(
+    feed(
+      sample(1, {
+        enemies: [],
+        buildingCount: 1,
+        buildings: [{ ...barracks, production: [] }],
+      }),
+      'demo',
+    ),
+  );
+  const units = ['a', 'b', 'c', 'trained-1', 'trained-2'].map(id => unit(id));
+  const { events } = tracker.receive(
+    feed(
+      sample(2, {
+        units,
+        unitCount: units.length,
+        enemies: [{ playerId: 2, unitCount: 1, units: [{ ...unit('b'), localVisibility: 'visible' }] }],
+        buildingCount: 1,
+        buildings: [{ ...barracks, production: [{ typeId: 'pk', name: '维和步兵', progress: 0 }] }],
+      }),
+      'demo',
+    ),
+  );
+  assert.deepEqual(
+    events.slice(0, -1).map(e => [e.kind, e.text]),
+    [
+      ['发现', '发现敌方维和步兵'],
+      ['生产', '兵营新增订单「维和步兵」'],
+      ['生产', '训练完成，维和步兵 ×2'],
+      ['新增', '我方新增维和步兵 ×2'],
+    ],
+  );
+});
+
+test('首帧按可见目标汇总，过期恢复和换局都重新分批', () => {
+  const tracker = new BattleReportTracker();
+  const capture = (sequence: number, ids: string[], overrides: Partial<Snapshot> = {}) =>
+    tracker.receive(
+      feed(
+        sample(sequence, {
+          capturedAt: new Date(sequence * 100).toISOString(),
+          enemies: [
+            { playerId: 2, unitCount: ids.length, units: ids.map(id => ({ ...unit(id), localVisibility: 'visible' })) },
+          ],
+          ...overrides,
+        }),
+      ),
+    );
+  const initial = capture(1, ['a', 'b']);
+  assert.equal(initial.events[0].text, '发现敌方维和步兵 ×2');
+  capture(2, [], { freshness: 'stale' });
+  const resumed = capture(3, ['c']);
+  assert.equal(resumed.events.length, 4);
+  assert.equal(resumed.events[0].text, '发现敌方维和步兵');
+  const next = capture(4, ['c'], { matchId: 'next' });
+  assert.equal(next.events.length, 2);
+  assert.equal(next.events[0].text, '发现敌方维和步兵');
 });
 
 test('核实训练完成标识、待放置订单与中立建筑归属，收入之外单独记录缺电', () => {

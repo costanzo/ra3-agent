@@ -9,6 +9,7 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ReadyFrame } from '@runtime/core/contracts';
 import type { AdvisorState, LlmConfig } from '../advisor-api';
+import { defaultConfig, providerFor, providers, switchProtocol } from '../renderer/lib/advisor-models';
 import { AdvisorHost } from './advisor-host';
 import { AdvisorProfiles } from './advisor-profiles';
 
@@ -66,7 +67,7 @@ test('advisor credentials persist only in safe storage and remain bound to endpo
   const id = reply.state.active;
   assert.deepEqual(reply.state.profiles, [{ id, config: first, hasKey: true }]);
   const saved = await readFile(path, 'utf8');
-  const [stored] = JSON.parse(saved);
+  const [stored] = JSON.parse(saved).profiles;
   assert.ok(!saved.includes(key));
   assert.match(Buffer.from(stored.encrypted, 'base64').toString(), /^opaque-/);
   assert.ok(!JSON.stringify([reply, states]).includes(stored.encrypted));
@@ -103,7 +104,7 @@ test('advisor credentials persist only in safe storage and remain bound to endpo
   assert.ok(!failed.ok);
   assert.ok(!JSON.stringify(failed).includes(key));
   assert.equal(profiles.list[0].hasKey, false);
-  assert.ok(!JSON.parse(await readFile(path, 'utf8'))[0].encrypted);
+  assert.ok(!JSON.parse(await readFile(path, 'utf8')).profiles[0].encrypted);
 });
 
 function frame(matchId: string, sequence = 1): ReadyFrame {
@@ -166,20 +167,25 @@ function answer(response: ServerResponse) {
   );
 }
 
-test('saved profiles start disabled, local rules and closed hosts make no model requests', async t => {
-  const { host, profiles } = await fixture(t);
+test('legacy lists and the retired local mode stay off without losing saved profiles', async t => {
+  const { host, path } = await fixture(t);
   const { url, calls } = await endpoint(t);
-  const id = await profiles.save(undefined, config(url));
+  const id = randomUUID();
+  await writeFile(path, JSON.stringify([{ id, config: { ...config(url), output: 'text' } }]));
   await host.load();
+  assert.equal(host.state.profiles[0].config.output, 'json');
   assert.equal(host.state.active, 'off');
   host.receive(frame('one'));
   const disabled = host.state;
   assert.equal(disabled.view, null);
   assert.ok(!(await host.request({ type: 'analyze', matchId: 'one' })).ok);
-  assert.ok((await host.request({ type: 'select', id: 'local' })).ok);
+  await writeFile(path, JSON.stringify({ active: 'local', profiles: [{ id, config: config(url) }] }));
+  await host.load();
+  assert.equal(host.state.active, 'off');
+  assert.equal(host.state.profiles[0].id, id);
+  assert.ok(!(await host.request({ type: 'select', id: 'local' })).ok);
   host.receive(frame('one'));
-  await waitFor(() => !!host.state.view?.alerts.length, 'local alert');
-  assert.deepEqual(host.state.view?.alerts[0].evidence, ['power']);
+  assert.equal(host.state.view, null);
   assert.ok(!(await host.request({ type: 'analyze', matchId: 'one' })).ok);
   assert.ok((await host.request({ type: 'select', id })).ok);
   host.close();
@@ -187,6 +193,109 @@ test('saved profiles start disabled, local rules and closed hosts make no model 
   assert.equal(host.state.active, 'off');
   assert.equal(host.state.view, null);
   assert.equal(calls.length, 0);
+});
+
+test('restart restores the explicitly enabled model, off setting and deletion without selecting a fallback', async t => {
+  const { host, path, secrets } = await fixture(t);
+  const first = await host.request({ type: 'save', config: config('https://example.org/chat/completions'), key });
+  assert.ok(first.ok);
+  const id = first.state.active;
+  const second = await host.request({ type: 'save', config: config('http://127.0.0.1:11434/v1/chat/completions') });
+  assert.ok(second.ok);
+  const reopened = new AdvisorHost(new AdvisorProfiles(path, secrets), () => {}, workerFile);
+  t.after(() => reopened.close());
+  await reopened.load();
+  assert.equal(reopened.state.active, second.state.active);
+  assert.ok((await reopened.request({ type: 'select', id })).ok);
+  reopened.close();
+  await reopened.load();
+  assert.equal(reopened.state.active, id);
+  assert.ok(!(await reopened.request({ type: 'select', id: randomUUID() })).ok);
+  assert.equal(reopened.state.active, id);
+  assert.ok((await reopened.request({ type: 'select', id: 'off' })).ok);
+  await reopened.load();
+  assert.equal(reopened.state.active, 'off');
+  assert.ok((await reopened.request({ type: 'select', id })).ok);
+  assert.ok((await reopened.request({ type: 'remove', id })).ok);
+  await reopened.load();
+  assert.equal(reopened.state.active, 'off');
+  assert.equal(reopened.state.profiles.length, 1);
+});
+
+test('a stale window can turn off model calls without overwriting another window’s choice', async t => {
+  const { host, path, secrets } = await fixture(t);
+  assert.ok((await host.request({ type: 'save', config: config('https://example.org/v1/chat/completions'), key })).ok);
+  const other = new AdvisorProfiles(path, secrets);
+  await other.load();
+  const secondId = await other.save(undefined, config('http://127.0.0.1:11434/v1/chat/completions'));
+  const result = await host.request({ type: 'select', id: 'off' });
+  assert.ok(!result.ok && result.reason.includes('未能保存'));
+  assert.equal(host.state.active, 'off');
+  await host.load();
+  assert.equal(host.state.active, secondId);
+});
+
+test('a saved model with an unreadable key stays off and can be repaired without losing its profile', async t => {
+  const { host, path, secrets } = await fixture(t);
+  const model = config('https://example.org/v1/chat/completions');
+  assert.ok((await host.request({ type: 'save', config: model, key })).ok);
+  const saved = await readFile(path, 'utf8');
+  const id = host.state.active;
+  const decrypt = secrets.decryptString;
+  secrets.decryptString = () => {
+    throw Error();
+  };
+  await host.load();
+  assert.equal(host.state.active, 'off');
+  assert.match(host.state.error ?? '', /密钥/);
+  assert.equal(await readFile(path, 'utf8'), saved);
+  secrets.decryptString = decrypt;
+  assert.ok((await host.request({ type: 'save', id, config: model, key: 'replacement' })).ok);
+  await host.load();
+  assert.equal(host.state.active, id);
+  assert.equal(host.state.error, undefined);
+});
+
+test('provider lists are distinct and custom endpoints and unlisted models retain their configuration', () => {
+  assert.deepEqual(
+    providers.map(p => p.name),
+    ['OpenAI', 'DeepSeek', 'Claude'],
+  );
+  assert.equal(providerFor({ ...config('http://127.0.0.1:11434/v1/chat/completions'), model: 'qwen3:8b' }), undefined);
+  const all = providers.flatMap(p => p.models);
+  assert.equal(new Set(all).size, all.length);
+  for (const provider of providers) {
+    assert.ok(provider.models.length > 1);
+    const preset = defaultConfig(provider);
+    assert.equal(preset.model, provider.models[0]);
+    for (const model of provider.models) assert.equal(providerFor({ ...preset, model }), provider);
+    assert.equal(providerFor({ ...preset, model: 'legacy' }), undefined);
+    assert.equal(providerFor({ ...preset, endpoint: 'https://example.org/v1/responses' }), undefined);
+  }
+  const custom = { ...defaultConfig(), endpoint: 'https://example.org/v1/responses', model: 'own-model' };
+  const messages = switchProtocol(custom, 'anthropic');
+  assert.equal(messages.endpoint, 'https://example.org/v1/messages');
+  assert.equal(messages.output, 'schema');
+  assert.deepEqual(switchProtocol(messages, 'responses'), custom);
+});
+
+test('Messages uses structured JSON for restored text profiles and sends the correct advisor schema', async t => {
+  const { host } = await fixture(t);
+  const { url, calls } = await endpoint(t, '/v1/messages');
+  const model: LlmConfig = { ...config(url), protocol: 'anthropic', output: 'text' };
+  assert.ok((await host.request({ type: 'save', config: model })).ok);
+  await host.load();
+  host.receive(frame('restored'));
+  await waitFor(() => !!host.state.view, 'restored worker');
+  assert.ok((await host.request({ type: 'analyze', matchId: 'restored' })).ok);
+  await waitFor(() => calls.length === 1, 'Messages request');
+  const body = JSON.parse(calls[0].body);
+  assert.equal(body.output_config.format.type, 'json_schema');
+  assert.deepEqual(body.output_config.format.schema.required, ['recommendations']);
+  calls[0].response.end(
+    JSON.stringify({ content: [{ type: 'text', text: '{"recommendations":[]}' }], stop_reason: 'end_turn' }),
+  );
+  await waitFor(() => !!host.state.view?.analyzed, 'structured response');
 });
 
 async function pending(t: TestContext, protocol: 'responses' | 'chat-completions' = 'chat-completions') {
@@ -280,10 +389,6 @@ test('typed questions are bound to the active profile and match, redacted and se
     question: '现在供电够吗？',
   };
   assert.ok(!(await host.request(request)).ok);
-  assert.ok((await host.request({ type: 'select', id: 'local' })).ok);
-  host.receive(frame(request.matchId));
-  await waitFor(() => !!host.state.view, 'local worker');
-  assert.ok(!(await host.request({ ...request, profileId: 'local' })).ok);
   assert.ok((await host.request({ type: 'save', config: config(url), key })).ok);
   request.profileId = host.state.active;
   host.receive(frame(request.matchId));

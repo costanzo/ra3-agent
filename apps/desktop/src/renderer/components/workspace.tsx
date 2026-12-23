@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, ChevronLeft, ChevronRight, History, Play, Settings } from 'lucide-react';
+import { Bot, ChevronRight, History, PanelLeftClose, PanelLeftOpen, Play, Settings } from 'lucide-react';
 import type { LocalBot } from '../../bot-api';
 import type { Feed } from '../../feed';
 import { saveObservation, type BattleReport, type RecordRow } from '@/lib/battle-report';
-import { botName, type Battle } from '@/lib/use-battle';
+import { botName } from '@/lib/use-battle';
 import { CommandHistory } from './command-history';
 import { matchesMap } from '@/lib/map-label';
 import { MapName } from './map-name';
@@ -19,30 +19,18 @@ export type Page = (typeof pages)[number]['id'] | 'battle';
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('desktop-nav') === 'compact');
   const toggle = collapsed ? '展开侧边栏' : '收起侧边栏';
-  const Arrow = collapsed ? ChevronRight : ChevronLeft;
+  const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   return (
     <aside className="app-sidebar" data-collapsed={collapsed}>
       <button className="brand" aria-label="RA3 Agent 首页" onClick={() => navigate('play')}>
         <i className="brand-mark" aria-hidden="true" />
         <span>RA3 Agent</span>
       </button>
-      <button
-        className="nav-toggle"
-        aria-label={toggle}
-        title={toggle}
-        aria-controls="navigation"
-        aria-expanded={!collapsed}
-        onClick={() => {
-          localStorage.setItem('desktop-nav', collapsed ? 'full' : 'compact');
-          setCollapsed(!collapsed);
-        }}
-      >
-        <Arrow size={16} />
-      </button>
       <nav id="navigation" aria-label="主导航">
         {pages.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
+            className={id === 'settings' ? 'nav-settings' : undefined}
             onClick={() => navigate(id)}
             aria-label={label}
             aria-current={id === page ? 'page' : undefined}
@@ -51,73 +39,21 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
             <span>{label}</span>
           </button>
         ))}
+        <button
+          className="nav-toggle"
+          aria-label={toggle}
+          aria-controls="navigation"
+          aria-expanded={!collapsed}
+          onClick={() => {
+            localStorage.setItem('desktop-nav', collapsed ? 'full' : 'compact');
+            setCollapsed(!collapsed);
+          }}
+        >
+          <Toggle size={18} />
+          <span>{toggle}</span>
+        </button>
       </nav>
     </aside>
-  );
-}
-
-export function HomePreview({ battle, manage }: { battle: Battle; manage: () => void }) {
-  const bot = battle.active ?? battle.selected;
-  const rush = bot?.id === 'allied-infantry-rush';
-  const needsSelection = bot?.id !== battle.selected?.id;
-
-  async function openDetails() {
-    if (!bot) return;
-    if (needsSelection) {
-      const reply = await battle.request({ type: 'select', id: bot.id });
-      if (!reply.ok) return;
-    }
-    manage();
-  }
-
-  return (
-    <figure className="home-preview">
-      <div>
-        <svg viewBox="0 0 760 540" aria-hidden="true">
-          <path
-            fill="#ff9a81"
-            stroke="#542d23"
-            strokeWidth="3"
-            d="M635 114l18 18-18 18-18-18zM596 132l10 10-10 10-10-10zM649 166l10 10-10 10-10-10z"
-          />
-          <path
-            d={'M129 385 Q153 315 235 338 ' + (rush ? 'Q401 227 571 196' : 'Q302 267 370 267')}
-            fill="none"
-            stroke="#e3f8ac"
-            strokeWidth="3"
-            strokeDasharray="9 7"
-          />
-          <path
-            d="M115 370h28v28h-28zM86 378h16v16h-16zM122 411h16v16h-16z"
-            fill="#d6ec99"
-            stroke="#233c22"
-            strokeWidth="3"
-          />
-          <g transform={rush ? 'translate(571 196)' : 'translate(370 267)'}>
-            <circle r="44" fill="#d6ec99" fillOpacity=".12" stroke="#d6ec99" strokeWidth="2" />
-            <circle r="8" fill="#ebffb9" stroke="#243918" strokeWidth="2" />
-            <path d="M0-55v22M0 55v-22M-55 0h22M55 0h-22" stroke="#e3f8ac" strokeWidth="3" />
-          </g>
-        </svg>
-        <span>战术示意图</span>
-      </div>
-      {bot && (
-        <figcaption>
-          <h2>
-            <button
-              type="button"
-              aria-label={`查看${botName(bot)}的详情`}
-              disabled={needsSelection && battle.busy}
-              onClick={openDetails}
-            >
-              {botName(bot)}
-              <ChevronRight size={18} aria-hidden="true" />
-            </button>
-          </h2>
-          {bot.metadata?.description && <p>{bot.metadata.description}</p>}
-        </figcaption>
-      )}
-    </figure>
   );
 }
 
@@ -151,6 +87,7 @@ function loadRecords(): RecordRow[] {
 // A bounded summary, not a recording. It contains no command payloads, chat or model credentials.
 export function useRecords(
   feed: Feed,
+  id: string | null,
   report: BattleReport,
   map: string,
   bot: LocalBot | undefined,
@@ -161,7 +98,6 @@ export function useRecords(
   useEffect(() => {
     const current = previous.current;
     const status = feed.connection === 'connected' ? feed.status : null;
-    const id = status?.gamePhase === 'in_match' ? status.matchId : null;
     if (current && (current.id !== id || current.source !== status?.source)) {
       const row = { ...current, interrupted: !status && !disconnecting };
       setRecords(old => saveObservation(old, row));
@@ -186,7 +122,7 @@ export function useRecords(
       events: report.events.slice(0, 50),
       interrupted: false,
     };
-  }, [feed, report, map, bot, disconnecting]);
+  }, [feed, id, report, map, bot, disconnecting]);
   useEffect(() => {
     try {
       localStorage.setItem(recordsKey, JSON.stringify(records));
@@ -202,35 +138,23 @@ export function clock(value: number) {
   return [Math.floor(seconds / 60), seconds % 60].map(v => String(v).padStart(2, '0')).join(':');
 }
 
-export function Records({ records, showAll }: { records: RecordRow[]; showAll?: () => void }) {
+export function Records({ records }: { records: RecordRow[] }) {
   const [search, setSearch] = useState('');
-  const shown = showAll
-    ? records.slice(0, 3)
-    : records.filter(row => row.bot.toLowerCase().includes(search.trim().toLowerCase()) || matchesMap(row.map, search));
+  const query = search.trim().toLowerCase();
+  const shown = records.filter(row => row.bot.toLowerCase().includes(query) || matchesMap(row.map, search));
   return (
     <section className="observations">
       <header className="workspace-title">
-        {showAll ? (
-          <>
-            <h2>最近对战</h2>
-            <button className="bot-text-button" onClick={showAll}>
-              全部记录 <ChevronRight size={15} />
-            </button>
-          </>
-        ) : (
-          <>
-            <h1>对战记录</h1>
-            <div className="bot-filters">
-              <input
-                type="search"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                aria-label="搜索记录"
-                placeholder="机器人或地图"
-              />
-            </div>
-          </>
-        )}
+        <h1>对战记录</h1>
+        <div className="bot-filters">
+          <input
+            type="search"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            aria-label="搜索记录"
+            placeholder="机器人或地图"
+          />
+        </div>
       </header>
       {shown.map(row => (
         <details key={row.source + '/' + row.id}>
@@ -264,7 +188,7 @@ export function Records({ records, showAll }: { records: RecordRow[]; showAll?: 
       {!shown.length && (
         <p className="workspace-muted">{search ? '没有匹配的记录' : '对局结束后，这里会保留最近的观测记录。'}</p>
       )}
-      {!showAll && <CommandHistory hideEmpty />}
+      <CommandHistory hideEmpty />
     </section>
   );
 }

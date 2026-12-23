@@ -65,3 +65,7 @@ const api: DesktopApi = {
 };
 
 contextBridge.exposeInMainWorld('ra3', api);
+
+// Restore the existing per-window preference before React mounts. Only the main
+// process owns the child, including across reloads of the renderer.
+ipcRenderer.send(botChannels.ready, localStorage.getItem('desktop-demo') === 'true');

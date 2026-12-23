@@ -137,6 +137,7 @@
 .desktop-battle[data-docked='true'] .command-board {
   --map-height: clamp(190px, min(71cqw, 32dvh), 540px);
   --groups-height: clamp(186px, 25dvh, 380px);
+  --groups-min: 157px;
   --advisor-min: 222px;
   min-height: 0;
   gap: var(--rail-gap);
@@ -145,8 +146,15 @@
   /* The last track reserves the resting space even when the drawer extends above it. */
   grid-template-rows:
     minmax(0, var(--map-height))
-    clamp(157px, 100% - var(--map-height) - 2 * var(--rail-gap) - var(--advisor-min), var(--groups-height))
+    clamp(var(--groups-min), 100% - var(--map-height) - 2 * var(--rail-gap) - var(--advisor-min), var(--groups-height))
     minmax(var(--advisor-min), 1fr);
+}
+.desktop-battle[data-docked='true'] .command-board[data-advisor='off'] {
+  /* Give the saved space to the roster without moving the map when a model is selected. */
+  grid-template-rows:
+    minmax(0, min(var(--map-height), 100% - var(--groups-min) - 2 * var(--rail-gap) - var(--advisor-min)))
+    minmax(var(--groups-min), 1fr)
+    auto;
 }
 .command-board[data-dragging='true'] {
   user-select: none;
@@ -182,6 +190,18 @@
   overflow: clip;
   padding: 0 14px 12px;
   border: 1px solid var(--line);
+}
+.desktop-battle[data-docked='true'] [data-advisor='off'] .field-advisor {
+  height: auto;
+  min-height: 0;
+  max-height: 40cqh;
+  padding-block: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.desktop-battle[data-docked='true'] [data-advisor='off'] .field-advisor header {
+  padding-block: 0;
+  min-height: 54px;
 }
 .desktop-battle[data-docked='true'] [data-overlay='true'] .field-advisor {
   height: var(--advisor-open);
@@ -246,7 +266,12 @@
 }
 .field-advisor header button.advisor-toggle {
   flex: none;
-  color: var(--accent);
+  justify-content: center;
+  width: 32px;
+  border-radius: 6px;
+}
+.field-advisor header button.advisor-toggle:hover {
+  background: var(--row-hover);
 }
 .advisor-preview {
   background: transparent;

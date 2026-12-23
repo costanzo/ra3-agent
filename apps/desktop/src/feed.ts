@@ -22,6 +22,14 @@ import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 import type { BotLibrary, BotReply, BotRequest } from './bot-api';
 import type { AdvisorReply, AdvisorRequest, AdvisorState } from './advisor-api';
 
+// A background demo must not create history or incur model charges. Once joined,
+// keep the same match available for manual play even if the bot stops.
+export function joinedMatchId(feed: Feed, botRunning: boolean, previous: string | null) {
+  if (feed.connection !== 'connected' || feed.status.gamePhase !== 'in_match') return null;
+  const { source, matchId } = feed.status;
+  return source === 'demo' && !botRunning && previous !== matchId ? null : matchId;
+}
+
 export type DockState = { width: number; height: number } | { error?: string };
 export type DockAction = 'enter' | 'leave' | 'minimize' | 'close';
 

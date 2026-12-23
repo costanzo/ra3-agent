@@ -81,7 +81,7 @@ export class MatchDiagnostics {
     private readonly now = Date.now,
   ) {}
 
-  observe(feed: Feed, pollMs?: number) {
+  observe(feed: Feed, pollMs?: number, switchingMode = false) {
     const at = this.now();
     const last = this.previous;
     const sample: Sample = { connection: feed.connection, pollMs };
@@ -102,7 +102,8 @@ export class MatchDiagnostics {
         if (Number.isFinite(captured)) sample.ageMs = Math.max(0, at - captured);
       }
     }
-    const fault = feedFault(sample, last, this.feedFault);
+    const fault =
+      switchingMode && feed.connection === 'disconnected' ? undefined : feedFault(sample, last, this.feedFault);
     const changed =
       !last ||
       sample.connection !== last.connection ||

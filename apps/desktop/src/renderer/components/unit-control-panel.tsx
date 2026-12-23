@@ -22,7 +22,7 @@ const stances = [
 const errors: Record<UnitOrderReason, string> = {
   control_lost: '指挥权已失效，请重新接管。',
   input_busy: '已有指令正在处理，请稍后再试。',
-  invalid_host: '无法连接本地单位指令接口。',
+  invalid_host: '无法连接，请重新准备对战。',
   invalid_request: '单位指令无效。',
   invalid_point: '移动目标不可通行。',
   unsupported_source: '当前模式的单位操作暂不可用。',
@@ -35,9 +35,9 @@ const errors: Record<UnitOrderReason, string> = {
 
 const nativeErrors: Record<NativeUnitFailure, string> = {
   control_lost: '指挥权已失效，请重新接管。',
-  invalid_host: '无法连接本地单位指令接口。',
-  invalid_request: '单位指令无效，请确认 Launcher 已更新。',
-  unsupported_source: '当前 Launcher 不支持此操作，请更新并重启。',
+  invalid_host: '无法连接，请重新准备对战。',
+  invalid_request: '单位指令无效，请确认 RA3 Agent 已更新。',
+  unsupported_source: '当前版本不支持此操作，请更新并重启 RA3 Agent。',
   match_changed: '对局已切换，请重新选择单位。',
   snapshot_unavailable: '等待当前对局的最新快照后再试。',
   unit_unavailable: '该单位已不可操作。',
@@ -46,7 +46,7 @@ const nativeErrors: Record<NativeUnitFailure, string> = {
   invalid_point: '移动目标无效。',
   input_busy: '已有指令正在处理，请稍后再试。',
   input_unavailable: '暂时无法读取游戏对局或单位，请稍后再试。',
-  command_unavailable: '游戏指令暂不可用。如果刚更新了 Launcher，请重启游戏。',
+  command_unavailable: '游戏指令暂不可用。如果刚更新了 RA3 Agent，请重启游戏。',
   command_unsupported_match: '后台单位操作支持 Steam 1.12 单机遭遇战。',
   command_rejected: '当前单位无法执行这条指令。请检查单位状态或技能冷却。',
   command_unconfirmed: '游戏未确认指令，请检查游戏是否暂停。',

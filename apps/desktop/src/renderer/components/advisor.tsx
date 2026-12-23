@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { defaultConfig, paths, providerFor, providers, switchProtocol } from '@/lib/advisor-models';
 import type { AdvisorRequest, AdvisorState, AdvisorView, LlmConfig, ModelProfile } from '../../advisor-api';
 
 function useAdvisor() {
@@ -41,47 +43,6 @@ function useAdvisor() {
   return { state, busy, send, error: error || state?.error };
 }
 
-const paths: Record<LlmConfig['protocol'], string> = {
-  responses: '/v1/responses',
-  'chat-completions': '/v1/chat/completions',
-  anthropic: '/v1/messages',
-};
-
-const presets: Record<string, LlmConfig> = {
-  OpenAI: { protocol: 'responses', endpoint: 'https://api.openai.com' + paths.responses, model: '', output: 'json' },
-  DeepSeek: {
-    protocol: 'chat-completions',
-    endpoint: 'https://api.deepseek.com/chat/completions',
-    model: '',
-    output: 'json',
-  },
-  Claude: { protocol: 'anthropic', endpoint: 'https://api.anthropic.com' + paths.anthropic, model: '', output: 'text' },
-  本地服务: {
-    protocol: 'chat-completions',
-    endpoint: 'http://127.0.0.1:11434' + paths['chat-completions'],
-    model: '',
-    output: 'text',
-  },
-  自定义: { protocol: 'responses', endpoint: '', model: '', output: 'text' },
-};
-
-function switchProtocol(config: LlmConfig, protocol: LlmConfig['protocol']): LlmConfig {
-  let { endpoint, output } = config;
-  const path = paths[config.protocol];
-  // A protocol change must not suggest an incompatible provider as the destination for a new key.
-  if (
-    endpoint === presets.DeepSeek.endpoint ||
-    endpoint === presets.Claude.endpoint ||
-    (endpoint.startsWith('https://api.openai.com/') && protocol === 'anthropic')
-  ) {
-    endpoint = '';
-  } else if (endpoint.endsWith(path)) {
-    endpoint = endpoint.slice(0, -path.length) + paths[protocol];
-  }
-  if (protocol === 'anthropic' && output === 'json') output = 'text';
-  return { ...config, protocol, endpoint, output };
-}
-
 function Editor({
   profile,
   busy,
@@ -93,8 +54,9 @@ function Editor({
   save: (config: LlmConfig, key?: string) => void;
   cancel: () => void;
 }) {
-  const [config, edit] = useState(profile?.config ?? presets.OpenAI);
-  const [preset, choose] = useState(profile ? '自定义' : 'OpenAI');
+  const original = profile ? providerFor(profile.config) : providers[0];
+  const [provider, choose] = useState(original);
+  const [config, edit] = useState(() => profile?.config ?? defaultConfig(original));
   const retained =
     profile?.hasKey && profile.config.protocol === config.protocol && profile.config.endpoint === config.endpoint;
   return (
@@ -107,72 +69,72 @@ function Editor({
       }}
     >
       <label>
-        服务预设
+        服务商
         <select
-          value={preset}
+          name="provider"
+          value={provider?.name ?? 'custom'}
           onChange={e => {
-            choose(e.target.value);
-            edit(presets[e.target.value]);
+            const next = providers.find(p => p.name === e.target.value);
+            choose(next);
+            edit(profile && original === next ? profile.config : defaultConfig(next));
           }}
         >
-          {Object.keys(presets).map(name => (
-            <option key={name}>{name}</option>
+          {providers.map(p => (
+            <option key={p.name}>{p.name}</option>
           ))}
+          <option value="custom">自定义</option>
         </select>
       </label>
-      <label>
-        接口协议
-        <select
-          value={config.protocol}
-          onChange={e => {
-            choose('自定义');
-            edit(switchProtocol(config, e.target.value as LlmConfig['protocol']));
-          }}
-        >
-          <option value="responses">Responses API</option>
-          <option value="chat-completions">Chat Completions</option>
-          <option value="anthropic">Anthropic Messages</option>
-        </select>
-      </label>
-      <label className="advisor-wide">
-        完整接口地址
-        <input
-          name="endpoint"
-          type="url"
-          spellCheck={false}
-          required
-          maxLength={2048}
-          value={config.endpoint}
-          placeholder={'https://example.com' + paths[config.protocol]}
-          onChange={e => {
-            choose('自定义');
-            edit({ ...config, endpoint: e.target.value });
-          }}
-        />
-      </label>
-      <label>
-        模型 ID
-        <input
-          name="model"
-          spellCheck={false}
-          required
-          maxLength={256}
-          placeholder="填写服务商提供的模型名称"
-          value={config.model}
-          onChange={e => edit({ ...config, model: e.target.value })}
-        />
-      </label>
-      <label>
-        输出格式
-        <select
-          value={config.output}
-          onChange={e => edit({ ...config, output: e.target.value as LlmConfig['output'] })}
-        >
-          <option value="text">文本</option>
-          {config.protocol !== 'anthropic' && <option value="json">JSON</option>}
-          <option value="schema">JSON Schema</option>
-        </select>
-      </label>
+      {provider ? (
+        <label>
+          模型 ID
+          <select name="model" value={config.model} onChange={e => edit({ ...config, model: e.target.value })}>
+            {provider.models.map(id => (
+              <option key={id}>{id}</option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <>
+          <label>
+            接口协议
+            <select
+              name="protocol"
+              value={config.protocol}
+              onChange={e => edit(switchProtocol(config, e.target.value as LlmConfig['protocol']))}
+            >
+              <option value="responses">Responses API</option>
+              <option value="chat-completions">Chat Completions</option>
+              <option value="anthropic">Anthropic Messages</option>
+            </select>
+          </label>
+          <label className="advisor-wide">
+            完整接口地址
+            <input
+              name="endpoint"
+              type="url"
+              spellCheck={false}
+              required
+              maxLength={2048}
+              value={config.endpoint}
+              placeholder={'https://example.com' + paths[config.protocol]}
+              onChange={e => edit({ ...config, endpoint: e.target.value })}
+            />
+          </label>
+          <label className="advisor-wide">
+            模型 ID
+            <input
+              name="model"
+              spellCheck={false}
+              required
+              maxLength={256}
+              placeholder="填写服务商提供的模型名称"
+              value={config.model}
+              onChange={e => edit({ ...config, model: e.target.value })}
+            />
+          </label>
+        </>
+      )}
       <label className="advisor-wide">
         API 密钥
         <input
@@ -180,12 +142,20 @@ function Editor({
           autoComplete="new-password"
           name="key"
           key={config.endpoint + config.protocol}
+          required={!!provider && !retained}
           maxLength={8192}
-          placeholder={retained ? '已加密保存，留空沿用' : '本地免鉴权服务可留空'}
+          placeholder={
+            retained
+              ? '已加密保存，留空沿用'
+              : provider
+                ? '填写 ' + provider.name + ' API 密钥'
+                : '免鉴权的回环地址可留空'
+          }
         />
       </label>
       <p className="advisor-wide">
-        启用后会发送经济、生产、兵力和可见敌情摘要。提问时还会发送本次问题。模型调用可能产生费用。密钥由系统加密保存。
+        启用后会向{provider ? ' ' + provider.name + ' ' : '所填地址'}
+        发送战局摘要和你提交的问题，可能产生费用。密钥由系统加密保存，重启后会继续使用此模型。
       </p>
       <div className="agent-actions advisor-wide">
         <button disabled={busy} className="agent-button" data-tone="primary">
@@ -196,6 +166,50 @@ function Editor({
         </button>
       </div>
     </form>
+  );
+}
+
+function profileLabel({ config }: ModelProfile) {
+  return (providerFor(config)?.name ?? new URL(config.endpoint).host) + ' · ' + config.model;
+}
+
+function ModelOptions({ profiles, compact }: { profiles: ModelProfile[]; compact?: boolean }) {
+  return (
+    <>
+      <option value="off">关闭</option>
+      {profiles.map(item => (
+        <option key={item.id} value={item.id}>
+          {compact && !profiles.some(p => p !== item && p.config.model === item.config.model)
+            ? item.config.model
+            : profileLabel(item)}
+        </option>
+      ))}
+    </>
+  );
+}
+
+export function AdvisorSwitch({
+  advisor,
+  sending,
+}: {
+  advisor: ReturnType<typeof useBattleAdvisor>;
+  sending: boolean;
+}) {
+  const { state, profile, busy, send } = advisor;
+  if (!state) return <span className="advisor-empty">读取中…</span>;
+  if (!state.profiles.length) return <span className="advisor-empty">已关闭，请在设置中添加模型</span>;
+  return (
+    <label className="advisor-switch" title={profile ? profileLabel(profile) : '选择模型会发送战局摘要，可能产生费用'}>
+      <select
+        aria-label="战局参谋模型"
+        value={state.active}
+        disabled={busy || sending}
+        onChange={e => void send({ type: 'select', id: e.target.value })}
+      >
+        <ModelOptions profiles={state.profiles} compact />
+      </select>
+      <ChevronDown size={14} aria-hidden="true" />
+    </label>
   );
 }
 
@@ -225,19 +239,13 @@ export function AdvisorSettings() {
               onChange={e => {
                 setRemoving(undefined);
                 const id = e.target.value;
-                if (id === 'local' || id === 'off') {
+                if (id === 'off') {
                   setChoice(undefined);
                   void send({ type: 'select', id });
                 } else setChoice(id);
               }}
             >
-              <option value="off">关闭</option>
-              <option value="local">仅本地提醒</option>
-              {state.profiles.map(item => (
-                <option key={item.id} value={item.id}>
-                  {item.config.model} · {new URL(item.config.endpoint).host}
-                </option>
-              ))}
+              <ModelOptions profiles={state.profiles} />
             </select>
             {profile && !editing && (
               <div className="agent-actions">
@@ -281,15 +289,11 @@ export function AdvisorSettings() {
               </div>
             )}
           </div>
-          {active && (
+          {!editing && profile && profile !== active && (
             <p>
-              正在使用 {active.config.model} · {active.config.endpoint}。重启后默认关闭。
+              启用后会向 {profile.config.endpoint} 发送战局摘要和你提交的问题，可能产生费用。重启后会继续使用此模型。
             </p>
           )}
-          {!editing && profile && profile !== active && (
-            <p>启用后向 {profile.config.endpoint} 发送战局摘要和你提交的问题，可能产生费用。</p>
-          )}
-          {!editing && !profile && <p>本地提醒不联网。启用模型后，参谋会在对局页给出建议。</p>}
           {editing && (
             <Editor
               profile={selected}
@@ -313,7 +317,7 @@ export function AdvisorSettings() {
 const messages = {
   auth: '鉴权失败，请在设置中检查密钥。',
   invalid_request: '请求被拒绝，请检查接口地址和模型 ID。',
-  unsupported: '请更换输出格式。',
+  unsupported: '当前服务不支持所需的 JSON 输出，请更换模型。',
   rate_limit: '模型请求受限，稍后重试。',
   unavailable: '模型服务暂时无法连接。',
   timeout: '分析超时。',
@@ -412,28 +416,25 @@ export function useBattleAdvisor(matchId: string) {
 
 export function AdvisorPanel({ advisor, fresh }: { advisor: ReturnType<typeof useBattleAdvisor>; fresh: boolean }) {
   const { matchId, view, state, busy, error, send, profile, remaining, blocked } = advisor;
-  if (!state || (state.active === 'off' && !state.error) || !fresh) return null;
-  const model = profile?.config.model;
+  if (!state || !profile || !fresh) return null;
   return (
     <section className="advisor-panel" aria-label="分析与提醒">
       <div className="setting-row">
-        <strong>{model ? '模型分析' : '本地提醒'}</strong>
-        {model && (
-          <button className="agent-button" disabled={!!blocked} onClick={() => void send({ type: 'analyze', matchId })}>
-            {view?.analyzing ? '分析中…' : remaining ? remaining + ' 秒后可分析' : '立即分析'}
-          </button>
-        )}
+        <strong>模型分析</strong>
+        <button className="agent-button" disabled={!!blocked} onClick={() => void send({ type: 'analyze', matchId })}>
+          {view?.analyzing ? '分析中…' : remaining ? remaining + ' 秒后可分析' : '立即分析'}
+        </button>
       </div>
-      {model && view && (
+      {view && (
         <p className="advisor-meta">
-          {model} · 本局 {view.budget.requests} 次
+          本局 {view.budget.requests} 次
           {!!view.budget.requests &&
             !view.analyzing &&
             ' · ' + (view.budget.estimated ? '约 ' : '') + view.budget.tokens.toLocaleString() + ' tokens'}
         </p>
       )}
       {view?.alerts.map((row, index) => (
-        <AdviceRow key={row.title + index} item={row} source="本地提醒" />
+        <AdviceRow key={row.title + index} item={row} source="战局数据" />
       ))}
       {view?.recommendations.map((row, index) => (
         <AdviceRow key={index} item={row} source={'模型 · 第 ' + view.analyzed?.sequence + ' 帧'} />
@@ -458,7 +459,7 @@ export function AdvisorPanel({ advisor, fresh }: { advisor: ReturnType<typeof us
           {view.summary.map((line, i) => (
             <p key={i}>{line}</p>
           ))}
-          {model && state.canExport && (
+          {state.canExport && (
             <button disabled={busy} className="bot-text-button" onClick={() => void send({ type: 'export', matchId })}>
               导出本局分析
             </button>

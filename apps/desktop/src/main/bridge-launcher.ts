@@ -1,19 +1,25 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { dialog, type BaseWindow } from 'electron';
 import type { Feed } from '../feed';
 import type { BotLibrary, BotReply } from '../bot-api';
 import { isFile } from './bot-project';
 import { stopLauncher } from './launcher-process';
 
+type Mode = 'demo' | 'native';
+const ok = { ok: true } as const;
+const failed = (reason: string) => ({ ok: false, reason }) as const;
+const external = '当前对局由其他程序提供，无法在这里切换模式。';
+
 export class BridgeLauncher {
   private process?: ChildProcess;
   private stopping?: Promise<void>;
   private closed = false;
-  private launchPending = false;
-  private path?: string;
-  private mode?: 'demo' | 'native';
+  private pending?: 'auto' | 'switch';
+  private preferred?: Mode;
+  private mode?: Mode;
+  private failure?: string;
+  private retryAt = 0;
 
   constructor(
     private readonly feed: () => Feed,
@@ -21,114 +27,152 @@ export class BridgeLauncher {
     private readonly changed: () => void,
   ) {}
 
-  withLauncher(state: BotLibrary): BotLibrary {
-    return { ...state, ownedLauncher: this.mode, launcherPath: this.path };
+  get switching() {
+    return this.pending === 'switch';
   }
 
-  private connected(mode: 'demo' | 'native'): BotReply | undefined {
+  withLauncher(state: BotLibrary): BotLibrary {
+    return { ...state, ownedLauncher: this.mode, switchingMode: !!this.pending, connectionError: this.failure };
+  }
+
+  ready(mode: Mode) {
     const feed = this.feed();
-    if (feed.connection !== 'connected') return;
-    return feed.status.source === mode
-      ? { ok: true }
-      : { ok: false, reason: '当前连接模式已变化，请核对实机或演示模式。' };
+    return !this.closed && !this.pending && feed.connection === 'connected' && feed.status.source === mode;
+  }
+
+  initialize(mode: Mode) {
+    if (this.preferred || this.closed) return;
+    this.preferred = mode;
+    this.observe(this.feed());
+  }
+
+  // Wait for the first poll so an existing Bridge always gets first use. A
+  // transient missed poll must never replace a live child or an external host.
+  observe(feed: Feed) {
+    if (!this.preferred || this.closed || this.pending || feed.connection === 'connecting') return;
+    if (feed.connection === 'connected') {
+      if (!this.process) this.retryAt = Date.now() + 1200;
+      if (this.failure) {
+        this.failure = undefined;
+        this.changed();
+      }
+      return;
+    }
+    if (this.process || Date.now() < this.retryAt) return;
+    void this.change(this.preferred);
   }
 
   async executable() {
     const binary = 'ra3-agent-launcher' + (process.platform === 'win32' ? '.exe' : '');
     for (const candidate of [
-      this.path,
       join(process.resourcesPath, 'launcher', binary),
       join(this.desktopPath, '..', 'launcher', 'target', 'release', binary),
       join(this.desktopPath, '..', 'launcher', 'target', 'debug', binary),
     ]) {
-      if (candidate && (await isFile(candidate))) return candidate;
+      if (await isFile(candidate)) return candidate;
     }
   }
 
-  async start(window: BaseWindow, mode: 'demo' | 'native'): Promise<BotReply> {
-    if (this.closed) return { ok: false, reason: '应用正在退出。' };
-    if (this.launchPending) return { ok: false, reason: '连接正在切换，请稍后再试。' };
-    const connected = this.connected(mode);
-    if (connected) return connected;
-    if (this.process) return { ok: false, reason: '启动器正在运行，请等待连接。' };
-    this.launchPending = true;
-    try {
-      let path = await this.executable();
-      if (!path) {
-        const answer = await dialog.showOpenDialog(window, {
-          title: '选择 RA3 Agent 启动器',
-          properties: ['openFile'],
-          filters: process.platform === 'win32' ? [{ name: '启动器程序', extensions: ['exe'] }] : undefined,
-        });
-        if (answer.canceled || !answer.filePaths[0]) return { ok: false, reason: '未选择启动器，已取消连接。' };
-        path = answer.filePaths[0];
-      }
-      if (this.closed || window.isDestroyed()) return { ok: false, reason: '窗口已关闭。' };
-      const existing = this.connected(mode);
-      if (existing) return existing;
+  async switchMode(mode: Mode, stopBot: () => Promise<BotReply>): Promise<BotReply> {
+    if (this.closed || this.pending || !this.preferred || this.feed().connection === 'connecting')
+      return failed('正在准备对局，请稍后再试。');
+    if (!this.process && this.feed().connection === 'connected') return failed(external);
+    if (this.ready(mode)) return ok;
+    return this.change(mode, stopBot);
+  }
 
-      const child = spawn(path, ['--desktop'], {
-        cwd: dirname(path),
-        env: { ...process.env, RA3_AGENT_DESKTOP_MODE: mode },
-        windowsHide: true,
-        stdio: ['pipe', 'ignore', 'pipe'],
-      });
-      this.process = child;
-      this.path = path;
-      this.mode = mode;
-      let output = '';
-      let error: Error | undefined;
-      child.stderr?.setEncoding('utf8').on('data', (data: string) => {
-        output = (output + data).slice(-1000);
-      });
-      child.once('error', failure => {
-        error = failure;
-      });
-      child.once('close', () => {
-        if (this.process !== child) return;
-        this.process = undefined;
-        this.stopping = undefined;
-        this.mode = undefined;
-        this.changed();
-      });
-      this.changed();
-      for (let attempt = 0; attempt < 40; attempt++) {
-        if (this.closed || error || this.process !== child) break;
-        const result = this.connected(mode);
-        if (result) {
-          if (!result.ok) await this.stopChild(child);
-          return result;
+  private async change(mode: Mode, stopBot?: () => Promise<BotReply>): Promise<BotReply> {
+    this.pending = stopBot ? 'switch' : 'auto';
+    this.changed();
+    try {
+      return await this.connect(mode, stopBot);
+    } finally {
+      this.pending = undefined;
+      if (!this.closed) this.changed();
+    }
+  }
+
+  private async connect(mode: Mode, stopBot?: () => Promise<BotReply>): Promise<BotReply> {
+    try {
+      const path = await this.executable();
+      if (this.closed) return failed('应用正在退出。');
+      if (!path) return this.unavailable('缺少对战组件，请完整解压 RA3 Agent 后重试。');
+      if (stopBot) {
+        // Do not carry a running bot, recording, or control lease across modes.
+        if (!this.process && this.feed().connection === 'connected') return failed(external);
+        const result = await stopBot();
+        if (!result.ok) return result;
+        if (this.process) {
+          await this.stopChild(this.process);
+          // Wait for a disconnected sample to invalidate the old match and map.
+          for (let n = 0; n < 40 && !this.closed; n++) {
+            if (!this.process && this.feed().connection === 'disconnected') break;
+            await setTimeout(100);
+          }
+          if (this.process || this.feed().connection === 'connected') return failed('对局模式切换失败，请稍后再试。');
         }
-        await setTimeout(150);
       }
-      await this.stopChild(child);
-      return {
-        ok: false,
-        reason: output.trim() || error?.message || '未能连接启动器，请检查启动器程序。',
-      };
-    } finally {
-      this.launchPending = false;
+      if (this.closed) return failed('应用正在退出。');
+      if (this.feed().connection === 'connected') return stopBot ? failed(external) : ok;
+
+      if (await this.startChild(path, mode)) return ok;
+      if (this.closed) return failed('应用正在退出。');
+      if (this.feed().connection === 'connected') return stopBot ? failed(external) : ok;
+    } catch (error) {
+      console.error('Match connection error', error);
     }
+    if (stopBot) {
+      this.retryAt = 0;
+      return failed('切换失败，正在恢复原模式。');
+    }
+    return this.unavailable('暂时无法准备对局，正在自动重试。');
   }
 
-  async stop(beforeStop: () => Promise<BotReply>): Promise<BotReply> {
-    const child = this.process;
-    if (!child) return { ok: false, reason: '请在外部启动器中结束连接。' };
-    if (this.launchPending) return { ok: false, reason: '启动器正在连接，请稍后再试。' };
-    this.launchPending = true;
-    try {
-      const stopped = await beforeStop();
-      if (!stopped.ok) return stopped;
-      await this.stopChild(child);
-      // The feed can still contain the previous match until the next bridge poll.
-      for (let attempt = 0; attempt < 40; attempt++) {
-        if (this.process !== child && this.feed().connection !== 'connected') return { ok: true };
-        await setTimeout(100);
+  private async startChild(path: string, mode: Mode) {
+    const child = spawn(path, ['--desktop'], {
+      cwd: dirname(path),
+      env: { ...process.env, RA3_AGENT_DESKTOP_MODE: mode },
+      windowsHide: true,
+      stdio: ['pipe', 'ignore', 'pipe'],
+    });
+    this.process = child;
+    this.mode = mode;
+    let output = '';
+    child.stderr?.setEncoding('utf8').on('data', (data: string) => {
+      output = (output + data).slice(-1000);
+    });
+    child.once('error', error => {
+      output = error.message;
+    });
+    child.once('close', () => {
+      if (this.process !== child) return;
+      this.process = undefined;
+      this.stopping = undefined;
+      this.mode = undefined;
+      if (!this.pending) this.retryAt = Date.now() + 1200;
+      if (!this.closed) this.changed();
+    });
+    this.changed();
+    for (let n = 0; n < 40 && !this.closed && this.process === child; n++) {
+      const feed = this.feed();
+      if (feed.connection === 'connected') {
+        if (feed.status.source !== mode) break;
+        this.preferred = mode;
+        this.failure = undefined;
+        return true;
       }
-      return { ok: false, reason: '连接仍未断开，请检查是否有其他启动器正在运行。' };
-    } finally {
-      this.launchPending = false;
+      await setTimeout(150);
     }
+    await this.stopChild(child);
+    if (!this.closed && this.feed().connection !== 'connected')
+      console.error('Failed to start match connection', output.trim() || 'Timed out');
+    return false;
+  }
+
+  private unavailable(reason: string) {
+    this.failure = reason;
+    this.retryAt = Date.now() + 10000;
+    return failed(reason);
   }
 
   private stopChild(child: ChildProcess) {

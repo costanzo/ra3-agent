@@ -1890,3 +1890,75 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - 在 Electron 中核对无记录、有记录和局中返回首页的布局，检查手动对局的底栏和参谋输入框。见 `artifacts/ui20/` 中的 `home.png`、`home-records.png`、`home-after-match.png`、`manual.png`。Impeccable 检查无新增提示。
 
 未连接真实游戏。下次 UI02 使用配套启动器核对停止机器人后的手动操作和重新启动观察，继续 UI16 首帧、UI18 蒙层和焦点恢复、UI19 地图比例、HOST02 与 LAUNCH02 原验收项。
+
+<a id="ui21"></a>
+### 2026-12-23 · UI21 简化对战中心
+
+[首页](../../apps/desktop/src/renderer/index.tsx)移除最近对战和连接提示，保留[侧栏对战记录](../../apps/desktop/src/renderer/components/workspace.tsx)与原有存储。设置改为「游戏」，版本信息收进「实机诊断」。对战页保留可点击的「演示对局」或「实机对局」。桌面端仍自动连接，常规界面不显示后台程序名称或路径。
+
+- 基于 `008152e` 和工作区改动生成 `artifacts/ui21/preview/RA3-Agent.zip`，SHA-256 为 `082b3302a4619c007c87f28f2c99eb0a0a8edbb74083c1ac17ea78d894884c0a`。包内 12 个链接、解压后 356 个文件核验通过，UI20 包保留。
+- 框架 203 项、桌面对战 27 项、Agent 56 项、工作台 36 项通过。框架测试在沙箱内有 7 项无法访问用户目录，放行后原样复跑通过。TypeScript 格式、桌面构建、Rust 格式、锁定依赖检查与 Release 构建通过。
+- [隔离演示](../../scripts/test-desktop-demo.mjs)在解压副本使用端口 48137，覆盖首页、机器人选择、游戏设置、菜单、载入、对局、过期、退局和新局。两局结束后首页保持精简，侧栏仍有两条对战记录。见 `artifacts/ui21/` 的 `demo.log`、`home-compact.png`、`home-records.png`、`history.png` 和 `settings.png`。
+- 另一隔离副本在 645、720、721、880、881、1300、1920 像素宽下检查首页，准备按钮可见，均无横向溢出。便携版缺少对战组件时提示完整解压，未弹出程序选择框或启动机器人。见 `artifacts/ui21/missing.log` 和 `missing-component.png`。Impeccable 扫描无提示。
+
+未连接真实游戏。下一次 UI02 在 Windows 上核对准备对战、实机状态和 UI20 手动操作，继续 UI16、UI18、UI19、HOST02 与 LAUNCH02 原验收项。
+
+<a id="ui22"></a>
+### 2026-12-23 · UI22 打开桌面端自动准备对局
+
+[主进程](../../apps/desktop/src/main/bridge-launcher.ts)收到预加载传入的演示偏好后，等首次轮询完成，复用已有服务或自动启动子进程。退出只关闭自己启动的进程。[游戏设置](../../apps/desktop/src/renderer/components/battle.tsx)移除单独的连接区域。切换模式会停止机器人和录制，Windows 底栏「结束演示」直接切回实机。打开应用不运行已保存的机器人，点「准备对战」后先观察。
+
+- 基于 `008152e` 和工作区改动生成 `artifacts/ui22/preview/RA3-Agent.zip`，SHA-256 为 `859896496c4e6bf99ba936b862100e246fe6fd70348556e0ef2a209337c42d25`。核验 12 个包内链接、解压后 356 个文件及随包的 Release 启动器。保留 UI21 预览包。
+- 框架 203 项、桌面对战 27 项、Agent 56 项、工作台 41 项通过。新增用例覆盖重复初始化、外部服务、组件缺失重试、模拟子进程异常退出后恢复、启动中退出和切换模式时避免误报断连。TypeScript 格式、桌面构建、Rust 格式、锁定依赖检查与 Release 构建通过。
+- Windows 验证使用端口 48137 的隔离副本，禁用实机采集，正式预览包保留 38133 和原版采集逻辑。三次启动核对进程 ID，确认准备和停止机器人不重启服务、退出释放自管进程、重开恢复演示偏好、外部服务可复用且退出后继续运行。见 `artifacts/ui22/lifecycle.log`。
+- 在解压副本运行[演示回归](../../scripts/test-desktop-demo.mjs)，覆盖自动启动、菜单、载入、仅观察、指挥、快照过期、退局、手动对局、切回实机和空闲演示不记入历史。核对 Electron 渲染，Impeccable 扫描无提示。见 `artifacts/ui22/` 的 `demo.log`、`home.png`、`settings.png`、`settings-active.png` 和 `manual.png`。
+
+未接入真实游戏。沿 UI02 在 Windows 实机复核自动等待游戏、手动入局、切换模式和 UI20 手动操作，接续 UI16、UI18、UI19、HOST02、LAUNCH02 的原验收项。
+
+<a id="ui23"></a>
+### 2026-12-23 · UI23 战局参谋设置与后台声音
+
+[参谋配置](../../apps/desktop/src/main/advisor-profiles.ts)把生效的选择和模型列表一起写入 `config/advisor.json`。旧版列表首次读取保持关闭，启用后下次启动自动恢复。密钥解密失败时保留配置并停止调用。未加入的后台演示不启动分析。游戏声音保留按钮内的开关状态、未就绪与失败提示。
+
+- [模型列表](../../apps/desktop/src/renderer/lib/advisor-models.ts)按 [OpenAI](https://developers.openai.com/api/docs/models/all)、[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing)、[Claude](https://platform.claude.com/docs/en/about-claude/models/overview) 官方目录选取。预设按服务商绑定协议和地址，名单外的模型可用自定义服务。桌面统一使用 JSON，Anthropic Messages 使用[结构化输出](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)。CLI 的独立评测参数未变。
+- 基于 `008152e` 和工作区改动生成 `artifacts/ui23/preview/RA3-Agent.zip`，SHA-256 为 `364c702c9f9a5698020a72b92537bfec7f50bc792fd8afa185f8bbe4cefda575`。核验 12 个包内链接、解压后 356 个文件及 Release 启动器。UI22 包保留。
+- 框架 203 项、桌面对战 27 项、Agent 56 项和工作台 46 项通过。覆盖旧配置、移除模型、密钥绑定与解密失败、多窗口保存冲突，以及 Responses、Chat Completions 和 Messages 本机回环请求。桌面构建、格式检查和 Impeccable 扫描通过。
+- 同一临时用户目录连续启动四次 Electron，核对本地提醒、加密的自定义模型、关闭状态、重新启用和删除。切换服务商时模型列表更新，密钥输入框清空。见 `artifacts/ui23/` 的 `lifecycle.log`、`sound.png`、`deepseek.png`、`custom.png` 和 `restored.png`。
+- [解压副本演示](../../scripts/test-desktop-demo.mjs)使用端口 48137 并禁用实机采集，预览包保留 38133 和原生采集。覆盖预设表单、声音开关、回环问答、指挥、过期、退局、新局、切换模式和空闲演示不生成参谋视图。见 `artifacts/ui23/demo.log`。
+
+未使用真实服务商密钥或连接真实游戏。LLM04 实连盲评、LLM07 实机问答和 SOUND01 实际播放仍待验。UI02 保留 UI22、UI20、UI19、UI18、UI16、HOST02、LAUNCH02 恢复位置。
+
+<a id="ui24"></a>
+### 2026-12-23 · UI24 对战中心移除战术示意图
+
+[对战中心](../../apps/desktop/src/renderer/index.tsx)移除首页策略卡片和静态地形资源，选择机器人与「准备对战」在标题下方单列居中。「管理机器人」打开所选机器人的详情，运行中可在「机器人」页切回当前机器人。对局地图保持原样。
+
+- 基于 `008152e` 和工作区改动生成 `artifacts/ui24/preview/RA3-Agent.zip`，SHA-256 为 `87c6df8fbaafdceb59c78157a2b654b14eb33ae25c267beef07fda465265d76f`。核验 12 个包内链接、解压后 355 个文件和 Release 启动器，确认包内没有桌面示意图资源。
+- 框架 203 项、桌面对战 27 项、Agent 56 项和工作台 46 项通过。格式检查、桌面构建和 Impeccable 扫描通过。
+- Windows Electron 核对侧栏展开、收起、顶部导航和等待进入对局。645、720、880、881、1300 px 下表单居中，按钮可见，页面无水平溢出。截图见 `artifacts/ui24/` 的 `home.png`、`home-compact.png`、`home-645.png`、`home-880.png`、`home-881.png` 和 `home-waiting.png`。
+- [演示回归](../../scripts/test-desktop-demo.mjs)在解压副本使用端口 48137，禁用实机采集。验证三种机器人来源与详情、运行中切回当前机器人、对局地图展开和收起、菜单、载入、快照过期、退局及新局。见 `artifacts/ui24/demo.log`。
+
+未接入真实游戏。实机验收接续 UI02，保留 UI23 的模型和后台声音待验项。
+
+<a id="ui25"></a>
+### 2026-12-23 · UI25 战场播报合并同批目标
+
+[战场播报](../../apps/desktop/src/renderer/lib/battle-report.ts)只计入本地可见的敌方单位和建筑，目标消失时不生成事件。首个目标立即显示，以它的采集时间为起点，1 秒内同类事件更新同一行，按名称汇总数量并按对象标识去重。敌方发现、我方新增和训练完成分别汇总。过期恢复、换局或切换玩家后重新分批。
+
+- 基于 `008152e` 和工作区改动生成 `artifacts/ui25/preview/RA3-Agent.zip`，SHA-256 为 `b112fadb3ee28aa22fb9e4d447cc17533fd31c3152a81eeda072025c45f38245`。核验 12 个包内链接、解压后 355 个文件及 Release 启动器。保留 UI24 包。
+- 框架 203 项、桌面对战 30 项、Agent 56 项和工作台 46 项通过，格式检查、桌面构建和 Impeccable 扫描通过。[播报测试](../../apps/desktop/src/renderer/lib/battle-report.test.ts)覆盖跨整秒汇总、视野闪烁、隐藏和驻防单位过滤、训练与订单分离、连续可见的战损、过期恢复及换局。
+- Windows Electron [隔离演示](../../scripts/test-desktop-demo.mjs)使用端口 48137 并禁用实机采集。首帧仅汇总可见的海啸坦克、帝国武士、帝国建造场各一个。核对菜单、载入、对战、快照过期、退局、新局和保存的对战记录。见 `artifacts/ui25/` 的 `demo.log`、`broadcasts-active.png`、`battle.png` 和 `history.png`。
+
+未接入真实游戏。下一次 UI02 实机复核大批敌军经过视野边界时的合并间隔，保留 UI24 及更早的实机验收位置。
+
+<a id="ui26"></a>
+### 2026-12-23 · UI26 对局内切换参谋模型
+
+[指挥中心](../../apps/desktop/src/renderer/components/battle-screen.tsx)右下角可直接切换已保存的模型或关闭。关闭时仅保留选择栏，编组确认和回执移到编组区。参数编辑留在「设置 → 战局参谋」。移除本地服务预设，已有本地模型按自定义保留。旧版仅本地提醒恢复为关闭。侧栏开关移至「设置」下方。
+
+- 基于 `008152e` 和工作区改动生成 `artifacts/ui26/verified/RA3-Agent.zip`，SHA-256 为 `9f1fee8e85d6e36e544595fe88a410397c16e97ef2193a3477dd3c8692b9afe9`。已核验 12 个包内链接、解压后的 355 个文件和 Release 启动器。
+- 桌面对战 30 项、Agent 56 项、工作台 46 项通过。框架首次双模型 CLI 回环测试未通过，单独复跑 203 项通过。格式、构建和 Impeccable 扫描通过。
+- Windows Electron [隔离演示](../../scripts/test-desktop-demo.mjs)使用 48137 和禁用实机采集的解压副本。核对无模型、两种回环模型切换、即时保存、关闭、问答、编组确认与回执、菜单、过期、退局和新局。见 `artifacts/ui26/` 的 `demo.log`、`off.png`、`active.png`、`order.png`、`sidebar.png`、`sidebar-compact.png`。
+- 一体化布局采用离屏 Electron 和离线战况，核对 2560 × 1400、1920 × 1040、1280 × 740。关闭时选择栏高 56 px。启停模型前后地图高度分别保持 532、333、196 px。验证拖动遮罩、键盘收起、长模型名、展开时切换和关闭后恢复交互。见 `artifacts/ui26/final-dock/checks.json` 和同目录截图。
+
+未连接真实游戏或服务商。UI02 接续 UI25 和更早的实机验收，LLM04、LLM07 和 SOUND01 仍待实测。

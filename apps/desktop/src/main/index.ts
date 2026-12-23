@@ -15,6 +15,7 @@ import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
 import {
   feedChannels,
+  joinedMatchId,
   type CameraFocus,
   type Feed,
   type HudOrder,
@@ -49,6 +50,7 @@ let window: DesktopWindow | null = null;
 let dock: GameDock | undefined;
 let diagnostics: MatchDiagnostics | undefined;
 let advisor: AdvisorHost | undefined;
+let joinedMatch: string | null = null;
 const nativeAvailable = process.platform === 'win32';
 const journal = new CommandJournal(change => {
   if (change.type === 'entry') diagnostics?.command(change.entry);
@@ -65,14 +67,16 @@ const live = new LiveSession({
   createAgent: (...args) => new AgentRuntime(manual, ...args),
   offline: () => !!bots?.offline,
   beforeFrame(feed, frame, pollMs) {
-    diagnostics?.observe(feed, pollMs);
+    launcher.observe(feed);
+    diagnostics?.observe(feed, pollMs, launcher.switching);
     roster.receive(feed, frame.world !== null, nativeAvailable);
     if (feed.connection === 'connected')
       journal.setMatch(feed.status.gamePhase === 'in_match' ? feed.status.matchId : null);
   },
   afterFrame(feed, frame) {
     dock?.receive(feed);
-    advisor?.receive(frame);
+    joinedMatch = joinedMatchId(feed, !!bots?.state.activeId, joinedMatch);
+    advisor?.receive(joinedMatch || !frame.world ? frame : { world: null, reason: 'not_in_match', matchId: null });
     syncAgentSquad();
     if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
   },
@@ -107,7 +111,7 @@ const live = new LiveSession({
     void dialog.showMessageBox(window, {
       type: 'warning',
       message: reason === 'control_lost' ? '本局指挥权已失效。' : '无法取得指挥权。',
-      detail: '请检查启动器连接和对局状态，再重新接管。',
+      detail: '请确认游戏已连接且对局仍在进行，再重新接管。',
     });
   },
 });
@@ -500,7 +504,7 @@ void app.whenReady().then(async () => {
       return agent.status;
     if (bots?.offline) return agent.status;
     if (mode === 'paused') return live.pause();
-    if (!bots?.state.activeId) return agent.status;
+    if (launcher.switching || !bots?.state.activeId) return agent.status;
     agent.receive(activeFrame());
     if (mode === 'control') {
       if (!agent.status.canControl || agent.status.bot?.sequence === undefined) return agent.status;
@@ -600,7 +604,9 @@ void app.whenReady().then(async () => {
   });
   createWindow();
   live.start();
-  app.on('activate', () => {
+  app.on('activate', async () => {
+    if (window) return;
+    await advisor?.load();
     if (!window) createWindow();
   });
 });

@@ -5,7 +5,7 @@ import { AdvisorSession, type Budget, type Question } from '../../../../framewor
 import type { ReadyFrame } from '@runtime/core/contracts';
 
 export interface AdvisorStart {
-  config?: LlmConfig;
+  config: LlmConfig;
   key?: string;
   budget?: Budget;
 }
@@ -13,11 +13,7 @@ export type AdvisorMessage = { type: 'frame'; frame: ReadyFrame } | { type: 'req
 
 const { config, key, budget }: AdvisorStart = workerData;
 const observer = new BattleObserver();
-const session = new AdvisorSession(
-  config && createLlmClient(config, key),
-  view => parentPort!.postMessage(view),
-  budget,
-);
+const session = new AdvisorSession(createLlmClient(config, key), view => parentPort!.postMessage(view), budget);
 let expiry: NodeJS.Timeout | undefined;
 
 parentPort!.on('message', (message: AdvisorMessage) => {

@@ -6,8 +6,8 @@ import type { Feed } from '../../feed';
 export { botLabel as botName } from '../../bot-label';
 
 export function battleStatus(feed: Feed, agent?: AgentStatus) {
-  if (feed.connection === 'connecting') return '正在连接启动器';
-  if (feed.connection !== 'connected') return '等待启动器';
+  if (feed.connection === 'connecting') return '正在准备对局';
+  if (feed.connection !== 'connected') return '正在恢复对局';
   if (feed.status.buildSupport === 'unsupported') return '游戏版本不支持';
   switch (feed.status.gamePhase) {
     case 'waiting_for_game':
@@ -125,7 +125,9 @@ export function useBattle(feed: Feed) {
   const connectedMode = feed.connection === 'connected' ? feed.status.source : library?.ownedLauncher;
   const launchMode: 'demo' | 'native' =
     connectedMode ?? (demo || library?.nativeAvailable === false ? 'demo' : 'native');
-  const canSwitchMode = !!library?.nativeAvailable && !busy && !connectedMode && feed.connection === 'disconnected';
+  const external = feed.connection === 'connected' && !library?.ownedLauncher;
+  const canSwitchMode =
+    !!library?.nativeAvailable && !library.switchingMode && !busy && !external && feed.connection !== 'connecting';
   return {
     agent,
     library,
@@ -137,9 +139,12 @@ export function useBattle(feed: Feed) {
     changingMode,
     busy,
     launchMode,
+    external,
     canSwitchMode,
-    setDemoMode(enabled: boolean) {
+    async setDemoMode(enabled: boolean) {
       if (!canSwitchMode) return;
+      const reply = await request({ type: 'switch-mode', mode: enabled ? 'demo' : 'native' });
+      if (!reply.ok) return;
       localStorage.setItem('desktop-demo', String(enabled));
       setDemo(enabled);
     },

@@ -27,8 +27,19 @@ export class AdvisorHost {
   ) {}
 
   async load() {
+    this.close();
+    this.error = undefined;
     try {
-      await this.profiles.load();
+      const id = await this.profiles.load();
+      if (id !== 'off') {
+        try {
+          this.profiles.resolve(id);
+        } catch {
+          this.error = '无法恢复上次的模型，请编辑配置并重新填写密钥。';
+          return;
+        }
+      }
+      this.active = id;
     } catch {
       this.error = '无法读取参谋配置，请检查本机的 advisor.json。';
     }
@@ -96,7 +107,7 @@ export class AdvisorHost {
       }
       if (view && view.matchId !== this.matchId) return;
       if (!view) this.records = [];
-      if (view?.analyzed && view.analyzed.sequence !== this.view?.analyzed?.sequence && data.config) {
+      if (view?.analyzed && view.analyzed.sequence !== this.view?.analyzed?.sequence) {
         const { model, protocol, output } = data.config;
         this.records.push({ ...view.analyzed, model, protocol, output, recommendations: view.recommendations });
       }
@@ -119,7 +130,7 @@ export class AdvisorHost {
     }
     if (!frame.world) return;
     try {
-      if (!this.worker) this.start(frame.matchId, this.active === 'local' ? {} : this.profiles.resolve(this.active));
+      if (!this.worker) this.start(frame.matchId, this.profiles.resolve(this.active));
       // Avoid cloning large static maps into the analysis worker on each poll.
       const world = { ...frame.world, terrain: undefined, navigationGrid: undefined };
       this.post({ type: 'frame', frame: { ...frame, world } });
@@ -133,7 +144,7 @@ export class AdvisorHost {
     this.busy = true;
     try {
       if (request.type === 'analyze' || request.type === 'ask') {
-        if (!this.view || request.matchId !== this.matchId || this.active === 'local' || this.view.analyzing) {
+        if (!this.view || request.matchId !== this.matchId || this.view.analyzing) {
           return { ok: false, reason: '请等待当前对局的有效快照。' };
         }
         if (this.view.error === 'budget') return { ok: false, reason: '本局模型用量已达上限。' };
@@ -163,10 +174,22 @@ export class AdvisorHost {
       } else if (request.type === 'remove') {
         await this.profiles.remove(request.id);
         if (request.id === this.active) this.close();
+        this.error = undefined;
+      } else if (request.type === 'select' && request.id === 'off') {
+        // A stale or read-only config must never prevent the player from stopping paid requests.
+        this.close();
+        this.error = undefined;
+        try {
+          await this.profiles.select(request.id);
+        } catch {
+          this.publish(this.state);
+          return { ok: false, reason: '本次已停止模型调用，但未能保存选择。请检查参谋配置或其他窗口的修改。' };
+        }
       } else if (request.type === 'save' || request.type === 'select') {
         const id =
-          request.type === 'save' ? await this.profiles.save(request.id, request.config, request.key) : request.id;
-        if (id !== 'off' && id !== 'local') this.profiles.resolve(id);
+          request.type === 'save'
+            ? await this.profiles.save(request.id, request.config, request.key)
+            : await this.profiles.select(request.id);
         this.stop();
         this.active = id;
         this.error = undefined;
@@ -178,7 +201,7 @@ export class AdvisorHost {
         error instanceof LlmError
           ? error.code === 'auth'
             ? '请填写有效的 API 密钥。'
-            : '请检查模型、完整接口地址和输出格式。'
+            : '请检查模型和接口地址。'
           : '无法使用此配置，请检查本机安全存储或重新填写密钥。';
       return { ok: false, reason };
     } finally {

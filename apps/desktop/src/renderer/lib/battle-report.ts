@@ -108,7 +108,7 @@ export function battleGroups(snapshot: Snapshot | null, roster?: UnitRosterView,
 export interface BattleEvent {
   id: string;
   time: number;
-  kind: '观测' | '生产' | '消灭' | '建造' | '占领' | '损失' | '新增' | '减少' | '发现' | '视野' | '电力';
+  kind: '观测' | '生产' | '消灭' | '建造' | '占领' | '损失' | '新增' | '减少' | '发现' | '电力';
   text: string;
 }
 
@@ -152,7 +152,19 @@ export function saveObservation(records: RecordRow[], segment: RecordRow): Recor
   return [merged, ...records.filter(item => item !== previous)].slice(0, 30);
 }
 
-type Report = (kind: BattleEvent['kind'], text: string) => void;
+type Report = (kind: BattleEvent['kind'], text: string) => BattleEvent;
+type ArrivalKind = '发现' | '新增' | '生产';
+type Arrive = (kind: ArrivalKind, id: string, item: Unit | Building) => void;
+type ArrivalBatch = { kind: ArrivalKind; started: number; eventId: string; names: Map<string, string> };
+const arrivalWindowMs = 1000;
+
+function arrivalText(kind: ArrivalKind, names: Map<string, string>) {
+  const counts = new Map<string, number>();
+  for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const summary = [...counts].map(([name, count]) => (names.size === 1 ? name : `${name} ×${count}`)).join('、');
+  if (kind === '生产') return names.size === 1 ? summary + '完成训练' : '训练完成，' + summary;
+  return (kind === '发现' ? '发现敌方' : '我方新增') + summary;
+}
 
 function buildingId(b: Building) {
   return b.typeId + '/' + (b.instanceId ?? [b.position.x, b.position.y].join('/'));
@@ -171,7 +183,7 @@ function enemyId(row: Unit | Building) {
   if (id) return 'unit/' + row.typeId + '/' + id;
 }
 
-function unitChanges(before: Snapshot, after: Snapshot, source: Status['source'], report: Report) {
+function unitChanges(before: Snapshot, after: Snapshot, source: Status['source'], report: Report, arrive: Arrive) {
   const complete = (s: Snapshot) => s.units.length === s.unitCount && s.units.every(unitObservationId);
   if (complete(before) && complete(after)) {
     const old = new Map(before.units.map(u => [unitObservationId(u), u]));
@@ -183,8 +195,7 @@ function unitChanges(before: Snapshot, after: Snapshot, source: Status['source']
       if (!previous) {
         // Only the demo source has an explicit completed-training identity.
         const trained = source === 'demo' && /^trained-\d+$/.test(unit.control?.instanceId ?? '');
-        if (trained) report('生产', displayName(unit) + '完成训练');
-        else report('新增', '我方新增' + displayName(unit));
+        arrive(trained ? '生产' : '新增', 'unit/' + id, unit);
       } else if ((previous.health?.current ?? 0) > 0 && unit.health?.current === 0) {
         report('损失', '我方' + displayName(unit) + '生命值归零');
       }
@@ -195,7 +206,7 @@ function unitChanges(before: Snapshot, after: Snapshot, source: Status['source']
   }
 }
 
-function buildingChanges(before: Snapshot, after: Snapshot, report: Report) {
+function buildingChanges(before: Snapshot, after: Snapshot, report: Report, arrive: Arrive) {
   if (
     before.buildings &&
     after.buildings &&
@@ -234,12 +245,12 @@ function buildingChanges(before: Snapshot, after: Snapshot, report: Report) {
           report('损失', '我方' + displayName(b) + '生命值归零');
       } else if (neutral.has(key)) report('占领', '我方占领' + displayName(b));
       else if (placed.delete(b.typeId)) report('建造', displayName(b) + '已建成');
-      else report('新增', '我方新增' + displayName(b));
+      else arrive('新增', 'building/' + key, b);
     }
   }
 }
 
-function changes(before: Snapshot, after: Snapshot, source: Status['source'], report: Report) {
+function changes(before: Snapshot, after: Snapshot, source: Status['source'], report: Report, arrive: Arrive) {
   const oldPower = before.player.power;
   const power = after.player.power;
   if (oldPower && power) {
@@ -248,23 +259,19 @@ function changes(before: Snapshot, after: Snapshot, source: Status['source'], re
     if (prior <= 0 && shortage > 0) report('电力', '电力不足，缺口 ' + shortage);
     if (prior > 0 && shortage <= 0) report('电力', '供电已恢复');
   }
-  unitChanges(before, after, source, report);
-  buildingChanges(before, after, report);
+  unitChanges(before, after, source, report, arrive);
+  buildingChanges(before, after, report, arrive);
   const previous = visibleEnemies(before);
   const visible = visibleEnemies(after);
   if (!previous || !visible) return;
   const old = new Map(previous.map(e => [enemyId(e), e]));
-  const current = new Set(visible.map(enemyId));
   for (const enemy of visible) {
     const id = enemyId(enemy);
     if (!id) continue;
     const prior = old.get(id);
-    if (!prior) report('发现', '发现敌方' + displayName(enemy));
+    if (!prior) arrive('发现', id, enemy);
     else if ((prior.health?.current ?? 0) > 0 && enemy.health?.current === 0)
       report('消灭', '敌方' + displayName(enemy) + '生命值归零');
-  }
-  for (const [id, enemy] of old) {
-    if (id && !current.has(id) && enemy.health?.current !== 0) report('视野', '不再可见敌方' + displayName(enemy));
   }
 }
 
@@ -274,6 +281,7 @@ export class BattleReportTracker {
   private start = 0;
   private sequence = 0;
   private previous?: Snapshot;
+  private batches = new Map<ArrivalKind, ArrivalBatch>();
   private credits: { time: number; value: number }[] = [];
   private report = emptyReport;
 
@@ -281,6 +289,7 @@ export class BattleReportTracker {
     if (feed.connection !== 'connected' || feed.status.gamePhase !== 'in_match' || !feed.status.matchId) {
       this.match = undefined;
       this.previous = undefined;
+      this.batches.clear();
       this.credits = [];
       this.report = emptyReport;
       return this.report;
@@ -313,13 +322,34 @@ export class BattleReportTracker {
     if (!this.sequence) this.start = now;
     const elapsed = Math.max(this.report.elapsed, Math.floor((now - this.start) / 1000));
     const events: BattleEvent[] = [];
-    const report: Report = (kind, text) =>
-      events.push({ id: snapshot.sequence + '/' + events.length, time: elapsed, kind, text });
+    const report: Report = (kind, text) => {
+      const event = { id: snapshot.sequence + '/' + events.length, time: elapsed, kind, text };
+      events.push(event);
+      return event;
+    };
+    // Keep the first row's time and identity while nearby polls fill in the rest of the group.
+    const updates = new Map<string, ArrivalBatch>();
+    for (const [kind, batch] of this.batches) {
+      if (now - batch.started >= arrivalWindowMs || !this.report.events.some(event => event.id === batch.eventId)) {
+        this.batches.delete(kind);
+      }
+    }
+    const arrive: Arrive = (kind, id, item) => {
+      let batch = this.batches.get(kind);
+      if (!batch) {
+        batch = { kind, started: now, eventId: report(kind, '').id, names: new Map() };
+        this.batches.set(kind, batch);
+      }
+      if (batch.names.has(id)) return;
+      batch.names.set(id, displayName(item));
+      updates.set(batch.eventId, batch);
+    };
     const gap = this.previous ? now - Date.parse(this.previous.capturedAt) : Infinity;
     // Match the SDK's continuity boundary. Never infer production or losses across an outage.
-    if (this.previous && gap >= 0 && gap < 2500) changes(this.previous, snapshot, status.source, report);
+    if (this.previous && gap >= 0 && gap < 2500) changes(this.previous, snapshot, status.source, report, arrive);
     else {
       this.credits = [];
+      this.batches.clear();
       report(
         '观测',
         (this.sequence ? '恢复观测，' : '开始观测，') +
@@ -328,8 +358,14 @@ export class BattleReportTracker {
           ' 个单位' +
           (snapshot.buildingCount != null ? '、' + snapshot.buildingCount + ' 座建筑' : ''),
       );
-      const visible = visibleEnemies(snapshot);
-      if (visible?.length) report('发现', '视野内有 ' + visible.length + ' 个敌方目标');
+      visibleEnemies(snapshot)?.forEach((enemy, index) => arrive('发现', enemyId(enemy) ?? 'initial/' + index, enemy));
+    }
+    let recent = events.length ? [...events.reverse(), ...this.report.events].slice(0, 50) : this.report.events;
+    if (updates.size) {
+      recent = recent.map(event => {
+        const batch = updates.get(event.id);
+        return batch ? { ...event, text: arrivalText(batch.kind, batch.names) } : event;
+      });
     }
     this.sequence = snapshot.sequence;
     this.previous = snapshot;
@@ -343,7 +379,7 @@ export class BattleReportTracker {
       elapsed,
       windowSeconds,
       netCredits: windowSeconds && value !== null ? value - first.value : null,
-      events: events.length ? [...events.reverse(), ...this.report.events].slice(0, 50) : this.report.events,
+      events: recent,
     };
     return this.report;
   }

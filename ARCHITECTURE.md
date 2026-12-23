@@ -56,7 +56,7 @@ flowchart LR
 
 CLI 通过 Cargo 路径依赖直接调用 Bridge 的 `run`，传入运行模式和退出回调。Bridge 在 Tokio 运行时中启动采集任务和 Axum 服务。独立运行时，Ctrl+C 通知 Bridge 关闭 HTTP 服务并停止采集。[CLI 入口](apps/launcher/cli/src/main.rs) · [Bridge 生命周期](apps/launcher/bridge/src/runtime.rs)
 
-Electron 创建子进程时指定 `--desktop` 并通过环境变量 `RA3_AGENT_DESKTOP_MODE` 提供模式。托管进程同时监听标准输入，管道关闭就退出。桌面端等待最多 3 秒后再强制终止自己启动的进程。外部启动器只通过 HTTP 连接。[桌面托管](apps/desktop/src/main/bridge-launcher.ts) · [停止流程](apps/desktop/src/main/launcher-process.ts)
+Electron 预加载时读取演示偏好。主进程等待首次轮询，优先复用现有 Bridge，否则按偏好自动启动。切换模式时先停止机器人和录制，等待旧连接断开、快照清空后再启动新进程。启动和重连均不加载已保存的机器人或授予自动指挥权。创建子进程时指定 `--desktop` 并通过环境变量 `RA3_AGENT_DESKTOP_MODE` 提供模式。托管进程同时监听标准输入，管道关闭就退出。桌面端等待最多 3 秒后再强制终止自己启动的进程。外部启动器只通过 HTTP 连接。[桌面托管](apps/desktop/src/main/bridge-launcher.ts) · [停止流程](apps/desktop/src/main/launcher-process.ts)
 
 ### Rust 内部边界
 

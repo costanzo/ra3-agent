@@ -12,7 +12,7 @@ import { feedChannels, type DockState, type Feed } from '../feed';
 import { dockLayout, dockTarget, readFrame } from './dock-layout';
 
 export type DesktopWindow = BaseWindow & { webContents: WebContents };
-const unavailable = '无法拼接。请使用配套启动器，确认红警 3 为普通窗口模式且未被其他工作台拼接。';
+const unavailable = '无法开启一体化对战。请确认红警 3 使用普通窗口模式，且未被其他工作台占用。';
 
 type Session = {
   pid: number;
@@ -109,7 +109,7 @@ export class GameDock {
   private async start(session: Session) {
     const path = await this.launcher();
     if (this.session !== session) return;
-    if (!path) return this.detach('找不到支持一体化对战的启动器。请使用配套的 Windows 版。');
+    if (!path) return this.detach('缺少一体化对战组件，请完整解压 Windows 版后重试。');
     const helper = spawn(path, ['--dock-game', String(session.pid)], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],

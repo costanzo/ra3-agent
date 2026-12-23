@@ -53,8 +53,9 @@ h2 svg {
   line-height: 1.5;
 }
 .desktop-workspace main {
+  --workspace-padding: clamp(24px, 3.6vw, 48px);
   max-width: 1100px;
-  padding: clamp(24px, 3.6vw, 48px);
+  padding: var(--workspace-padding);
 }
 .workspace-body h1 {
   font-size: 28px;
@@ -101,11 +102,8 @@ h2 svg {
 }
 .workspace-body button.connection {
   font-size: 13px;
-  color: var(--muted);
-  padding: 6px 0;
-}
-.workspace-body button.connection[data-state='connected'] {
   color: var(--accent);
+  padding: 6px 0;
 }
 .workspace-body button.connection:hover {
   color: var(--text);
@@ -146,7 +144,7 @@ h2 svg {
   border-radius: 8px;
   font-weight: 500;
 }
-.app-sidebar nav button:last-child {
+.app-sidebar nav .nav-settings {
   margin-top: auto;
 }
 .app-sidebar nav button:hover,
@@ -160,21 +158,14 @@ h2 svg {
   color: var(--accent);
   font-weight: 600;
 }
-.app-sidebar button.nav-toggle {
-  position: absolute;
-  right: -14px;
-  top: 30px;
-  width: 28px;
-  height: 28px;
-  justify-content: center;
-  background: var(--panel);
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: 50%;
+.workspace-body[data-page='play'],
+.workspace-body[data-page='play'] main {
+  display: flex;
+  flex-direction: column;
 }
-.app-sidebar button.nav-toggle:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+.workspace-body[data-page='play'] main {
+  flex: 1;
+  width: calc(100% - 2 * var(--workspace-padding));
 }
 @media (min-width: 881px) {
   .app-sidebar[data-collapsed='true'] {
@@ -214,7 +205,6 @@ h2 svg {
 }
 .battle-bar > span,
 .battle-bar .bot-text-button,
-.workspace-title .bot-text-button,
 .setup button.prepare {
   display: inline-flex;
   align-items: center;
@@ -226,127 +216,14 @@ h2 svg {
   color: var(--accent);
   font-size: 13px;
 }
-.launch {
-  display: grid;
-  grid-template-columns: minmax(294px, 0.84fr) minmax(0, 1fr);
-  gap: clamp(28px, 4vw, 70px);
-  align-items: center;
-}
-.launch .setup {
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-.launch .setup select {
-  border-color: var(--line);
-}
-.launch .setup-footer {
-  flex-wrap: wrap;
-  margin-top: 10px;
-}
-.launch .setup.waiting {
-  padding: 20px 8px;
-  text-align: left;
-}
-.launch .setup.waiting h1 {
-  font-size: 24px;
-}
-.launch .setup.waiting p {
-  margin-top: 12px;
-}
-.launch .bot-text-button {
+.setup .bot-text-button {
   color: var(--muted);
   text-decoration: none;
 }
-.home-preview {
-  position: relative;
-  min-width: 0;
-  overflow: hidden;
-  background: var(--panel);
-  border-radius: 12px;
-  margin: 0;
-}
-.home-preview > div {
-  position: relative;
-  aspect-ratio: 2;
-  overflow: hidden;
-  background: #193b40 url('./terrain.svg') no-repeat center / cover;
-}
-.home-preview > div > svg {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 100%;
-}
-.home-preview > div > span {
-  position: absolute;
-  top: 12px;
-  left: 16px;
-  background: #15271e;
-  color: #ecede4;
-  border-radius: 4px;
-  padding: 4px 8px;
-  font-size: 12px;
-}
-.home-preview figcaption {
-  padding: 18px 21px;
-  overflow-wrap: anywhere;
-}
-.home-preview button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.home-preview button::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-.home-preview button svg {
-  color: var(--muted);
-}
-.home-preview button:disabled {
-  color: var(--muted);
-  cursor: wait;
-}
-.home-preview:has(button:enabled:hover) {
-  background: var(--row-hover);
-}
-.home-preview button:enabled:is(:hover, :focus-visible) svg {
-  color: var(--accent);
-}
-.home-preview button:focus-visible {
-  outline: none;
-}
-.home-preview:has(button:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-.home-preview p,
 .workspace-muted {
   color: var(--muted);
   font-size: 13px;
   margin: 5px 0;
-}
-.home-preview p {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin-bottom: 0;
-}
-.launch + .observations {
-  margin-top: 36px;
 }
 .observations .workspace-title {
   margin-bottom: 14px;
@@ -406,11 +283,6 @@ h2 svg {
   padding-top: 10px;
   border: 0;
 }
-.demo-setting {
-  margin-bottom: 22px;
-  padding-bottom: 22px;
-  border-bottom: 1px solid var(--line);
-}
 .setting-switch {
   padding: 0;
   width: 44px;
@@ -463,7 +335,8 @@ h2 svg {
 }
 @media (max-width: 880px) {
   .desktop-workspace {
-    display: block;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
   .app-sidebar button.nav-toggle {
     display: none;
@@ -483,7 +356,7 @@ h2 svg {
     justify-content: end;
     gap: 2px;
   }
-  .app-sidebar nav button:last-child {
+  .app-sidebar nav .nav-settings {
     margin-top: 0;
   }
   .app-sidebar nav button {
@@ -499,7 +372,7 @@ h2 svg {
     width: 22px;
   }
   .desktop-workspace main {
-    padding: 22px;
+    --workspace-padding: 22px;
   }
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -521,23 +394,8 @@ h2 svg {
   }
 }
 @media (max-width: 720px) {
-  .launch {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .app-sidebar nav button {
     padding-inline: 6px;
-  }
-  .home-preview {
-    display: grid;
-    grid-template-columns: 46% minmax(0, 1fr);
-  }
-  .home-preview > div {
-    width: 100%;
-    align-self: stretch;
-  }
-  .home-preview figcaption {
-    align-self: center;
-    padding: 14px 16px;
   }
   .app-sidebar .brand span {
     display: none;

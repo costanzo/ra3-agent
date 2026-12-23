@@ -36,9 +36,7 @@ button:focus-visible, .setup :is(select, summary):focus-visible {
 }
 .battle-error button { flex: none; }
 
-.setup { max-width: 508px; margin-inline: auto; }
-.setup { padding-block: clamp(16px, 8vh, 96px) 26px; }
-.setup h1 { margin-bottom: 28px; font-size: 30px; }
+.setup { width: min(100%, 448px); margin: auto; }
 .setup-fields { display: grid; gap: 24px; }
 .setup-choice { min-width: 0; }
 .field-title { font-size: 14px; font-weight: 600; margin-bottom: 9px; }
@@ -47,7 +45,7 @@ button:focus-visible, .setup :is(select, summary):focus-visible {
   box-sizing: border-box;
   min-height: 48px;
   width: 100%;
-  border: 1px solid #47513e;
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
   padding: 0 14px;
@@ -66,8 +64,8 @@ button.agent-button[data-tone="primary"]:enabled {
   padding-inline: 18px;
 }
 button.agent-button[data-tone="primary"]:enabled:hover { background: #d6efaa; }
-.setup-footer { margin-top: 14px; }
-.setup p, .external-note, .settings p {
+.setup-footer { flex-wrap: wrap; margin-top: 10px; }
+.setup p, .settings p {
   color: var(--muted);
   font-size: 13px;
   margin: 0;
@@ -77,8 +75,8 @@ button.agent-button[data-tone="primary"]:enabled:hover { background: #d6efaa; }
 .setup p.trust-note { color: var(--warn); }
 .setup-footer > button { flex: none; }
 .setup.waiting { text-align: center; }
-.setup.waiting h1 { margin-bottom: 10px; }
-.setup.waiting p { margin-bottom: 22px; font-size: 15px; }
+.setup.waiting h1 { font-size: 24px; margin-bottom: 10px; }
+.setup.waiting p { margin: 12px 0 22px; font-size: 15px; }
 
 .settings { max-width: 780px; margin: 10px auto; }
 .settings > section { padding-block: 24px; border-top: 1px solid var(--line); font-size: 14px; }
@@ -94,11 +92,8 @@ button.agent-button[data-tone="primary"]:enabled:hover { background: #d6efaa; }
   .battle-bar .agent-actions { gap: 5px; }
 }
 @media (max-height: 610px) {
-  .setup { padding-block: 0 16px; }
-  .setup h1 { margin-bottom: 16px; font-size: 25px; }
   .setup-fields { gap: 14px; }
   .setup select, .setup .agent-button.prepare { min-height: 40px; }
-  .setup-footer { margin-top: 10px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .battle-bar { animation: show-controls 180ms ease-out; }

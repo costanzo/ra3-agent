@@ -77,8 +77,6 @@ body { margin: 0; }
   border-radius: 50%;
   background: currentColor;
 }
-.connection[data-state="connected"] { color: var(--accent); }
-.connection[data-state="disconnected"] { color: var(--warn); }
 
 main { max-width: 1100px; margin: 0 auto; padding: 34px 28px; }
 .units-header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }

@@ -11,7 +11,7 @@ declare const __DESKTOP_VERSION__: string;
 type Props = { battle: Battle; feed: Feed };
 
 function guidance(feed: Feed) {
-  if (feed.connection !== 'connected') return '连接启动器后，机器人会先观察对局。';
+  if (feed.connection !== 'connected') return '对局恢复后，机器人会先观察。';
   if (feed.status.buildSupport === 'unsupported') return '请使用 Steam 终极典藏版 1.12。';
   if (feed.status.source === 'demo') return '演示会自动进入下一局。';
   switch (feed.status.gamePhase) {
@@ -88,7 +88,7 @@ export function BattleBar({
         {active && (
           <button
             className="agent-button"
-            disabled={pending === 'stop-launcher'}
+            disabled={pending === 'switch-mode'}
             onClick={() => void request({ type: 'stop' })}
           >
             停止机器人
@@ -99,7 +99,7 @@ export function BattleBar({
             选择机器人
           </button>
         )}
-        {setup && battle.library?.ownedLauncher === 'demo' && <Disconnect battle={battle} />}
+        {setup && <EndDemo battle={battle} />}
         {back && (
           <button className="bot-text-button" onClick={back}>
             返回对战 <ArrowRight size={15} />
@@ -110,17 +110,16 @@ export function BattleBar({
   );
 }
 
-function Disconnect({ battle }: { battle: Battle }) {
-  const mode = battle.library?.ownedLauncher;
-  if (!mode) return <span className="external-note">切换模式请先关闭外部启动器。</span>;
+function EndDemo({ battle }: { battle: Battle }) {
+  if (!battle.library?.nativeAvailable || battle.library.ownedLauncher !== 'demo') return null;
   return (
     <button
       className="agent-button"
-      disabled={battle.busy}
-      title={mode === 'demo' ? '停止机器人并退出本次演示' : '停止机器人并断开实机'}
-      onClick={() => void battle.request({ type: 'stop-launcher' })}
+      disabled={!battle.canSwitchMode}
+      title="停止机器人并切回实机模式"
+      onClick={() => void battle.setDemoMode(false)}
     >
-      {battle.pending === 'stop-launcher' ? '正在断开…' : mode === 'demo' ? '结束演示' : '断开实机'}
+      {battle.pending === 'switch-mode' ? '正在结束…' : '结束演示'}
     </button>
   );
 }
@@ -128,16 +127,15 @@ function Disconnect({ battle }: { battle: Battle }) {
 export function BattleSetup({
   battle,
   feed,
+  inMatch,
   manage,
   resume,
   settings,
-}: Props & { manage: () => void; resume: () => void; settings: () => void }) {
+}: Props & { inMatch: boolean; manage: () => void; resume: () => void; settings: () => void }) {
   const { library, selected, active, busy, request, pending, launchMode: mode } = battle;
   const status = feed.connection === 'connected' ? feed.status : undefined;
-  const inMatch = status?.gamePhase === 'in_match';
-  const connecting = pending === 'prepare' || pending === 'launcher';
   const building = selected && library?.work[selected.id]?.phase === 'building';
-  if (active && status) {
+  if (active) {
     if (inMatch)
       return (
         <section className="setup waiting">
@@ -151,16 +149,13 @@ export function BattleSetup({
     return (
       <section className="setup waiting">
         <h1>{battleStatus(feed, battle.agent)}</h1>
-        <p>{guidance(feed)}</p>
-        <Disconnect battle={battle} />
+        <p>{library?.connectionError ?? guidance(feed)}</p>
+        <EndDemo battle={battle} />
       </section>
     );
   }
-  const current = active ?? selected;
-  const title = active ? '恢复连接' : '机器人对战';
   return (
-    <section className="setup" aria-label={title}>
-      {active && <h2>{title}</h2>}
+    <section className="setup" aria-label="机器人对战">
       <div className="setup-fields">
         <div className="setup-choice">
           <div className="field-title">
@@ -173,11 +168,11 @@ export function BattleSetup({
           </div>
           <select
             id="battle-bot"
-            disabled={!!active || busy || !library}
-            value={current?.id ?? ''}
+            disabled={busy || !library}
+            value={selected?.id ?? ''}
             onChange={event => void request({ type: 'select', id: event.target.value })}
           >
-            {!current && <option value="">正在读取机器人…</option>}
+            {!selected && <option value="">正在读取机器人…</option>}
             {library?.items.map(item => (
               <option key={item.id} value={item.id}>
                 {botName(item)}
@@ -185,51 +180,36 @@ export function BattleSetup({
             ))}
           </select>
         </div>
-        {current && current.kind !== 'example' && !active && (
+        {selected && selected.kind !== 'example' && (
           <p className="trust-note">
-            仅运行可信{current.kind === 'project' ? '项目，准备时会执行构建' : '脚本'}。{current.path}
+            仅运行可信{selected.kind === 'project' ? '项目，准备时会执行构建' : '脚本'}。{selected.path}
           </p>
         )}
         <button
           type="button"
           className="agent-button prepare"
           data-tone="primary"
-          disabled={busy || !current || feed.connection === 'connecting' || status?.buildSupport === 'unsupported'}
+          disabled={busy || library?.switchingMode || !selected || !status || status.buildSupport === 'unsupported'}
           onClick={async () => {
-            if (!current) return;
-            const result = await request(
-              active ? { type: 'launcher', mode } : { type: 'prepare', mode, id: current.id },
-            );
+            if (!selected) return;
+            const result = await request({ type: 'prepare', mode, id: selected.id });
             if (result.ok && inMatch) resume();
           }}
         >
           <Play size={16} />
-          {building
-            ? '正在构建…'
-            : connecting
-              ? status
-                ? '正在加载…'
-                : '正在连接…'
-              : active
-                ? '重新连接'
-                : inMatch
-                  ? '启动观察'
-                  : '准备对战'}
+          {building ? '正在构建…' : pending === 'prepare' ? '正在加载…' : inMatch ? '启动观察' : '准备对战'}
         </button>
       </div>
       {!inMatch && (
         <div className="setup-footer">
-          <p>
-            {status
-              ? guidance(feed)
+          <p role="status">
+            {!status
+              ? (library?.connectionError ?? '正在准备对局…')
               : mode === 'demo'
                 ? '演示模式已开启，无需启动游戏。'
-                : current?.kind === 'example'
-                  ? '进入盟军单机遭遇战后，可启用自动指挥。'
-                  : '进入单机遭遇战后，机器人会先观察本局。'}
+                : guidance(feed)}
           </p>
-          {status && <Disconnect battle={battle} />}
-          {!status && mode === 'demo' && library?.nativeAvailable && (
+          {mode === 'demo' && library?.nativeAvailable && (
             <button className="bot-text-button" onClick={settings}>
               更改设置
             </button>
@@ -243,24 +223,23 @@ export function BattleSetup({
 export function Settings({
   feed,
   battle,
-  initial,
   theme,
   setTheme,
   dock,
-}: Props & { initial: 'game' | 'advisor'; theme: string; setTheme: (value: string) => void; dock: GameDockControls }) {
+}: Props & { theme: string; setTheme: (value: string) => void; dock: GameDockControls }) {
   const tabs = {
-    game: '游戏与启动器',
+    game: '游戏',
     advisor: '战局参谋',
     appearance: '外观',
     diagnostics: '实机诊断',
     about: '关于',
   };
-  const [tab, setTab] = useState<keyof typeof tabs>(initial);
+  const [tab, setTab] = useState<keyof typeof tabs>('game');
   const [diagnosticMessage, setDiagnosticMessage] = useState('');
   const [diagnosticBusy, setDiagnosticBusy] = useState(false);
   const status = feed.connection === 'connected' ? feed.status : undefined;
   const sound = feed.connection === 'connected' ? feed.sound : null;
-  const { library, busy, request, launchMode, canSwitchMode, setDemoMode } = battle;
+  const { library, launchMode, canSwitchMode, setDemoMode } = battle;
   const demo = launchMode === 'demo';
   async function diagnostic(action: 'export' | 'open') {
     setDiagnosticMessage('');
@@ -289,7 +268,7 @@ export function Settings({
         </nav>
         <section className="settings">
           <section hidden={tab !== 'game'}>
-            <h2>游戏与启动器</h2>
+            <h2>{tabs.game}</h2>
             {library?.nativeAvailable && (
               <div className="setting-row">
                 <div>
@@ -307,19 +286,19 @@ export function Settings({
                 />
               </div>
             )}
-            <div className="setting-row demo-setting">
+            <div className="setting-row">
               <div>
                 <strong id="demo-label">演示模式</strong>
                 <p id="demo-help">
                   {library?.nativeAvailable === false
                     ? '当前平台仅支持演示，无需启动游戏。'
-                    : library?.ownedLauncher
-                      ? demo
-                        ? '结束演示后可切回实机。'
-                        : '断开实机后可切换到演示。'
-                      : status
-                        ? '当前使用外部启动器，关闭后可切换。'
-                        : '开启后，点「准备对战」即可模拟对局，无需启动游戏。'}
+                    : battle.pending === 'switch-mode'
+                      ? '正在切换模式…'
+                      : battle.external
+                        ? '当前对局由其他程序提供，无法在这里切换模式。'
+                        : battle.active
+                          ? '切换模式会停止当前机器人和录制。'
+                          : '开启后，无需启动游戏即可模拟对局。'}
                 </p>
               </div>
               <button
@@ -330,38 +309,9 @@ export function Settings({
                 aria-describedby="demo-help"
                 aria-checked={demo}
                 disabled={!canSwitchMode}
-                onClick={() => setDemoMode(!demo)}
+                onClick={() => void setDemoMode(!demo)}
               />
             </div>
-            <div className="setting-row">
-              <div>
-                <strong>{status ? (demo ? '演示已连接' : '实机已连接') : '启动器未连接'}</strong>
-                <p>
-                  {status
-                    ? library?.ownedLauncher
-                      ? '由 RA3 Agent 启动'
-                      : '外部启动器'
-                    : '自动查找随附的启动器，找不到时可手动选择。'}
-                </p>
-              </div>
-              {status || library?.ownedLauncher ? (
-                <Disconnect battle={battle} />
-              ) : (
-                <button
-                  className="agent-button"
-                  disabled={busy || !library || feed.connection === 'connecting'}
-                  onClick={() => void request({ type: 'launcher', mode: launchMode })}
-                >
-                  {demo ? '启动演示' : '连接实机'}
-                </button>
-              )}
-            </div>
-            {library?.launcherPath && (!status || library.ownedLauncher) && <p>{library.launcherPath}</p>}
-            {status?.source === 'native' && (
-              <p>
-                {status.gameBuild ?? '自动检测游戏进程'} · {guidance(feed)}
-              </p>
-            )}
           </section>
           <section className="setting-row" hidden={tab !== 'game'}>
             <h2>游戏声音</h2>
@@ -399,6 +349,7 @@ export function Settings({
           </section>
           <section className="bot-health" hidden={tab !== 'diagnostics'}>
             <h2>实机诊断</h2>
+            {status?.source === 'native' && status.gameBuild && <p>游戏版本 {status.gameBuild}</p>}
             <div className="bot-filters">
               <button className="agent-button" disabled={diagnosticBusy} onClick={() => void diagnostic('export')}>
                 导出故障报告

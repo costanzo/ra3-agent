@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Feed } from '../feed';
+import { joinedMatchId, type Feed } from '../feed';
 import type { UnitRosterView } from '../unit-roster';
 import { BattleBar, BattleSetup, Settings } from '@/components/battle';
 import { useBattle } from '@/lib/use-battle';
@@ -9,7 +9,7 @@ import { BotManagerPage } from '@/components/bot-manager';
 import { emptyMap, MatchMapTracker, type MapObjects } from '@/lib/map-objects';
 import { BattleReportTracker, emptyReport, type BattleReport } from '@/lib/battle-report';
 import { BattleScreen } from '@/components/battle-screen';
-import { HomePreview, Records, Sidebar, useRecords, type Page } from '@/components/workspace';
+import { Records, Sidebar, useRecords, type Page } from '@/components/workspace';
 
 function useRa3Feed() {
   const [view, setView] = useState<{ feed: Feed; objects: MapObjects; report: BattleReport }>({
@@ -83,11 +83,14 @@ function MatchOverview() {
   const battle = useBattle(feed);
   const [page, setPage] = useState<Page>('play');
   const [visitedBots, setVisitedBots] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'game' | 'advisor'>('game');
   const [theme, setTheme] = useState(() => localStorage.getItem('desktop-theme') || 'dark');
   const main = useRef<HTMLElement>(null);
   const status = feed.connection === 'connected' ? feed.status : null;
-  const id = status?.gamePhase === 'in_match' ? status.matchId : null;
+  const [joined, setJoined] = useState<string | null>(null);
+  const id = joinedMatchId(feed, !!battle.active, joined);
+  useEffect(() => {
+    setJoined(id);
+  }, [id]);
   const snapshot = feed.connection === 'connected' && id && feed.snapshot?.matchId === id ? feed.snapshot : null;
   const currentRoster = id && roster?.matchId === id ? roster : undefined;
   const inBattle = !!id && page === 'battle';
@@ -101,14 +104,7 @@ function MatchOverview() {
     [matchKey],
   );
   const name = mapName?.key === matchKey ? mapName.name : status?.source === 'demo' ? '演示地图' : '对局地图';
-  const records = useRecords(feed, report, name, battle.active, battle.pending === 'stop-launcher');
-  const connection = status
-    ? status.source === 'demo'
-      ? '演示已连接'
-      : '实机已连接'
-    : feed.connection === 'connecting'
-      ? '正在连接'
-      : '启动器未连接';
+  const records = useRecords(feed, id, report, name, battle.active, battle.pending === 'switch-mode');
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -121,24 +117,10 @@ function MatchOverview() {
     window.scrollTo(0, 0);
     main.current?.focus({ preventScroll: true });
   }, [page, id]);
-  function navigate(next: Page, tab: 'game' | 'advisor' = 'game') {
+  function navigate(next: Page) {
     if (next === 'bots') setVisitedBots(true);
-    if (next === 'settings') setSettingsTab(tab);
     setPage(next);
   }
-  const connect = (
-    <button
-      className="connection"
-      id="connection"
-      data-state={feed.connection}
-      title="查看连接设置"
-      onClick={() => navigate('settings')}
-    >
-      <span id="source-label" role="status">
-        {connection}
-      </span>
-    </button>
-  );
   const bar = (
     <BattleBar
       feed={feed}
@@ -150,7 +132,7 @@ function MatchOverview() {
   return (
     <div className={inBattle ? 'desktop-battle' : 'desktop-workspace'} data-docked={!!dock.size} style={dock.style}>
       {!inBattle && <Sidebar page={page} navigate={navigate} />}
-      <div className="workspace-body">
+      <div className="workspace-body" data-page={page}>
         {!inBattle && bar}
         <main ref={main} tabIndex={-1}>
           {(battle.error || (inBattle && dock.error)) && (
@@ -165,33 +147,28 @@ function MatchOverview() {
             <>
               <header className="workspace-title">
                 <h1>对战中心</h1>
-                {connect}
               </header>
-              <div className="launch">
-                <BattleSetup
-                  battle={battle}
-                  feed={feed}
-                  manage={() => navigate('bots')}
-                  resume={() => navigate('battle')}
-                  settings={() => navigate('settings')}
-                />
-                <HomePreview battle={battle} manage={() => navigate('bots')} />
-              </div>
-              <Records records={records} showAll={() => navigate('history')} />
+              <BattleSetup
+                battle={battle}
+                feed={feed}
+                inMatch={!!id}
+                manage={() => navigate('bots')}
+                resume={() => navigate('battle')}
+                settings={() => navigate('settings')}
+              />
             </>
           )}
           {visitedBots && (
             <div hidden={page !== 'bots'}>
               <header className="workspace-title">
                 <h1>机器人</h1>
-                {connect}
               </header>
               <BotManagerPage feed={feed} battle={battle} />
             </div>
           )}
           {page === 'history' && <Records records={records} />}
           {page === 'settings' && (
-            <Settings feed={feed} battle={battle} initial={settingsTab} theme={theme} setTheme={setTheme} dock={dock} />
+            <Settings feed={feed} battle={battle} theme={theme} setTheme={setTheme} dock={dock} />
           )}
           {id && status && (
             <div hidden={!inBattle} className="match-view">
@@ -210,8 +187,7 @@ function MatchOverview() {
                 mapName={name}
                 onMapName={updateName}
                 back={() => navigate('play')}
-                settings={() => navigate('settings', 'advisor')}
-                connection={connect}
+                gameSettings={() => navigate('settings')}
                 dock={dock}
               />
             </div>
@@ -224,8 +200,7 @@ function MatchOverview() {
 }
 
 function waitingMessage(feed: Feed): string {
-  if (feed.connection === 'connecting') return '正在连接本地启动器…';
-  if (feed.connection === 'disconnected') return '在「对战中心」准备对战，连接后即可查看地图。';
+  if (feed.connection !== 'connected') return '正在准备对局…';
   if (feed.status.buildSupport === 'unsupported') return '当前游戏构建暂未适配。';
   if (feed.status.gamePhase === 'waiting_for_game') return '等待 Windows 上的红色警戒 3 游戏进程。';
   if (feed.status.source === 'native' && feed.status.gamePhase === 'unknown') {

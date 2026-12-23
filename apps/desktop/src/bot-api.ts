@@ -51,7 +51,8 @@ export interface BotLibrary {
   recordingError?: string;
   nativeAvailable: boolean;
   ownedLauncher?: 'demo' | 'native';
-  launcherPath?: string;
+  switchingMode?: boolean;
+  connectionError?: string;
   templates: readonly string[];
   templateNames?: Record<string, string>;
   benchmark?: BenchmarkProgress;
@@ -70,8 +71,7 @@ export type BotRequest =
   | { type: 'watch'; id: string; enabled: boolean }
   | { type: 'stop' }
   | { type: 'prepare'; id: string; mode: 'demo' | 'native' }
-  | { type: 'stop-launcher' }
-  | { type: 'launcher'; mode: 'demo' | 'native' };
+  | { type: 'switch-mode'; mode: 'demo' | 'native' };
 
 export type BotReply =
   | {
@@ -85,6 +85,7 @@ export type BotReply =
   | { ok: false; reason: string };
 
 export const botChannels = {
+  ready: 'ra3:bot:ready',
   diagnostics: 'ra3:bot:diagnostics',
   get: 'ra3:bot:get',
   change: 'ra3:bot:change',

@@ -61,7 +61,7 @@ type Point = { x: number; y: number };
 function cameraError(reason: CameraFailure) {
   switch (reason) {
     case 'unsupported_source':
-      return '当前启动器不支持切换视角';
+      return '当前模式不支持切换视角';
     case 'command_unsupported_match':
       return '当前对局不支持切换视角';
     case 'input_busy':
@@ -74,7 +74,7 @@ function cameraError(reason: CameraFailure) {
     case 'invalid_point':
       return '请双击地图范围内的位置';
     default:
-      return '无法切换视角，请检查游戏和启动器';
+      return '无法切换视角，请检查游戏连接';
   }
 }
 

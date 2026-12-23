@@ -13,12 +13,17 @@ export function registerBotHandlers(
   currentWindow: () => DesktopWindow | null,
   paths: AppPaths,
 ) {
-  const authorize = (event: IpcMainInvokeEvent) => {
+  const authorize = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) => {
     const window = currentWindow();
     return window && event.sender === window.webContents && event.senderFrame === event.sender.mainFrame
       ? window
       : null;
   };
+  ipcMain.on(botChannels.ready, (event, demo: unknown) => {
+    if (authorize(event) && typeof demo === 'boolean') {
+      launcher.initialize(demo || !library.state.nativeAvailable ? 'demo' : 'native');
+    }
+  });
   ipcMain.handle(botChannels.get, event => {
     if (!authorize(event)) throw new Error('Invalid Bot library request');
     return launcher.withLauncher(library.state);
@@ -28,15 +33,16 @@ export function registerBotHandlers(
     const request = parseRequest(value);
     if (!window || !request) return { ok: false, reason: '机器人操作无效。' };
     try {
-      if (request.type === 'stop-launcher') {
+      if (request.type === 'switch-mode') {
         if (library.state.busy) return { ok: false, reason: '请先等待当前操作完成。' };
-        return await launcher.stop(() => library.run({ type: 'stop' }));
-      }
-      if (request.type === 'launcher' || request.type === 'prepare') {
         if (request.mode === 'native' && !library.state.nativeAvailable)
           return { ok: false, reason: '原生模式需要 Windows。' };
-        const connection = await launcher.start(window, request.mode);
-        if (!connection.ok || request.type === 'launcher') return connection;
+        return await launcher.switchMode(request.mode, () => library.run({ type: 'stop' }));
+      }
+      if (launcher.switching && ['start', 'reload', 'record'].includes(request.type))
+        return { ok: false, reason: '正在切换对局模式。' };
+      if (request.type === 'prepare') {
+        if (!launcher.ready(request.mode)) return { ok: false, reason: '对局状态已变化，请稍后再试。' };
         if (window.isDestroyed() || library.state.selectedId !== request.id || library.state.activeId) {
           return { ok: false, reason: '机器人已切换，请重新确认选择。' };
         }
@@ -52,6 +58,7 @@ export function registerBotHandlers(
           filters: project ? undefined : [{ name: 'JSONL', extensions: ['jsonl'] }],
         });
         if (save.canceled || !save.filePath || window.isDestroyed()) return { ok: true };
+        if (request.type === 'record' && launcher.switching) return { ok: false, reason: '正在切换对局模式。' };
         return request.type === 'create'
           ? await library.create(save.filePath, request.template)
           : await library.run(request, save.filePath);
@@ -114,13 +121,11 @@ function parseRequest(value: unknown): BotRequest | undefined {
         return { type: 'prepare', id: request.id, mode: request.mode };
       }
       return;
-    case 'stop-launcher':
-      return { type: 'stop-launcher' };
     case 'import':
       if (request.kind === 'project' || request.kind === 'script') return { type: 'import', kind: request.kind };
       return;
-    case 'launcher':
-      if (request.mode === 'demo' || request.mode === 'native') return { type: 'launcher', mode: request.mode };
+    case 'switch-mode':
+      if (request.mode === 'demo' || request.mode === 'native') return { type: 'switch-mode', mode: request.mode };
       return;
     case 'benchmark':
       if (

@@ -61,7 +61,6 @@ await Promise.all([
   copyFile('assets/icon.ico', 'dist/icon.ico'),
   copyFile('../../design/public/r3.svg', 'dist/renderer/r3.svg'),
   copyFile('src/renderer/index.html', 'dist/renderer/index.html'),
-  copyFile('src/renderer/terrain.svg', 'dist/renderer/terrain.svg'),
   ...[...portraitFiles, ...factionIcons].map(file => copyFile(`assets/${file}`, `dist/renderer/${file}`)),
 ]);
 

@@ -1,6 +1,7 @@
 import { readBenchmarkReport } from './benchmark-report';
 import { MatchDiagnostics } from './match-diagnostics';
 import { LocalBotLibrary } from './bot-library';
+import { BridgeLauncher } from './bridge-launcher';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess, { execFile, spawn } from 'node:child_process';
@@ -30,6 +31,130 @@ import type { ReplayFrame } from '@runtime/bot/replay';
 const kit = resolve('dist/kit');
 process.env.npm_config_offline = 'true';
 const npm = (root: string, task: 'install' | 'build') => runNpm(root, task, console.log).result;
+
+test('startup waits for the first poll and reuses an external session across renderer reloads', async t => {
+  let feed: Feed = { connection: 'connecting' };
+  const launcher = new BridgeLauncher(
+    () => feed,
+    '.',
+    () => {},
+  );
+  const probe = t.mock.method(launcher, 'executable', async () => undefined);
+  launcher.initialize('demo');
+  assert.equal(probe.mock.callCount(), 0);
+  feed = mapFeed(1, []);
+  launcher.observe(feed);
+  launcher.initialize('native');
+  assert.equal(launcher.ready('native'), true);
+  assert.equal(launcher.ready('demo'), false);
+  const stopBot = t.mock.fn(async () => ({ ok: true }) as const);
+  assert.equal((await launcher.switchMode('demo', stopBot)).ok, false);
+  assert.equal(stopBot.mock.callCount(), 0);
+  launcher.observe({ connection: 'disconnected' });
+  await launcher.close();
+  assert.equal(probe.mock.callCount(), 0);
+});
+
+test('missing components retry after a delay without blocking offline work or duplicating probes', async t => {
+  const feed: Feed = { connection: 'disconnected' };
+  const launcher = new BridgeLauncher(
+    () => feed,
+    '.',
+    () => {},
+  );
+  const probe = t.mock.method(launcher, 'executable', async () => undefined);
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  launcher.initialize('demo');
+  launcher.initialize('native');
+  launcher.observe(feed);
+  assert.equal(launcher.switching, false);
+  await new Promise(resolve => setImmediate(resolve));
+  launcher.observe(feed);
+  assert.equal(probe.mock.callCount(), 1);
+  now += 10000;
+  launcher.observe(feed);
+  assert.equal(probe.mock.callCount(), 2);
+  await launcher.close();
+});
+
+test('an unexpected child exit restarts the last successful mode once after a delay', async t => {
+  let feed: Feed = { connection: 'disconnected' };
+  const launcher = new BridgeLauncher(
+    () => feed,
+    '.',
+    () => {},
+  );
+  const processes: EventEmitter[] = [];
+  const modes: string[] = [];
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(launcher, 'executable', async () => 'test');
+  t.mock.method(childProcess, 'spawn', (_path: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
+    const child = Object.assign(new EventEmitter(), {
+      exitCode: null,
+      signalCode: null,
+      stdin: { end: () => setImmediate(() => child.emit('close')) },
+    });
+    child.once('close', () => {
+      feed = { connection: 'disconnected' };
+    });
+    const mode = options.env.RA3_AGENT_DESKTOP_MODE;
+    assert.ok(mode === 'demo' || mode === 'native');
+    modes.push(mode);
+    processes.push(child);
+    const connected = mapFeed(1, []);
+    feed = { ...connected, status: { ...connected.status, source: mode } };
+    return child;
+  });
+  launcher.initialize('native');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(launcher.ready('native'));
+  const stopBot = t.mock.fn(async () => ({ ok: true }) as const);
+  assert.ok((await launcher.switchMode('demo', stopBot)).ok);
+  assert.equal(stopBot.mock.callCount(), 1);
+  processes[1].emit('close');
+  launcher.observe(feed);
+  assert.deepEqual(modes, ['native', 'demo']);
+  now += 1500;
+  launcher.observe(feed);
+  launcher.observe(feed);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(modes, ['native', 'demo', 'demo']);
+  assert.ok(launcher.ready('demo'));
+  await launcher.close();
+  launcher.observe(feed);
+  assert.equal(processes.length, 3);
+});
+
+test('quitting during executable lookup cancels the pending launch', async t => {
+  const launcher = new BridgeLauncher(
+    () => ({ connection: 'disconnected' }),
+    '.',
+    () => {},
+  );
+  const spawn = t.mock.method(childProcess, 'spawn', () => assert.fail('spawned while closing'));
+  t.mock.method(launcher, 'executable', async () => 'test');
+  launcher.initialize('demo');
+  await launcher.close();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(spawn.mock.callCount(), 0);
+});
+
+test('switching modes clears native session diagnostics without masking unexpected disconnects', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-mode-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const diagnostics = new MatchDiagnostics(dir, 'test');
+  diagnostics.observe(mapFeed(1, []));
+  diagnostics.observe({ connection: 'disconnected' }, 10, true);
+  diagnostics.observe({ connection: 'disconnected' });
+  await diagnostics.flush();
+  assert.deepEqual(await readdir(dir), []);
+  diagnostics.observe(mapFeed(2, []));
+  diagnostics.observe({ connection: 'disconnected' });
+  await diagnostics.flush();
+  assert.equal((await readdir(dir)).length, 1);
+});
 
 test('desktop closes the launcher pipe and waits for a clean exit', async () => {
   const child = spawn(process.execPath, ['-e', 'process.stdin.resume()']);

@@ -17,8 +17,8 @@ const stateLabels: Record<CommandState, string> = {
 };
 const reasonLabels: Record<string, string> = {
   control_lost: '指挥权已失效，请重新接管。',
-  disconnected: '启动器未连接',
-  invalid_host: '启动器地址无效',
+  disconnected: '对局连接已断开',
+  invalid_host: '连接地址无效',
   invalid_request: '请求无效',
   invalid_point: '目标坐标无效',
   input_busy: '已有指令正在处理',
@@ -45,7 +45,7 @@ const reasonLabels: Record<string, string> = {
   command_rejected: '游戏拒绝指令',
   command_unconfirmed: '游戏未确认指令',
   observation_timeout: '未在后续快照中观察到变化',
-  request_failed: '未收到启动器回执',
+  request_failed: '未收到指令回执',
 };
 
 type History = ReturnType<typeof useCommandHistory>;
@@ -213,7 +213,7 @@ function CommandCarousel({
 }
 
 function HistoryRow({ entry }: { entry: CommandEntry }) {
-  const reason = entry.reason && (reasonLabels[entry.reason] ?? '启动器未能完成指令');
+  const reason = entry.reason && (reasonLabels[entry.reason] ?? '指令未完成');
   const details = [...(entry.details ?? [])];
   if (reason) details.push(reason);
   if (entry.targetId) details.push(`对象编号 ${entry.targetId}`);

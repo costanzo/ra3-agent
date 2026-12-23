@@ -4,10 +4,10 @@ import { useSnapshotOrder } from '@/lib/use-snapshot-order';
 
 const errors: Record<HudOrderReason, string> = {
   control_lost: '指挥权已失效，请重新接管。',
-  invalid_host: '无法连接本地启动器。',
+  invalid_host: '无法连接，请重新准备对战。',
   invalid_request: '指令无效。',
   invalid_point: '目标无效。',
-  unsupported_source: '当前启动器不支持这项操作。',
+  unsupported_source: '当前模式不支持这项操作。',
   match_changed: '对局已切换。',
   snapshot_unavailable: '等待最新快照后再试。',
   protocol_unavailable: '当前协议不可释放。',

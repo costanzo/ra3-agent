@@ -80,7 +80,7 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
       ? placementHint(agent)
       : undefined;
   const waiting = !status
-    ? '等待启动器'
+    ? '等待对局数据'
     : status.gamePhase !== 'in_match'
       ? '等待对局'
       : !agent?.canObserve && !bot?.error

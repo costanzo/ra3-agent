@@ -36,10 +36,10 @@ Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-infantry-rush.cjs')
 node (Join-Path $PSScriptRoot 'distribution-docs.mjs') --windows $Stage
 if ($LASTEXITCODE -ne 0) { throw 'Invalid package documentation.' }
 @'
-Run RA3-Agent.exe. To try without the game, enable Demo Mode in Settings > Game and Launcher.
-In the Battle Center, select a bot and prepare the match. Use End Demo in the bottom bar to stop the bot and the demo.
+Run RA3-Agent.exe. The app connects automatically. To try it without the game, enable Demo Mode in Settings > Game.
+In the Battle Center, select a bot and prepare the match to start observing. End Demo switches back to the game.
 For project builds and npm installs, install Node.js 22.12+ and npm on PATH.
-To play the game, turn off Demo Mode in Settings, start the supported Steam TUC 1.12 Windows build and prepare the match.
+Switching modes stops the bot and recording. For live play, use the supported Steam TUC 1.12 Windows build.
 Keep this directory together. This is a portable CI test build.
 '@ | Set-Content -LiteralPath (Join-Path $Stage 'README.txt') -Encoding utf8
 git -C $Project rev-parse HEAD | Set-Content -LiteralPath (Join-Path $Stage 'revision.txt') -Encoding utf8
