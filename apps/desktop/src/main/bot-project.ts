@@ -96,7 +96,7 @@ export function runNpm(root: string, task: 'build' | 'install', onOutput: (line:
       code === 0
         ? resolve()
         : reject(
-            new Error(task === 'install' ? '依赖安装失败，请检查运行日志。' : '编译失败，请检查运行日志并修改代码。'),
+            new Error(task === 'install' ? '依赖安装失败，请查看错误日志。' : '编译失败，请在机器人页面查看错误日志。'),
           ),
     );
   });

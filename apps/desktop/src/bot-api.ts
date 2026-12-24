@@ -41,6 +41,13 @@ export interface BotWork {
   entry?: string;
 }
 
+export interface RecordingClip {
+  file: string;
+  matchId: string;
+  botId: string;
+  started: number;
+}
+
 export interface BotLibrary {
   items: readonly LocalBot[];
   selectedId: string | null;
@@ -48,7 +55,8 @@ export interface BotLibrary {
   autoControl?: 'demo' | 'native';
   work: Readonly<Partial<Record<string, BotWork>>>;
   busy: boolean;
-  recording?: string;
+  recording?: RecordingClip;
+  lastRecording?: RecordingClip;
   recordingError?: string;
   nativeAvailable: boolean;
   ownedLauncher?: 'demo' | 'native';
@@ -61,12 +69,16 @@ export interface BotLibrary {
 
 export type BotRequest =
   | { type: 'benchmark'; id: string; preset: BenchmarkPreset; baseline?: string }
+  | { type: 'save-benchmark'; reportId: string }
   | { type: 'cancel-benchmark' }
   | { type: 'open-benchmark' }
   | { type: 'label-version'; id: string; label: string }
   | { type: 'create'; template: string }
-  | { type: 'record' | 'replay' | 'simulate'; id: string }
-  | { type: 'finish-record' }
+  | { type: 'record'; id: string; matchId: string }
+  | { type: 'finish-record'; file: string }
+  | { type: 'view-recording'; file?: string }
+  | { type: 'replay'; id: string; file?: string }
+  | { type: 'simulate'; id: string }
   | { type: 'import'; kind: 'project' | 'script' }
   | { type: 'versions' | 'upgrade' | 'edit' | 'select' | 'start' | 'install' | 'reload' | 'remove'; id: string }
   | { type: 'watch'; id: string; enabled: boolean }
@@ -82,6 +94,7 @@ export type BotReply =
       file?: string;
       summary?: string;
       report?: BenchmarkSummary;
+      reportId?: string;
     }
   | { ok: false; reason: string };
 

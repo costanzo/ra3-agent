@@ -5,6 +5,8 @@ import type { LocalBotLibrary } from './bot-library';
 import type { BridgeLauncher } from './bridge-launcher';
 import { readBenchmarkReport } from './benchmark-report';
 import { join } from 'node:path';
+import { lstat, mkdir } from 'node:fs/promises';
+import { clipPath, readRecording } from './bot-recording';
 import type { AppPaths } from '../../../../scripts/app-paths.mjs';
 
 export function registerBotHandlers(
@@ -12,6 +14,7 @@ export function registerBotHandlers(
   launcher: BridgeLauncher,
   currentWindow: () => DesktopWindow | null,
   paths: AppPaths,
+  canRecord: (matchId: string) => boolean,
 ) {
   const authorize = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) => {
     const window = currentWindow();
@@ -48,7 +51,13 @@ export function registerBotHandlers(
         }
         return await library.run(request);
       }
-      if (request.type === 'create' || request.type === 'record' || request.type === 'simulate') {
+      if (request.type === 'record') {
+        await mkdir(paths.recordings, { recursive: true });
+        if (launcher.switching || window.isDestroyed() || !canRecord(request.matchId))
+          return { ok: false, reason: '当前无法录制，请确认机器人正在本局运行。' };
+        return await library.run(request, paths.recordings);
+      }
+      if (request.type === 'create' || request.type === 'simulate') {
         const project = request.type === 'create';
         const save = await dialog.showSaveDialog(window, {
           title: project ? '选择新项目的位置和名称' : '保存到新的录制文件',
@@ -58,21 +67,20 @@ export function registerBotHandlers(
           filters: project ? undefined : [{ name: 'JSONL', extensions: ['jsonl'] }],
         });
         if (save.canceled || !save.filePath || window.isDestroyed()) return { ok: true };
-        if (request.type === 'record' && launcher.switching) return { ok: false, reason: '正在切换对局模式。' };
         return request.type === 'create'
           ? await library.create(save.filePath, request.template)
           : await library.run(request, save.filePath);
       }
-      if (request.type === 'benchmark') {
-        if (library.state.busy || library.state.activeId)
-          return { ok: false, reason: '请先停止当前 Bot 或等待其他操作。' };
+      if (request.type === 'save-benchmark') {
+        if (library.state.busy) return { ok: false, reason: '请先等待当前操作完成。' };
         const answer = await dialog.showOpenDialog(window, {
           title: '选择测试报告的保存位置',
+          buttonLabel: '保存报告',
           defaultPath: paths.reports,
           properties: ['openDirectory', 'createDirectory'],
         });
         if (answer.canceled || !answer.filePaths[0] || window.isDestroyed()) return { ok: true };
-        return await library.run(request, join(answer.filePaths[0], 'ra3-' + request.preset + '-' + Date.now()));
+        return await library.run(request, answer.filePaths[0]);
       }
       if (request.type === 'open-benchmark') {
         const answer = await dialog.showOpenDialog(window, {
@@ -83,9 +91,19 @@ export function registerBotHandlers(
         });
         const file = answer.filePaths[0];
         if (answer.canceled || !file || window.isDestroyed()) return { ok: true };
-        return { ok: true, file, report: await readBenchmarkReport(file) };
+        const report = await readBenchmarkReport(file);
+        if (!library.state.busy) await library.discardBenchmark();
+        return { ok: true, file, report };
       }
-      if (request.type === 'replay') {
+      if (request.type === 'replay' || request.type === 'view-recording') {
+        const openRecording = (path: string) =>
+          request.type === 'view-recording' ? readRecording(path) : library.run(request, path);
+        if (request.file !== undefined) {
+          const path = clipPath(paths.recordings, request.file);
+          const info = await lstat(path).catch(() => null);
+          if (!info?.isFile()) return { ok: false, reason: '找不到这段录制，请用「打开录制」选择文件。' };
+          return await openRecording(path);
+        }
         const open = await dialog.showOpenDialog(window, {
           title: '打开录制',
           defaultPath: paths.recordings,
@@ -93,7 +111,7 @@ export function registerBotHandlers(
           filters: [{ name: 'JSONL', extensions: ['jsonl'] }],
         });
         if (open.canceled || !open.filePaths[0] || window.isDestroyed()) return { ok: true };
-        return await library.run(request, open.filePaths[0]);
+        return await openRecording(open.filePaths[0]);
       }
       if (request.type !== 'import') return await library.run(request);
       const project = request.kind === 'project';
@@ -146,6 +164,10 @@ function parseRequest(value: unknown): BotRequest | undefined {
         return { type: request.type, id: request.id, label: request.label };
       }
       return;
+    case 'save-benchmark':
+      if (typeof request.reportId === 'string' && request.reportId)
+        return { type: request.type, reportId: request.reportId };
+      return;
     case 'open-benchmark':
     case 'cancel-benchmark':
       return { type: request.type };
@@ -153,11 +175,22 @@ function parseRequest(value: unknown): BotRequest | undefined {
       if (typeof request.template === 'string') return { type: 'create', template: request.template };
       return;
     case 'finish-record':
-      return { type: 'finish-record' };
+      if (typeof request.file === 'string') return { type: 'finish-record', file: request.file };
+      return;
     case 'stop':
       return { type: 'stop' };
     case 'record':
+      if (typeof request.id === 'string' && typeof request.matchId === 'string' && request.matchId)
+        return { type: 'record', id: request.id, matchId: request.matchId };
+      return;
+    case 'view-recording':
+      if (request.file === undefined || typeof request.file === 'string')
+        return { type: 'view-recording', file: request.file };
+      return;
     case 'replay':
+      if (typeof request.id === 'string' && (request.file === undefined || typeof request.file === 'string'))
+        return { type: 'replay', id: request.id, file: request.file };
+      return;
     case 'simulate':
     case 'edit':
     case 'versions':

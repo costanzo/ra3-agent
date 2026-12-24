@@ -5,8 +5,8 @@ import { readScriptMetadata } from '../../../../framework/scripts/bot-metadata.m
 import { apiVersion } from '../../../../framework/sdk/src';
 import { botLabel } from '../bot-label';
 import { openCode, upgrade, versions } from './bot-versions';
-import { Recorder } from '@runtime/bot/recorder';
-import { review } from './bot-recording';
+import { MatchRecorder, review } from './bot-recording';
+import { BenchmarkDraft } from './benchmark-report';
 import { randomUUID } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
@@ -39,11 +39,13 @@ export class LocalBotLibrary {
   private timer?: ReturnType<typeof setTimeout>;
   private queuedReloadId?: string;
   private operation?: { type: BotRequest['type']; controller: AbortController };
-  readonly recorder = new Recorder(() => this.publish());
+  readonly recorder = new MatchRecorder(() => this.publish());
   private readonly kit = join(__dirname, '../kit');
   private templateNames?: Record<string, string>;
   offline = false;
   private progress?: BenchmarkProgress;
+  private draft?: BenchmarkDraft;
+  private benchmarkTask?: Promise<BotReply>;
 
   constructor(
     path: string,
@@ -62,7 +64,8 @@ export class LocalBotLibrary {
       templateNames: this.templateNames,
       benchmark: this.progress,
       nativeAvailable: process.platform === 'win32',
-      recording: this.recorder.path,
+      recording: this.recorder.current,
+      lastRecording: this.recorder.last,
       recordingError: this.recorder.error,
       items: this.items,
       selectedId: this.selectedId,
@@ -153,6 +156,7 @@ export class LocalBotLibrary {
     const contents = JSON.stringify({ items: saved, selectedId }, null, 2);
     await this.file.write(contents);
     this.items = items;
+    if (this.selectedId !== selectedId) await this.discardBenchmark();
     this.selectedId = selectedId;
   }
 
@@ -190,7 +194,7 @@ export class LocalBotLibrary {
   }
 
   async run(
-    request: Exclude<BotRequest, { type: 'import' | 'switch-mode' | 'create' }>,
+    request: Exclude<BotRequest, { type: 'import' | 'switch-mode' | 'create' | 'view-recording' }>,
     path?: string,
   ): Promise<BotReply> {
     if (request.type === 'cancel-benchmark') {
@@ -199,16 +203,35 @@ export class LocalBotLibrary {
     }
     if (request.type === 'open-benchmark') return failed('请先选择报告。');
     if (request.type === 'finish-record') {
+      if (this.recorder.current?.file !== request.file) return failed('录制已结束。');
       this.recorder.close();
-      return ok;
+      if (this.recorder.error) return failed(this.recorder.error);
+      return this.recorder.last?.file === request.file ? ok : failed('还没有收到决策，本次未生成录制。');
     }
     if (request.type === 'stop' && !this.closed) {
       this.stop();
       return ok;
     }
     if (this.busy || this.closed || request.type === 'stop') return failed('当前有一项操作正在进行。');
+    if (request.type === 'save-benchmark') {
+      if (!path || this.draft?.id !== request.reportId) return failed('这份测试报告已失效。');
+      this.busy = true;
+      this.publish();
+      try {
+        this.benchmarkTask = this.saveBenchmark(this.draft, path);
+        return await this.benchmarkTask;
+      } finally {
+        this.benchmarkTask = undefined;
+        this.finishOperation();
+      }
+    }
     const bot = this.items.find(item => item.id === request.id);
     if (!bot) return failed('找不到这个机器人。');
+    if (request.type === 'record') {
+      if (!path || bot.id !== this.activeId || this.recorder.current) return failed('机器人或录制状态已变化。');
+      this.recorder.start(path, request.matchId, bot.id);
+      return ok;
+    }
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -218,8 +241,8 @@ export class LocalBotLibrary {
     try {
       switch (request.type) {
         case 'benchmark':
-          if (!path) return failed('请选择新报告目录。');
-          return await this.runBenchmark(bot, request.preset, path, signal, request.baseline);
+          this.benchmarkTask = this.runBenchmark(bot, request.preset, signal, request.baseline);
+          return await this.benchmarkTask;
         case 'label-version': {
           if (bot.kind === 'example') return failed('内置示例无需命名版本。');
           const label = request.label.trim();
@@ -242,10 +265,6 @@ export class LocalBotLibrary {
             this.setWork(bot.id, { phase: 'ready', message: '依赖已更新，请重新构建。', entry: undefined });
           }
           return { ok: true, versions: await versions(bot.path, this.kit) };
-        case 'record':
-          if (!path || this.recorder.path) return failed('请先结束当前录制。');
-          await this.start(bot, signal, { recordPath: path });
-          break;
         case 'replay':
         case 'simulate': {
           if (!path || this.activeId) return failed('请先停止当前 Bot。');
@@ -290,7 +309,7 @@ export class LocalBotLibrary {
           this.setWork(bot.id, { phase: 'ready', message: '依赖已安装。' });
           break;
         case 'prepare':
-          await this.start(bot, signal, { autoControl: request.autoControl ? request.mode : undefined });
+          await this.start(bot, signal, request.autoControl ? request.mode : undefined);
           break;
         case 'start':
         case 'reload':
@@ -305,20 +324,38 @@ export class LocalBotLibrary {
         return ok;
       }
       const message = errorMessage(error);
+      if ((request.type === 'replay' || request.type === 'simulate') && this.work[bot.id]?.phase !== 'building')
+        return failed(message);
       this.setWork(bot.id, { phase: 'error', message });
       return failed(message);
     } finally {
       this.offline = false;
       this.progress = undefined;
+      this.benchmarkTask = undefined;
       this.operation = undefined;
       this.finishOperation();
+    }
+  }
+
+  async discardBenchmark() {
+    const draft = this.draft;
+    this.draft = undefined;
+    await draft?.dispose();
+  }
+
+  private async saveBenchmark(draft: BenchmarkDraft, parent: string): Promise<BotReply> {
+    try {
+      const file = await draft.save(parent);
+      await this.discardBenchmark();
+      return { ok: true, file };
+    } catch (error) {
+      return failed('保存报告失败，请重新选择位置。' + errorMessage(error));
     }
   }
 
   private async runBenchmark(
     bot: LocalBot,
     preset: BenchmarkPreset,
-    path: string,
     signal: AbortSignal,
     baselineId?: string,
   ): Promise<BotReply> {
@@ -332,24 +369,32 @@ export class LocalBotLibrary {
     const { entry, bot: candidate } = await this.prepare(bot, signal);
     const compare = baseline && (await this.prepare(baseline, signal));
     const versions = { candidate: botLabel(candidate), baseline: compare && botLabel(compare.bot) };
-    const { report } = await benchmark(
-      entry,
-      join(__dirname, '../benchmarks', preset + '.json'),
-      path,
-      compare?.entry,
-      {
-        cwd: bot.kind === 'project' ? bot.path : dirname(entry),
-        compareCwd: baseline?.kind === 'project' ? baseline.path : compare && dirname(compare.entry),
-        label: versions.candidate,
-        compareLabel: versions.baseline,
-        signal,
-        progress: (completed, total) => {
-          this.progress = { completed, total };
-          this.publish();
+    const draft = await BenchmarkDraft.create(preset);
+    try {
+      const { report } = await benchmark(
+        entry,
+        join(__dirname, '../benchmarks', preset + '.json'),
+        draft.directory,
+        compare?.entry,
+        {
+          cwd: bot.kind === 'project' ? bot.path : dirname(entry),
+          compareCwd: baseline?.kind === 'project' ? baseline.path : compare && dirname(compare.entry),
+          label: versions.candidate,
+          compareLabel: versions.baseline,
+          signal,
+          progress: (completed, total) => {
+            this.progress = { completed, total };
+            this.publish();
+          },
         },
-      },
-    );
-    return { ok: true, file: join(path, 'report.json'), report: { ...report, versions } };
+      );
+      if (this.closed) return ok;
+      await this.discardBenchmark();
+      this.draft = draft;
+      return { ok: true, reportId: draft.id, report: { ...report, versions } };
+    } finally {
+      if (this.draft !== draft) await draft.dispose();
+    }
   }
 
   private async prepare(bot: LocalBot, signal: AbortSignal) {
@@ -363,16 +408,11 @@ export class LocalBotLibrary {
     return { entry, bot: current };
   }
 
-  private async start(
-    bot: LocalBot,
-    signal: AbortSignal,
-    { recordPath, autoControl }: { recordPath?: string; autoControl?: BotLibrary['autoControl'] } = {},
-  ) {
+  private async start(bot: LocalBot, signal: AbortSignal, autoControl?: BotLibrary['autoControl']) {
     if (this.activeId === bot.id) this.pause();
     const { entry, bot: current } = await this.prepare(bot, signal);
     signal.throwIfAborted();
     this.recorder.close();
-    if (recordPath) this.recorder.start(recordPath);
     this.activeId = bot.id;
     this.autoControl = autoControl;
     this.entry = entry;
@@ -470,16 +510,18 @@ export class LocalBotLibrary {
     this.publish();
   }
 
-  close() {
+  async close() {
     this.closed = true;
     this.operation?.controller.abort();
     this.recorder.close();
     this.unwatch();
+    if (this.benchmarkTask) await Promise.allSettled([this.benchmarkTask]);
+    await this.discardBenchmark();
   }
 }
 
 function isActivation(type: BotRequest['type']) {
-  return type === 'prepare' || type === 'start' || type === 'reload' || type === 'record';
+  return type === 'prepare' || type === 'start' || type === 'reload';
 }
 
 function parseLibrary(text: string) {

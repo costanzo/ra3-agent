@@ -310,11 +310,10 @@ function HistoryLog({ recent }: { recent: History }) {
   );
 }
 
-export function CommandHistory({ hideEmpty = false }: { hideEmpty?: boolean }) {
+export function CommandHistory() {
   const history = useCommandHistory();
   const [expanded, setExpanded] = useState(false);
   const matchKey = history.page?.matchId ?? 'waiting';
-  if (hideEmpty && !history.entries.length) return null;
   return (
     <section className="command-history" aria-labelledby="command-history-heading">
       <CommandCarousel

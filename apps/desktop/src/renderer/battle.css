@@ -5,7 +5,7 @@ html {
 }
 ::selection { color: #111410; background: var(--accent); }
 main:focus { outline: none; }
-button:focus-visible, .setup :is(select, input, summary):focus-visible {
+button:focus-visible, .setup :is(select, input, summary):focus-visible, .troubleshooting summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -102,6 +102,11 @@ button.agent-button[data-tone="primary"]:enabled:hover { background: #d6efaa; }
 .settings h2 + :is(.setting-row, .bot-filters) { margin-top: 16px; }
 .settings p { margin-top: 5px; }
 .settings .bot-filters { gap: 10px; }
+.troubleshooting { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); }
+.troubleshooting summary { width: fit-content; padding-block: 8px; cursor: pointer; font-weight: 600; }
+.troubleshooting summary:hover { color: var(--accent); }
+.troubleshooting .bot-filters { margin: 12px 0 0; }
+.troubleshooting [role="status"] { user-select: text; }
 .setting-row > .agent-actions { flex: none; }
 
 @media (max-width: 760px) {

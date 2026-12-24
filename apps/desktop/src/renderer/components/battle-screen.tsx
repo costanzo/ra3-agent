@@ -6,6 +6,7 @@ import {
   Building2,
   ChevronDown,
   ChevronUp,
+  CircleDot,
   Clock3,
   Eye,
   Flag,
@@ -17,6 +18,7 @@ import {
   X,
   Radio,
   ShieldMinus,
+  Square,
   Swords,
   TrendingUp,
   Users,
@@ -167,7 +169,7 @@ function Broadcasts({ items }: { items: BattleEvent[] }) {
         战场播报
       </h2>
       <ol tabIndex={0} aria-label="最新事件" aria-live="polite" aria-relevant="additions">
-        {items.map(({ time, id, text, kind }) => {
+        {items.map(({ time, id, text, shortText, kind }) => {
           const Icon = icons[kind];
           return (
             <li key={id}>
@@ -176,7 +178,7 @@ function Broadcasts({ items }: { items: BattleEvent[] }) {
                 <Icon size={15} />
                 {kind}
               </span>
-              {text}
+              {shortText ?? text}
             </li>
           );
         })}
@@ -419,6 +421,34 @@ export function BattleScreen(props: Props) {
     </>
   );
   const { dock } = props;
+  const clip = battle.library?.recording;
+  const recording = clip?.matchId === matchId;
+  const canRecord =
+    fresh &&
+    !!battle.active &&
+    agent?.matchId === matchId &&
+    agent.canObserve &&
+    agent.mode !== 'paused' &&
+    !agent.bot?.error;
+  const recordButton = (
+    <button
+      type="button"
+      className="match-record"
+      aria-pressed={recording}
+      aria-label={recording ? '结束录制' : '开始录制'}
+      disabled={!recording && (battle.pending === 'record' || battle.busy || !canRecord || !!clip)}
+      title={
+        recording ? '结束录制并保存到对战记录' : canRecord ? '录制本局机器人决策' : '机器人运行且战场数据有效时可录制'
+      }
+      onClick={() => {
+        if (recording) void battle.request({ type: 'finish-record', file: clip.file });
+        else if (battle.active && canRecord) void battle.request({ type: 'record', id: battle.active.id, matchId });
+      }}
+    >
+      {recording ? <Square size={13} fill="currentColor" /> : <CircleDot size={16} />}
+      <span>{recording ? '结束录制' : '录制'}</span>
+    </button>
+  );
   const source = (
     <button className="connection" title="打开游戏设置" onClick={props.gameSettings}>
       {status.source === 'demo' ? '演示对局' : '实机对局'}
@@ -432,6 +462,7 @@ export function BattleScreen(props: Props) {
             <i className="brand-mark" />
             <span>RA3 Agent</span>
           </button>
+          {recordButton}
           {source}
           <button onClick={() => dock.toggle(false)} title="恢复独立窗口">
             <PanelsTopLeft size={16} />
@@ -469,8 +500,14 @@ export function BattleScreen(props: Props) {
         </nav>
         {!dock.size && (
           <div className="connection-tools">
+            {recordButton}
             {dock.available && (
-              <button title="一体化对战" aria-label="一体化对战" onClick={() => dock.toggle(true)}>
+              <button
+                className="dock-toggle"
+                title="一体化对战"
+                aria-label="一体化对战"
+                onClick={() => dock.toggle(true)}
+              >
                 <PanelsTopLeft size={16} />
                 <span>一体化</span>
               </button>
@@ -480,6 +517,11 @@ export function BattleScreen(props: Props) {
         )}
       </header>
       <div className="battle-stage">
+        {battle.library?.recordingError && (
+          <p className="stale-note" role="alert">
+            {battle.library.recordingError}
+          </p>
+        )}
         {stale && (
           <p className="stale-note" role="alert">
             快照已过期，当前显示上次观测。等待新快照后才能指挥。

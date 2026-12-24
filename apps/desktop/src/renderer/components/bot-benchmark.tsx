@@ -23,7 +23,13 @@ const outcomes: Record<string, string> = {
   cancelled: '已停止',
 };
 
-function Report({ value, file }: { value: BenchmarkSummary; file?: string }) {
+export interface BenchmarkResult {
+  value: BenchmarkSummary;
+  file?: string;
+  reportId?: string;
+}
+
+function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => void; busy: boolean }) {
   const [differences, setDifferences] = useState(true);
   const columns = [
     { name: '当前策略', data: value.candidate },
@@ -34,12 +40,19 @@ function Report({ value, file }: { value: BenchmarkSummary; file?: string }) {
     comparison?.pairs.filter(pair => !differences || !pair.sameDecisions || pair.candidate !== pair.baseline) ?? [];
   return (
     <div className="bot-bench-report">
-      <p className="bot-bench-result" data-passed={value.passed} role="status">
-        {value.cancelled ? '测试已停止' : value.passed ? '测试通过' : '测试未通过'} · {(value.wallMs / 1000).toFixed(1)}{' '}
-        秒
-      </p>
+      <div className="bot-bench-heading">
+        <p className="bot-bench-result" data-passed={value.passed} role="status">
+          {value.cancelled ? '测试已停止' : value.passed ? '测试通过' : '测试未通过'} ·{' '}
+          {(value.wallMs / 1000).toFixed(1)} 秒
+        </p>
+        {save && (
+          <button className="agent-button" type="button" disabled={busy} onClick={save}>
+            保存报告
+          </button>
+        )}
+      </div>
       {file && (
-        <p className="bot-path" title={file}>
+        <p className="bot-path" title={file} role="status">
           {file}
         </p>
       )}
@@ -177,7 +190,7 @@ export function BenchmarkPanel({
   library?: BotLibrary;
   selected: LocalBot;
   busy: boolean;
-  report?: { value: BenchmarkSummary; file?: string };
+  report?: BenchmarkResult;
   request: (value: BotRequest) => Promise<void>;
   cancel: () => Promise<void>;
 }) {
@@ -185,6 +198,7 @@ export function BenchmarkPanel({
   const [baseline, setBaseline] = useState('');
   const comparing = library?.items.some(item => item.id === baseline) ? baseline : '';
   const progress = library?.benchmark;
+  const reportId = report?.reportId;
   const active = !!library?.activeId;
   return (
     <div className="bot-diagnostic-body">
@@ -245,7 +259,15 @@ export function BenchmarkPanel({
       ) : active ? (
         <p>停止当前 Bot 后可运行离线测试。</p>
       ) : null}
-      {report && <Report key={report.file} value={report.value} file={report.file} />}
+      {!progress && report && (
+        <Report
+          key={reportId ?? report.file}
+          value={report.value}
+          file={report.file}
+          busy={busy}
+          save={reportId && !report.file ? () => void request({ type: 'save-benchmark', reportId }) : undefined}
+        />
+      )}
     </div>
   );
 }

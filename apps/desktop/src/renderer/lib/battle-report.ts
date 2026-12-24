@@ -1,4 +1,5 @@
 import type { AgentStatus } from '../../agent-api';
+import type { RecordingClip } from '../../bot-api';
 import type { Feed, Snapshot, Status } from '../../feed';
 import { unitObservationId, type NamedSquad, type UnitRosterView } from '../../unit-roster';
 
@@ -110,6 +111,8 @@ export interface BattleEvent {
   time: number;
   kind: '观测' | '生产' | '消灭' | '建造' | '占领' | '损失' | '新增' | '减少' | '发现' | '电力';
   text: string;
+  // The live feed already shows the event kind. History uses the full sentence.
+  shortText?: string;
 }
 
 export interface BattleReport {
@@ -123,6 +126,7 @@ export const emptyReport: BattleReport = { elapsed: 0, netCredits: null, windowS
 
 export interface RecordRow {
   id: string;
+  clips?: RecordingClip[];
   bot: string;
   map: string;
   source: Status['source'];
@@ -149,10 +153,14 @@ export function saveObservation(records: RecordRow[], segment: RecordRow): Recor
     events: [...events, ...previous.events].slice(0, 50),
     interrupted: previous.interrupted || segment.interrupted,
   };
+  if (previous.clips?.length) {
+    const clips = new Map([...previous.clips, ...(segment.clips ?? [])].map(clip => [clip.file, clip]));
+    merged.clips = [...clips.values()];
+  }
   return [merged, ...records.filter(item => item !== previous)].slice(0, 30);
 }
 
-type Report = (kind: BattleEvent['kind'], text: string) => BattleEvent;
+type Report = (kind: BattleEvent['kind'], text: string, shortText?: string) => BattleEvent;
 type ArrivalKind = '发现' | '新增' | '生产';
 type Arrive = (kind: ArrivalKind, id: string, item: Unit | Building) => void;
 type ArrivalBatch = { kind: ArrivalKind; started: number; eventId: string; names: Map<string, string> };
@@ -162,8 +170,10 @@ function arrivalText(kind: ArrivalKind, names: Map<string, string>) {
   const counts = new Map<string, number>();
   for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
   const summary = [...counts].map(([name, count]) => (names.size === 1 ? name : `${name} ×${count}`)).join('、');
-  if (kind === '生产') return names.size === 1 ? summary + '完成训练' : '训练完成，' + summary;
-  return (kind === '发现' ? '发现敌方' : '我方新增') + summary;
+  if (kind === '发现') return { text: '发现敌方' + summary };
+  if (kind === '生产')
+    return { text: names.size === 1 ? summary + '完成训练' : '训练完成，' + summary, shortText: summary };
+  return { text: '我方新增' + summary, shortText: summary };
 }
 
 function buildingId(b: Building) {
@@ -227,7 +237,7 @@ function buildingChanges(before: Snapshot, after: Snapshot, report: Report, arri
       if (b.production?.length === 0 && head) {
         const option = next.trainable?.find(o => o.typeId === head.typeId);
         const name = head.name ?? option?.name ?? head.typeId;
-        report(option?.structure ? '建造' : '生产', displayName(b) + '新增订单「' + name + '」');
+        report(option?.structure ? '建造' : '生产', displayName(b) + '新增订单「' + name + '」', name);
       }
       for (const item of b.production ?? []) {
         if (
@@ -322,8 +332,8 @@ export class BattleReportTracker {
     if (!this.sequence) this.start = now;
     const elapsed = Math.max(this.report.elapsed, Math.floor((now - this.start) / 1000));
     const events: BattleEvent[] = [];
-    const report: Report = (kind, text) => {
-      const event = { id: snapshot.sequence + '/' + events.length, time: elapsed, kind, text };
+    const report: Report = (kind, text, shortText) => {
+      const event = { id: snapshot.sequence + '/' + events.length, time: elapsed, kind, text, shortText };
       events.push(event);
       return event;
     };
@@ -364,7 +374,7 @@ export class BattleReportTracker {
     if (updates.size) {
       recent = recent.map(event => {
         const batch = updates.get(event.id);
-        return batch ? { ...event, text: arrivalText(batch.kind, batch.names) } : event;
+        return batch ? { ...event, ...arrivalText(batch.kind, batch.names) } : event;
       });
     }
     this.sequence = snapshot.sequence;

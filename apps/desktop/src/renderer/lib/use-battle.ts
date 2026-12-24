@@ -108,7 +108,7 @@ export function useBattle(feed: Feed) {
 
   const selected = library?.items.find(item => item.id === library.selectedId);
   const active = library?.items.find(item => item.id === library.activeId);
-  const busy = !!pending || !!library?.busy || changingMode;
+  const busy = (!!pending && pending !== 'record' && pending !== 'view-recording') || !!library?.busy || changingMode;
   const connectedMode = feed.connection === 'connected' ? feed.status.source : library?.ownedLauncher;
   const launchMode: 'demo' | 'native' =
     connectedMode ?? (demo || library?.nativeAvailable === false ? 'demo' : 'native');

@@ -104,7 +104,15 @@ function MatchOverview() {
     [matchKey],
   );
   const name = mapName?.key === matchKey ? mapName.name : status?.source === 'demo' ? '演示地图' : '对局地图';
-  const records = useRecords(feed, id, report, name, battle.active, battle.pending === 'switch-mode');
+  const records = useRecords(
+    feed,
+    id,
+    report,
+    name,
+    battle.active,
+    battle.pending === 'switch-mode',
+    battle.library?.lastRecording,
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -166,7 +174,7 @@ function MatchOverview() {
               <BotManagerPage feed={feed} battle={battle} />
             </div>
           )}
-          {page === 'history' && <Records records={records} />}
+          {page === 'history' && <Records records={records} battle={battle} />}
           {page === 'settings' && (
             <Settings feed={feed} battle={battle} theme={theme} setTheme={setTheme} dock={dock} />
           )}

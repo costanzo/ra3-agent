@@ -10,14 +10,21 @@
   justify-self: end;
   gap: 18px;
 }
-.connection-tools button:first-child:not(.connection) {
+.connection-tools button:is(.dock-toggle, .match-record) {
   font-size: 13px;
   color: var(--muted);
   padding: 8px 0;
   gap: 6px;
 }
-.connection-tools button:first-child:not(.connection):hover {
+.connection-tools button:is(.dock-toggle, .match-record):hover:not(:disabled) {
   color: var(--accent);
+}
+.desktop-battle button.match-record[aria-pressed='true'] {
+  color: var(--warn);
+}
+.desktop-battle button.match-record:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 @media (max-width: 840px) {
   .connection-tools {
@@ -59,8 +66,13 @@
   gap: 4px;
   container: titlebar / inline-size;
 }
-@container titlebar (max-width:400px) {
+@container titlebar (max-width:490px) {
   .dock-title button:first-child span {
+    display: none;
+  }
+}
+@container titlebar (max-width:380px) {
+  .dock-title .match-record span {
     display: none;
   }
 }

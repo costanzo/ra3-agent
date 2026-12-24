@@ -26,7 +26,14 @@ test('重连只合并同来源同局的观测时长与事件，保留中断，�
   const first = segment(1, 61, true);
   const second = segment(61, 66, true);
   const last = segment(90, 93, false);
+  const clip = { file: 'first.jsonl', started: 1200, botId: 'allied-baseline', matchId: first.id };
+  first.clips = [clip];
+  second.clips = [clip, { ...clip, file: 'second.jsonl', started: 62000 }];
   const records = saveObservation(saveObservation([first], second), last);
+  assert.deepEqual(
+    records[0].clips?.map(c => c.file),
+    ['first.jsonl', 'second.jsonl'],
+  );
   assert.equal(records.length, 1);
   const [row] = records;
   assert.equal(row.started, first.started);
@@ -329,6 +336,52 @@ test('同批我方新增、训练完成、生产订单和敌方发现各自播�
       ['新增', '我方新增维和步兵 ×2'],
     ],
   );
+  assert.deepEqual(
+    events.slice(0, -1).map(e => [e.kind, e.shortText ?? e.text]),
+    [
+      ['发现', '发现敌方维和步兵'],
+      ['生产', '维和步兵'],
+      ['生产', '维和步兵 ×2'],
+      ['新增', '维和步兵 ×2'],
+    ],
+  );
+});
+
+test('实机播报省略生产建筑和我方新增前缀，跨帧合并时保留名称和数量', () => {
+  const tracker = new BattleReportTracker();
+  const barracks = {
+    instanceId: 'barracks',
+    typeId: 'barracks',
+    name: '新兵训练营',
+    position: { x: 2, y: 4, z: 0 },
+    health: null,
+  };
+  const capture = (sequence: number, units: Snapshot['units']) =>
+    tracker.receive(
+      feed(
+        sample(sequence, {
+          capturedAt: new Date(sequence * 200).toISOString(),
+          units,
+          unitCount: units.length,
+          buildingCount: 1,
+          buildings: [
+            { ...barracks, production: sequence === 1 ? [] : [{ typeId: 'pk', name: '维和步兵', progress: 0 }] },
+          ],
+        }),
+      ),
+    );
+  capture(1, []);
+  const javelin = { ...unit('j1'), name: '标枪导弹兵' };
+  const first = capture(2, [javelin]);
+  assert.deepEqual(
+    first.events.slice(0, 2).map(e => [e.kind, e.shortText, e.text]),
+    [
+      ['生产', '维和步兵', '新兵训练营新增订单「维和步兵」'],
+      ['新增', '标枪导弹兵', '我方新增标枪导弹兵'],
+    ],
+  );
+  const next = capture(3, [javelin, { ...unit('j2'), name: '标枪导弹兵' }, unit('p1')]);
+  assert.equal(next.events[1].shortText, '标枪导弹兵 ×2、维和步兵 ×1');
 });
 
 test('首帧按可见目标汇总，过期恢复和换局都重新分批', () => {

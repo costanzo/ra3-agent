@@ -247,7 +247,6 @@ export function Settings({
     game: '游戏',
     advisor: '战局参谋',
     appearance: '外观',
-    diagnostics: '实机诊断',
     about: '关于',
   };
   const [tab, setTab] = useState<keyof typeof tabs>('game');
@@ -362,19 +361,11 @@ export function Settings({
             <h2>RA3 Agent</h2>
             <p>桌面版本 {__DESKTOP_VERSION__}</p>
             <p>界面语言 · 简体中文</p>
-          </section>
-          <section className="bot-health" hidden={tab !== 'diagnostics'}>
-            <h2>实机诊断</h2>
-            {status?.source === 'native' && status.gameBuild && <p>游戏版本 {status.gameBuild}</p>}
-            <div className="bot-filters">
-              <button className="agent-button" disabled={diagnosticBusy} onClick={() => void diagnostic('export')}>
-                导出故障报告
-              </button>
-              <button className="agent-button" disabled={diagnosticBusy} onClick={() => void diagnostic('open')}>
-                打开自动报告目录
-              </button>
+            <details className="troubleshooting">
+              <summary>故障排查</summary>
+              {status?.source === 'native' && status.gameBuild && <p>游戏版本 {status.gameBuild}</p>}
               {status?.captureHealth && (
-                <span>
+                <p>
                   {status.captureHealth.pid ? '进程 ' + status.captureHealth.pid + ' · ' : ''}
                   {
                     {
@@ -385,14 +376,18 @@ export function Settings({
                     }[status.captureHealth.window]
                   }{' '}
                   · 采集 {status.captureHealth.pollMs} ms
-                </span>
+                </p>
               )}
-            </div>
-            {diagnosticMessage && (
-              <p role="status" className="bot-path">
-                {diagnosticMessage}
-              </p>
-            )}
+              <div className="bot-filters">
+                <button className="agent-button" disabled={diagnosticBusy} onClick={() => void diagnostic('export')}>
+                  导出故障报告
+                </button>
+                <button className="agent-button" disabled={diagnosticBusy} onClick={() => void diagnostic('open')}>
+                  打开报告目录
+                </button>
+              </div>
+              {diagnosticMessage && <p role="status">{diagnosticMessage}</p>}
+            </details>
           </section>
         </section>
       </div>

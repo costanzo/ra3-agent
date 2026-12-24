@@ -1,5 +1,52 @@
-import { readFile, stat } from 'node:fs/promises';
-import type { BenchmarkSummary } from '../bot-api';
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { copyFile, mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import type { BenchmarkPreset, BenchmarkSummary } from '../bot-api';
+
+// The runner streams recordings and per-game data, so keep the whole bundle on disk until saved.
+export class BenchmarkDraft {
+  readonly id = randomUUID();
+  readonly directory: string;
+
+  private constructor(
+    private readonly root: string,
+    private readonly preset: BenchmarkPreset,
+  ) {
+    this.directory = join(root, 'result');
+  }
+
+  static async create(preset: BenchmarkPreset) {
+    return new BenchmarkDraft(await mkdtemp(join(tmpdir(), 'ra3-benchmark-')), preset);
+  }
+
+  async save(parent: string) {
+    const target = await realpath(parent);
+    const rel = relative(await realpath(this.root), target);
+    if (!rel || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel)))
+      throw new Error('请在临时测试目录以外保存报告。');
+    const files = await readdir(this.directory, { withFileTypes: true });
+    if (!files.some(file => file.name === 'report.json') || files.some(file => !file.isFile()))
+      throw new Error('临时报告不完整，请重新运行测试。');
+    const output = await mkdtemp(join(target, 'ra3-' + this.preset + '-' + Date.now() + '-'));
+    try {
+      for (const { name } of files) {
+        await copyFile(join(this.directory, name), join(output, name), constants.COPYFILE_EXCL);
+      }
+      return join(output, 'report.json');
+    } catch (error) {
+      await rm(output, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  async dispose() {
+    await rm(this.root, { recursive: true, force: true, maxRetries: 3 }).catch(error =>
+      console.error('Cannot remove temporary benchmark', error),
+    );
+  }
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

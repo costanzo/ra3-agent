@@ -196,11 +196,80 @@ h2 svg {
   font-size: 13px;
   margin: 5px 0;
 }
-.observations .workspace-title {
-  margin-bottom: 14px;
+.history-page .workspace-title {
+  margin-bottom: 20px;
 }
-.observations details {
+.history-page .workspace-title .bot-filters {
+  margin: 0;
+}
+.history-page .agent-button, .replay-tools label, .history-clips {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.history-page .replay-tools {
+  gap: 10px 16px;
+  margin-bottom: 20px;
+}
+.replay-tools label {
+  color: var(--muted);
+  min-width: 0;
+}
+.replay-tools label select {
+  width: min(240px, 54vw);
+  min-width: 0;
+  color: var(--text);
+}
+.replay-tools button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.history-page .replay-panel {
+  padding: 16px 18px;
+  margin-bottom: 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.replay-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.replay-panel header strong {
+  color: var(--text);
+  font-size: 16px;
+}
+.observations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(28%);
+}
+.observations > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.history-row {
   border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: subgrid;
+  gap: 16px;
+  align-items: flex-start;
+}
+.history-row details {
+  min-width: 0;
+}
+.history-clips {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-block: 8px;
+}
+.history-clips button {
+  font-size: 13px;
+}
+@media (max-width: 720px) {
+  .history-row { display: block; }
+  .history-clips { padding: 0 0 12px; }
 }
 .observations summary {
   display: grid;
@@ -236,9 +305,6 @@ h2 svg {
 .observations time {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-}
-.observations .command-history {
-  margin-top: 24px;
 }
 .settings-layout {
   display: grid;

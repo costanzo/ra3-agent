@@ -15,13 +15,19 @@ export interface ReplayFrame extends Decision {
   recordedCandidates?: Arbitration['candidates'];
 }
 
-export async function replay(entry: string, file: string, output: (frame: ReplayFrame) => void, cwd?: string) {
+// With no strategy, only read recorded decisions. Mid-match clips lack the worker's earlier state.
+export async function replay(
+  entry: string | undefined,
+  file: string,
+  output: (frame: ReplayFrame) => void,
+  cwd?: string,
+) {
   const stream = createReadStream(file);
   const input = createInterface({ input: stream, crlfDelay: Infinity });
   let worker: BotProcess | undefined;
   let match: string | undefined;
   let scheduler = new Scheduler();
-  let pending: { input: Step; result: Decision } | undefined;
+  let pending: { input: Step; result?: Decision } | undefined;
   async function finish(...args: Parameters<BotProcess['end']>) {
     if (!worker) return;
     const current = worker;
@@ -39,7 +45,7 @@ export async function replay(entry: string, file: string, output: (frame: Replay
     const { input, result } = pending;
     const { matchId, sequence } = input.snapshot;
     let matchesRecording: boolean | undefined;
-    if (trace) {
+    if (trace && result) {
       // Use the recorded host gates. Offline replay cannot submit or re-read the live world.
       const expected = trace.candidates;
       const rows = scheduler.choose(
@@ -57,7 +63,12 @@ export async function replay(entry: string, file: string, output: (frame: Replay
     output({
       matchId,
       sequence,
-      ...result,
+      ...(result ?? {
+        type: 'decision',
+        actions: [],
+        logs: [],
+        elapsedMs: trace && Number.isFinite(trace.elapsedMs) ? trace.elapsedMs : 0,
+      }),
       feedback: input.results,
       matchesRecording,
       discarded,
@@ -121,11 +132,12 @@ export async function replay(entry: string, file: string, output: (frame: Replay
       )
         throw new Error('无效的历史回执');
       if ('type' in step) {
-        if ((step.type !== 'match_end' && step.type !== 'match_interrupted') || !worker || match !== step.matchId) {
+        if ((step.type !== 'match_end' && step.type !== 'match_interrupted') || !match || match !== step.matchId) {
           throw new Error('无效的退局记录');
         }
         if (step.type === 'match_end') await finish(step.results, true, step.reason);
         else await finish(step.results);
+        match = undefined;
         continue;
       }
       if (
@@ -134,11 +146,15 @@ export async function replay(entry: string, file: string, output: (frame: Replay
         !Number.isSafeInteger(step.snapshot.sequence)
       )
         throw new Error('无效的快照记录');
-      if (!worker || match !== step.snapshot.matchId) {
+      if (match !== step.snapshot.matchId) {
         await finish([], true, 'match_changed');
         match = step.snapshot.matchId;
         scheduler = new Scheduler();
-        worker = new BotProcess(entry, undefined, cwd);
+        if (entry !== undefined) worker = new BotProcess(entry, undefined, cwd);
+      }
+      if (!worker) {
+        pending = { input: step };
+        continue;
       }
       if (step.resetEvents) scheduler.resetTurns();
       for (const result of step.results) scheduler.feedback(result);

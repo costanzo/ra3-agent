@@ -79,6 +79,7 @@ const live = new LiveSession({
     dock?.receive(feed);
     const library = bots?.state;
     joinedMatch = joinedMatchId(feed, !!library?.activeId, joinedMatch);
+    if (library?.recording && library.recording.matchId !== joinedMatch) bots?.recorder.close();
     if (
       frame.world &&
       frame.matchId !== handledControlMatch &&
@@ -100,6 +101,7 @@ const live = new LiveSession({
   },
   onStatus(status) {
     diagnostics?.agent(status);
+    if (status.bot?.error) bots?.recorder.close();
     syncAgentSquad();
     if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
   },
@@ -404,7 +406,7 @@ void app.whenReady().then(async () => {
       live.pause();
       handledControlMatch = null;
       agent.selectBot(
-        bot ? externalProfile(bot.entry, bots?.recorder.write, { ...bot, onCleanup: live.trackCleanup }) : undefined,
+        bot ? externalProfile(bot.entry, bots?.recorder.writer(), { ...bot, onCleanup: live.trackCleanup }) : undefined,
         activeFrame(),
         bot?.name,
       );
@@ -419,7 +421,24 @@ void app.whenReady().then(async () => {
   } catch (error) {
     dialog.showErrorBox('无法读取机器人列表', error instanceof Error ? error.message : String(error));
   }
-  registerBotHandlers(bots, launcher, () => window, paths);
+  registerBotHandlers(
+    bots,
+    launcher,
+    () => window,
+    paths,
+    matchId => {
+      const status = agent.status;
+      return (
+        joinedMatch === matchId &&
+        status.matchId === matchId &&
+        status.canObserve &&
+        status.mode !== 'paused' &&
+        !!status.bot &&
+        !status.bot.error &&
+        !!activeFrame().world
+      );
+    },
+  );
   advisor = new AdvisorHost(
     new AdvisorProfiles(paths.advisor, {
       isEncryptionAvailable: () =>
@@ -640,10 +659,10 @@ void app.whenReady().then(async () => {
 app.once('before-quit', event => {
   dock?.close();
   advisor?.close();
-  bots?.close();
+  const reportsClosed = bots?.close();
   event.preventDefault();
   const stopped = live.close();
-  void Promise.allSettled([stopped, launcher.close()]).then(() => app.quit());
+  void Promise.allSettled([stopped, launcher.close(), reportsClosed]).then(() => app.quit());
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

@@ -1,4 +1,4 @@
-import { readBenchmarkReport } from './benchmark-report';
+import { BenchmarkDraft, readBenchmarkReport } from './benchmark-report';
 import { MatchDiagnostics } from './match-diagnostics';
 import { LocalBotLibrary } from './bot-library';
 import { BridgeLauncher } from './bridge-launcher';
@@ -8,7 +8,7 @@ import childProcess, { execFile, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { createBot, templates } from '../../../../framework/scripts/bot-kit.mjs';
 import {
@@ -24,7 +24,7 @@ import type { Feed, Snapshot } from '../feed';
 import { openCode, upgrade, versions } from './bot-versions';
 import { projectEntry, runNpm } from './bot-project';
 import { Recorder } from '@runtime/bot/recorder';
-import { review } from './bot-recording';
+import { clipPath, MatchRecorder, readRecording, review } from './bot-recording';
 import { stopLauncher } from './launcher-process';
 import type { ReplayFrame } from '@runtime/bot/replay';
 
@@ -272,6 +272,76 @@ test('only a prepared bot can request automatic control in the selected game mod
   assert.ok((await library.run({ ...prepare, autoControl: false })).ok);
   assert.equal(library.state.activeId, id);
   assert.equal(library.state.autoControl, undefined);
+});
+
+test('live recording starts on a full input without restarting the bot or changing its control mode', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-record-'));
+  t.after(() => rm(dir, { recursive: true }));
+  let launches = 0;
+  let pauses = 0;
+  const library = new LocalBotLibrary(
+    join(dir, 'robots.json'),
+    resolve('dist/main'),
+    () => launches++,
+    () => pauses++,
+    () => {},
+  );
+  t.after(() => library.close());
+  const id = 'allied-baseline';
+  const record = { type: 'record', id, matchId: 'first' } as const;
+  assert.equal((await library.run(record, dir)).ok, false);
+  assert.ok((await library.run({ type: 'prepare', id, mode: 'demo', autoControl: true })).ok);
+  const write = library.recorder.writer();
+  const snapshot = { matchId: 'first', sequence: 1, terrain: { name: 'island' } } as BotSnapshot;
+  write({ snapshot, results: [] });
+  assert.ok((await library.run(record, dir)).ok);
+  const file = library.state.recording!.file;
+  assert.equal((await library.run(record, dir)).ok, false);
+  write({ type: 'discarded', matchId: 'first', sequence: 1, reason: 'late' });
+  write({ snapshot: { ...snapshot, matchId: 'other' }, results: [] });
+  const beforeInput = library.state.lastRecording;
+  assert.equal(beforeInput, undefined);
+  const step = { snapshot: { ...snapshot, terrain: undefined, sequence: 2 }, results: [], reuseTerrain: true };
+  write(step);
+  assert.equal(step.snapshot.terrain, undefined);
+  assert.equal(library.state.lastRecording?.file, file);
+  assert.ok((await library.run({ type: 'finish-record', file })).ok);
+  const row = JSON.parse(await readFile(clipPath(dir, file), 'utf8'));
+  assert.equal(row.snapshot.sequence, 2);
+  assert.equal(row.snapshot.terrain.name, 'island');
+  assert.equal(row.reuseTerrain, undefined);
+  assert.ok((await library.run(record, dir)).ok);
+  assert.equal((await library.run({ type: 'finish-record', file })).ok, false);
+  const second = library.state.recording!.file;
+  write(step);
+  write({ type: 'match_end', matchId: 'first', results: [] });
+  assert.equal(library.state.recording, undefined);
+  assert.equal((await readFile(clipPath(dir, second), 'utf8')).trim().split('\n').length, 2);
+  assert.equal(library.state.autoControl, 'demo');
+  assert.equal(library.state.activeId, id);
+  assert.equal(launches, 1);
+  assert.equal(pauses, 0);
+});
+
+test('recording rejects foreign paths and stale writers, skips empty clips and isolates storage errors', async () => {
+  assert.throws(() => clipPath('recordings', '../other.jsonl'));
+  const recorder = new MatchRecorder(() => {});
+  const old = recorder.writer();
+  const write = recorder.writer();
+  const directory = join(tmpdir(), 'ra3-record-missing-' + Date.now(), 'missing');
+  const row = { snapshot: { matchId: 'match', sequence: 1 } as BotSnapshot, results: [] };
+  recorder.start(directory, 'match', 'bot');
+  old(row);
+  assert.ok(recorder.current);
+  write({ type: 'match_end', matchId: 'match', results: [] });
+  assert.equal(recorder.current, undefined);
+  assert.equal(recorder.last, undefined);
+  assert.equal(recorder.error, undefined);
+  recorder.start(directory, 'match', 'bot');
+  write(row);
+  assert.match(recorder.error ?? '', /无法保存/);
+  assert.equal(recorder.current, undefined);
+  assert.equal(recorder.last, undefined);
 });
 
 test('first launch selects Allied, remembers the choice and never auto-starts a saved bot', async t => {
@@ -581,6 +651,13 @@ test('standalone templates, offline installation, dependency updates, replay and
     const file = join(temp, 'demo.jsonl');
     const { frames, summary } = await review(entry, file, root, true);
     assert.equal(frames.length, 200);
+    const recorded = await readRecording(file);
+    assert.equal(recorded.frames.length, frames.length);
+    assert.deepEqual(
+      recorded.frames.map(f => f.recordedCandidates),
+      frames.map(f => f.recordedCandidates),
+    );
+    assert.ok(recorded.frames.every(f => f.matchesRecording === undefined && !f.actions.length));
     assert.ok(frames.every(row => row.matchesRecording));
     assert.match(summary!, /达到目标.*达到目标/);
     assert.ok(frames.some(row => row.timings?.some(t => t.kind === 'manager' && t.name === 'squad')));
@@ -856,7 +933,7 @@ test('map clears a missing site only after one continuous second of close scouti
   assert.equal(remembered(21), false);
 });
 
-test('desktop strategy labels persist and the same benchmark report can be opened again', async t => {
+test('desktop benchmarks run without a destination and the full report can be saved and reopened', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-versions-'));
   t.after(() => rm(dir, { recursive: true }));
   const metadata = join(dir, 'robots.json');
@@ -886,20 +963,63 @@ test('desktop strategy labels persist and the same benchmark report can be opene
   assert.equal(reopened.state.items.find(item => item.id === candidate)?.versionLabel, '新开局');
   const published = { id: 'demo.baseline', name: '原版', description: '对照组', version: '1.0.0' };
   await writeFile(b, metadataBanner(published) + '\n' + script);
-  const result = await library.run(
-    { type: 'benchmark', id: candidate, baseline, preset: 'smoke' },
-    join(dir, 'report'),
-  );
-  assert.ok(result.ok && result.file && result.report);
+  const drafts = t.mock.method(BenchmarkDraft, 'create');
+  const before = await readdir(dir);
+  const result = await library.run({ type: 'benchmark', id: candidate, baseline, preset: 'smoke' });
+  assert.ok(result.ok && result.reportId && result.report);
+  assert.equal(result.file, undefined);
+  assert.deepEqual(await readdir(dir), before);
   assert.equal(result.report.candidate.games, 3);
   assert.equal(result.report.baseline?.games, 3);
   assert.equal(result.report.comparison?.changed, 0);
-  const report = await readBenchmarkReport(result.file);
+  const draft = await drafts.mock.calls[0].result!;
+  const files = await readdir(draft.directory);
+  assert.ok(files.includes('report.md') && files.includes('games.jsonl') && files.includes('suite.json'));
+  assert.ok(files.some(name => name.startsWith('candidate-') && name.endsWith('.jsonl')));
+  assert.ok(files.some(name => name.startsWith('baseline-') && name.endsWith('.jsonl')));
+  const save = { type: 'save-benchmark', reportId: result.reportId } as const;
+  assert.equal((await library.run({ ...save, reportId: 'stale' }, dir)).ok, false);
+  assert.equal((await library.run(save, draft.directory)).ok, false);
+  assert.equal((await library.run(save, a)).ok, false);
+  const saved = await library.run(save, dir);
+  assert.ok(saved.ok && saved.file);
+  assert.deepEqual(await readdir(dirname(saved.file)), files);
+  await assert.rejects(readdir(dirname(draft.directory)), { code: 'ENOENT' });
+  assert.equal((await library.run(save, dir)).ok, false);
+  const report = await readBenchmarkReport(saved.file);
   assert.equal(report.versions?.candidate, 'candidate.cjs · 新开局');
   assert.equal(report.versions?.baseline, '原版 v1.0.0');
   assert.deepEqual(report.scenarios, JSON.parse(JSON.stringify(result.report.scenarios)));
   assert.equal(library.state.benchmark, undefined);
   assert.equal(library.offline, false);
+});
+
+test('stopping a benchmark keeps partial results and unsaved files are cleared on replacement or exit', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-stop-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const drafts = t.mock.method(BenchmarkDraft, 'create');
+  const library = new LocalBotLibrary(
+    join(dir, 'robots.json'),
+    resolve('dist/main'),
+    () => {},
+    () => {},
+    state => {
+      if (state.benchmark?.completed === 1) void library.run({ type: 'cancel-benchmark' });
+    },
+  );
+  t.after(() => library.close());
+  const request = { type: 'benchmark', id: 'hello-bot', preset: 'smoke' } as const;
+  const first = await library.run(request);
+  assert.ok(first.ok && first.reportId && first.report?.cancelled);
+  assert.equal(first.report.candidate.games, 1);
+  const second = await library.run(request);
+  assert.ok(second.ok && second.reportId && second.report?.cancelled);
+  assert.notEqual(first.reportId, second.reportId);
+  const root = async (i: number) => dirname((await drafts.mock.calls[i].result!).directory);
+  await assert.rejects(readdir(await root(0)), { code: 'ENOENT' });
+  assert.equal((await library.run({ type: 'save-benchmark', reportId: first.reportId }, dir)).ok, false);
+  await library.close();
+  await assert.rejects(readdir(await root(1)), { code: 'ENOENT' });
 });
 
 test('native hang saves one incident with poll, resources and correlated command updates', async t => {
