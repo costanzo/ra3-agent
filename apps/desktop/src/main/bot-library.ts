@@ -30,6 +30,7 @@ export class LocalBotLibrary {
   private items = exampleBots();
   private selectedId = examples[0];
   private activeId: string | null = null;
+  private autoControl?: BotLibrary['autoControl'];
   private entry?: string;
   private work: BotLibrary['work'] = {};
   private busy = false;
@@ -66,6 +67,7 @@ export class LocalBotLibrary {
       items: this.items,
       selectedId: this.selectedId,
       activeId: this.activeId,
+      autoControl: this.autoControl,
       work: this.work,
       busy: this.busy,
     };
@@ -188,7 +190,7 @@ export class LocalBotLibrary {
   }
 
   async run(
-    request: Exclude<BotRequest, { type: 'import' | 'switch-mode' | 'create' | 'prepare' }>,
+    request: Exclude<BotRequest, { type: 'import' | 'switch-mode' | 'create' }>,
     path?: string,
   ): Promise<BotReply> {
     if (request.type === 'cancel-benchmark') {
@@ -242,7 +244,7 @@ export class LocalBotLibrary {
           return { ok: true, versions: await versions(bot.path, this.kit) };
         case 'record':
           if (!path || this.recorder.path) return failed('请先结束当前录制。');
-          await this.start(bot, signal, path);
+          await this.start(bot, signal, { recordPath: path });
           break;
         case 'replay':
         case 'simulate': {
@@ -286,6 +288,9 @@ export class LocalBotLibrary {
           if (bot.kind !== 'project') return failed('请先导入一个项目。');
           await this.npm(bot, 'install', signal);
           this.setWork(bot.id, { phase: 'ready', message: '依赖已安装。' });
+          break;
+        case 'prepare':
+          await this.start(bot, signal, { autoControl: request.autoControl ? request.mode : undefined });
           break;
         case 'start':
         case 'reload':
@@ -358,13 +363,18 @@ export class LocalBotLibrary {
     return { entry, bot: current };
   }
 
-  private async start(bot: LocalBot, signal: AbortSignal, recordPath?: string) {
+  private async start(
+    bot: LocalBot,
+    signal: AbortSignal,
+    { recordPath, autoControl }: { recordPath?: string; autoControl?: BotLibrary['autoControl'] } = {},
+  ) {
     if (this.activeId === bot.id) this.pause();
     const { entry, bot: current } = await this.prepare(bot, signal);
     signal.throwIfAborted();
     this.recorder.close();
     if (recordPath) this.recorder.start(recordPath);
     this.activeId = bot.id;
+    this.autoControl = autoControl;
     this.entry = entry;
     this.activate({ entry, name: botLabel(current), cwd: bot.kind === 'project' ? bot.path : dirname(entry) });
     this.setWork(bot.id, {
@@ -454,6 +464,7 @@ export class LocalBotLibrary {
     this.queuedReloadId = undefined;
     this.unwatch();
     this.activeId = null;
+    this.autoControl = undefined;
     this.entry = undefined;
     this.activate();
     this.publish();
@@ -468,7 +479,7 @@ export class LocalBotLibrary {
 }
 
 function isActivation(type: BotRequest['type']) {
-  return type === 'start' || type === 'reload' || type === 'record';
+  return type === 'prepare' || type === 'start' || type === 'reload' || type === 'record';
 }
 
 function parseLibrary(text: string) {

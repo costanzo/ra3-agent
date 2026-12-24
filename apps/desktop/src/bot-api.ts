@@ -45,6 +45,7 @@ export interface BotLibrary {
   items: readonly LocalBot[];
   selectedId: string | null;
   activeId: string | null;
+  autoControl?: 'demo' | 'native';
   work: Readonly<Partial<Record<string, BotWork>>>;
   busy: boolean;
   recording?: string;
@@ -70,7 +71,7 @@ export type BotRequest =
   | { type: 'versions' | 'upgrade' | 'edit' | 'select' | 'start' | 'install' | 'reload' | 'remove'; id: string }
   | { type: 'watch'; id: string; enabled: boolean }
   | { type: 'stop' }
-  | { type: 'prepare'; id: string; mode: 'demo' | 'native' }
+  | { type: 'prepare'; id: string; mode: 'demo' | 'native'; autoControl: boolean }
   | { type: 'switch-mode'; mode: 'demo' | 'native' };
 
 export type BotReply =

@@ -242,6 +242,38 @@ test('stop still cancels a pending bot start before activation', async t => {
   assert.deepEqual(started, []);
 });
 
+test('only a prepared bot can request automatic control in the selected game mode', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-prepare-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const library = new LocalBotLibrary(
+    join(dir, 'robots.json'),
+    resolve('dist/main'),
+    () => {},
+    () => {},
+    () => {},
+  );
+  t.after(() => library.close());
+  const id = 'allied-baseline';
+  const prepare = { type: 'prepare', id, mode: 'native', autoControl: true } as const;
+  const pending = library.run(prepare);
+  await library.run({ type: 'stop' });
+  await pending;
+  assert.equal(library.state.activeId, null);
+  assert.equal(library.state.autoControl, undefined);
+  assert.ok((await library.run(prepare)).ok);
+  assert.equal(library.state.autoControl, 'native');
+  assert.ok((await library.run({ type: 'reload', id })).ok);
+  assert.equal(library.state.autoControl, undefined);
+  await library.run({ type: 'stop' });
+  assert.ok((await library.run({ ...prepare, mode: 'demo' })).ok);
+  assert.equal(library.state.autoControl, 'demo');
+  await library.run({ type: 'stop' });
+  assert.equal(library.state.autoControl, undefined);
+  assert.ok((await library.run({ ...prepare, autoControl: false })).ok);
+  assert.equal(library.state.activeId, id);
+  assert.equal(library.state.autoControl, undefined);
+});
+
 test('first launch selects Allied, remembers the choice and never auto-starts a saved bot', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-choices-'));
   t.after(() => rm(dir, { recursive: true }));

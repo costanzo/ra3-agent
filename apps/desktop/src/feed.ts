@@ -22,6 +22,20 @@ import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 import type { BotLibrary, BotReply, BotRequest } from './bot-api';
 import type { AdvisorReply, AdvisorRequest, AdvisorState } from './advisor-api';
 
+export function canTakeControl(feed: Feed, agent?: AgentStatus) {
+  return (
+    feed.connection === 'connected' &&
+    feed.status.gamePhase === 'in_match' &&
+    feed.status.buildSupport === 'supported' &&
+    feed.snapshot?.freshness === 'fresh' &&
+    !!agent?.canControl &&
+    agent.canObserve &&
+    agent.matchId === feed.status.matchId &&
+    agent.matchId === feed.snapshot.matchId &&
+    agent.bot?.sequence !== undefined
+  );
+}
+
 // A background demo must not create history or incur model charges. Once joined,
 // keep the same match available for manual play even if the bot stops.
 export function joinedMatchId(feed: Feed, botRunning: boolean, previous: string | null) {

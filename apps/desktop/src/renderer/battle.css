@@ -5,7 +5,7 @@ html {
 }
 ::selection { color: #111410; background: var(--accent); }
 main:focus { outline: none; }
-button:focus-visible, .setup :is(select, summary):focus-visible {
+button:focus-visible, .setup :is(select, input, summary):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -37,7 +37,7 @@ button:focus-visible, .setup :is(select, summary):focus-visible {
 .battle-error button { flex: none; }
 
 .setup { width: min(100%, 448px); margin: auto; }
-.setup-fields { display: grid; gap: 24px; }
+.setup-fields { display: grid; gap: 12px; }
 .setup-choice { min-width: 0; }
 .field-title { font-size: 14px; font-weight: 600; margin-bottom: 9px; }
 .field-title button { font-size: 13px; }
@@ -55,6 +55,24 @@ button:focus-visible, .setup :is(select, summary):focus-visible {
   font-size: 15px;
 }
 .setup select:hover:enabled { border-color: var(--muted); }
+.setup-auto-control {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: fit-content;
+  min-height: 32px;
+  cursor: pointer;
+  user-select: none;
+}
+.setup-auto-control input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+.setup-auto-control:has(:disabled) { color: var(--muted); cursor: default; }
+.setup-auto-control:hover:has(:enabled) { color: var(--accent); }
 .setup .agent-button.prepare { min-height: 46px; font-size: 16px; border-radius: 8px; }
 button.agent-button[data-tone="primary"]:enabled {
   background: var(--accent);
@@ -92,7 +110,7 @@ button.agent-button[data-tone="primary"]:enabled:hover { background: #d6efaa; }
   .battle-bar .agent-actions { gap: 5px; }
 }
 @media (max-height: 610px) {
-  .setup-fields { gap: 14px; }
+  .setup-fields { gap: 8px; }
   .setup select, .setup .agent-button.prepare { min-height: 40px; }
 }
 @media (prefers-reduced-motion: no-preference) {

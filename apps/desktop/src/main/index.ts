@@ -14,6 +14,7 @@ import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
 import {
+  canTakeControl,
   feedChannels,
   joinedMatchId,
   type CameraFocus,
@@ -51,6 +52,7 @@ let dock: GameDock | undefined;
 let diagnostics: MatchDiagnostics | undefined;
 let advisor: AdvisorHost | undefined;
 let joinedMatch: string | null = null;
+let handledControlMatch: string | null = null;
 const nativeAvailable = process.platform === 'win32';
 const journal = new CommandJournal(change => {
   if (change.type === 'entry') diagnostics?.command(change.entry);
@@ -75,7 +77,23 @@ const live = new LiveSession({
   },
   afterFrame(feed, frame) {
     dock?.receive(feed);
-    joinedMatch = joinedMatchId(feed, !!bots?.state.activeId, joinedMatch);
+    const library = bots?.state;
+    joinedMatch = joinedMatchId(feed, !!library?.activeId, joinedMatch);
+    if (
+      frame.world &&
+      frame.matchId !== handledControlMatch &&
+      library?.autoControl &&
+      launcher.ready(library.autoControl) &&
+      window &&
+      !window.isDestroyed()
+    ) {
+      const status = agent.status;
+      if (status.mode === 'observe' && canTakeControl(feed, status)) {
+        // Consume the attempt before requesting the lease, even if the user declines a takeover.
+        handledControlMatch = frame.matchId;
+        void enableControl(frame.matchId).catch(console.error);
+      }
+    }
     advisor?.receive(joinedMatch || !frame.world ? frame : { world: null, reason: 'not_in_match', matchId: null });
     syncAgentSquad();
     if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
@@ -119,6 +137,10 @@ const { agent, client } = live;
 
 function activeFrame() {
   return live.frame();
+}
+
+function enableControl(matchId: string | null) {
+  return live.enable(matchId, () => agent.setMode('control', matchId));
 }
 
 const launcher = new BridgeLauncher(() => client.feed, app.getAppPath(), publishLibrary);
@@ -380,6 +402,7 @@ void app.whenReady().then(async () => {
     __dirname,
     bot => {
       live.pause();
+      handledControlMatch = null;
       agent.selectBot(
         bot ? externalProfile(bot.entry, bots?.recorder.write, { ...bot, onCleanup: live.trackCleanup }) : undefined,
         activeFrame(),
@@ -503,12 +526,15 @@ void app.whenReady().then(async () => {
     )
       return agent.status;
     if (bots?.offline) return agent.status;
+    // A manual choice also wins while the bot is still computing its first decision.
+    const currentMatch = agent.status.matchId;
+    if (currentMatch && (mode === 'paused' || matchId === currentMatch)) handledControlMatch = currentMatch;
     if (mode === 'paused') return live.pause();
     if (launcher.switching || !bots?.state.activeId) return agent.status;
     agent.receive(activeFrame());
     if (mode === 'control') {
       if (!agent.status.canControl || agent.status.bot?.sequence === undefined) return agent.status;
-      return live.enable(matchId, () => agent.setMode('control', matchId));
+      return enableControl(matchId);
     }
     return live.observe(matchId);
   });

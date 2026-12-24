@@ -1973,3 +1973,14 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - Windows Electron [隔离演示](../../scripts/test-desktop-demo.mjs)使用 48137 和禁用实机采集的解压副本。写入旧折叠偏好后重载，确认完整导航。645、880、881 px 下导航文字可见，页面无横向溢出。核对首页、设置、机器人和对战记录，演示对局覆盖参谋模型切换、菜单、快照过期、退局和新局。见 `artifacts/ui27/` 的 `demo.log`、`legacy-nav.png`、`settings.png` 和 `settings-*.png`。
 
 未连接真实游戏或服务商。UI02、HOST02、LAUNCH02、LLM04、LLM07 和 SOUND01 沿用原实机验收步骤。
+
+<a id="ui28"></a>
+### 2026-12-24 · UI28 开局自动指挥
+
+[对战中心](../../apps/desktop/src/renderer/components/battle.tsx)在机器人和准备按钮之间增加「开局自动指挥」，默认勾选，偏好保存在 `desktop-auto-control`。点「准备对战」后，[桌面主进程](../../apps/desktop/src/main/index.ts)在匹配的演示或实机对局中等待有效快照、首次决策和可指挥对象，再通过原有流程申请指挥权。每局只自动申请一次，手动暂停、切回观察或拒绝接管后本局不会重复申请。停止和重载清除本次准备的授权。从机器人管理页启动调试仍先观察。
+
+- 基于 `4df6730` 和工作区改动生成 `artifacts/ui28/preview/RA3-Agent.zip`，SHA-256 为 `6b1d73d6f7ed9d6c78d9bfeb981244d10276e1712590dc6652b23f5c2a525a8f`。核验 12 个包内链接、解压后的 355 个文件和 Release 启动器。
+- 格式、桌面构建、Impeccable 扫描通过。框架 203 项、桌面对战 30 项、Agent 56 项、工作台 47 项通过，覆盖取消准备、停止和重载。
+- Windows Electron [演示回归](../../scripts/test-desktop-demo.mjs)使用 48137 和禁用实机采集的解压副本。验证默认勾选、键盘操作、跨页保存、自动进入指挥、手动观察、暂停、快照过期、退局和下一局自动指挥。另用同一临时用户目录重启两次，分别验证关闭和开启状态，确认不自动加载机器人，取消勾选后仅观察，局中可重新启动指挥。见 `artifacts/ui28/` 的 `demo.log`、`restart.log`、`home.png`、`off.png`、`compact.png`、`light.png`、`control.png` 和 `in-match.png`。
+
+未连接真实游戏或模型服务商。UI02 接续实机开局和切局验收，HOST02 核对其他宿主在指挥时取消接管的行为。LAUNCH02、LLM04、LLM07 和 SOUND01 保留原验收位置。

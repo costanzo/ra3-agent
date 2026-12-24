@@ -9,9 +9,10 @@ import type { GameDockControls } from '@/lib/use-game-dock';
 declare const __DESKTOP_VERSION__: string;
 
 type Props = { battle: Battle; feed: Feed };
+const autoControlKey = 'desktop-auto-control';
 
-function guidance(feed: Feed) {
-  if (feed.connection !== 'connected') return '对局恢复后，机器人会先观察。';
+function guidance(feed: Feed, autoControl: boolean) {
+  if (feed.connection !== 'connected') return '正在等待对局恢复。';
   if (feed.status.buildSupport === 'unsupported') return '请使用 Steam 终极典藏版 1.12。';
   if (feed.status.source === 'demo') return '演示会自动进入下一局。';
   switch (feed.status.gamePhase) {
@@ -22,7 +23,7 @@ function guidance(feed: Feed) {
     case 'menu':
       return '请在游戏中开始一局单机遭遇战。';
     case 'loading':
-      return '地图载入后，机器人将先观察本局。';
+      return autoControl ? '地图载入后，机器人将自动指挥。' : '地图载入后，机器人将先观察本局。';
     case 'in_match':
       return '启用自动指挥后，机器人会使用本局资金并调度部队。';
   }
@@ -133,6 +134,7 @@ export function BattleSetup({
   settings,
 }: Props & { inMatch: boolean; manage: () => void; resume: () => void; settings: () => void }) {
   const { library, selected, active, busy, request, pending, launchMode: mode } = battle;
+  const [autoControl, setAutoControl] = useState(() => localStorage.getItem(autoControlKey) !== 'false');
   const status = feed.connection === 'connected' ? feed.status : undefined;
   const building = selected && library?.work[selected.id]?.phase === 'building';
   if (active) {
@@ -149,11 +151,12 @@ export function BattleSetup({
     return (
       <section className="setup waiting">
         <h1>{battleStatus(feed, battle.agent)}</h1>
-        <p>{library?.connectionError ?? guidance(feed)}</p>
+        <p>{library?.connectionError ?? guidance(feed, !!library?.autoControl)}</p>
         <EndDemo battle={battle} />
       </section>
     );
   }
+  const startLabel = inMatch ? (autoControl ? '启动自动指挥' : '启动观察') : '准备对战';
   return (
     <section className="setup" aria-label="机器人对战">
       <div className="setup-fields">
@@ -185,6 +188,19 @@ export function BattleSetup({
             仅运行可信{selected.kind === 'project' ? '项目，准备时会执行构建' : '脚本'}。{selected.path}
           </p>
         )}
+        <label className="setup-auto-control" title="允许机器人使用本局资金并调度部队">
+          <input
+            type="checkbox"
+            checked={autoControl}
+            disabled={busy || !library}
+            onChange={event => {
+              const enabled = event.target.checked;
+              localStorage.setItem(autoControlKey, String(enabled));
+              setAutoControl(enabled);
+            }}
+          />
+          {inMatch ? '启动后自动指挥' : '开局自动指挥'}
+        </label>
         <button
           type="button"
           className="agent-button prepare"
@@ -192,12 +208,12 @@ export function BattleSetup({
           disabled={busy || library?.switchingMode || !selected || !status || status.buildSupport === 'unsupported'}
           onClick={async () => {
             if (!selected) return;
-            const result = await request({ type: 'prepare', mode, id: selected.id });
+            const result = await request({ type: 'prepare', mode, id: selected.id, autoControl });
             if (result.ok && inMatch) resume();
           }}
         >
           <Play size={16} />
-          {building ? '正在构建…' : pending === 'prepare' ? '正在加载…' : inMatch ? '启动观察' : '准备对战'}
+          {building ? '正在构建…' : pending === 'prepare' ? '正在加载…' : startLabel}
         </button>
       </div>
       {!inMatch && (
@@ -207,7 +223,7 @@ export function BattleSetup({
               ? (library?.connectionError ?? '正在准备对局…')
               : mode === 'demo'
                 ? '演示模式已开启，无需启动游戏。'
-                : guidance(feed)}
+                : guidance(feed, autoControl)}
           </p>
           {mode === 'demo' && library?.nativeAvailable && (
             <button className="bot-text-button" onClick={settings}>

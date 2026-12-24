@@ -46,7 +46,7 @@ export function registerBotHandlers(
         if (window.isDestroyed() || library.state.selectedId !== request.id || library.state.activeId) {
           return { ok: false, reason: '机器人已切换，请重新确认选择。' };
         }
-        return await library.run({ type: 'start', id: request.id });
+        return await library.run(request);
       }
       if (request.type === 'create' || request.type === 'record' || request.type === 'simulate') {
         const project = request.type === 'create';
@@ -117,8 +117,12 @@ function parseRequest(value: unknown): BotRequest | undefined {
   const request = value as Partial<BotRequest>;
   switch (request.type) {
     case 'prepare':
-      if (typeof request.id === 'string' && (request.mode === 'demo' || request.mode === 'native')) {
-        return { type: 'prepare', id: request.id, mode: request.mode };
+      if (
+        typeof request.id === 'string' &&
+        (request.mode === 'demo' || request.mode === 'native') &&
+        typeof request.autoControl === 'boolean'
+      ) {
+        return { type: 'prepare', id: request.id, mode: request.mode, autoControl: request.autoControl };
       }
       return;
     case 'import':

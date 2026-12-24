@@ -339,7 +339,7 @@ export function BattleScreen(props: Props) {
   function prepare(group: BattleGroup, task: string) {
     setReceipt('');
     if (!battle.active) {
-      append('手动指令', '请先在对战中心选择机器人并启动观察。');
+      append('手动指令', '请先在对战中心选择并启动机器人。');
       showAdvisor();
       return;
     }
@@ -561,7 +561,7 @@ export function BattleScreen(props: Props) {
                   key={task}
                   className="agent-button"
                   disabled={!fresh || !active || !battle.active || sending}
-                  title={!battle.active ? '请先选择机器人并启动观察' : undefined}
+                  title={!battle.active ? '请先选择并启动机器人' : undefined}
                   onClick={() => {
                     if (!active) return;
                     if (profile) append('我', active.name + ' · ' + task);

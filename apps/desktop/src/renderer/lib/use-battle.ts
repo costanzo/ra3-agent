@@ -4,6 +4,7 @@ import type { BotLibrary, BotReply, BotRequest } from '../../bot-api';
 import type { Feed } from '../../feed';
 
 export { botLabel as botName } from '../../bot-label';
+export { canTakeControl } from '../../feed';
 
 export function battleStatus(feed: Feed, agent?: AgentStatus) {
   if (feed.connection === 'connecting') return '正在准备对局';
@@ -28,20 +29,6 @@ export function battleStatus(feed: Feed, agent?: AgentStatus) {
   if (agent.bot.sequence === undefined) return '等待首次决策';
   if (!agent.canControl) return '暂无可指挥对象';
   return agent.mode === 'control' ? '自动指挥中' : '仅观察';
-}
-
-export function canTakeControl(feed: Feed, agent?: AgentStatus) {
-  return (
-    feed.connection === 'connected' &&
-    feed.status.gamePhase === 'in_match' &&
-    feed.status.buildSupport === 'supported' &&
-    feed.snapshot?.freshness === 'fresh' &&
-    !!agent?.canControl &&
-    agent.canObserve &&
-    agent.matchId === feed.status.matchId &&
-    agent.matchId === feed.snapshot.matchId &&
-    agent.bot?.sequence !== undefined
-  );
 }
 
 export function useBattle(feed: Feed) {

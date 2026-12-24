@@ -128,6 +128,8 @@ try {
     })()`), 'Battle setup should be centered in the workspace');
   }
   await checkHome();
+  const autoControl = () => evaluate("document.querySelector('.setup-auto-control input[type=checkbox]')?.checked");
+  assert.equal(await autoControl(), true);
   assert.equal(await evaluate("document.body.textContent.includes('内置小队指挥')"), false);
   assert.ok(await evaluate(`['setAgentAssault', 'setAgentReinforcements', 'setAgentScouting', 'setAgentOpening']
     .every(name => !(name in window.ra3))`));
@@ -174,6 +176,15 @@ try {
   console.log('Manage robots opens built-in, project and script details without starting a bot.');
   await checkHome();
   assert.equal(await evaluate("document.querySelector('.setup input[name=mode]') === null"), true);
+  await click('开局自动指挥');
+  assert.equal(await autoControl(), false);
+  await click('对战记录');
+  await shown('.workspace-body[data-page=history]');
+  await click('对战中心');
+  await checkHome();
+  assert.equal(await autoControl(), false);
+  await click('开局自动指挥');
+  assert.equal(await autoControl(), true);
   await click('设置');
   await click('战局参谋');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.advisor-choices option')].map(o => o.value)"), ['off']);
@@ -217,6 +228,7 @@ try {
   await click('对战中心');
   await until('demo selected on home', () => evaluate(
     "document.querySelector('.setup-footer')?.innerText.includes('演示模式已开启')"));
+  assert.equal(await autoControl(), true);
   await click('准备对战');
   await until('demo started from home', () => evaluate(
     "window.ra3.getBotLibrary().then(s => s.ownedLauncher === 'demo' && s.activeId === 'allied-baseline')"));
@@ -260,7 +272,10 @@ try {
   const mode = () => evaluate('window.ra3.getAgentStatus().then(s => s.mode)');
   await until('first decision', () => evaluate('window.ra3.getAgentStatus().then(s => s.bot?.sequence !== undefined)'));
   assert.equal(await evaluate('window.ra3.getAgentStatus().then(s => s.bot?.name)'), label);
-  assert.equal(await mode(), 'observe');
+  await until('automatic control after first decision', async () => await mode() === 'control');
+  await click('仅观察');
+  await until('manual observation overrides automatic control', async () => await mode() === 'observe');
+  console.log('Default automatic control, saved preference and manual observation passed.');
   assert.equal((await read('/v1/status'))?.source, 'demo');
   await shown('.broadcasts li');
   const sightings = await evaluate(`[...document.querySelectorAll('.broadcasts li')]
@@ -504,7 +519,8 @@ try {
   await click('机器人');
   await until('preserved log tab', () => evaluate(`document.querySelector('.bot-tabs [aria-pressed="true"]')?.innerText === '运行日志'`));
   await click('返回对战');
-  console.log('Allied setup, observe before control, map pause and persistent diagnostics passed.');
+  assert.equal(await mode(), 'paused');
+  console.log('Allied setup, map pause and persistent diagnostics passed.');
   await until('stale controls', () => evaluate(`
     !!document.querySelector('.stale-note') && document.querySelector('.field-composer textarea')?.disabled &&
     !document.querySelector('.map-group, .field-confirm, .group-actions button:enabled, .field-data .unit-action-button, .field-data .building-trigger')`), 45000);
@@ -522,7 +538,7 @@ try {
   assert.ok(stale > first);
   assert.equal(phases[stale][1], phases[first][1]);
   assert.ok(phases.slice(stale + 1).some(([key, match]) => key === 'menu/pending' && match === null));
-  await until('new match observes only', async () => await mode() === 'observe');
+  await until('fresh match resumes automatic control', async () => await mode() === 'control');
   await shown('.field-composer textarea:enabled');
   assert.equal(await evaluate("document.querySelector('.field-composer textarea').value"), '');
   assert.equal(await evaluate("document.querySelectorAll('.chat-line, .field-confirm').length"), 0);
@@ -558,9 +574,17 @@ try {
   await disableSound();
   await click('选择机器人');
   await checkHome();
+  assert.equal(await autoControl(), true);
+  await click('启动后自动指挥');
+  assert.equal(await autoControl(), false);
   await click('启动观察');
   await until('running bot before exit', () => evaluate(
     "window.ra3.getBotLibrary().then(s => s.activeId === 'allied-baseline')"));
+  await until('observation decision', () => evaluate(
+    "window.ra3.getAgentStatus().then(s => s.bot?.sequence !== undefined && s.canControl)"));
+  await delay(500);
+  assert.equal(await mode(), 'observe');
+  console.log('Automatic control resumed on the next match and stayed off after unchecking.');
   await checkSound(true);
   await click('运行日志');
   await verifyDemo();
@@ -577,6 +601,7 @@ try {
   const latest = await evaluate("JSON.parse(localStorage.getItem('desktop-observations'))[0]");
   assert.equal(latest.interrupted, false);
   await checkHome();
+  assert.equal(await autoControl(), false);
   await click('对战记录');
   await shown('.observations input[type=search]');
   assert.ok(await evaluate(`[...document.querySelectorAll('.observations > details > summary strong')]
