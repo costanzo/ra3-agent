@@ -26,7 +26,7 @@ import { openCode, upgrade, versions } from './bot-versions';
 import { projectEntry, runNpm } from './bot-project';
 import { Recorder } from '@runtime/bot/recorder';
 import { compressRecording } from '@runtime/bot/compress-recording';
-import { clipPath, MatchRecorder, readRecording, review } from './bot-recording';
+import { clipPath, MatchRecorder, readClip, readRecording, review } from './bot-recording';
 import { nearestMarker, orderPoints, replayAction, replayNews, sampleAt } from '../renderer/lib/replay-timeline';
 import { stopLauncher } from './launcher-process';
 import type { ReplayFrame } from '@runtime/bot/replay';
@@ -278,12 +278,39 @@ test('only a prepared bot can request automatic control in the selected game mod
 });
 
 async function compressedClip(recorder: MatchRecorder, dir: string, file: string) {
-  const path = await recorder.resolveClip(dir, file);
-  assert.equal(path, clipPath(dir, file + '.br'));
-  assert.ok(path);
-  assert.equal(await recorder.resolveClip(dir, file + '.br'), path);
+  await recorder.whenIdle();
+  const path = clipPath(dir, file + '.br');
   return brotliDecompressSync(await readFile(path)).toString('utf8');
 }
+
+test('history can open a finished game immediately and after compression while the bot stays ready', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-finished-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const recorder = new MatchRecorder(() => {});
+  recorder.reset({ directory: dir, botId: 'bot', mode: 'native' });
+  const write = recorder.writer();
+  const input = (matchId: string) => ({
+    snapshot: { matchId, sequence: 1, source: 'native' } as BotSnapshot,
+    results: [],
+  });
+  write(input('first'));
+  const file = recorder.current!.file;
+  write({ type: 'match_end', matchId: 'first', results: [] });
+  assert.equal(recorder.current, undefined);
+  assert.equal(recorder.last?.file, file);
+  const immediate = await readClip(dir, file);
+  assert.equal(immediate?.frames[0].matchId, 'first');
+  await recorder.whenIdle();
+  const archived = await readClip(dir, file);
+  assert.equal(archived?.file, clipPath(dir, file + '.br'));
+  assert.deepEqual(archived?.frames, immediate?.frames);
+  assert.deepEqual(await readClip(dir, file + '.br'), archived);
+  assert.deepEqual(await readdir(dir), [file + '.br']);
+  write(input('second'));
+  assert.equal(recorder.last?.matchId, 'second');
+  recorder.close();
+  await recorder.whenIdle();
+});
 
 test('prepared observation records the first input of each match, respecting manual stops and bot changes', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-auto-record-'));
@@ -327,7 +354,8 @@ test('prepared observation records the first input of each match, respecting man
   write(input('first', 3));
   write({ type: 'match_end', matchId: match, results: [] });
   assert.equal(library.state.recording, undefined);
-  const replay = await readRecording((await library.recorder.resolveClip(dir, second.file))!);
+  const replay = await readClip(dir, second.file);
+  assert.ok(replay);
   assert.deepEqual(
     replay.frames.map(frame => [frame.matchId, frame.sequence]),
     [['second', 1]],
@@ -455,14 +483,14 @@ test('compression failure keeps the original clip playable and shutdown drains t
   const next = recorder.current!.file;
   await library.close();
   assert.equal(warning.mock.callCount(), 1);
-  assert.equal(await recorder.resolveClip(dir, file), raw);
-  assert.equal((await readRecording(raw)).frames.length, 1);
+  assert.equal((await readClip(dir, file))?.file, raw);
+  assert.equal((await readClip(dir, file))?.frames.length, 1);
   assert.equal(await readFile(raw + '.br', 'utf8'), 'existing');
   assert.deepEqual(JSON.parse(await compressedClip(recorder, dir, next)), row);
   assert.deepEqual((await readdir(dir)).sort(), [file, file + '.br', next + '.br'].sort());
   assert.equal(recorder.error, undefined);
-  await assert.rejects(recorder.resolveClip(dir, '../' + next + '.br'), /文件名无效/);
-  await assert.rejects(recorder.resolveClip(dir, next + '.br.tmp'), /文件名无效/);
+  await assert.rejects(readClip(dir, '../' + next + '.br'), /文件名无效/);
+  await assert.rejects(readClip(dir, next + '.br.tmp'), /文件名无效/);
   await assert.rejects(review('bot', join(dir, 'simulate.jsonl.br'), dir, true), /保存为 JSONL/);
 });
 

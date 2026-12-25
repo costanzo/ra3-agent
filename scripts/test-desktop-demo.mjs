@@ -610,6 +610,20 @@ try {
     !document.querySelector('.map-group, .field-confirm, .group-actions button:enabled, .field-data .unit-action-button, .field-data .building-trigger')`), 45000);
   assert.ok(await evaluate("!document.querySelector('.broadcasts').textContent.includes('不再可见')"));
   console.log('Visible enemies grouped and lost sight messages suppressed.');
+  const finished = await until('history before the next game', () => evaluate(`(async () => {
+    const feed = await window.ra3.getFeed();
+    if (feed.status?.gamePhase !== 'menu') return;
+    const library = await window.ra3.getBotLibrary();
+    const rows = JSON.parse(localStorage.getItem('desktop-observations') || '[]');
+    if (library.activeId === 'allied-baseline' && !library.recording && rows.length) return rows;
+  })()`), 20000);
+  assert.equal(finished.length, 1);
+  assert.equal(finished[0].id, firstClip.matchId);
+  assert.equal(finished[0].interrupted, false);
+  assert.deepEqual(finished[0].clips, [firstClip, secondClip]);
+  assert.ok(await evaluate(`window.ra3.requestBot({type:'view-recording',file:${JSON.stringify(secondClip.file)}})
+    .then(r => r.ok && r.frames.length > 0 && r.frames.every(f => f.matchId === ${JSON.stringify(firstClip.matchId)}))`));
+  console.log('Finished match saved and played from history at the menu with the bot still running.');
   const phases = await until('demo lifecycle', async () => {
     const seen = await evaluate('window.demoSeen');
     const fresh = seen.filter(([key]) => key === 'in_match/fresh');

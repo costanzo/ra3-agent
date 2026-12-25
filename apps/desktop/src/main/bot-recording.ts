@@ -18,6 +18,30 @@ export function clipPath(directory: string, file: string) {
   return join(directory, file);
 }
 
+async function clipInfo(path: string) {
+  return lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+}
+
+// History keeps the JSONL name. A closed clip is readable immediately, even
+// while this or another match is being compressed in the background.
+export async function readClip(directory: string, file: string) {
+  const path = clipPath(directory, file);
+  for (const candidate of file.endsWith('.br') ? [path] : [path, path + '.br']) {
+    const info = await clipInfo(candidate);
+    if (!info?.isFile()) continue;
+    try {
+      return await readRecording(candidate);
+    } catch (error) {
+      // Compression publishes the verified archive before removing the raw
+      // file. Retry only if it disappeared between the check and opening it.
+      if (candidate.endsWith('.br') || (await clipInfo(candidate))) throw error;
+    }
+  }
+}
+
 type AutoRecording = { directory: string; botId: string; mode: 'demo' | 'native' };
 
 // Keep the live worker and its control lease. Only new, complete inputs can start a clip.
@@ -35,16 +59,6 @@ export class MatchRecorder {
 
   whenIdle() {
     return this.pending;
-  }
-
-  // The history entry keeps the original clip name, even after the JSONL is replaced.
-  async resolveClip(directory: string, file: string) {
-    const path = clipPath(directory, file);
-    await this.whenIdle();
-    for (const candidate of file.endsWith('.br') ? [path] : [path, path + '.br']) {
-      const info = await lstat(candidate).catch(() => null);
-      if (info?.isFile()) return candidate;
-    }
   }
 
   reset(auto?: AutoRecording) {

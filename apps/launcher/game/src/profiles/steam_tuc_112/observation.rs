@@ -1,7 +1,7 @@
 //! Readable game state for the Steam TUC 1.12 image selected by its full file hash.
 
 use crate::{
-    memory::{checked_address, read_value},
+    memory::{checked_address, read_value, valid_pointer},
     model::{AllyUnits, EnemyUnits, LocalMatch, MatchUnits, Observation},
 };
 use std::io;
@@ -22,6 +22,13 @@ pub const IMAGE_BYTES: u64 = 9_402_416;
 // Module-relative locations verified against the Steam TUC executable above.
 const GAME_LOGIC: usize = 0x8dde84;
 const SCRIPT_ENGINE: usize = 0x8e2330;
+// Steam TUC 1.12 sets this before opening the replay stream (RVA 0x264cb0).
+// Its frame dispatcher (RVA 0x2655ca) distinguishes recording from playback.
+const REPLAY_MANAGER: usize = 0x8e8160;
+const REPLAY_MODE: usize = 0x24;
+const RECORDING: u32 = 0;
+const PLAYBACK: u32 = 1;
+const IDLE: u32 = 2;
 pub(super) const PLAYER_CONTEXT: usize = 0x8ede2c;
 const MAP_PATH: usize = 0x98;
 pub(super) const LOCAL_PLAYER: usize = 0x28;
@@ -153,6 +160,18 @@ pub(super) fn observe_once(
         return Ok(MatchState::Loading);
     }
 
+    // A replay can expose the original player and base before switching to the
+    // observer. Keep it outside the live session, including command rechecks.
+    let manager = read_value(read, image_base, REPLAY_MANAGER)?;
+    if !valid_pointer(manager) {
+        return Ok(MatchState::Loading);
+    }
+    match read_value(read, manager as usize, REPLAY_MODE)? {
+        PLAYBACK => return Ok(MatchState::Menu),
+        RECORDING | IDLE => {}
+        _ => return Ok(MatchState::Loading),
+    }
+
     let path = read_value(read, game_logic, MAP_PATH)? as usize;
     let player = read_value(read, context, LOCAL_PLAYER)? as usize;
     if path < 0x10000 || player < 0x10000 {
@@ -211,6 +230,7 @@ pub(super) mod tests {
     const CONTEXT: usize = 0x1300000;
     const PLAYER: usize = 0x1400000;
     const PATH: usize = 0x1500ffe;
+    const MANAGER: usize = 0x1800000;
 
     pub fn put_word(memory: &mut BTreeMap<usize, u8>, address: usize, value: u32) {
         memory.extend((address..).zip(value.to_le_bytes()));
@@ -222,6 +242,8 @@ pub(super) mod tests {
             (IMAGE + GAME_LOGIC, WORLD as u32),
             (IMAGE + SCRIPT_ENGINE, 0x1200000),
             (IMAGE + PLAYER_CONTEXT, CONTEXT as u32),
+            (IMAGE + REPLAY_MANAGER, MANAGER as u32),
+            (MANAGER + REPLAY_MODE, IDLE),
             (WORLD + MAP_PATH, PATH as u32),
             (CONTEXT + LOCAL_PLAYER, PLAYER as u32),
             (PLAYER + PLAYER_INDEX, 0),
@@ -258,6 +280,60 @@ pub(super) mod tests {
         assert!(matches!(
             observe(IMAGE, |address, bytes| read(&memory, address, bytes)),
             Ok(Observation::Menu)
+        ));
+    }
+
+    #[test]
+    fn playback_never_joins_as_the_original_player_or_the_observer() {
+        let mut memory = fixture();
+        let sample = |memory: &BTreeMap<usize, u8>| {
+            observe(IMAGE, |address, bytes| read(memory, address, bytes)).unwrap()
+        };
+        put_word(&mut memory, PLAYER + PLAYER_INDEX, 2);
+        put_word(&mut memory, MANAGER + REPLAY_MODE, RECORDING);
+        assert!(matches!(sample(&memory), Observation::InMatch { .. }));
+
+        put_word(&mut memory, MANAGER + REPLAY_MODE, PLAYBACK);
+        assert!(matches!(sample(&memory), Observation::Menu));
+        put_word(&mut memory, PLAYER + PLAYER_INDEX, 5);
+        assert!(matches!(sample(&memory), Observation::Menu));
+
+        // The same map and player are valid immediately in a new live game.
+        put_word(&mut memory, PLAYER + PLAYER_INDEX, 2);
+        put_word(&mut memory, MANAGER + REPLAY_MODE, RECORDING);
+        assert!(matches!(sample(&memory), Observation::InMatch { .. }));
+    }
+
+    #[test]
+    fn playback_starting_during_a_scan_discards_the_sample() {
+        let mut memory = fixture();
+        let mut reads = 0;
+        let sample = observe(IMAGE, |address, bytes| {
+            if address == MANAGER + REPLAY_MODE {
+                reads += 1;
+                if reads == 2 {
+                    put_word(&mut memory, address, PLAYBACK);
+                }
+            }
+            read(&memory, address, bytes)
+        });
+        assert!(matches!(sample, Ok(Observation::Loading)));
+    }
+
+    #[test]
+    fn unknown_or_unreadable_replay_state_cannot_start_a_match() {
+        let mut memory = fixture();
+        put_word(&mut memory, MANAGER + REPLAY_MODE, u32::MAX);
+        assert!(matches!(
+            observe(IMAGE, |a, b| read(&memory, a, b)),
+            Ok(Observation::Loading)
+        ));
+        memory.remove(&(MANAGER + REPLAY_MODE));
+        assert!(observe(IMAGE, |a, b| read(&memory, a, b)).is_err());
+        put_word(&mut memory, IMAGE + REPLAY_MANAGER, 0);
+        assert!(matches!(
+            observe(IMAGE, |a, b| read(&memory, a, b)),
+            Ok(Observation::Loading)
         ));
     }
 

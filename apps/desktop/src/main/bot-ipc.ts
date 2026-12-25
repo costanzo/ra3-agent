@@ -6,7 +6,7 @@ import type { BridgeLauncher } from './bridge-launcher';
 import { readBenchmarkReport } from './benchmark-report';
 import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import { readRecording } from './bot-recording';
+import { readClip, readRecording } from './bot-recording';
 import type { AppPaths } from '../../../../scripts/app-paths.mjs';
 
 export function registerBotHandlers(
@@ -97,9 +97,12 @@ export function registerBotHandlers(
       }
       if (request.type === 'view-recording') {
         if (request.file !== undefined) {
-          const path = await library.recorder.resolveClip(paths.recordings, request.file);
-          if (!path) return { ok: false, reason: '找不到这段录制，请用「打开录制」选择文件。' };
-          return await readRecording(path);
+          return (
+            (await readClip(paths.recordings, request.file)) ?? {
+              ok: false,
+              reason: '找不到这段录制，请用「打开录制」选择文件。',
+            }
+          );
         }
         // Do not offer a just-closed JSONL that is about to be replaced by its archive.
         await library.recorder.whenIdle();
