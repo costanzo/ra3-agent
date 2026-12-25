@@ -225,7 +225,7 @@ paths:
         - $ref: '#/components/parameters/ControlHeader'
       operationId: moveNativeUnit
       summary: Send a world-coordinate movement command for a local unit.
-      description: Requires a Steam 1.12 offline skirmish. The Launcher submits the order to the game engine on the simulation thread while the match continues processing.
+      description: Requires a Steam 1.12 offline skirmish. The Launcher submits a player order on the simulation thread. A concurrent selection change can return input_busy before submission.
       requestBody:
         required: true
         content:
@@ -234,7 +234,7 @@ paths:
               $ref: '#/components/schemas/NativeUnitMoveRequest'
       responses:
         '204':
-          description: The in-game interface acknowledged the movement command.
+          description: Submitted to the player command stream. Movement is observed separately.
         '400':
           $ref: '#/components/responses/InputFailure'
         '403':
@@ -264,7 +264,7 @@ paths:
               $ref: '#/components/schemas/NativeUnitOrder'
       responses:
         '204':
-          description: The game engine received the order or the requested state was already active.
+          description: Submitted to the player command stream or the requested state was already active. A native attack ends at submission.
         '400':
           $ref: '#/components/responses/InputFailure'
         '403':

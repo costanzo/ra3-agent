@@ -147,7 +147,7 @@ export interface CommandResult {
   readonly sequence?: number;
   readonly retryable?: boolean;
   readonly action: Action;
-  /** For a native attack, confirmed acknowledges the order alone. Damage is unobserved. */
+  /** Native attacks end at submitted. The snapshot cannot attribute damage to the attacker. */
   readonly status: 'skipped' | 'submitted' | 'confirmed' | 'rejected' | 'unknown';
   readonly reason?: string;
 }

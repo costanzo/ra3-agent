@@ -426,7 +426,7 @@ test('native attack receipts release the unit lane immediately and throttle only
     );
     assert.ok(host.dispatch('external-bot', intent, frame));
     await Promise.resolve();
-    assert.deepEqual(states, kind === 'submitted' ? ['sending', 'submitted', 'confirmed'] : ['sending', 'unknown']);
+    assert.deepEqual(states, ['sending', kind]);
     assert.equal(host.externalReservations().size, 0);
     const next = { ...frame, world: { ...frame.world, sequence: 2 } };
     const can = (a: Action) => host.available('external-bot', toIntent(a, snapshot, next, 'test')!, next);

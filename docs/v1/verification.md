@@ -2095,3 +2095,28 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - Windows 预览包 `artifacts/ui38/preview/RA3-Agent.zip` 基于 `bb745e3` 与工作区改动，SHA-256 为 `7ff3f98d9966d08e77ac7406c72951d00435591cbb6940d3216d13039e29c277`。已核对 355 个文件、12 个文档链接、发布启动器、正式端口和构建输出。
 
 未改动用户录制，未新开实机对局。UI02 接续长局压缩、历史回放、播报及返回指挥中心的窗口恢复。保留其他实机任务原恢复位置。
+
+<a id="cmd01"></a>
+### 2026-12-25 · CMD01–09 原生玩家命令迁移，待新局实测
+
+**复现与对照。** 无限岛双兵营快攻原局有 1786 帧 Agent 快照，提交 407 次操作。游戏重播共 2774 个逻辑帧，63 条消息仅含镜头重置 1、同步校验 61、结束 1。另一次打开录像时 Agent 为观察模式，未提交操作。手动样本 `artifacts/r03-5ef4b67/infinity-manual-01/manual.RA3Replay` 中有 4 条生产、4 条放置、10 条训练。两种帧号分别计数。
+
+运行 `node scripts/audit-commands.mjs --details "对局.RA3Replay"` 按原顺序读出消息。省略 `--details` 时按玩家、编号与参数布局汇总。保留未知编号，文本参数只显示长度。[审计脚本](../../scripts/audit-commands.mjs)与[采矿审计](../../scripts/audit-harvest.mjs)共用记录边界检查。29 份本机原始文件的总命令数、结束帧和建筑条数一致，排除旧版改写试验副本。见 `artifacts/cmd-01/audits.json`。
+
+**实现。** 核对本机 Steam TUC 1.12 构建 `014c-50185c01-00950000-000d3ccd` 的原版消息名称、玩家界面参数和游戏端读取顺序。[命令定义](../../apps/launcher/game/src/profiles/steam_tuc_112/commands/player_commands.rs)只接收内部已验证动作。原有 Bridge 指挥权、归属、视野、射程、就绪、位置和有效期检查继续生效。[提交逻辑](../../apps/launcher/game/src/profiles/steam_tuc_112/commands/command_callback.s)共用本地玩家消息流，不再直接执行战局动作。旧版识别保留，未开放任意消息接口，未改动 HTTP 字段。
+
+| 操作 | 玩家命令 | 验证重点 |
+| --- | --- | --- |
+| 训练、建筑生产、放置 | 517、519、521 | 从生产组件取队列类型，训练批量标记为布尔值。放置后按快照确认建筑出现 |
+| 移动、攻击 | 532、525 | 用 502 选择执行者，随后用 502 恢复原选择。若已有选择消息或[选择列表](../../apps/launcher/game/src/profiles/steam_tuc_112/commands/selection.rs)变化，提交前返回忙。超过 253 个选中对象时拒绝。部分提交状态未知时不盲重试 |
+| 姿态、模式、技能、展开、卸载 | 558、510–513、524 | 用显式执行者组，分别编码无目标、位置、位置与角度、对象 |
+| 出售、开始和停止维修 | 522、552、553 | 使用本局建筑 ID，目标状态已满足时无需重复切换 |
+
+[Runtime](../../framework/runtime/src/core/command-executor.ts)原生攻击提交后释放通道，保留同目标限频，不再立即发出 `confirmed`。Demo 仍按可见目标掉血确认。SDK 指南、类型注释、应用说明和 OpenAPI 说明已同步。
+
+**离线与演示。** Windows 工作区格式检查、编译检查和 Rust 测试通过。独立设置 `RA3_GAME_IMAGE` 为原版游戏文件路径，运行 `cargo test --locked --manifest-path apps/launcher/Cargo.toml -p ra3-agent-game verifies_order_profile -- --ignored`，原版文件摘要和命令入口校验通过。交互窗口测试未运行。另用本机隔离的 32 位测试程序执行提交分支，模拟消息接收端，覆盖 0–253 个选中 ID、移动、攻击、训练、放置、技能、选择变动、通道不可用和部分失败。见 `artifacts/cmd-01/test-submit.py` 与 `mock.c`。
+
+- `node --test scripts/audit-harvest.test.mjs scripts/audit-dock-save.test.mjs` 16 项通过。框架格式检查及 205 项测试、桌面构建通过。临时目录和 npm 缓存权限问题在复测时解决。见 `artifacts/cmd-01/framework.log` 和 `desktop-retest.log`。
+- Windows 预览包 `artifacts/cmd-01/preview/RA3-Agent.zip` 基于 `a62b259` 加工作区改动，SHA-256 为 `4d634ce316eeb1c5027b091dcc94bf590ed9d9974da3a191034daaa6495fb176`。已核对 ZIP 完整性、启动器、主进程和 12 个文档链接。包内启动器 `--demo` 依次出现菜单、载入、有效对局、快照过期、退局、下一局，新旧对局 ID 不同。见 `artifacts/cmd-01/demo.json`。
+
+**未启动游戏或向真实对局发令。** CMD02–09 保持待实机。下一次先用配套新包跑无限岛双兵营快攻，开局核对两组 519/521 和两座兵营各自的 517，手选一组部队观察机器人移动与攻击后是否保持选择。对照 502、532、525、558、510 和实际目标，记录新录像与结算。退出 Agent 与启动器，重启同构建游戏，重播到结算并比较胜负。继续[清单](plan.md#player-commands)中的技能、维护、混合操作与多图验收。历史原始重播和 UI38 预览包保持不变。

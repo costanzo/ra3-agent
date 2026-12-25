@@ -3,7 +3,7 @@ use super::super::{
     layout::{self, OBJECT_ID, OWNER, TEMPLATE, TEMPLATE_HASH},
     object_details, observation as steam, unit_modes,
 };
-use super::{profile::*, protocol::*};
+use super::{player_commands::*, profile::*, protocol::*, selection::*};
 use crate::{
     memory::{checked_address, read_value},
     platform::windows::process::{OwnedHandle, read_memory, replace_image_bytes, write_memory},
@@ -44,6 +44,13 @@ const PLACEMENT_CALLBACK_SIZE: usize = 1661;
 const PLACEMENT_CALLBACK_SHA256: [u8; 32] = [
     0xfd, 0x26, 0x98, 0x0e, 0xc6, 0xb7, 0x4b, 0x68, 0xe0, 0xf9, 0x7b, 0xe2, 0xf0, 0xf0, 0x2e, 0x69,
     0xd2, 0x20, 0xd2, 0x78, 0x56, 0x90, 0xde, 0xbc, 0x39, 0xcc, 0xb5, 0xee, 0xdd, 0x94, 0x21, 0x8e,
+];
+
+// Last build with direct unit orders and a special case for refinery placement.
+const DIRECT_ORDERS_SIZE: usize = 2037;
+const DIRECT_ORDERS_SHA256: [u8; 32] = [
+    0xc5, 0xc7, 0xe3, 0xcb, 0xfe, 0x88, 0xbb, 0x73, 0xa6, 0xf9, 0xc6, 0x76, 0x22, 0x14, 0xa0, 0x3f,
+    0x71, 0x59, 0x4d, 0x79, 0x7c, 0x10, 0x02, 0x61, 0xc8, 0x02, 0xc1, 0x3d, 0xf8, 0x29, 0x57, 0x0d,
 ];
 
 // The code and record have separate page protections. Addresses after the
@@ -96,7 +103,16 @@ struct Record {
     attack_function: u32,
     order_attack: u32,
     order_dispatch: u32,
+    append_bool: u32,
+    message: [u32; MESSAGE_WORDS],
+    selection_group: u32,
+    selection_start: u32,
+    selection_count: u32,
+    selection_ids: [u32; MAX_SELECTED],
 }
+
+pub(super) const MESSAGE_OFFSET: usize = offset_of!(Record, message);
+const _: () = assert!(size_of::<Record>() <= PAGE);
 
 unsafe extern "C" {
     static ra3_command_tick_start: u8;
@@ -120,10 +136,8 @@ global_asm!(
     context = const offset_of!(Record, context),
     clock = const offset_of!(Record, clock),
     move_function = const offset_of!(Record, move_function),
-    stance_function = const offset_of!(Record, stance_function),
     stance_vtable = const offset_of!(Record, stance_vtable),
     can_power_function = const offset_of!(Record, can_power_function),
-    power_function = const offset_of!(Record, power_function),
     power_lookup = const offset_of!(Record, power_lookup),
     find_unit_power = const offset_of!(Record, find_unit_power),
     power_ready_slot = const POWER_READY_SLOT,
@@ -138,21 +152,36 @@ global_asm!(
     template_lookup = const offset_of!(Record, template_lookup),
     get_producer = const offset_of!(Record, get_producer),
     production_interface = const offset_of!(Record, production_interface),
-    empty_game_string = const offset_of!(Record, empty_game_string),
-    repair_start = const offset_of!(Record, repair_start),
-    repair_stop = const offset_of!(Record, repair_stop),
+    queue_type_slot = const QUEUE_TYPE_SLOT,
     repair_vtable = const offset_of!(Record, repair_vtable),
     sell_manager = const offset_of!(Record, sell_manager),
     sell_vtable = const offset_of!(Record, sell_vtable),
-    sell_function = const offset_of!(Record, sell_function),
     player_messages = const offset_of!(Record, player_messages),
     append_message = const offset_of!(Record, append_message),
     append_object_id = const offset_of!(Record, append_object_id),
     append_integer = const offset_of!(Record, append_integer),
     append_position = const offset_of!(Record, append_position),
     append_float = const offset_of!(Record, append_float),
-    allied_refinery = const crate::catalogs::production::ALLIED_REFINERY,
-    player_place_structure = const PLAYER_PLACE_STRUCTURE,
+    append_bool = const offset_of!(Record, append_bool),
+    message = const MESSAGE_OFFSET,
+    max_args = const MAX_ARGS,
+    arg_bytes = const ARG_WORDS * 4,
+    arg_object = const ARG_OBJECT,
+    arg_position = const ARG_POSITION,
+    arg_bool = const ARG_BOOL,
+    arg_float = const ARG_FLOAT,
+    arg_queue = const ARG_QUEUE,
+    arg_int = const ARG_INT,
+    select_silent = const SELECT_SILENT,
+    player_group = const SELECTED_GROUP,
+    ids_start = const IDS_START,
+    ids_end = const IDS_END,
+    selection_group = const offset_of!(Record, selection_group),
+    selection_start = const offset_of!(Record, selection_start),
+    selection_count = const offset_of!(Record, selection_count),
+    selection_ids = const offset_of!(Record, selection_ids),
+    max_selected = const MAX_SELECTED,
+    busy = const BUSY,
     ready = const READY,
     running = const RUNNING,
     accepted = const ACCEPTED,
@@ -174,7 +203,6 @@ global_asm!(
     attack_action = const ATTACK,
     attack_slot = const unit_orders::ATTACK_SLOT,
     attack_function = const offset_of!(Record, attack_function),
-    order_attack = const offset_of!(Record, order_attack),
     order_dispatch = const offset_of!(Record, order_dispatch),
     order_interface = const unit_orders::ORDER_INTERFACE,
     position = const layout::POSITION,
@@ -234,7 +262,7 @@ impl Profile {
         // A Launcher restart can reuse this game's already installed callback.
         let record = checked_address(callback as usize, PAGE)?;
         let expected = callback_image(callback, record as u32, self.original_tick);
-        let mut actual = vec![0; expected.len().max(PLACEMENT_CALLBACK_SIZE)];
+        let mut actual = vec![0; expected.len().max(DIRECT_ORDERS_SIZE)];
         read(callback as usize, &mut actual)?;
         let expected_constants = self.constants();
         let mut constants = vec![0; expected_constants.len()];
@@ -264,6 +292,11 @@ impl Profile {
                 PLACEMENT_CALLBACK_SHA256,
                 offset_of!(Record, attack_function),
             ),
+            (
+                DIRECT_ORDERS_SIZE,
+                DIRECT_ORDERS_SHA256,
+                offset_of!(Record, append_bool),
+            ),
         ] {
             let len = end - offset_of!(Record, thing_vtable);
             if constants[..len] == expected_constants[..len]
@@ -284,7 +317,9 @@ impl Profile {
     }
 
     fn constants(&self) -> Vec<u8> {
-        words([
+        // Keep the legacy prefix solely to recognize an already running
+        // Launcher build. The current callback never invokes old mutators.
+        let values: [u32; (MESSAGE_OFFSET - offset_of!(Record, thing_vtable)) / 4] = [
             self.thing_vtable,
             self.context,
             self.clock,
@@ -322,7 +357,9 @@ impl Profile {
             self.attack_function,
             self.order_attack,
             self.order_dispatch,
-        ])
+            self.append_bool,
+        ];
+        words(values)
     }
 
     fn install(&self, process: &OwnedHandle, previous_callback: u32) -> io::Result<usize> {
@@ -438,6 +475,11 @@ mod tests {
         let original = 0x539b20;
         let code = callback_image(entry, command, original);
         assert!(code.len() < PAGE);
+        assert_eq!(offset_of!(Record, thing_vtable), 14 * 4);
+        assert_eq!(
+            offset_of!(Record, selection_group),
+            MESSAGE_OFFSET + 4 * MESSAGE_WORDS
+        );
         assert_eq!(&code[..3], &[0x9c, 0x60, 0xbb]);
         assert_eq!(word(&code, 3), command);
         assert_eq!(code[code.len() - 5], 0xe9);

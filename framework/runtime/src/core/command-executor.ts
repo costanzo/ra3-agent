@@ -313,8 +313,9 @@ export class CommandExecutor {
       });
       if (outcome.kind === 'submitted') {
         this.moves.interrupt(intent.unitId);
+        // The player stream only acknowledges submission. There is no
+        // per-attacker firing observation to confirm execution.
         this.onCommand?.(intent, { state: 'submitted' }, pending.owner);
-        this.onCommand?.(intent, { state: 'confirmed' }, pending.owner);
       } else {
         this.onCommand?.(intent, { state: 'unknown', reason: outcome.reason }, pending.owner);
       }

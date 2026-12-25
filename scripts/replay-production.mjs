@@ -35,14 +35,14 @@ function bodyStart(bytes) {
   return p + 8 + length;
 }
 
-function commands(payload, start, frame, result) {
+function packet(payload, start, frame, visit) {
   check(payload.length >= 5 && payload[0] === 1 && payload.readUIntLE(2, 3) === 0, '命令块');
   let p = 5;
   for (let i = 0; i < payload[1]; i++) {
     check(p + 2 <= payload.length, '命令头');
     const packed = payload.readUInt16LE(p);
     const id = packed & 0x7ff;
-    const structure = id === 519 || id === 521;
+    const offset = start + p;
     p += 2;
     const args = [];
     while (true) {
@@ -54,33 +54,21 @@ function commands(payload, start, frame, result) {
       for (let j = 0; j <= (group >> 4); j++) {
         const size = type >= 10 ? 1 + payload[p] * (type === 10 ? 1 : 2) : widths[type];
         check(p + size <= payload.length, '参数越界');
-        if (structure) args.push({ type, at: p });
+        args.push({ type, at: start + p, size });
         p += size;
       }
     }
-    result.commandCount++;
-    if (!structure) continue;
-    const layout = args.map(a => a.type).join(',');
-    check(layout === (id === 519 ? '4,0,0' : '4,0,0,7,1'), '非单座建筑命令');
-    const row = { frame, player: packed >>> 11, id, producer: payload.readUInt32LE(args[0].at),
-      template: payload.readUInt32LE(args[1].at), value: payload.readInt32LE(args[2].at) };
-    if (id === 521) {
-      const at = args[3].at;
-      const [x, y, z, angle] = [at, at + 4, at + 8, args[4].at].map(k => payload.readFloatLE(k));
-      check([x, y, z, angle].every(Number.isFinite), '放置坐标');
-      row.placement = { offset: start + at, x, y, z, angle };
-    }
-    result.structures.push(row);
+    visit({ frame, player: packed >>> 11, id, offset, args });
   }
   check(p === payload.length, '命令条数');
 }
 
-export function replayProduction(bytes) {
+export function visitReplayCommands(bytes, visit) {
   let p = bodyStart(bytes);
   const end = bytes.length - bytes.readUInt32LE(bytes.length - 4) - 4;
   check(end >= p && end + 29 <= bytes.length && bytes.readUInt32LE(end) === 0x7fffffff
     && bytes.subarray(end + 4, end + 21).equals(footer), '结束标记');
-  const result = { lastFrame: bytes.readUInt32LE(end + 21), commandCount: 0, structures: [] };
+  const result = { lastFrame: bytes.readUInt32LE(end + 21), commandCount: 0 };
   let previous = 0;
   while (p < end) {
     check(p + 13 <= end, '记录头');
@@ -91,10 +79,32 @@ export function replayProduction(bytes) {
       && bytes.readUInt32LE(next - 4) === 0, '记录边界');
     const kind = bytes[p + 4];
     check(kind === 1 || kind === 2, '记录类型');
-    if (kind === 1) commands(bytes.subarray(p + 9, next - 4), p + 9, frame, result);
+    if (kind === 1) packet(bytes.subarray(p + 9, next - 4), p + 9, frame, command => {
+      result.commandCount++;
+      visit(command);
+    });
     previous = frame;
     p = next;
   }
   check(previous === result.lastFrame && result.commandCount > 0, '结束帧');
   return result;
+}
+
+export function replayProduction(bytes) {
+  const structures = [];
+  const result = visitReplayCommands(bytes, ({ frame, player, id, args }) => {
+    if (id !== 519 && id !== 521) return;
+    const layout = args.map(a => a.type).join(',');
+    check(layout === (id === 519 ? '4,0,0' : '4,0,0,7,1'), '非单座建筑命令');
+    const row = { frame, player, id, producer: bytes.readUInt32LE(args[0].at),
+      template: bytes.readUInt32LE(args[1].at), value: bytes.readInt32LE(args[2].at) };
+    if (id === 521) {
+      const at = args[3].at;
+      const [x, y, z, angle] = [at, at + 4, at + 8, args[4].at].map(k => bytes.readFloatLE(k));
+      check([x, y, z, angle].every(Number.isFinite), '放置坐标');
+      row.placement = { offset: at, x, y, z, angle };
+    }
+    structures.push(row);
+  });
+  return { ...result, structures };
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { audit, auditReplay } from './audit-harvest.mjs';
+import { auditCommands } from './audit-commands.mjs';
 
 function replay(...commands) {
   const int = n => Buffer.from([n, n >>> 8, n >>> 16, n >>> 24]);
@@ -16,6 +17,27 @@ function replay(...commands) {
 
 const queue = Buffer.from('071204ed000000101c26ce8e00000000ff', 'hex');
 const place = Buffer.from('091204ed000000101c26ce8e0100000007fc525d451b470f450000524301e4cb1640ff', 'hex');
+
+test('reports typed commands in packet order and isolates counts by player and layout', () => {
+  const select = Buffer.from('f61112010004ed000000ff', 'hex');
+  const move = Buffer.from('1412070000803f0000004000004040ff', 'hex');
+  const train = Buffer.from('051204060100000097bc9c1302010002000000ff', 'hex');
+  const bytes = replay(select, move, train, queue, queue, place, Buffer.from('071aff', 'hex'),
+    Buffer.from('ab130a03ffff00ff', 'hex'));
+  const result = auditCommands(bytes, true);
+  assert.equal(result.commandCount, 8);
+  assert.equal(result.counts.length, 7);
+  assert.deepEqual(result.commands.map(c => c.name),
+    ['select_silent', 'move', 'train', 'build', 'build', 'place', 'build', 'unknown']);
+  assert.deepEqual(result.commands[0].values, [1, 0, 237]);
+  assert.deepEqual(result.commands[1].values, [[1, 2, 3]]);
+  assert.deepEqual(result.commands[2].values, [262, 0x139cbc97, 1, 2]);
+  assert.equal(result.counts[3].count, 2);
+  assert.equal(result.commands[6].player, 3);
+  assert.deepEqual(result.commands[7].values, [{ bytes: 3 }]);
+  assert.equal(auditCommands(bytes).commands, undefined);
+  assert.throws(() => auditCommands(replay(select.subarray(0, -1))), /单机重播/);
+});
 
 test('reads all commands in a packet and separates queueing from placement by player and yard', () => {
   const other = Buffer.from(place);

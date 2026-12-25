@@ -50,6 +50,7 @@ pub(super) fn read_snapshots(
     let mut completed_structures = production_catalog::CompletedStructures::default();
     let skirmish =
         read_value(read, game_logic, unit_orders::GAME_MODE).ok() == Some(unit_orders::SKIRMISH);
+    let orders_available = skirmish && unit_orders::stream_available(read, image_base);
 
     visit_things(read, image_base, game_logic, |read, address, thing| {
         let owner = word(thing, OWNER) as usize;
@@ -112,7 +113,7 @@ pub(super) fn read_snapshots(
                             (containment.is_some() && container != 0 && container != u32::MAX)
                                 .then_some(container)
                         },
-                        can_unload: skirmish
+                        can_unload: orders_available
                             && player == Some(0)
                             && object_details::can_unload(read, image_base, address, thing),
                         target_kind: (skirmish && containment.is_none())
@@ -123,7 +124,7 @@ pub(super) fn read_snapshots(
                                 target_unit_kind(kind_low, kind_vehicle)
                             })
                             .flatten(),
-                        native_control: (skirmish && player == Some(0))
+                        native_control: (orders_available && player == Some(0))
                             .then(|| {
                                 unit_orders::read_capabilities(
                                     read,
@@ -147,7 +148,7 @@ pub(super) fn read_snapshots(
                     let production = player.and_then(|_| {
                         object_details::read_production(read, image_base, word(thing, MODULES))
                     });
-                    let options = if skirmish && player == Some(0) && production.is_some() {
+                    let options = if orders_available && player == Some(0) && production.is_some() {
                         production_catalog::options(template_hash)
                     } else {
                         &[]
@@ -166,7 +167,7 @@ pub(super) fn read_snapshots(
                         production,
                         options,
                         unavailable_options: unavailable_upgrades(read, address, thing, options),
-                        control: (skirmish && player == Some(0))
+                        control: (orders_available && player == Some(0))
                             .then(|| {
                                 object_details::building_control(read, image_base, address, thing)
                             })

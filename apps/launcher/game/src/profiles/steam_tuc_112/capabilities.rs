@@ -13,6 +13,15 @@ use crate::{
 
 pub(super) const GAME_MODE: usize = 0x148;
 pub(super) const SKIRMISH: u32 = 2;
+pub(super) const PLAYER_MESSAGES: usize = 0x8e8148;
+
+pub(super) fn stream_available(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+) -> bool {
+    read_value(read, base, PLAYER_MESSAGES).is_ok_and(valid_pointer)
+}
+
 pub(super) const AI: usize = 0x374;
 pub(super) const AI_STATE_MACHINE: usize = 0x3c;
 // The ordinary AttackObject case of the unit order dispatcher (RVA

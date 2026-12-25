@@ -271,7 +271,7 @@ export default class RallyBot extends Bot {
 | `move` + `direction` | 支持 | 支持 | 沿指定方向前进至少 40 |
 | `hold_ground`、`set_stance` | 支持 | 有姿态读数时支持 | 后续快照姿态与请求一致 |
 | `set_mode` | 不支持 | 有 `alternateMode` 读数的单位 | 后续快照中同一单位的模式与 `alternate` 一致 |
-| `attack` | 仅可见、存活、在范围内的单位 | 支持在范围内指定可见敌军或敌方建筑，待实机验证 | 演示观察同玩家同 ID 目标生命降低。原生仅确认游戏接令，无法据此判断命中 |
+| `attack` | 仅可见、存活、在范围内的单位 | 支持在范围内指定可见敌军或敌方建筑，待实机验证 | 演示观察同玩家同 ID 目标生命降低。原生成功提交后以 `submitted` 结束，无法据此判断命中 |
 | `deploy` | 不支持 | 仅有 `deploy/position` 能力的盟军陆地基地车，己方建筑明细完整且没有建造场 | 完整快照中，原位置 100 范围内出现建造场 |
 | `train` | 按生产目录 | 按生产目录 | 对应生产者队列出现该项 |
 | `build`、`place` | 不支持 | 有建造场和对应选项时支持 | 分别确认入队与目标位置建筑落地 |
@@ -296,7 +296,7 @@ if (unit && frame.capabilities.directAttack) {
 }
 ```
 
-维和、标枪、警犬的原生下令距离上限分别为 125、195、90，演示为 160、225、90。警犬只能攻击步兵。原生模式还需要该单位的 `directAttack` 为真。缺少能力时可使用移动和姿态让游戏自动选敌。原生 `confirmed` 只表示接令，判断实际效果还需观察后续快照。对同一单位和目标的重复攻击限频 1.5 秒，允许期间撤离或改换目标。
+维和、标枪、警犬的原生下令距离上限分别为 125、195、90，演示为 160、225、90。警犬只能攻击步兵。原生模式还需要该单位的 `directAttack` 为真。缺少能力时可使用移动和姿态让游戏自动选敌。原生攻击进入玩家命令流后只报告 `submitted`，随即释放通道。快照无法归因伤害，策略不应等待 `confirmed`。对同一单位和目标的重复攻击限频 1.5 秒，允许期间撤离或改换目标。
 
 提案前可调用 `unitActionReason(snapshot, action)`。返回 `undefined` 表示通过本帧预检。常见原因有 `stance_already_set`、`direct_attack_unsupported`、`target_unavailable`、`target_incompatible`、`target_out_of_range`、`deployment_unavailable` 和 `yard_exists`。宿主仍会在最新帧复核，历史观测不能授权攻击。
 
@@ -441,7 +441,7 @@ export default class PatrolBot extends Bot {
 | 回执 | 处理 |
 | --- | --- |
 | `skipped` | 通过 `reason` 区分未获选、重复、过期、不可用和发送失败。明确未发送且原因暂时可恢复、仍有重试次数时，`retryable` 为 true |
-| `submitted` | 等待后续观测确认，不为同一通道重复提交 |
+| `submitted` | 原生攻击已释放通道，其他动作等待后续观测确认，避免重复提交 |
 | `confirmed` | 确认效果，解除占用并清除该动作的失败计数 |
 | `rejected` | 停止该任务相同参数的重试，策略应重新判断目标或条件 |
 | `unknown` | 等待迟到确认。展开窗口为 12000 毫秒，坐标移动为 5000 毫秒，其余为 3500 毫秒。超时原因是 `observation_timeout`。发送结果不明时保护该单位或共享生产通道直到切局。已收到提交回执的坐标移动按上文受阻规则处理 |

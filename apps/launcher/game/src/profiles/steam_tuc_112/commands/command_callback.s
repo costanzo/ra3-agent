@@ -97,13 +97,9 @@
     jne 7f
     mov edi, esp
     and esp, -16
-    sub esp, 512
+    sub esp, 528
     fxsave [esp]
-    push 0                         // Player command source.
-    lea eax, [ebx + {args}]
-    push eax
-    call edx                       // Verified thiscall, callee removes both arguments.
-    jmp .Lrestore
+    jmp .Lsubmit
 
 .Lstance:
     mov ecx, dword ptr [eax + {stances}]
@@ -121,11 +117,9 @@
     je .Laccepted
     mov edi, esp
     and esp, -16
-    sub esp, 512
+    sub esp, 528
     fxsave [esp]
-    push edx
-    call dword ptr [ebx + {stance_function}]
-    jmp .Lrestore
+    jmp .Lsubmit
 
 .Lmode:
     mov edx, dword ptr [ebx + {args} + 20]
@@ -147,7 +141,6 @@
     and esp, -16
     sub esp, 528
     fxsave [esp]
-    mov dword ptr [esp + 512], 0    // Current object target, if any.
     push dword ptr [ebx + {args}]
     call dword ptr [ebx + {power_lookup}]
     test eax, eax
@@ -196,7 +189,7 @@
     mov esi, eax
     mov edi, esp
     and esp, -16
-    sub esp, 512
+    sub esp, 528
     fxsave [esp]
     // Both kinds of object orders resolve a current Thing by ID.
 .Lpower_object:
@@ -223,7 +216,6 @@
     jne .Lrestore_rejected
     cmp dword ptr [ebx + {action}], {attack_action}
     je .Lattack_object
-    mov dword ptr [esp + 512], eax
     push 1
     push ebp
     push eax
@@ -304,13 +296,7 @@
     mov edx, dword ptr [edx]
     cmp edx, dword ptr [ebx + {order_dispatch}]
     jne .Lrestore_rejected
-    // Same single-unit AttackObject order as Steam 1.12 RVA 0x35e141.
-    // The engine checks the order. Submission does not imply a hit.
-    push 0
-    push 0x7fffffff
-    push eax
-    call dword ptr [ebx + {order_attack}]
-    jmp .Lrestore
+    jmp .Lsubmit
 
 .Lpower_location:
     lea eax, [ebx + {args} + 8]
@@ -332,26 +318,7 @@
 .Lpower_validated:
     test al, al
     jz .Lrestore_rejected
-    mov eax, 0x7f7fffff            // Engine sentinel for no target angle.
-    xor ecx, ecx
-    mov edx, dword ptr [esp + 512]
-    cmp dword ptr [ebx + {action}], {power_on_location}
-    jne .Ldispatch_power
-    lea ecx, [ebx + {args} + 8]
-    cmp dword ptr [ebx + {args} + 4], 1
-    jne .Ldispatch_power
-    mov eax, dword ptr [ebx + {args} + 20]
-.Ldispatch_power:
-    push eax
-    push 0
-    push ecx
-    push edx
-    push 0                         // Use the normal availability rules.
-    push 0                         // Player command source.
-    push ebp
-    mov ecx, esi
-    call dword ptr [ebx + {power_function}]
-    jmp .Lrestore
+    jmp .Lsubmit
 
 .Lunload:
     test dword ptr [eax + {occupied_word}], {occupied_mask}
@@ -359,7 +326,7 @@
     mov esi, eax
     mov edi, esp
     and esp, -16
-    sub esp, 512
+    sub esp, 528
     fxsave [esp]
     mov ecx, esi
     call dword ptr [ebx + {get_contain}]
@@ -371,10 +338,7 @@
     mov ecx, dword ptr [ebx + {unload_passengers}]
     cmp dword ptr [edx + {contain_unload_slot}], ecx
     jne .Lrestore_rejected
-    push 0
-    mov ecx, eax
-    call dword ptr [ebx + {unload_passengers}]
-    jmp .Lrestore
+    jmp .Lsubmit
 
 .Lproduction:
     mov ecx, dword ptr [eax + {object_template}]
@@ -417,8 +381,8 @@
     cmp dword ptr [ebx + {action}], {place_structure}
     je .Lplace_structure
 
-    // Normal unit/structure queue commands use the producer's eligibility
-    // checks and insert through ProductionUpdate.
+    // Keep the producer's eligibility checks. Its queue type is the
+    // final integer used by the UI for both 517 and 519.
     mov ecx, esi
     push ebp
     call dword ptr [edx + 0x90]
@@ -430,23 +394,11 @@
     call dword ptr [edx]
     test eax, eax
     jnz .Lrestore_rejected
-    mov eax, dword ptr [esi + 0x1c]
-    mov dword ptr [esp + 512], eax
     mov ecx, esi
     mov edx, dword ptr [esi]
-    push 0
-    push 0
-    push 0
-    push 0
-    push 0
-    push dword ptr [ebx + {empty_game_string}]
-    push dword ptr [ebx + {args} + 8]  // Native queue modifier: 0 = one, 1 = five.
-    push ebp
-    call dword ptr [edx + 0x24]
-    mov eax, dword ptr [esp + 512]
-    cmp dword ptr [esi + 0x1c], eax
-    jbe .Lrestore_rejected
-    jmp .Lrestore
+    call dword ptr [edx + {queue_type_slot}]    // Same queue getter as the local production UI.
+    mov dword ptr [esp + 512], eax
+    jmp .Lsubmit
 
 .Lplace_structure:
     test dword ptr [ebp + 0xc0], 0x200
@@ -464,51 +416,7 @@
     jne .Lrestore_rejected
     cmp dword ptr [eax + 0x10], ebp
     jne .Lrestore_rejected
-    cmp dword ptr [ebx + {args}], {allied_refinery}
-    je .Lplace_refinery
-    lea eax, [ebx + {args} + 8]
-    lea edx, [ebx + {args} + 20]
-    mov ecx, esi
-    push 1
-    push edx
-    push eax
-    mov edx, dword ptr [esi]
-    call dword ptr [edx + 0x48]    // Game checks build radius, terrain and obstructions.
-    test eax, eax
-    jz .Lrestore_rejected
-    jmp .Lrestore
-
-.Lplace_refinery:
-    // Creating the refinery directly before the simulation step can leave
-    // it without dock points. Submit the same single-site order as the UI.
-    // All producer/owner/ready checks above must precede message creation.
-    mov ecx, dword ptr [ebx + {player_messages}]
-    mov ecx, dword ptr [ecx]
-    test ecx, ecx
-    jz .Lrestore_rejected
-    push {player_place_structure}
-    call dword ptr [ebx + {append_message}]
-    test eax, eax
-    jz .Lrestore_rejected
-    mov esi, eax
-    push dword ptr [ebx + {id}]          // Construction yard object ID.
-    mov ecx, esi
-    call dword ptr [ebx + {append_object_id}]
-    push dword ptr [ebx + {args}]        // Structure template hash.
-    mov ecx, esi
-    call dword ptr [ebx + {append_integer}]
-    push 1                               // One position and facing.
-    mov ecx, esi
-    call dword ptr [ebx + {append_integer}]
-    lea eax, [ebx + {args} + 8]
-    push eax
-    mov ecx, esi
-    call dword ptr [ebx + {append_position}]
-    push dword ptr [ebx + {args} + 20]
-    mov ecx, esi
-    call dword ptr [ebx + {append_float}]
-    // Accepted means queued. A fresh observation must confirm placement.
-    jmp .Lrestore
+    jmp .Lsubmit
 
 .Lbuilding_control:
     mov edx, dword ptr [eax + {object_template}]
@@ -535,11 +443,9 @@
     jne 7f
     mov edi, esp
     and esp, -16
-    sub esp, 512
+    sub esp, 528
     fxsave [esp]
-    push eax
-    call dword ptr [ebx + {sell_function}]
-    jmp .Lrestore
+    jmp .Lsubmit
 
 .Lrepair:
     mov ecx, dword ptr [eax + {repair_module}]
@@ -556,20 +462,182 @@
     je .Laccepted
     mov edi, esp
     and esp, -16
-    sub esp, 512
+    sub esp, 528
     fxsave [esp]
-    test edx, edx
-    jnz .Lstop_repair
-    mov edx, dword ptr [eax + {object_owner}]
-    push dword ptr [edx + 0x20]     // Issuing player index.
-    push 0
-    call dword ptr [ebx + {repair_start}]
-    test al, al
+    jmp .Lsubmit
+
+// One player-stream writer for every validated action. EDI saves the original
+// stack, EBX the record. Scratch beyond FXSAVE holds the queue type (+512),
+// whether selection must be restored (+516) and remaining arguments (+520).
+.Lsubmit:
+    mov ecx, dword ptr [ebx + {player_messages}]
+    mov ecx, dword ptr [ecx]
+    test ecx, ecx
     jz .Lrestore_rejected
+    cmp dword ptr [ebx + {message} + 4], {max_args}
+    ja .Lrestore_rejected
+    mov dword ptr [esp + 516], 0
+    cmp dword ptr [ebx + {action}], {move_action}
+    je .Lcheck_selection
+    cmp dword ptr [ebx + {action}], {attack_action}
+    jne .Lsend_order
+
+.Lcheck_selection:
+    // A pending player selection would make the sampled group obsolete.
+    // Follow the stream's tail towards its head, without modifying it.
+    mov eax, dword ptr [ecx + 0x28]
+    mov edx, 256
+.Lpending:
+    test eax, eax
+    jz .Lcheck_group
+    dec edx
+    jz .Lbusy
+    mov esi, dword ptr [eax + 0x0c]
+    cmp esi, 554
+    je .Lbusy
+    sub esi, 501
+    cmp esi, 8
+    jbe .Lbusy
+    mov eax, dword ptr [eax + 4]
+    jmp .Lpending
+.Lcheck_group:
+    mov eax, dword ptr [ebx + {owner}]
+    mov eax, dword ptr [eax + {player_group}]
+    cmp eax, dword ptr [ebx + {selection_group}]
+    jne .Lbusy
+    mov edx, dword ptr [ebx + {selection_count}]
+    cmp edx, {max_selected}
+    ja .Lrestore_rejected
+    test eax, eax
+    jz .Lselect_actor
+    mov esi, dword ptr [eax + {ids_start}]
+    cmp esi, dword ptr [ebx + {selection_start}]
+    jne .Lbusy
+    lea ebp, [esi + edx * 4]
+    cmp ebp, dword ptr [eax + {ids_end}]
+    jne .Lbusy
+.Lcompare_ids:
+    test edx, edx
+    jz .Lselect_actor
+    dec edx
+    mov ebp, dword ptr [esi + edx * 4]
+    cmp ebp, dword ptr [ebx + edx * 4 + {selection_ids}]
+    jne .Lbusy
+    jmp .Lcompare_ids
+
+.Lselect_actor:
+    // 502 replaces the simulation group silently, including when restoring
+    // an empty selection. No mouse input, focus change or team hotkey.
+    call .Lbegin_selection
+    test esi, esi
+    jz .Lrestore_rejected
+    push dword ptr [ebx + {id}]
+    mov ecx, esi
+    call dword ptr [ebx + {append_object_id}]
+    mov dword ptr [esp + 516], 1
+
+.Lsend_order:
+    mov ecx, dword ptr [ebx + {player_messages}]
+    mov ecx, dword ptr [ecx]
+    push dword ptr [ebx + {message}]
+    call dword ptr [ebx + {append_message}]
+    test eax, eax
+    jz .Lorder_failed
+    mov esi, eax
+    mov eax, dword ptr [ebx + {message} + 4]
+    mov dword ptr [esp + 520], eax
+    lea ebp, [ebx + {message} + 8]
+.Largument:
+    cmp dword ptr [esp + 520], 0
+    je .Lsent
+    mov edx, dword ptr [ebp]
+    mov eax, dword ptr [ebp + 4]
+    cmp edx, {arg_position}
+    je .Lposition
+    cmp edx, {arg_object}
+    je .Lobject
+    cmp edx, {arg_bool}
+    je .Lboolean
+    cmp edx, {arg_float}
+    je .Lfloat
+    cmp edx, {arg_int}
+    je .Linteger
+    cmp edx, {arg_queue}
+    jne .Luncertain
+    mov eax, dword ptr [esp + 512]
+.Linteger:
+    mov edx, dword ptr [ebx + {append_integer}]
+    jmp .Lappend
+.Lposition:
+    lea eax, [ebp + 4]
+    mov edx, dword ptr [ebx + {append_position}]
+    jmp .Lappend
+.Lobject:
+    mov edx, dword ptr [ebx + {append_object_id}]
+    jmp .Lappend
+.Lboolean:
+    mov edx, dword ptr [ebx + {append_bool}]
+    jmp .Lappend
+.Lfloat:
+    mov edx, dword ptr [ebx + {append_float}]
+.Lappend:
+    push eax
+    mov ecx, esi
+    call edx
+    add ebp, {arg_bytes}
+    dec dword ptr [esp + 520]
+    jmp .Largument
+
+.Lorder_failed:
+    cmp dword ptr [esp + 516], 0
+    je .Lrestore_rejected
+    mov dword ptr [esp + 516], 2
+.Lsent:
+    cmp dword ptr [esp + 516], 0
+    je .Lrestore
+    call .Lbegin_selection
+    test esi, esi
+    jz .Luncertain
+    xor ebp, ebp
+.Lrestore_ids:
+    cmp ebp, dword ptr [ebx + {selection_count}]
+    jae .Lrestored
+    push dword ptr [ebx + ebp * 4 + {selection_ids}]
+    mov ecx, esi
+    call dword ptr [ebx + {append_object_id}]
+    inc ebp
+    jmp .Lrestore_ids
+.Lrestored:
+    cmp dword ptr [esp + 516], 2
+    je .Luncertain
     jmp .Lrestore
-.Lstop_repair:
-    call dword ptr [ebx + {repair_stop}]
-    jmp .Lrestore
+
+.Lbegin_selection:
+    mov ecx, dword ptr [ebx + {player_messages}]
+    mov ecx, dword ptr [ecx]
+    push {select_silent}
+    call dword ptr [ebx + {append_message}]
+    mov esi, eax
+    test esi, esi
+    jz .Lselection_done
+    push 1
+    mov ecx, esi
+    call dword ptr [ebx + {append_bool}]
+    push 0
+    mov ecx, esi
+    call dword ptr [ebx + {append_bool}]
+.Lselection_done:
+    ret
+
+.Lbusy:
+    fxrstor [esp]
+    mov esp, edi
+    mov dword ptr [ebx + {state}], {busy}
+    jmp 9f
+.Luncertain:
+    fxrstor [esp]
+    mov esp, edi
+    jmp 8f
 
 .Lrestore_rejected:
     fxrstor [esp]

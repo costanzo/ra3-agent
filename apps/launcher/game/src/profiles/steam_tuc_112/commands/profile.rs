@@ -27,13 +27,15 @@ pub(super) const TEMPLATE_REGISTRY: usize = 0x8ebde8;
 pub(super) const TEMPLATE_LOOKUP: usize = 0x422510;
 pub(super) const GET_PRODUCER: usize = 0x355eb0;
 pub(super) const PRODUCTION_INTERFACE: usize = 0x846a30;
-// The local placement UI appends message 521 at RVA 0x6296ea. The stream
-// supplies the local player and owns the message and its typed arguments.
-const PLAYER_MESSAGES: usize = 0x8e8148;
+const QUEUE_TYPE: usize = 0x318c40;
+pub(super) const QUEUE_TYPE_SLOT: usize = 0xac;
+// The local UI uses the same typed message stream for all player orders.
+// The stream supplies the local player and owns the command arguments.
 const APPEND_MESSAGE: usize = 0x24b300;
 const APPEND_OBJECT_ID: usize = 0x23f140;
 const APPEND_INTEGER: usize = 0x23f0c0;
 const APPEND_POSITION: usize = 0x241ea0;
+const APPEND_BOOL: usize = 0x23f100;
 const APPEND_FLOAT: usize = 0x23f0e0;
 pub(super) const EMPTY_GAME_STRING: usize = 0x8d7e04;
 pub(super) const REPAIR_START: usize = 0x3c8040;
@@ -87,6 +89,7 @@ pub(super) struct Profile {
     pub(super) append_integer: u32,
     pub(super) append_position: u32,
     pub(super) append_float: u32,
+    pub(super) append_bool: u32,
     pub(super) attack_function: u32,
     pub(super) order_attack: u32,
     pub(super) order_dispatch: u32,
@@ -99,6 +102,7 @@ impl Profile {
     ) -> io::Result<Self> {
         for (rva, expected) in [
             (TICK_FUNCTION, TICK_ENTRY),
+            (QUEUE_TYPE, &[0x8b, 0x41, 0xe0, 0x8b, 0x40, 0x30, 0xc3]),
             (MOVE_FUNCTION, MOVE_ENTRY),
             (STANCE_FUNCTION, STANCE_ENTRY),
             (CAN_POWER_FUNCTION, CAN_POWER_ENTRY),
@@ -131,6 +135,10 @@ impl Profile {
                 &[0xe8, 0xab, 0xd1, 0xff, 0xff, 0x8b, 0x4c, 0x24, 0x04],
             ),
             (
+                APPEND_BOOL,
+                &[0xe8, 0x4b, 0xff, 0xff, 0xff, 0x8a, 0x4c, 0x24, 0x04],
+            ),
+            (
                 APPEND_FLOAT,
                 &[0xe8, 0x6b, 0xff, 0xff, 0xff, 0xf3, 0x0f, 0x10],
             ),
@@ -150,6 +158,11 @@ impl Profile {
             if entry != expected {
                 return Err(io::Error::other("unexpected Steam command entry"));
             }
+        }
+        if read_value(read, base, PRODUCTION_INTERFACE + QUEUE_TYPE_SLOT)? as usize
+            != checked_address(base, QUEUE_TYPE)?
+        {
+            return Err(io::Error::other("unexpected production queue getter"));
         }
         let clock = read_value(read, base, CLOCK_IMPORT)?;
         if clock == 0 {
@@ -186,15 +199,33 @@ impl Profile {
             sell_manager: checked_address(base, SELL_MANAGER)? as u32,
             sell_vtable: checked_address(base, SELL_VTABLE)? as u32,
             sell_function: checked_address(base, SELL_FUNCTION)? as u32,
-            player_messages: checked_address(base, PLAYER_MESSAGES)? as u32,
+            player_messages: checked_address(base, unit_orders::PLAYER_MESSAGES)? as u32,
             append_message: checked_address(base, APPEND_MESSAGE)? as u32,
             append_object_id: checked_address(base, APPEND_OBJECT_ID)? as u32,
             append_integer: checked_address(base, APPEND_INTEGER)? as u32,
             append_position: checked_address(base, APPEND_POSITION)? as u32,
+            append_bool: checked_address(base, APPEND_BOOL)? as u32,
             append_float: checked_address(base, APPEND_FLOAT)? as u32,
             attack_function: checked_address(base, unit_orders::ATTACK_FUNCTION)? as u32,
             order_attack: checked_address(base, unit_orders::ORDER_ATTACK)? as u32,
             order_dispatch: checked_address(base, unit_orders::ORDER_DISPATCH)? as u32,
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires RA3_GAME_IMAGE pointing to the Steam TUC 1.12 game file"]
+fn verifies_order_profile_against_offline_game_image() {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(std::env::var_os("RA3_GAME_IMAGE").unwrap()).unwrap();
+    assert_eq!(format!("{:x}", Sha256::digest(&bytes)), steam::SHA256);
+    // This build's code and read-only data have identical raw offsets and RVAs.
+    let base = 0x400000;
+    Profile::read(base, &mut |address, dst| {
+        let offset = address - base;
+        dst.copy_from_slice(&bytes[offset..offset + dst.len()]);
+        Ok(())
+    })
+    .unwrap();
 }

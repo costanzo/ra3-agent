@@ -162,7 +162,14 @@ pub(super) fn encode(
             match order {
                 ProductionOrder::Queue { batch, .. } if !batch || !option.structure => (
                     QUEUE_PRODUCTION,
-                    [hash, producer_hash, u32::from(batch), 0, 0, 0],
+                    [
+                        hash,
+                        producer_hash,
+                        u32::from(batch),
+                        u32::from(option.structure),
+                        0,
+                        0,
+                    ],
                 ),
                 ProductionOrder::Queue { .. } => return Err(InputError::CommandRejected),
                 ProductionOrder::Place {

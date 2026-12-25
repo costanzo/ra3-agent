@@ -1,8 +1,10 @@
 mod attack;
 mod callback;
 mod encoding;
+mod player_commands;
 mod profile;
 mod protocol;
+mod selection;
 
 use super::{
     capabilities as unit_orders,
@@ -45,7 +47,8 @@ pub(crate) fn dispatch(
             return Err(InputError::MatchChanged);
         }
         match read_value(read, expected.game_logic, unit_orders::GAME_MODE) {
-            Ok(unit_orders::SKIRMISH) => Ok(()),
+            Ok(unit_orders::SKIRMISH) if unit_orders::stream_available(read, base) => Ok(()),
+            Ok(unit_orders::SKIRMISH) => Err(InputError::CommandUnavailable),
             Ok(_) => Err(InputError::CommandUnsupportedMatch),
             Err(_) => Err(InputError::InputUnavailable),
         }
@@ -93,6 +96,8 @@ pub(crate) fn dispatch(
         target,
     };
     let (action, args) = encoding::encode(&mut read, base, &actor, &profile, order)?;
+    let message = player_commands::encode(object_id, action, args)?;
+    let selection = selection::capture(&mut read, expected.player, action)?;
     check_match(&mut read)?;
     let frame = read_value(&mut read, expected.game_logic, GAME_FRAME)
         .map_err(|_| InputError::CommandUnavailable)?;
@@ -104,11 +109,17 @@ pub(crate) fn dispatch(
         }
     })?;
     match read_value(&mut read, record, 0).map_err(|_| InputError::CommandUnavailable)? {
-        IDLE | ACCEPTED | REJECTED | EXPIRED => {}
+        IDLE | ACCEPTED | REJECTED | EXPIRED | BUSY => {}
         READY | RUNNING => return Err(InputError::InputBusy),
         _ => return Err(InputError::CommandUnavailable),
     }
     check_match(&mut read)?;
+    write_memory(
+        process,
+        record + callback::MESSAGE_OFFSET,
+        &words(message.into_iter().chain(selection)),
+    )
+    .map_err(|_| InputError::CommandUnavailable)?;
     write_memory(
         process,
         record + 4,
@@ -134,6 +145,7 @@ pub(crate) fn dispatch(
     while active() && started.elapsed() < Duration::from_millis(u64::from(EXPIRY_MS) + 250) {
         match read_value(&mut read, record, 0) {
             Ok(ACCEPTED) => return Ok(()),
+            Ok(BUSY) => return Err(InputError::InputBusy),
             Ok(REJECTED) => return Err(InputError::CommandRejected),
             Ok(READY | RUNNING) => sleep(Duration::from_millis(10)),
             _ => break,
