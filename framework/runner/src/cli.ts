@@ -8,6 +8,7 @@ import { LiveSession } from '../../runtime/src/live-session';
 import { configureAgent } from '../../runtime/src';
 import { externalProfile } from '../../runtime/src/bot/manager';
 import { Recorder } from '../../runtime/src/bot/recorder';
+import { compressRecording } from '../../runtime/src/bot/compress-recording';
 import { benchmark } from '../../runtime/src/bot/benchmark';
 import { describeScript } from '../../runtime/src/bot/script';
 
@@ -55,6 +56,7 @@ function live(entry: string, name: string, control: boolean, record?: string) {
 }
 
 function recording(path: string, kind: 'simulate' | 'record') {
+  if (/\.br$/i.test(path)) throw new Error('请先录制为 JSONL，结束后用 --compress 压缩。');
   if (path) return path;
   const { recordings } = appPaths();
   mkdirSync(recordings, { recursive: true, mode: 0o700 });
@@ -86,15 +88,24 @@ async function main() {
       control: { type: 'boolean' },
       record: { type: 'string' },
       replay: { type: 'string' },
+      compress: { type: 'string' },
+      replace: { type: 'boolean' },
       help: { type: 'boolean' },
     },
   });
+  if (values.compress !== undefined || values.replace) {
+    if (!values.compress || positionals.length || Object.keys(values).some(k => k !== 'compress' && k !== 'replace'))
+      throw new Error('用法：ra3-bot --compress 录制.jsonl [--replace]');
+    console.log(await compressRecording(values.compress, { replace: values.replace }));
+    return;
+  }
   if (values.help || positionals.length !== 1) {
     console.log(
-      'ra3-bot <bot.js> [--control] [--record [file.jsonl]] | ra3-bot <bot.js> --replay file.jsonl | ra3-bot <bot.js> --simulate [new.jsonl] [--faults]',
+      'ra3-bot <bot.js> [--control] [--record [file.jsonl]] | ra3-bot <bot.js> --replay file.jsonl[.br] | ra3-bot <bot.js> --simulate [new.jsonl] [--faults]',
     );
     console.log('ra3-bot <bot.js> --benchmark suite.json [--report new-directory] [--compare baseline.js]');
     console.log('ra3-bot --print-home');
+    console.log('ra3-bot --compress file.jsonl [--replace]  默认保留原文件，--replace 会在校验通过后删除原文件');
     if (!values.help) process.exitCode = 1;
     return;
   }

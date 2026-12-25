@@ -185,6 +185,8 @@ export function BenchmarkPanel({
   busy,
   report,
   request,
+  simulating,
+  simulate,
   cancel,
 }: {
   library?: BotLibrary;
@@ -192,6 +194,8 @@ export function BenchmarkPanel({
   busy: boolean;
   report?: BenchmarkResult;
   request: (value: BotRequest) => Promise<void>;
+  simulating: boolean;
+  simulate: (trigger: HTMLButtonElement) => Promise<void>;
   cancel: () => Promise<void>;
 }) {
   const [preset, setPreset] = useState<BenchmarkPreset>('smoke');
@@ -239,9 +243,18 @@ export function BenchmarkPanel({
         <button className="agent-button" disabled={busy} onClick={() => void request({ type: 'open-benchmark' })}>
           打开报告
         </button>
-        {progress && (
+        {progress ? (
           <button className="agent-button" onClick={() => void cancel()}>
             停止测试
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="agent-button"
+            disabled={busy || active}
+            onClick={event => void simulate(event.currentTarget)}
+          >
+            {simulating ? '正在模拟…' : '离线模拟两局'}
           </button>
         )}
       </div>
@@ -257,7 +270,7 @@ export function BenchmarkPanel({
           )}
         </div>
       ) : active ? (
-        <p>停止当前 Bot 后可运行离线测试。</p>
+        <p>停止机器人后可运行测试和离线模拟。</p>
       ) : null}
       {!progress && report && (
         <Report

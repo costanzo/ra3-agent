@@ -10,6 +10,7 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { brotliDecompressSync } from 'node:zlib';
 import { createBot, templates } from '../../../../framework/scripts/bot-kit.mjs';
 import {
   metadataBanner,
@@ -24,6 +25,7 @@ import type { Feed, Snapshot } from '../feed';
 import { openCode, upgrade, versions } from './bot-versions';
 import { projectEntry, runNpm } from './bot-project';
 import { Recorder } from '@runtime/bot/recorder';
+import { compressRecording } from '@runtime/bot/compress-recording';
 import { clipPath, MatchRecorder, readRecording, review } from './bot-recording';
 import { nearestMarker, orderPoints, replayAction, replayNews, sampleAt } from '../renderer/lib/replay-timeline';
 import { stopLauncher } from './launcher-process';
@@ -275,6 +277,14 @@ test('only a prepared bot can request automatic control in the selected game mod
   assert.equal(library.state.autoControl, undefined);
 });
 
+async function compressedClip(recorder: MatchRecorder, dir: string, file: string) {
+  const path = await recorder.resolveClip(dir, file);
+  assert.equal(path, clipPath(dir, file + '.br'));
+  assert.ok(path);
+  assert.equal(await recorder.resolveClip(dir, file + '.br'), path);
+  return brotliDecompressSync(await readFile(path)).toString('utf8');
+}
+
 test('prepared observation records the first input of each match, respecting manual stops and bot changes', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-auto-record-'));
   t.after(() => rm(dir, { recursive: true }));
@@ -307,7 +317,7 @@ test('prepared observation records the first input of each match, respecting man
   assert.ok((await library.run({ type: 'finish-record', file: first.file })).ok);
   write(input(match, 2));
   assert.equal(library.state.recording, undefined);
-  assert.deepEqual(JSON.parse(await readFile(clipPath(dir, first.file), 'utf8')), input(match));
+  assert.deepEqual(JSON.parse(await compressedClip(library.recorder, dir, first.file)), input(match));
   write({ type: 'match_end', matchId: match, results: [] });
   match = 'second';
   write(input(match));
@@ -317,7 +327,7 @@ test('prepared observation records the first input of each match, respecting man
   write(input('first', 3));
   write({ type: 'match_end', matchId: match, results: [] });
   assert.equal(library.state.recording, undefined);
-  const replay = await readRecording(clipPath(dir, second.file));
+  const replay = await readRecording((await library.recorder.resolveClip(dir, second.file))!);
   assert.deepEqual(
     replay.frames.map(frame => [frame.matchId, frame.sequence]),
     [['second', 1]],
@@ -331,7 +341,11 @@ test('prepared observation records the first input of each match, respecting man
   write(input(match));
   assert.ok((await library.run({ ...setup, autoRecord: false }, dir)).ok);
   library.recorder.writer()(input(match));
-  assert.equal((await readdir(dir)).length, 3);
+  await library.recorder.whenIdle();
+  assert.deepEqual(
+    (await readdir(dir)).sort(),
+    [first, second, library.state.lastRecording!].map(c => c.file + '.br').sort(),
+  );
 });
 
 test('automatic recording resumes after interruption but does not retry a failed write every frame', async t => {
@@ -349,7 +363,7 @@ test('automatic recording resumes after interruption but does not retry a failed
   const resumed = recorder.current!;
   recorder.close();
   assert.notEqual(resumed.file, first.file);
-  assert.equal(JSON.parse(await readFile(clipPath(dir, resumed.file), 'utf8')).snapshot.terrain.name, 'island');
+  assert.equal(JSON.parse(await compressedClip(recorder, dir, resumed.file)).snapshot.terrain.name, 'island');
   recorder.reset({ ...auto, directory: join(dir, 'missing') });
   const failed = recorder.writer();
   failed({ snapshot, results: [] });
@@ -363,6 +377,7 @@ test('automatic recording resumes after interruption but does not retry a failed
   assert.equal(recorder.last?.matchId, 'next');
   assert.equal(recorder.error, undefined);
   recorder.close();
+  await recorder.whenIdle();
 });
 
 test('live recording starts on a full input without restarting the bot or changing its control mode', async t => {
@@ -397,7 +412,7 @@ test('live recording starts on a full input without restarting the bot or changi
   assert.equal(step.snapshot.terrain, undefined);
   assert.equal(library.state.lastRecording?.file, file);
   assert.ok((await library.run({ type: 'finish-record', file })).ok);
-  const row = JSON.parse(await readFile(clipPath(dir, file), 'utf8'));
+  const row = JSON.parse(await compressedClip(library.recorder, dir, file));
   assert.equal(row.snapshot.sequence, 2);
   assert.equal(row.snapshot.terrain.name, 'island');
   assert.equal(row.reuseTerrain, undefined);
@@ -407,11 +422,48 @@ test('live recording starts on a full input without restarting the bot or changi
   write(step);
   write({ type: 'match_end', matchId: 'first', results: [] });
   assert.equal(library.state.recording, undefined);
-  assert.equal((await readFile(clipPath(dir, second), 'utf8')).trim().split('\n').length, 2);
+  assert.equal((await compressedClip(library.recorder, dir, second)).trim().split('\n').length, 2);
   assert.equal(library.state.autoControl, 'demo');
   assert.equal(library.state.activeId, id);
   assert.equal(launches, 1);
   assert.equal(pauses, 0);
+});
+
+test('compression failure keeps the original clip playable and shutdown drains the next clip', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-archive-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const library = new LocalBotLibrary(
+    join(dir, 'robots.json'),
+    resolve('dist/main'),
+    () => {},
+    () => {},
+    () => {},
+  );
+  const recorder = library.recorder;
+  const write = recorder.writer();
+  const row = { snapshot: { matchId: 'm', sequence: 1 } as BotSnapshot, results: [] };
+  recorder.start(dir, 'm', 'bot');
+  write(row);
+  const file = recorder.current!.file;
+  const raw = clipPath(dir, file);
+  assert.deepEqual(JSON.parse(await readFile(raw, 'utf8')), row);
+  await writeFile(raw + '.br', 'existing');
+  const warning = t.mock.method(console, 'warn', () => {});
+  recorder.close();
+  recorder.start(dir, 'm', 'bot');
+  write(row);
+  const next = recorder.current!.file;
+  await library.close();
+  assert.equal(warning.mock.callCount(), 1);
+  assert.equal(await recorder.resolveClip(dir, file), raw);
+  assert.equal((await readRecording(raw)).frames.length, 1);
+  assert.equal(await readFile(raw + '.br', 'utf8'), 'existing');
+  assert.deepEqual(JSON.parse(await compressedClip(recorder, dir, next)), row);
+  assert.deepEqual((await readdir(dir)).sort(), [file, file + '.br', next + '.br'].sort());
+  assert.equal(recorder.error, undefined);
+  await assert.rejects(recorder.resolveClip(dir, '../' + next + '.br'), /文件名无效/);
+  await assert.rejects(recorder.resolveClip(dir, next + '.br.tmp'), /文件名无效/);
+  await assert.rejects(review('bot', join(dir, 'simulate.jsonl.br'), dir, true), /保存为 JSONL/);
 });
 
 test('recording rejects foreign paths and stale writers, skips empty clips and isolates storage errors', async () => {
@@ -868,6 +920,13 @@ test('standalone templates, offline installation, dependency updates, replay and
     const { frames, summary } = await review(entry, file, root, true);
     assert.equal(frames.length, 200);
     const recorded = await readRecording(file);
+    const compressed = await compressRecording(file);
+    const restored = await readRecording(compressed);
+    assert.deepEqual(restored.frames, recorded.frames);
+    assert.deepEqual(restored.battles, recorded.battles);
+    const recalculated = await review(entry, compressed, root, false);
+    assert.equal(recalculated.frames.length, frames.length);
+    assert.ok(recalculated.frames.every(row => row.matchesRecording));
     assert.equal(recorded.frames.length, frames.length);
     assert.deepEqual(
       recorded.battles.map(b => [b.offset, b.samples.length]),
@@ -895,7 +954,7 @@ test('standalone templates, offline installation, dependency updates, replay and
     const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
     const run = (args: string[]) =>
       promisify(execFile)(process.execPath, [runner, entry, ...args], { cwd: root, maxBuffer: 8_000_000 });
-    const cli = await run(['--replay', file]);
+    const cli = await run(['--replay', compressed]);
     const summarize = (path: string) =>
       promisify(execFile)(process.execPath, ['.agents/skills/ra3-bot/scripts/replay.mjs', path], { cwd: root });
     const stats = JSON.parse((await summarize(file)).stdout);

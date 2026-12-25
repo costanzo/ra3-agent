@@ -1,8 +1,7 @@
 // Read-only analysis of Allied native Runner recordings. Money belongs to the player,
 // so report balance increases independently from truck visits.
-import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { createInterface } from 'node:readline';
+import { recordingLines } from './recording-lines.mjs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { replayProduction } from './replay-production.mjs';
@@ -221,13 +220,12 @@ export async function audit(lines) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  if (process.argv.length < 3) throw new Error('用法：node scripts/audit-harvest.mjs <录制.jsonl 或重播.RA3Replay> ...');
+  if (process.argv.length < 3) throw new Error('用法：node scripts/audit-harvest.mjs <录制.jsonl、录制.jsonl.br 或重播.RA3Replay> ...');
   for (const file of process.argv.slice(2)) {
     if (/\.ra3replay$/i.test(file)) {
       console.log(JSON.stringify({ file, ...auditReplay(await readFile(file)) }));
       continue;
     }
-    const input = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
-    console.log(JSON.stringify({ file, games: await audit(input) }));
+    console.log(JSON.stringify({ file, games: await audit(recordingLines(file)) }));
   }
 }

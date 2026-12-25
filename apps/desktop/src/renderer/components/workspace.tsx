@@ -4,7 +4,7 @@ import type { LocalBot, RecordingClip } from '../../bot-api';
 import type { Feed } from '../../feed';
 import { readObservations, saveObservation, type RecordRow } from '@/lib/battle-report';
 import { botName, type Battle } from '@/lib/use-battle';
-import type { Review } from './bot-inspector';
+import type { OpenReplay } from './bot-inspector';
 import { matchesMap } from '@/lib/map-label';
 import { MapName } from './map-name';
 import { clock } from './broadcasts';
@@ -105,32 +105,13 @@ export function useRecords(
   return records;
 }
 
-export function Records({
-  records,
-  battle,
-  onReplay,
-}: {
-  records: RecordRow[];
-  battle: Battle;
-  onReplay: (review: Review, trigger: HTMLButtonElement) => void;
-}) {
+export function Records({ records, battle, onReplay }: { records: RecordRow[]; battle: Battle; onReplay: OpenReplay }) {
   const [search, setSearch] = useState('');
-  const [botId, setBotId] = useState('');
-  const { library, active, busy, pending, request } = battle;
-  const bot = !active && library?.items.find(item => item.id === botId);
-  const running = pending === 'view-recording' || pending === 'replay' || pending === 'simulate';
-  const disabled = busy || running;
-  async function open(trigger: HTMLButtonElement, type: 'replay' | 'simulate', file?: string) {
+  const reading = battle.pending === 'view-recording';
+  const disabled = battle.busy || reading;
+  async function open(trigger: HTMLButtonElement, file?: string) {
     if (disabled) return;
-    const reply = await request(
-      !bot ? { type: 'view-recording', file } : type === 'simulate' ? { type, id: bot.id } : { type, id: bot.id, file },
-    );
-    if (reply.ok && reply.frames?.length && reply.battles?.length) {
-      onReplay(
-        { ...reply, frames: reply.frames, battles: reply.battles, strategy: bot ? botName(bot) : undefined },
-        trigger,
-      );
-    }
+    onReplay(await battle.request({ type: 'view-recording', file }), trigger);
   }
   const query = search.trim().toLowerCase();
   const shown = records.filter(row => row.bot.toLowerCase().includes(query) || matchesMap(row.map, search));
@@ -146,44 +127,17 @@ export function Records({
             aria-label="搜索记录"
             placeholder="机器人或地图"
           />
+          <button className="agent-button" disabled={disabled} onClick={event => void open(event.currentTarget)}>
+            <FolderOpen size={16} />
+            打开录制
+          </button>
         </div>
       </header>
-      <div className="bot-filters replay-tools">
-        <label>
-          回放方式
-          <select
-            value={bot ? bot.id : ''}
-            disabled={disabled || !!active}
-            onChange={event => setBotId(event.target.value)}
-          >
-            <option value="">原始决策</option>
-            {library?.items.map(item => (
-              <option key={item.id} value={item.id}>
-                重算 · {botName(item)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          className="agent-button"
-          disabled={disabled}
-          onClick={event => void open(event.currentTarget, 'replay')}
-        >
-          <FolderOpen size={16} />
-          打开录制
-        </button>
-        {bot && (
-          <button
-            className="bot-text-button"
-            disabled={disabled}
-            onClick={event => void open(event.currentTarget, 'simulate')}
-          >
-            离线模拟两局
-          </button>
-        )}
-      </div>
-      {active && <p className="workspace-muted">停止机器人后可重算策略。</p>}
-      {running && <p role="status">{pending === 'view-recording' ? '正在读取录制…' : '正在重新计算决策…'}</p>}
+      {reading && (
+        <p className="workspace-muted" role="status">
+          正在读取录制…
+        </p>
+      )}
       <div className="observations">
         {shown.map(({ clips = [], ...row }) => (
           <div className="history-row" key={row.source + '/' + row.id}>
@@ -212,7 +166,7 @@ export function Records({
                     className="agent-button"
                     disabled={disabled}
                     title={new Date(clip.started).toLocaleTimeString('zh-CN') + ' · ' + row.bot}
-                    onClick={event => void open(event.currentTarget, 'replay', clip.file)}
+                    onClick={event => void open(event.currentTarget, clip.file)}
                   >
                     <Play size={13} />
                     {clips.length > 1 ? '回放 ' + (index + 1) : '回放'}

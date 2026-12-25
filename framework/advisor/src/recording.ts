@@ -1,5 +1,4 @@
-import { createReadStream } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { recordingLines } from '../../../scripts/recording-lines.mjs';
 import type { Recording } from '../../runtime/src/bot/protocol';
 import type { Snapshot } from '../../sdk/src';
 import { validTerrain } from '../../sdk/src/terrain';
@@ -36,14 +35,12 @@ function checkSnapshot(s: Snapshot) {
 
 /** Only a decision's disposition is read ahead. No Bot, arbitration data or later feedback enters the observation. */
 export async function* readRecording(file: string): AsyncGenerator<RecordedObservation> {
-  const stream = createReadStream(file);
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
   let matchId: string | undefined;
   let terrain: Snapshot['terrain'];
   let pending: RecordedObservation | undefined;
   let lineNumber = 0;
   try {
-    for await (const line of lines) {
+    for await (const line of recordingLines(file)) {
       lineNumber++;
       if (!line.trim()) continue;
       const row: Recording = JSON.parse(line);
@@ -88,8 +85,5 @@ export async function* readRecording(file: string): AsyncGenerator<RecordedObser
     // A parser error can contain a fragment of the user's recording or an absolute path.
     const reason = error instanceof RecordingError ? error.message : '无法读取记录';
     throw new Error(`录制第 ${lineNumber} 行 · ${reason}`);
-  } finally {
-    lines.close();
-    stream.destroy();
   }
 }

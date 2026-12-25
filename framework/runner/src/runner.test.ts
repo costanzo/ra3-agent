@@ -4,7 +4,8 @@ import { execFile } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { brotliDecompressSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { autoReinforcement, compose, nextStep, opening, sentry } from '../../sdk/src';
@@ -536,6 +537,54 @@ test('live CLI handles first-frame control, group interruption and recording fai
       assert.doesNotMatch(trail(), /sent/);
     }
   }
+});
+
+test('convert old recordings without overwriting files and replay the same input under a decoded size limit', async t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-compress-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = resolve(dir, '旧录制.jsonl');
+  const cli = (...args: string[]) => promisify(execFile)(process.execPath, [resolve(__dirname, 'cli.cjs'), ...args]);
+  const step = { snapshot: { matchId: 'test', sequence: 1, label: '维和步兵'.repeat(17000) }, results: [] };
+  const end = { type: 'match_end', matchId: 'test', results: [] };
+  const bytes = Buffer.from([step, end].map(row => JSON.stringify(row)).join('\r\n'));
+  writeFileSync(file, bytes);
+  await cli('--compress', file);
+  const compressed = file + '.br';
+  const packed = readFileSync(compressed);
+  assert.ok(packed.length < bytes.length);
+  assert.deepEqual(brotliDecompressSync(packed), bytes);
+  assert.deepEqual(readFileSync(file), bytes);
+  await assert.rejects(cli('--compress', file, '--replace'), /EEXIST/);
+  assert.deepEqual(readFileSync(file), bytes);
+  assert.deepEqual(readFileSync(compressed), packed);
+  assert.equal(readdirSync(dir).length, 2);
+  await assert.rejects(cli('--compress', compressed), /未压缩/);
+  await assert.rejects(cli('--compress', file, '--control'), /用法/);
+  await assert.rejects(cli('--replace'), /用法/);
+
+  const snapshots: unknown[] = [];
+  for (const path of [file, compressed]) {
+    await replay(undefined, path, (_, input) => snapshots.push(input), undefined, bytes.length);
+  }
+  assert.deepEqual(snapshots, [step.snapshot, step.snapshot]);
+  await assert.rejects(
+    replay(undefined, compressed, () => {}, undefined, bytes.length - 1),
+    /过大/,
+  );
+  writeFileSync(compressed, packed.subarray(0, -1));
+  await assert.rejects(
+    replay(undefined, compressed, () => {}),
+    /损坏|不完整/,
+  );
+  writeFileSync(compressed, Buffer.concat([packed, packed]));
+  await assert.rejects(
+    replay(undefined, compressed, () => {}),
+    /多余|损坏/,
+  );
+  rmSync(compressed);
+  await cli('--compress', file, '--replace');
+  assert.deepEqual(readdirSync(dir), ['旧录制.jsonl.br']);
+  assert.deepEqual(brotliDecompressSync(readFileSync(compressed)), bytes);
 });
 
 test('replay awaits explicit ends, interruptions, implicit switches and EOF, and reports cleanup errors', async t => {

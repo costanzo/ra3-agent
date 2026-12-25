@@ -1,4 +1,5 @@
 import { BenchmarkPanel, type BenchmarkResult } from './bot-benchmark';
+import type { OpenReplay } from './bot-inspector';
 import { placementHint } from './placement-hint';
 import type { Versions } from '../../bot-api';
 import { useEffect, useState } from 'react';
@@ -27,7 +28,7 @@ function BotDetails({ bot }: { bot: LocalBot }) {
   );
 }
 
-export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle }) {
+export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle: Battle; onReplay: OpenReplay }) {
   const { library, agent, selected, active, busy } = battle;
   const [view, setView] = useState<'benchmark' | 'versions'>('benchmark');
   const [template, setTemplate] = useState('allied-baseline');
@@ -214,7 +215,7 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
                   </button>
                 </p>
               )}
-              {selected.kind !== 'example' && !isActive && <p className="bot-path">仅安装、运行或回放可信项目。</p>}
+              {selected.kind !== 'example' && !isActive && <p className="bot-path">仅安装或运行可信项目。</p>}
               {(isActive || selected.kind === 'project') && (
                 <div className="agent-actions bot-actions">
                   {isActive && (
@@ -310,6 +311,11 @@ export function BotManagerPage({ feed, battle }: { feed: Feed; battle: Battle })
                     busy={busy}
                     report={report}
                     request={request}
+                    simulating={battle.pending === 'simulate'}
+                    simulate={async trigger => {
+                      const reply = await battle.request({ type: 'simulate', id: selected.id });
+                      onReplay(reply, trigger, botName(selected));
+                    }}
                     cancel={() => request({ type: 'cancel-benchmark' })}
                   />
                 ) : (

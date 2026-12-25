@@ -2072,3 +2072,26 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - 使用「无限岛」历史录制副本和模拟列表检查有无录制的对局。实测维和步兵、帝国建造场、矿点、播放时悬停、右上边界、缩放平移、跳转及列表位置恢复。深浅主题与窄窗检查通过。见 `artifacts/ui36/native.log`、`unit.png`、`building.png`、`edge.png`、`native-light.png`、`history.png` 与 `history-light.png`。
 
 未操作用户实际存储的记录，未新开实机对局。UI02 接续 UI35 及长局复盘，HOST02、LAUNCH02、LLM04、LLM07 和 SOUND01 保留原恢复位置。
+
+<a id="ui37"></a>
+### 2026-12-25 · UI37 录制自动压缩
+
+[桌面录制](../../apps/desktop/src/main/bot-recording.ts)在每段关闭后排队执行 [Brotli 5 级压缩](../../framework/runtime/src/bot/compress-recording.ts)。写回临时文件后解压核对 SHA-256，检查原文件是否变化，通过硬链接发布到未占用的文件名后再移除原件。失败时原始录制仍可回放。记录列表使用原文件名查找两种格式，关闭应用会等待队列完成。桌面原始回放、重算、独立 Runner、参谋评测和采矿分析共用[流式读取](../../scripts/recording-lines.mjs)。桌面解压后仍限制 256 MiB、20,000 帧和 64 MiB 回放数据。旧录制转换见[使用说明](../../apps/README.md)。
+
+- 对「无限岛」历史录制副本执行 `--compress`，48,619,986 字节降至 1,428,670 字节，节省 97.06%。解压后与原文件逐字节一致。桌面读取的 2,705 帧、地图及曲线采样全部一致。见 `artifacts/ui37/real-replay.log`。
+- 框架 205 项、桌面 143 项（工作台 55、Agent 56、对战 32）、采矿分析 10 项测试通过，格式检查和桌面构建通过。覆盖压缩回放与策略重算、中文跨块、截断和多余数据、解压上限、同名冲突、正常退出及旧文件转换。
+- [隔离演示](../../scripts/test-desktop-demo.mjs)用 48137 端口、临时用户目录和禁用实机采集的启动器，覆盖菜单、快照过期、退局、下一局、三段录制压缩、历史入口、回放和重算。见 `artifacts/ui37/verified.log`。
+- Windows 预览包 `artifacts/ui37/preview/RA3-Agent.zip` 基于 `bb745e3` 与工作区改动，SHA-256 为 `83b0907d41a53be3aa0b5fdf78927e78a45445809af502e925ca80b166a2dff2`。核对 ZIP 全部 355 个文件、12 个文档链接、Release 启动器、正式端口与桌面构建。包内无用户录制。
+
+未修改用户录制目录，未新开实机对局。下一次 UI02 实机复核长局结束、跨局压缩及从历史入口重新打开录制，保留 UI36 和其他实机任务恢复位置。
+
+<a id="ui38"></a>
+### 2026-12-25 · UI38 直接回放与播报对齐
+
+[对战记录](../../apps/desktop/src/renderer/components/workspace.tsx)中「打开录制」移至搜索框右侧。移除回放方式、重算提示和桌面历史重算请求，避免查看战局时误选其他机器人。独立 Runner 保留 `--replay`。[离线模拟两局](../../apps/desktop/src/renderer/components/bot-benchmark.tsx)移到「机器人 → 批量测试」。返回按钮和 Esc 恢复来源页、位置和焦点。[复盘播报](../../apps/desktop/src/renderer/replay.css)三列按首行对齐，长文本在内容列换行。
+
+- 格式检查、桌面构建、143 项桌面测试（工作台 55、Agent 56、对战 32）和 Impeccable 检查通过。两局隔离演示使用临时用户目录和端口 48137，禁用实机采集。核对菜单、过期、退局、分段录制、运行中回放、拒绝旧重算请求、时间轴跳转和焦点恢复。见 `artifacts/ui38/verified.log`。
+- 独立 Electron 测试副本使用模拟列表、文件选择替身和「无限岛」录制副本。验证模拟两局、切换回放入口、搜索保留与返回。1046×723 深色单行和 940×720 浅色三行样例中，时间、分类、图标和正文首行中心高度差为 0 CSS px。另检查 645×635 窄窗口与 1360×768 宽窗口。见 `artifacts/ui38/visual.log`、`history.png`、`bots.png`、`broadcast.png`、`broadcast-wrap.png`。
+- Windows 预览包 `artifacts/ui38/preview/RA3-Agent.zip` 基于 `bb745e3` 与工作区改动，SHA-256 为 `7ff3f98d9966d08e77ac7406c72951d00435591cbb6940d3216d13039e29c277`。已核对 355 个文件、12 个文档链接、发布启动器、正式端口和构建输出。
+
+未改动用户录制，未新开实机对局。UI02 接续长局压缩、历史回放、播报及返回指挥中心的窗口恢复。保留其他实机任务原恢复位置。

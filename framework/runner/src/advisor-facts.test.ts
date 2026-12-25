@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { brotliCompressSync } from 'node:zlib';
 import { BattleObserver, buildingFor, isCurrent, type BattleFacts } from '../../advisor/src/facts';
 import { readRecording, type RecordedObservation } from '../../advisor/src/recording';
 import type { ReadyFrame } from '../../runtime/src/core/contracts';
@@ -265,11 +266,12 @@ test('queue idle warning and recent damage are based on sampled observations, no
   assert.ok(!isCurrent(now, restored, ['queue']));
 });
 
-async function read(rows: unknown[]) {
+async function read(rows: unknown[], compressed = false) {
   const dir = await mkdtemp(join(tmpdir(), 'advisor-facts-'));
-  const file = join(dir, 'fixture.jsonl');
+  const file = join(dir, compressed ? 'fixture.jsonl.br' : 'fixture.jsonl');
   try {
-    await writeFile(file, rows.map(row => (typeof row === 'string' ? row : JSON.stringify(row))).join('\n'));
+    const text = rows.map(row => (typeof row === 'string' ? row : JSON.stringify(row))).join('\n');
+    await writeFile(file, compressed ? brotliCompressSync(text) : text);
     const result: RecordedObservation[] = [];
     for await (const row of readRecording(file)) result.push(row);
     return result;
@@ -277,6 +279,14 @@ async function read(rows: unknown[]) {
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+test('advisor sees the same observations from raw and compressed recordings', async () => {
+  const rows = [
+    { snapshot: snapshot(0), results: [] },
+    { type: 'match_end', matchId, results: [] },
+  ];
+  assert.deepEqual(await read(rows, true), await read(rows));
+});
 
 test('recording preserves the terrain of a discarded frame across resetEvents and handles legacy steps and boundaries', async () => {
   const rows = await read([

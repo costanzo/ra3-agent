@@ -498,6 +498,8 @@ npm start -- --simulate faults.jsonl --faults
 npm start -- --replay normal.jsonl
 ```
 
+新版 Runner 可以直接用 `npm start -- --replay normal.jsonl.br` 重算桌面端压缩录制。独立录制和离线模拟仍输出 JSONL。转换已结束的录制时，在项目目录执行 `npm exec --offline -- ra3-bot --compress normal.jsonl`，会在同一目录生成 `normal.jsonl.br` 并保留原文件。若希望校验通过后删除原文件，在首次转换时追加 `--replace`。转换不会覆盖已有的压缩文件。
+
 | 输入 | 适用范围 |
 | --- | --- |
 | Launcher `--demo` | 交互式菜单、加载、对局、训练、小队、过期和退局循环。无建造能力 |

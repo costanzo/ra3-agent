@@ -78,7 +78,6 @@ export type BotRequest =
   | { type: 'record'; id: string; matchId: string }
   | { type: 'finish-record'; file: string }
   | { type: 'view-recording'; file?: string }
-  | { type: 'replay'; id: string; file?: string }
   | { type: 'simulate'; id: string }
   | { type: 'import'; kind: 'project' | 'script' }
   | { type: 'versions' | 'upgrade' | 'edit' | 'select' | 'start' | 'install' | 'reload' | 'remove'; id: string }

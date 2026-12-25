@@ -1,16 +1,20 @@
 import { closeSync, openSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { compressRecording } from '@runtime/bot/compress-recording';
 import type { Recording, Step } from '@runtime/bot/protocol';
 import { Recorder } from '@runtime/bot/recorder';
 import type { RecordingClip } from '../bot-api';
-import { stat } from 'node:fs/promises';
+import { lstat, stat } from 'node:fs/promises';
 import { replay, type ReplayFrame } from '@runtime/bot/replay';
 import { simulate } from '@runtime/bot/scenario';
 import { ReplayBuilder } from '../replay-battle';
 
+const maxRecordingBytes = 256 * 1024 * 1024;
+const clipName = /^record-\d{13}-[a-f0-9-]{36}\.jsonl(?:\.br)?$/;
+
 export function clipPath(directory: string, file: string) {
-  if (!/^record-\d{13}-[a-f0-9-]{36}\.jsonl$/.test(file)) throw new Error('录制文件名无效。');
+  if (!clipName.test(file)) throw new Error('录制文件名无效。');
   return join(directory, file);
 }
 
@@ -25,8 +29,23 @@ export class MatchRecorder {
   private sink?: Recorder;
   private generation = 0;
   private auto?: AutoRecording & { attemptedMatch?: string };
+  private pending = Promise.resolve();
 
   constructor(private readonly publish: () => void) {}
+
+  whenIdle() {
+    return this.pending;
+  }
+
+  // The history entry keeps the original clip name, even after the JSONL is replaced.
+  async resolveClip(directory: string, file: string) {
+    const path = clipPath(directory, file);
+    await this.whenIdle();
+    for (const candidate of file.endsWith('.br') ? [path] : [path, path + '.br']) {
+      const info = await lstat(candidate).catch(() => null);
+      if (info?.isFile()) return candidate;
+    }
+  }
 
   reset(auto?: AutoRecording) {
     this.generation++;
@@ -105,6 +124,17 @@ export class MatchRecorder {
     if (!this.current) return;
     this.sink?.close();
     if (this.sink?.error) this.error = '录制中断，请检查录制目录和可用空间。';
+    const file = this.destination;
+    if (file && this.sink && !this.error) {
+      // Serialize closed segments without blocking the next match or changing its recording state.
+      this.pending = this.pending.then(async () => {
+        try {
+          await compressRecording(file, { replace: true });
+        } catch (error) {
+          console.warn('录制压缩未完成，仍可打开原录制。', error);
+        }
+      });
+    }
     this.current = undefined;
     this.destination = undefined;
     this.sink = undefined;
@@ -115,6 +145,7 @@ export class MatchRecorder {
 export async function review(entry: string, file: string, cwd: string, generate: boolean) {
   let summary: string | undefined;
   if (generate) {
+    if (/\.br$/i.test(file)) throw new Error('模拟录制请保存为 JSONL 文件。');
     const output = openSync(file, 'wx');
     try {
       const games = await simulate(entry, row => writeFileSync(output, JSON.stringify(row) + '\n'), false, cwd);
@@ -140,7 +171,7 @@ export async function review(entry: string, file: string, cwd: string, generate:
 
 export async function readRecording(file: string, entry?: string, cwd?: string, summary?: string) {
   const info = await stat(file);
-  if (!info.isFile() || info.size > 256 * 1024 * 1024) throw new Error('请选择 256 MiB 以内的 JSONL 录制。');
+  if (!info.isFile() || info.size > maxRecordingBytes) throw new Error('请选择 256 MiB 以内的录制。');
   const frames: ReplayFrame[] = [];
   const builder = new ReplayBuilder();
   let bytes = 0;
@@ -154,6 +185,7 @@ export async function readRecording(file: string, entry?: string, cwd?: string, 
       frames.push(frame);
     },
     cwd,
+    maxRecordingBytes,
   );
   if (!frames.length) throw new Error('录制中没有可用的决策帧。');
   return { ok: true, frames, battles: builder.battles, file, summary } as const;

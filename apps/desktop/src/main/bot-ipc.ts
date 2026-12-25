@@ -5,8 +5,8 @@ import type { LocalBotLibrary } from './bot-library';
 import type { BridgeLauncher } from './bridge-launcher';
 import { readBenchmarkReport } from './benchmark-report';
 import { join } from 'node:path';
-import { lstat, mkdir } from 'node:fs/promises';
-import { clipPath, readRecording } from './bot-recording';
+import { mkdir } from 'node:fs/promises';
+import { readRecording } from './bot-recording';
 import type { AppPaths } from '../../../../scripts/app-paths.mjs';
 
 export function registerBotHandlers(
@@ -95,23 +95,23 @@ export function registerBotHandlers(
         if (!library.state.busy) await library.discardBenchmark();
         return { ok: true, file, report };
       }
-      if (request.type === 'replay' || request.type === 'view-recording') {
-        const openRecording = (path: string) =>
-          request.type === 'view-recording' ? readRecording(path) : library.run(request, path);
+      if (request.type === 'view-recording') {
         if (request.file !== undefined) {
-          const path = clipPath(paths.recordings, request.file);
-          const info = await lstat(path).catch(() => null);
-          if (!info?.isFile()) return { ok: false, reason: '找不到这段录制，请用「打开录制」选择文件。' };
-          return await openRecording(path);
+          const path = await library.recorder.resolveClip(paths.recordings, request.file);
+          if (!path) return { ok: false, reason: '找不到这段录制，请用「打开录制」选择文件。' };
+          return await readRecording(path);
         }
+        // Do not offer a just-closed JSONL that is about to be replaced by its archive.
+        await library.recorder.whenIdle();
+        if (window.isDestroyed()) return { ok: true };
         const open = await dialog.showOpenDialog(window, {
           title: '打开录制',
           defaultPath: paths.recordings,
           properties: ['openFile'],
-          filters: [{ name: 'JSONL', extensions: ['jsonl'] }],
+          filters: [{ name: '对战录制', extensions: ['jsonl', 'br'] }],
         });
         if (open.canceled || !open.filePaths[0] || window.isDestroyed()) return { ok: true };
-        return await openRecording(open.filePaths[0]);
+        return await readRecording(open.filePaths[0]);
       }
       if (request.type !== 'import') return await library.run(request);
       const project = request.kind === 'project';
@@ -193,10 +193,6 @@ function parseRequest(value: unknown): BotRequest | undefined {
     case 'view-recording':
       if (request.file === undefined || typeof request.file === 'string')
         return { type: 'view-recording', file: request.file };
-      return;
-    case 'replay':
-      if (typeof request.id === 'string' && (request.file === undefined || typeof request.file === 'string'))
-        return { type: 'replay', id: request.id, file: request.file };
       return;
     case 'simulate':
     case 'edit':

@@ -1,5 +1,4 @@
-import { createReadStream } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { recordingLines } from '../../../../scripts/recording-lines.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { validAction } from './actions';
 import { BotProcess } from './process';
@@ -21,9 +20,8 @@ export async function replay(
   file: string,
   output: (frame: ReplayFrame, snapshot: Step['snapshot']) => void,
   cwd?: string,
+  maxBytes?: number,
 ) {
-  const stream = createReadStream(file);
-  const input = createInterface({ input: stream, crlfDelay: Infinity });
   let worker: BotProcess | undefined;
   let match: string | undefined;
   let scheduler = new Scheduler();
@@ -81,7 +79,7 @@ export async function replay(
   }
   let lineNumber = 0;
   try {
-    for await (const line of input) {
+    for await (const line of recordingLines(file, maxBytes)) {
       lineNumber++;
       if (!line.trim()) continue;
       const step = JSON.parse(line) as Recording;
@@ -171,8 +169,5 @@ export async function replay(
     // Retire the worker without hiding the original malformed input or Bot error.
     await finish().catch(() => {});
     throw new Error('回放第 ' + lineNumber + ' 行 · ' + String(error).slice(0, 300));
-  } finally {
-    input.close();
-    stream.destroy();
   }
 }

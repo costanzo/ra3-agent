@@ -25,8 +25,10 @@ import type { Timing } from '../../../../../framework/sdk/src';
 export type Review = Extract<BotReply, { ok: true }> & {
   frames: ReplayFrame[];
   battles: ReplayBattle[];
-  strategy?: string;
+  simulationBot?: string;
 };
+
+export type OpenReplay = (reply: BotReply, trigger: HTMLButtonElement, simulationBot?: string) => void;
 
 const receiptLabels = new Map([
   ['skipped', '已跳过'],
@@ -193,6 +195,7 @@ export const ReplayPage = memo(function ReplayPage({
 }) {
   const [game, setGame] = useState(0);
   const battle = review.battles[game];
+  const backLabel = review.simulationBot ? '返回机器人' : '返回对战记录';
   useEffect(() => {
     function back(event: KeyboardEvent) {
       if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) onBack();
@@ -203,12 +206,12 @@ export const ReplayPage = memo(function ReplayPage({
   return (
     <section className="bot-review" aria-labelledby="review-heading">
       <header className="review-header bot-filters">
-        <button type="button" className="review-back" onClick={onBack} title="返回对战记录 (Esc)">
-          <ArrowLeft size={17} /> 返回对战记录
+        <button type="button" className="review-back" onClick={onBack} title={backLabel + ' (Esc)'}>
+          <ArrowLeft size={17} /> {backLabel}
         </button>
         <h1 id="review-heading" title={review.file}>
-          {review.summary ? '离线模拟' : '战局复盘'}
-          {review.strategy && <span title={review.strategy}> · {review.strategy}</span>}
+          {review.simulationBot ? '离线模拟' : '战局复盘'}
+          {review.simulationBot && <span title={review.simulationBot}> · {review.simulationBot}</span>}
         </h1>
         {review.battles.length > 1 && (
           <select aria-label="切换回放对局" value={game} onChange={e => setGame(Number(e.target.value))}>
@@ -235,10 +238,9 @@ function BattleReplay({ review, battle }: { review: Review; battle: ReplayBattle
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [details, setDetails] = useState(!!review.strategy);
+  const [details, setDetails] = useState(!!review.simulationBot);
   const cursor = useRef(0);
   const { samples } = battle;
-  const { strategy } = review;
   const frames = useMemo(() => review.frames.slice(battle.offset, battle.offset + samples.length), [review, battle]);
   const news = useMemo(() => replayNews(battle), [battle]);
   const differences = useMemo(() => frames.flatMap((f, i) => (f.matchesRecording === false ? [i] : [])), [frames]);
@@ -309,7 +311,7 @@ function BattleReplay({ review, battle }: { review: Review; battle: ReplayBattle
               {frame.discarded ??
                 (!frame.recordedCandidates
                   ? '· 无调度记录'
-                  : !strategy
+                  : !review.simulationBot
                     ? ''
                     : frame.matchesRecording
                       ? '· 决策一致'
@@ -327,7 +329,7 @@ function BattleReplay({ review, battle }: { review: Review; battle: ReplayBattle
             ) : (
               <p>无回执</p>
             )}
-            {strategy && (
+            {review.simulationBot && (
               <>
                 <h3>当前策略预测</h3>
                 {frame.actions.length ? (

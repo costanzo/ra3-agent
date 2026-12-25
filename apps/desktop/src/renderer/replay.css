@@ -183,10 +183,12 @@
 .review-intel .broadcasts li {
   position: relative;
   display: grid;
+  align-items: start;
   grid-template-columns: 40px 54px minmax(0,1fr);
   gap: 8px;
   padding-block: 6px;
   font-size: 13px;
+  line-height: 20px;
 }
 .review-intel .broadcasts li > span { gap: 4px; }
 .review-intel .broadcasts button {

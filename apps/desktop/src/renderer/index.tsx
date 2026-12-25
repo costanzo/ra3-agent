@@ -10,7 +10,7 @@ import { emptyMap, MatchMapTracker, type MapObjects } from '@/lib/map-objects';
 import { BattleReportTracker, emptyReport, type BattleReport } from '@/lib/battle-report';
 import { BattleScreen } from '@/components/battle-screen';
 import { Records, Sidebar, useRecords, type Page } from '@/components/workspace';
-import { ReplayPage, type Review } from '@/components/bot-inspector';
+import { ReplayPage, type OpenReplay, type Review } from '@/components/bot-inspector';
 
 function useRa3Feed() {
   const [view, setView] = useState<{ feed: Feed; objects: MapObjects; report: BattleReport }>({
@@ -84,8 +84,9 @@ function MatchOverview() {
   const battle = useBattle(feed);
   const [screen, setScreen] = useState<Page | Review>('play');
   const page = typeof screen === 'string' ? screen : 'replay';
-  const historyPosition = useRef<{ top: number; trigger: HTMLButtonElement } | null>(null);
-  const backToRecords = useCallback(() => setScreen('history'), []);
+  const replayPosition = useRef<{ top: number; trigger: HTMLButtonElement } | null>(null);
+  const replayOrigin = typeof screen !== 'string' && screen.simulationBot ? 'bots' : 'history';
+  const closeReplay = useCallback(() => setScreen(replayOrigin), [replayOrigin]);
   const resumeBattle = useCallback(() => setScreen('battle'), []);
   const [visitedBots, setVisitedBots] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('desktop-theme') || 'dark');
@@ -127,18 +128,19 @@ function MatchOverview() {
     setScreen(previous => (id && previous === 'play' ? 'battle' : !id && previous === 'battle' ? 'play' : previous));
   }, [id]);
   useLayoutEffect(() => {
-    const previous = page === 'history' ? historyPosition.current : null;
-    if (page !== 'replay') historyPosition.current = null;
+    const previous = page === 'history' || page === 'bots' ? replayPosition.current : null;
+    if (page !== 'replay') replayPosition.current = null;
     window.scrollTo(0, previous?.top ?? 0);
     const target = previous?.trigger.isConnected ? previous.trigger : main.current;
     target?.focus({ preventScroll: true });
   }, [page, page === 'replay' ? null : id]);
-  function openReplay(review: Review, trigger: HTMLButtonElement) {
-    // Reading a large file can finish after the user has left the records page.
-    if (!trigger.isConnected) return;
-    historyPosition.current = { top: window.scrollY, trigger };
-    setScreen(review);
-  }
+  const openReplay: OpenReplay = (reply, trigger, simulationBot) => {
+    if (!reply.ok || !reply.frames?.length || !reply.battles?.length) return;
+    // The robot page stays mounted when hidden. A late result must not interrupt another page.
+    if (!trigger.isConnected || trigger.closest('[hidden]')) return;
+    replayPosition.current = { top: window.scrollY, trigger };
+    setScreen({ ...reply, frames: reply.frames, battles: reply.battles, simulationBot });
+  };
   function navigate(next: Page) {
     if (next === 'bots') setVisitedBots(true);
     setScreen(next);
@@ -189,16 +191,16 @@ function MatchOverview() {
               <header className="workspace-title">
                 <h1>机器人</h1>
               </header>
-              <BotManagerPage feed={feed} battle={battle} />
+              <BotManagerPage feed={feed} battle={battle} onReplay={openReplay} />
             </div>
           )}
-          {(page === 'history' || page === 'replay') && (
+          {(page === 'history' || (page === 'replay' && replayOrigin === 'history')) && (
             <div hidden={page === 'replay'}>
               <Records records={records} battle={battle} onReplay={openReplay} />
             </div>
           )}
           {typeof screen !== 'string' && (
-            <ReplayPage review={screen} onBack={backToRecords} onResume={id ? resumeBattle : undefined} />
+            <ReplayPage review={screen} onBack={closeReplay} onResume={id ? resumeBattle : undefined} />
           )}
           {page === 'settings' && (
             <Settings feed={feed} battle={battle} theme={theme} setTheme={setTheme} dock={dock} />

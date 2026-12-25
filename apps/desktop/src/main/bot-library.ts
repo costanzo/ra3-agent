@@ -265,18 +265,12 @@ export class LocalBotLibrary {
             this.setWork(bot.id, { phase: 'ready', message: '依赖已更新，请重新构建。', entry: undefined });
           }
           return { ok: true, versions: await versions(bot.path, this.kit) };
-        case 'replay':
         case 'simulate': {
           if (!path || this.activeId) return failed('请先停止当前 Bot。');
           this.offline = true;
           this.enterOffline();
           const { entry } = await this.prepare(bot, signal);
-          return await review(
-            entry,
-            path,
-            bot.kind === 'project' ? bot.path : dirname(entry),
-            request.type === 'simulate',
-          );
+          return await review(entry, path, bot.kind === 'project' ? bot.path : dirname(entry), true);
         }
         case 'select': {
           const current = await this.refresh(bot);
@@ -324,8 +318,7 @@ export class LocalBotLibrary {
         return ok;
       }
       const message = errorMessage(error);
-      if ((request.type === 'replay' || request.type === 'simulate') && this.work[bot.id]?.phase !== 'building')
-        return failed(message);
+      if (request.type === 'simulate' && this.work[bot.id]?.phase !== 'building') return failed(message);
       this.setWork(bot.id, { phase: 'error', message });
       return failed(message);
     } finally {
@@ -523,7 +516,7 @@ export class LocalBotLibrary {
     this.recorder.reset();
     this.unwatch();
     if (this.benchmarkTask) await Promise.allSettled([this.benchmarkTask]);
-    await this.discardBenchmark();
+    await Promise.all([this.discardBenchmark(), this.recorder.whenIdle()]);
   }
 }
 

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { brotliDecompressSync } from 'node:zlib';
 
 const port = 38133;
 const address = 'http://127.0.0.1:' + port;
@@ -161,6 +162,7 @@ try {
   assert.equal(await evaluate("document.querySelector('#battle-bot').selectedOptions[0].textContent"), label);
   async function checkBotTools(external) {
     await shown('.bot-bench-controls select');
+    assert.ok(await evaluate("document.querySelector('.bot-diagnostics').innerText.includes('离线模拟两局')"));
     assert.deepEqual(await evaluate("[...document.querySelectorAll('.bot-tabs button')].map(b => b.textContent)"),
       external ? ['批量测试', '版本'] : []);
     assert.ok(await evaluate(`!/启动观察|构建并观察|切换并观察|实时决策|录制与回放|开始录制|打开录制|运行日志/.test(document.querySelector('.bot-main').textContent)
@@ -220,9 +222,13 @@ try {
   assert.equal(await autoRecord(), true);
   await click('对战记录');
   await shown('.workspace-body[data-page=history]');
-  await shown('.history-page input[type=search]');
-  await shown('.replay-tools select:enabled');
-  assert.ok(await evaluate("document.querySelector('.replay-tools').innerText.includes('打开录制')"));
+  async function checkHistory() {
+    await shown('.history-page .workspace-title input[type=search] + button:enabled');
+    assert.equal(await evaluate("document.querySelector('.history-page .workspace-title button').innerText.trim()"), '打开录制');
+    assert.ok(await evaluate(`!document.querySelector('.history-page select') &&
+      !/回放方式|重算|离线模拟/.test(document.querySelector('.history-page').innerText)`));
+  }
+  await checkHistory();
   assert.equal(await evaluate("document.querySelectorAll('.history-clips').length"), 0);
   await click('对战中心');
   await checkHome();
@@ -620,11 +626,15 @@ try {
   const nextClip = await recordedClip();
   assert.notEqual(nextClip.matchId, firstClip.matchId);
   assert.equal(nextClip.matchId, phases.at(-1)[1]);
-  assert.deepEqual((await readdir(recordings)).sort(), [firstClip.file, secondClip.file, nextClip.file].sort());
-  const end = JSON.parse((await readFile(join(recordings, secondClip.file), 'utf8')).trim().split('\n').at(-1));
+  const archived = clip => clip.file + '.br';
+  const expected = [archived(firstClip), archived(secondClip), nextClip.file].sort();
+  await until('two verified archives and one active recording', async () =>
+    (await readdir(recordings)).sort().join() === expected.join());
+  const rows = brotliDecompressSync(await readFile(join(recordings, archived(secondClip)))).toString('utf8');
+  const end = JSON.parse(rows.trim().split('\n').at(-1));
   assert.equal(end.type, 'match_end');
   assert.equal(end.matchId, firstClip.matchId);
-  console.log('Match exit closed the previous clip and the next match started a separate recording.');
+  console.log('Manual stop and match exit compressed both clips while the next match recorded separately.');
   await shown('.field-composer textarea:enabled');
   assert.equal(await evaluate("document.querySelector('.field-composer textarea').value"), '');
   assert.equal(await evaluate("document.querySelectorAll('.chat-line, .field-confirm').length"), 0);
@@ -638,7 +648,7 @@ try {
   console.log('Demo menu, loading, stale controls, exit, saved summary and clean new match passed.');
   await click('对战中心');
   await click('对战记录');
-  await shown('.replay-tools select:disabled');
+  await checkHistory();
   await click('回放 1');
   await shown('.bot-review input[type=range]');
   assert.ok(await evaluate("!document.querySelector('.bot-review').innerText.includes('当前策略预测')"));
@@ -685,7 +695,7 @@ try {
   await delay(500);
   assert.equal(await mode(), 'observe');
   assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => !!s.recording)'), false);
-  assert.equal((await readdir(recordings)).length, 3);
+  assert.deepEqual((await readdir(recordings)).sort(), [firstClip, secondClip, nextClip].map(archived).sort());
   console.log('Automatic control resumed on the next match and stayed off after unchecking.');
   await checkSound(true);
   await click('运行日志');
@@ -738,6 +748,17 @@ try {
   await evaluate("document.querySelector('.replay-viewport').dispatchEvent(new PointerEvent('pointerout',{bubbles:true,relatedTarget:document.body}))");
   await until('replay tooltip cleared', () => evaluate("!document.querySelector('.review-tooltip')"));
   await shown('.review-intel .broadcasts li button');
+  assert.ok(await evaluate(`[...document.querySelectorAll('.review-intel .broadcasts li')].every(row => {
+    const time = row.querySelector('button').getBoundingClientRect();
+    const kind = row.querySelector('span').getBoundingClientRect();
+    const icon = row.querySelector('svg').getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(row.lastChild);
+    const text = range.getClientRects()[0];
+    const mid = rect => rect.top + rect.height / 2;
+    return Math.abs(mid(time) - mid(kind)) < 1 && Math.abs(mid(icon) - mid(kind)) < 1 &&
+      Math.abs(mid(text) - mid(kind)) <= 2;
+  })`));
   assert.equal(await evaluate("document.querySelectorAll('.review-trends .trend-plot').length"), 3);
   const position = await evaluate("document.querySelector('.review-progress input').value");
   await click('决策详情');
@@ -762,24 +783,18 @@ try {
   await click('回放 2');
   await shown('.bot-review input[type=range]');
   assert.equal(await evaluate("document.querySelector('.bot-review input[type=range]').value"), '0');
+  await click('决策详情');
+  await shown('.review-analysis');
+  assert.ok(await evaluate("document.querySelector('.review-analysis').innerText.includes('原始决策')"));
+  assert.ok(await evaluate("!document.querySelector('.review-analysis').innerText.includes('当前策略预测')"));
   await click('返回对战记录');
-  await evaluate(`(() => {
-    const select = document.querySelector('.replay-tools select');
-    select.value = 'hello-bot';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
-  await shown('.replay-tools .bot-text-button:enabled');
-  await click('回放 2');
-  await shown('.bot-review input[type=range]');
-  assert.ok(await evaluate("document.querySelector('.bot-review').innerText.includes('当前策略预测')"));
-  await click('返回对战记录');
-  await shown('.replay-tools select');
-  assert.equal(await evaluate("document.querySelector('.replay-tools select').value"), 'hello-bot');
+  await checkHistory();
+  assert.equal(await evaluate('document.activeElement.innerText.trim()'), '回放 2');
   assert.equal(await evaluate("window.ra3.getBotLibrary().then(s=>s.selectedId)"), 'allied-baseline');
   assert.equal(await evaluate("window.ra3.getBotLibrary().then(s=>s.activeId)"), null);
-  assert.equal(await evaluate("window.ra3.requestBot({type:'replay',id:'allied-baseline',file:'../robots.json'}).then(r=>r.ok)"), false);
+  assert.equal(await evaluate(`window.ra3.requestBot({type:'replay',id:'allied-baseline',file:'${firstClip.file}'}).then(r=>r.ok)`), false);
   assert.equal(await evaluate("window.ra3.requestBot({type:'view-recording',file:'../robots.json'}).then(r=>r.ok)"), false);
-  console.log('Match clips reopened from history, frame navigation and isolated replay passed.');
+  console.log('Direct history playback, aligned broadcast rows, frame navigation and focus restoration passed.');
   await click('对战中心');
   await checkHome();
   console.log('Home stays focused on setup and match history remains accessible from the sidebar.');
