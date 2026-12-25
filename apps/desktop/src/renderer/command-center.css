@@ -183,8 +183,7 @@
 .command-board h2 svg {
   color: var(--accent);
 }
-.field-resources [data-negative='true'],
-.broadcasts [data-negative='true'] {
+.field-resources [data-negative='true'] {
   color: var(--warn);
 }
 .command-board {
@@ -448,7 +447,19 @@
   align-items: center;
   gap: 8px;
   font-size: 13px;
+  white-space: nowrap;
+}
+.broadcasts li[data-tone='friendly'] > span {
   color: var(--accent);
+}
+.broadcasts li[data-tone='loss'] > span {
+  color: var(--warn);
+}
+.broadcasts li[data-tone='neutral'] > span {
+  color: var(--muted);
+}
+.broadcasts li[data-tone='enemy'] {
+  color: light-dark(#a63727, #ff9479);
 }
 .field-advisor {
   grid-area: advisor;

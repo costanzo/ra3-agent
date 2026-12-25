@@ -111,7 +111,7 @@ export function useRecords(
     const last = previous.current;
     previous.current = {
       id,
-      clips: last?.clips,
+      clips: last?.clips ?? (clip?.matchId === id ? [clip] : undefined),
       bot: bot ? botName(bot) : (last?.bot ?? '手动对局'),
       map,
       source: status.source,

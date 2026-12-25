@@ -10,6 +10,7 @@ declare const __DESKTOP_VERSION__: string;
 
 type Props = { battle: Battle; feed: Feed };
 const autoControlKey = 'desktop-auto-control';
+const autoRecordKey = 'desktop-auto-record';
 
 function guidance(feed: Feed, autoControl: boolean) {
   if (feed.connection !== 'connected') return '正在等待对局恢复。';
@@ -135,6 +136,7 @@ export function BattleSetup({
 }: Props & { inMatch: boolean; manage: () => void; resume: () => void; settings: () => void }) {
   const { library, selected, active, busy, request, pending, launchMode: mode } = battle;
   const [autoControl, setAutoControl] = useState(() => localStorage.getItem(autoControlKey) !== 'false');
+  const [autoRecord, setAutoRecord] = useState(() => localStorage.getItem(autoRecordKey) === 'true');
   const status = feed.connection === 'connected' ? feed.status : undefined;
   const building = selected && library?.work[selected.id]?.phase === 'building';
   if (active) {
@@ -188,19 +190,34 @@ export function BattleSetup({
             仅运行可信{selected.kind === 'project' ? '项目，准备时会执行构建' : '脚本'}。{selected.path}
           </p>
         )}
-        <label className="setup-auto-control" title="允许机器人使用本局资金并调度部队">
-          <input
-            type="checkbox"
-            checked={autoControl}
-            disabled={busy || !library}
-            onChange={event => {
-              const enabled = event.target.checked;
-              localStorage.setItem(autoControlKey, String(enabled));
-              setAutoControl(enabled);
-            }}
-          />
-          {inMatch ? '启动后自动指挥' : '开局自动指挥'}
-        </label>
+        <div className="setup-options">
+          <label className="setup-auto-control" title="允许机器人使用本局资金并调度部队">
+            <input
+              type="checkbox"
+              checked={autoControl}
+              disabled={busy || !library}
+              onChange={event => {
+                const enabled = event.target.checked;
+                localStorage.setItem(autoControlKey, String(enabled));
+                setAutoControl(enabled);
+              }}
+            />
+            {inMatch ? '启动后自动指挥' : '开局自动指挥'}
+          </label>
+          <label className="setup-auto-record" title="每局保存机器人决策，赛后可在「对战记录」中回放">
+            <input
+              type="checkbox"
+              checked={autoRecord}
+              disabled={busy || !library}
+              onChange={event => {
+                const enabled = event.target.checked;
+                localStorage.setItem(autoRecordKey, String(enabled));
+                setAutoRecord(enabled);
+              }}
+            />
+            {inMatch ? '启动后自动录制' : '开局自动录制'}
+          </label>
+        </div>
         <button
           type="button"
           className="agent-button prepare"
@@ -208,7 +225,7 @@ export function BattleSetup({
           disabled={busy || library?.switchingMode || !selected || !status || status.buildSupport === 'unsupported'}
           onClick={async () => {
             if (!selected) return;
-            const result = await request({ type: 'prepare', mode, id: selected.id, autoControl });
+            const result = await request({ type: 'prepare', mode, id: selected.id, autoControl, autoRecord });
             if (result.ok && inMatch) resume();
           }}
         >

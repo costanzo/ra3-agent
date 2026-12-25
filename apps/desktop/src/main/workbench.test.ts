@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess, { execFile, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -272,6 +272,96 @@ test('only a prepared bot can request automatic control in the selected game mod
   assert.ok((await library.run({ ...prepare, autoControl: false })).ok);
   assert.equal(library.state.activeId, id);
   assert.equal(library.state.autoControl, undefined);
+});
+
+test('prepared observation records the first input of each match, respecting manual stops and bot changes', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-auto-record-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const library = new LocalBotLibrary(
+    join(dir, 'robots.json'),
+    resolve('dist/main'),
+    () => {},
+    () => {},
+    () => {},
+  );
+  t.after(() => library.close());
+  const id = 'allied-baseline';
+  const setup = { type: 'prepare', id, mode: 'native', autoControl: false, autoRecord: true } as const;
+  assert.ok((await library.run(setup, dir)).ok);
+  assert.equal(library.state.autoControl, undefined);
+  let match = 'first';
+  const write = library.recorder.writer(matchId => matchId === match);
+  const input = (matchId: string, sequence = 1) => ({
+    snapshot: { matchId, sequence, source: 'native', mode: 'observe' } as BotSnapshot,
+    results: [],
+  });
+  write({ type: 'discarded', matchId: match, sequence: 0, reason: 'late' });
+  write(input('other'));
+  write({ snapshot: { ...input(match).snapshot, source: 'demo' }, results: [] });
+  assert.deepEqual(await readdir(dir), []);
+  write(input(match));
+  const first = library.state.recording!;
+  assert.equal(first.botId, id);
+  assert.equal(library.state.lastRecording?.file, first.file);
+  assert.ok((await library.run({ type: 'finish-record', file: first.file })).ok);
+  write(input(match, 2));
+  assert.equal(library.state.recording, undefined);
+  assert.deepEqual(JSON.parse(await readFile(clipPath(dir, first.file), 'utf8')), input(match));
+  write({ type: 'match_end', matchId: match, results: [] });
+  match = 'second';
+  write(input(match));
+  const second = library.state.recording!;
+  assert.notEqual(first.file, second.file);
+  assert.equal(second.matchId, match);
+  write(input('first', 3));
+  write({ type: 'match_end', matchId: match, results: [] });
+  assert.equal(library.state.recording, undefined);
+  const replay = await readRecording(clipPath(dir, second.file));
+  assert.deepEqual(
+    replay.frames.map(frame => [frame.matchId, frame.sequence]),
+    [['second', 1]],
+  );
+  match = 'third';
+  write(input(match));
+  assert.equal(library.state.lastRecording?.matchId, match);
+  await library.run({ type: 'stop' });
+  assert.equal(library.state.recording, undefined);
+  match = 'fourth';
+  write(input(match));
+  assert.ok((await library.run({ ...setup, autoRecord: false }, dir)).ok);
+  library.recorder.writer()(input(match));
+  assert.equal((await readdir(dir)).length, 3);
+});
+
+test('automatic recording resumes after interruption but does not retry a failed write every frame', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-resume-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const recorder = new MatchRecorder(() => {});
+  const auto = { directory: dir, botId: 'bot', mode: 'demo' } as const;
+  recorder.reset(auto);
+  const write = recorder.writer();
+  const snapshot = { matchId: 'first', source: 'demo', sequence: 1, terrain: { name: 'island' } } as BotSnapshot;
+  write({ snapshot, results: [] });
+  const first = recorder.current!;
+  recorder.interrupt();
+  write({ snapshot: { ...snapshot, sequence: 2, terrain: undefined }, results: [], reuseTerrain: true });
+  const resumed = recorder.current!;
+  recorder.close();
+  assert.notEqual(resumed.file, first.file);
+  assert.equal(JSON.parse(await readFile(clipPath(dir, resumed.file), 'utf8')).snapshot.terrain.name, 'island');
+  recorder.reset({ ...auto, directory: join(dir, 'missing') });
+  const failed = recorder.writer();
+  failed({ snapshot, results: [] });
+  assert.match(recorder.error ?? '', /无法保存/);
+  assert.ok(!recorder.error?.includes(dir));
+  assert.equal(recorder.current, undefined);
+  await mkdir(join(dir, 'missing'));
+  failed({ snapshot, results: [] });
+  assert.equal(recorder.current, undefined);
+  failed({ snapshot: { ...snapshot, matchId: 'next' }, results: [] });
+  assert.equal(recorder.last?.matchId, 'next');
+  assert.equal(recorder.error, undefined);
+  recorder.close();
 });
 
 test('live recording starts on a full input without restarting the bot or changing its control mode', async t => {

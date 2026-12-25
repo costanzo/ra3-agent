@@ -83,7 +83,7 @@ export type BotRequest =
   | { type: 'versions' | 'upgrade' | 'edit' | 'select' | 'start' | 'install' | 'reload' | 'remove'; id: string }
   | { type: 'watch'; id: string; enabled: boolean }
   | { type: 'stop' }
-  | { type: 'prepare'; id: string; mode: 'demo' | 'native'; autoControl: boolean }
+  | { type: 'prepare'; id: string; mode: 'demo' | 'native'; autoControl: boolean; autoRecord?: boolean }
   | { type: 'switch-mode'; mode: 'demo' | 'native' };
 
 export type BotReply =

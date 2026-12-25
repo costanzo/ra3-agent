@@ -38,6 +38,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Invalid package documentation.' }
 @'
 Run RA3-Agent.exe. The app connects automatically. To try it without the game, enable Demo Mode in Settings > Game.
 In the Battle Center, select a bot and prepare the match. Automatic control is on by default. Clear the checkbox to start in observation mode. End Demo switches back to the game.
+Enable automatic recording before preparing the match to save bot decisions for each game. Open Match History to replay them.
 For project builds and npm installs, install Node.js 22.12+ and npm on PATH.
 Switching modes stops the bot and recording. For live play, use the supported Steam TUC 1.12 Windows build.
 Keep this directory together. This is a portable CI test build.

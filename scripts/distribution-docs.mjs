@@ -40,6 +40,7 @@ export async function writeDocs(root, windows = false) {
   await writeFile(join(root, 'SDK.md'), sdk);
   const intro = windows ? [
     '完整解压后双击 `RA3-Agent.exe`，应用会自动准备对局。想在没有游戏时试用，请在「设置 → 游戏」打开「演示模式」。回到「对战中心」选机器人，点「准备对战」。「开局自动指挥」默认勾选并记住选择，取消勾选后仅观察。',
+    '准备前勾选「开局自动录制」，机器人运行期间每局单独保存决策和回执。仅观察也能录制。退局后在「对战记录」点「回放」。',
     '点「停止机器人」后仍可手动操作本局。点底栏「结束演示」即可切回实机。切换模式会停止机器人和录制，并记住选择。',
     '## 用户目录',
     '开发版和 Windows 版共用 `%USERPROFILE%\\.ra3-agent`。桌面端从该目录的 `config` 读取配置。机器人项目、录制、报告和诊断分别默认放在 `bots`、`recordings`、`reports` 和 `diagnostics`。可通过 `RA3_AGENT_HOME` 指定独立的绝对路径。模型密钥由系统安全存储保护。',

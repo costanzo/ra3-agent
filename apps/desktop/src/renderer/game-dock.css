@@ -546,10 +546,10 @@
     display: none;
   }
   .dock-events .broadcasts li {
-    grid-template-columns: 40px 36px 1fr;
+    grid-template-columns: 40px 48px minmax(0, 1fr);
   }
-  .dock-events .broadcasts li svg {
-    display: none;
+  .dock-events .broadcasts li > span {
+    gap: 4px;
   }
 }
 @media (min-height: 1120px) and (min-width: 1900px) {

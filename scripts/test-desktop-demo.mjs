@@ -129,7 +129,14 @@ try {
   }
   await checkHome();
   const autoControl = () => evaluate("document.querySelector('.setup-auto-control input[type=checkbox]')?.checked");
+  const autoRecord = () => evaluate("document.querySelector('.setup-auto-record input[type=checkbox]')?.checked");
   assert.equal(await autoControl(), true);
+  assert.equal(await autoRecord(), false);
+  assert.ok(await evaluate(`(() => {
+    const control = document.querySelector('.setup-auto-control').getBoundingClientRect();
+    const record = document.querySelector('.setup-auto-record').getBoundingClientRect();
+    return control.y === record.y && control.right < record.left;
+  })()`));
   assert.equal(await evaluate("document.body.textContent.includes('内置小队指挥')"), false);
   assert.ok(await evaluate(`['setAgentAssault', 'setAgentReinforcements', 'setAgentScouting', 'setAgentOpening']
     .every(name => !(name in window.ra3))`));
@@ -209,6 +216,8 @@ try {
   assert.equal(await evaluate("document.querySelector('.setup input[name=mode]') === null"), true);
   await click('开局自动指挥');
   assert.equal(await autoControl(), false);
+  await click('开局自动录制');
+  assert.equal(await autoRecord(), true);
   await click('对战记录');
   await shown('.workspace-body[data-page=history]');
   await shown('.history-page input[type=search]');
@@ -218,6 +227,7 @@ try {
   await click('对战中心');
   await checkHome();
   assert.equal(await autoControl(), false);
+  assert.equal(await autoRecord(), true);
   await click('开局自动指挥');
   assert.equal(await autoControl(), true);
   await click('设置');
@@ -264,6 +274,11 @@ try {
   await until('demo selected on home', () => evaluate(
     "document.querySelector('.setup-footer')?.innerText.includes('演示模式已开启')"));
   assert.equal(await autoControl(), true);
+  assert.equal(await autoRecord(), true);
+  const recordings = join(sandbox, 'recordings');
+  assert.deepEqual(await readdir(recordings), []);
+  assert.equal(await evaluate(`window.ra3.requestBot({type:'prepare',id:'allied-baseline',
+    mode:'demo',autoControl:false,autoRecord:'false'}).then(r=>r.ok)`), false);
   await click('准备对战');
   await until('demo started from home', () => evaluate(
     "window.ra3.getBotLibrary().then(s => s.ownedLauncher === 'demo' && s.activeId === 'allied-baseline')"));
@@ -308,6 +323,17 @@ try {
   await until('first decision', () => evaluate('window.ra3.getAgentStatus().then(s => s.bot?.sequence !== undefined)'));
   assert.equal(await evaluate('window.ra3.getAgentStatus().then(s => s.bot?.name)'), label);
   await until('automatic control after first decision', async () => await mode() === 'control');
+  const recordedClip = async () => {
+    await shown('.match-record[aria-pressed=true]');
+    return until('first complete recording frame', () => evaluate(`window.ra3.getBotLibrary().then(s =>
+      s.recording && s.lastRecording?.file === s.recording.file && s.recording)`));
+  };
+  const firstClip = await recordedClip();
+  const firstInput = JSON.parse((await readFile(join(recordings, firstClip.file), 'utf8')).split('\n')[0]);
+  assert.equal(firstInput.snapshot.matchId, firstClip.matchId);
+  assert.equal(firstInput.snapshot.mode, 'observe');
+  assert.equal(firstInput.snapshot.source, 'demo');
+  console.log('Automatic recording included the opening observation before control.');
   await click('仅观察');
   await until('manual observation overrides automatic control', async () => await mode() === 'observe');
   console.log('Default automatic control, saved preference and manual observation passed.');
@@ -510,20 +536,16 @@ try {
   await click('启用自动指挥');
   await until('control restored', async () => await mode() === 'control');
   console.log('Observation guard, manual handoff, receipt, log and proposal withdrawal passed.');
-  const startClip = async () => {
-    await click('开始录制');
-    await shown('.match-record[aria-pressed=true]');
-    return until('first complete recording frame', () => evaluate(`window.ra3.getBotLibrary().then(s =>
-      s.recording && s.lastRecording?.file === s.recording.file && s.recording)`));
-  };
   assert.equal(await evaluate("window.ra3.requestBot({type:'record', id:'allied-baseline',matchId:'wrong'}).then(r=>r.ok)"), false);
-  const firstClip = await startClip();
+  assert.deepEqual(await recordedClip(), firstClip);
   assert.equal(await mode(), 'control');
-  await delay(650);
   await click('结束录制');
   await shown('.match-record[aria-pressed=false]');
+  await delay(650);
+  assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => !!s.recording)'), false);
   assert.equal(await mode(), 'control');
-  const secondClip = await startClip();
+  await click('开始录制');
+  const secondClip = await recordedClip();
   assert.notEqual(secondClip.file, firstClip.file);
   assert.equal(secondClip.matchId, firstClip.matchId);
   console.log('Started two independent recordings without interrupting automatic control.');
@@ -595,7 +617,14 @@ try {
   assert.equal(phases[stale][1], phases[first][1]);
   assert.ok(phases.slice(stale + 1).some(([key, match]) => key === 'menu/pending' && match === null));
   await until('fresh match resumes automatic control', async () => await mode() === 'control');
-  assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => !!s.recording)'), false);
+  const nextClip = await recordedClip();
+  assert.notEqual(nextClip.matchId, firstClip.matchId);
+  assert.equal(nextClip.matchId, phases.at(-1)[1]);
+  assert.deepEqual((await readdir(recordings)).sort(), [firstClip.file, secondClip.file, nextClip.file].sort());
+  const end = JSON.parse((await readFile(join(recordings, secondClip.file), 'utf8')).trim().split('\n').at(-1));
+  assert.equal(end.type, 'match_end');
+  assert.equal(end.matchId, firstClip.matchId);
+  console.log('Match exit closed the previous clip and the next match started a separate recording.');
   await shown('.field-composer textarea:enabled');
   assert.equal(await evaluate("document.querySelector('.field-composer textarea').value"), '');
   assert.equal(await evaluate("document.querySelectorAll('.chat-line, .field-confirm').length"), 0);
@@ -641,6 +670,9 @@ try {
   await click('选择机器人');
   await checkHome();
   assert.equal(await autoControl(), true);
+  assert.equal(await autoRecord(), true);
+  await click('启动后自动录制');
+  assert.equal(await autoRecord(), false);
   await click('启动后自动指挥');
   assert.equal(await autoControl(), false);
   await click('启动观察');
@@ -650,6 +682,8 @@ try {
     "window.ra3.getAgentStatus().then(s => s.bot?.sequence !== undefined && s.canControl)"));
   await delay(500);
   assert.equal(await mode(), 'observe');
+  assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => !!s.recording)'), false);
+  assert.equal((await readdir(recordings)).length, 3);
   console.log('Automatic control resumed on the next match and stayed off after unchecking.');
   await checkSound(true);
   await click('运行日志');
@@ -668,12 +702,19 @@ try {
   assert.equal(latest.interrupted, false);
   await checkHome();
   assert.equal(await autoControl(), false);
+  assert.equal(await autoRecord(), false);
   await click('对战记录');
   await shown('.history-page input[type=search]');
   assert.ok(await evaluate(`[...document.querySelectorAll('.history-row summary strong')]
     .some(bot => bot.innerText === ${JSON.stringify(label)})`));
   await shown('.history-clips button:enabled');
-  assert.equal(await evaluate("document.querySelectorAll('.history-clips button').length"), 2);
+  assert.equal(await evaluate("document.querySelectorAll('.history-clips button').length"), nativeAvailable ? 3 : 2);
+  if (nativeAvailable) {
+    assert.deepEqual(latest.clips, [nextClip]);
+    await click('回放');
+    await shown('.bot-review input[type=range]');
+    await click('关闭回放');
+  }
   await click('回放 1');
   await shown('.bot-review input[type=range]');
   await shown('.bot-review button:enabled');

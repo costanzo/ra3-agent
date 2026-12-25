@@ -49,7 +49,7 @@ export function registerBotHandlers(
         if (window.isDestroyed() || library.state.selectedId !== request.id || library.state.activeId) {
           return { ok: false, reason: '机器人已切换，请重新确认选择。' };
         }
-        return await library.run(request);
+        return await library.run(request, paths.recordings);
       }
       if (request.type === 'record') {
         await mkdir(paths.recordings, { recursive: true });
@@ -138,9 +138,16 @@ function parseRequest(value: unknown): BotRequest | undefined {
       if (
         typeof request.id === 'string' &&
         (request.mode === 'demo' || request.mode === 'native') &&
-        typeof request.autoControl === 'boolean'
+        typeof request.autoControl === 'boolean' &&
+        (request.autoRecord === undefined || typeof request.autoRecord === 'boolean')
       ) {
-        return { type: 'prepare', id: request.id, mode: request.mode, autoControl: request.autoControl };
+        return {
+          type: 'prepare',
+          id: request.id,
+          mode: request.mode,
+          autoControl: request.autoControl,
+          autoRecord: request.autoRecord === true,
+        };
       }
       return;
     case 'import':

@@ -13,6 +13,8 @@ export function clipPath(directory: string, file: string) {
   return join(directory, file);
 }
 
+type AutoRecording = { directory: string; botId: string; mode: 'demo' | 'native' };
+
 // Keep the live worker and its control lease. Only new, complete inputs can start a clip.
 export class MatchRecorder {
   current?: RecordingClip;
@@ -21,8 +23,16 @@ export class MatchRecorder {
   private destination?: string;
   private sink?: Recorder;
   private generation = 0;
+  private auto?: AutoRecording & { attemptedMatch?: string };
 
   constructor(private readonly publish: () => void) {}
+
+  reset(auto?: AutoRecording) {
+    this.generation++;
+    this.close();
+    this.auto = auto && { ...auto };
+    this.error = undefined;
+  }
 
   start(directory: string, matchId: string, botId: string) {
     if (this.current) throw new Error('请先结束当前录制。');
@@ -35,12 +45,22 @@ export class MatchRecorder {
   }
 
   // Each activation owns its terrain cache. A worker normally receives the map only once.
-  writer() {
+  writer(isCurrent: (matchId: string) => boolean = () => true) {
     const generation = ++this.generation;
     let terrain: Step['snapshot']['terrain'];
     return (row: Recording) => {
       if (generation !== this.generation) return;
-      if ('snapshot' in row && !row.reuseTerrain) terrain = row.snapshot.terrain;
+      if ('snapshot' in row) {
+        if (!row.reuseTerrain) terrain = row.snapshot.terrain;
+        const { matchId, source } = row.snapshot;
+        const auto = this.auto;
+        if (auto && source === auto.mode && auto.attemptedMatch !== matchId && isCurrent(matchId)) {
+          // Consume once, even if the user ends the clip or the disk write fails.
+          auto.attemptedMatch = matchId;
+          if (this.current && this.current.matchId !== matchId) this.close();
+          if (!this.current) this.start(auto.directory, matchId, auto.botId);
+        }
+      }
       const clip = this.current;
       if (!clip || !this.destination) return;
       const matchId =
@@ -55,16 +75,18 @@ export class MatchRecorder {
         this.sink = new Recorder(() => {});
         try {
           this.sink.start(this.destination);
-        } catch (error) {
-          this.error = '无法保存录制 · ' + String(error);
+        } catch {
+          this.error = '无法保存录制，请检查录制目录和可用空间。';
           this.close();
           return;
         }
         if (row.reuseTerrain) row = { ...row, reuseTerrain: undefined, snapshot: { ...row.snapshot, terrain } };
       }
       this.sink.write?.(row);
-      if (this.sink.error || ('type' in row && (row.type === 'match_end' || row.type === 'match_interrupted'))) {
+      if (this.sink.error || ('type' in row && row.type === 'match_end')) {
         this.close();
+      } else if ('type' in row && row.type === 'match_interrupted') {
+        this.interrupt();
       } else if (first) {
         this.last = clip;
         this.publish();
@@ -72,10 +94,16 @@ export class MatchRecorder {
     };
   }
 
+  interrupt() {
+    // A reconnect can continue an active recording in a fresh, self-contained clip.
+    if (this.current && this.auto?.attemptedMatch === this.current.matchId) this.auto.attemptedMatch = undefined;
+    this.close();
+  }
+
   close() {
     if (!this.current) return;
     this.sink?.close();
-    this.error = this.sink?.error ?? this.error;
+    if (this.sink?.error) this.error = '录制中断，请检查录制目录和可用空间。';
     this.current = undefined;
     this.destination = undefined;
     this.sink = undefined;

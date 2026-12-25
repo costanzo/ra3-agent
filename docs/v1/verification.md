@@ -2022,3 +2022,19 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - Windows Electron [隔离演示](../../scripts/test-desktop-demo.mjs)使用端口 48137，在解压测试副本中禁用实机采集，模拟文件选择器返回值。快速检查 3 局后默认报告目录仍为空，取消后再次保存得到 8 个文件，再次运行并重新打开旧报告，核对指标一致。菜单、快照过期、退局、新局、录制和回放回归通过。常规和窄窗口无横向溢出。见 `artifacts/ui31/verified.log`、`result.png`、`saved.png` 和 `result-light.png`。
 
 原生文件夹选择窗口尚未人工操作，未进行真实游戏对局或外部模型验证。UI02 接续 UI30 的验收，HOST02、LAUNCH02、LLM04、LLM07 和 SOUND01 保留原恢复位置。
+
+<a id="ui32"></a>
+### 2026-12-25 · UI32 播报图标与颜色
+
+[战场播报](../../apps/desktop/src/renderer/components/battle-screen.tsx)区分生产、新增、建造、损失和减少等事件的图标，为发现和消灭敌方目标单独着色。深色、浅色、窄窗口和独立窗口截图见 `artifacts/ui32/broadcasts/`。随 UI33 打包，UI02 实机复核密集播报时的辨识度。
+
+<a id="ui33"></a>
+### 2026-12-25 · UI33 开局自动录制
+
+[对战中心](../../apps/desktop/src/renderer/components/battle.tsx)在「开局自动指挥」旁增加「开局自动录制」，首次默认关闭，两个选项分别保存。点「准备对战」后，[主进程](../../apps/desktop/src/main/bot-recording.ts)从每局第一个机器人输入开始写入 JSONL，无需取得指挥权。手动结束后本局可另起片段，下一局按准备时的选择自动录制。连接中断时结束当前片段，恢复后可在同局续录。停止、重新加载或切换模式会取消本次准备。
+
+- 基于 `808b537` 和工作区改动生成 `artifacts/ui33/preview/RA3-Agent.zip`，SHA-256 为 `5dccd9ce7ea390b44e326568efd6f586c55dc4984afce5ba9d5c87e9ceef2131`。逐文件核对解压副本 355 个文件、12 个文档链接及 Release 启动器。
+- 格式检查与桌面构建通过。框架 203 项、桌面对战 31 项、Agent 56 项、工作台 52 项通过。新增测试覆盖观察首帧、来源与局号校验、手动停止、换局、重连时补齐地形和写入失败后不逐帧重试。
+- [隔离演示](../../scripts/test-desktop-demo.mjs)使用 Windows Electron 解压副本、端口 48137、临时用户目录和禁用实机采集的启动器。首局自动录制从观察帧开始，手动结束再录制，快照过期后退局写入结束记录。第二局自动另存，取消勾选后再启动观察未新增文件。两局三段均可从对战记录回放。两次进程重启分别保留勾选和取消状态，单独勾选录制时捕获 12 帧观察输入。见 `artifacts/ui33/verified.log`、`restart.log`、`setup.png`、`setup-compact.png`、`setup-light.png`、`recording.png`、`history.png` 和 `replay.png`。
+
+未进行真实游戏或外部模型验证。UI02 下次实机在独立和一体化窗口检查首次观察、连续两局、退局回放及长局文件大小，接续 UI32 及之前的验收。HOST02、LAUNCH02、LLM04、LLM07 和 SOUND01 保留原恢复位置。

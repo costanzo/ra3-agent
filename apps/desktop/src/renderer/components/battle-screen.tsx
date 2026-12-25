@@ -9,20 +9,23 @@ import {
   CircleDot,
   Clock3,
   Eye,
+  Factory,
   Flag,
-  HardHat,
+  Hammer,
   Headset,
   Map as MapIcon,
   Minus,
   PanelsTopLeft,
-  X,
+  Radar,
   Radio,
-  ShieldMinus,
+  ShieldX,
   Square,
   Swords,
   TrendingUp,
-  Users,
+  UserMinus,
   UserPlus,
+  Users,
+  X,
   Zap,
 } from 'lucide-react';
 import type { Feed, Snapshot, Status } from '../../feed';
@@ -149,18 +152,18 @@ function Resources({
     </div>
   );
 }
-const icons = {
-  观测: Radio,
-  生产: UserPlus,
-  消灭: Swords,
-  建造: HardHat,
-  占领: Flag,
-  损失: ShieldMinus,
-  新增: UserPlus,
-  减少: ShieldMinus,
-  发现: Eye,
-  电力: Zap,
-};
+const broadcastKinds = {
+  观测: { icon: Radar, tone: 'neutral' },
+  生产: { icon: Factory, tone: 'friendly' },
+  消灭: { icon: Swords, tone: 'enemy' },
+  建造: { icon: Hammer, tone: 'friendly' },
+  占领: { icon: Flag, tone: 'friendly' },
+  损失: { icon: ShieldX, tone: 'loss' },
+  新增: { icon: UserPlus, tone: 'friendly' },
+  减少: { icon: UserMinus, tone: 'loss' },
+  发现: { icon: Eye, tone: 'enemy' },
+  电力: { icon: Zap, tone: 'neutral' },
+} as const;
 function Broadcasts({ items }: { items: BattleEvent[] }) {
   return (
     <section className="broadcasts" aria-label="战场播报">
@@ -170,12 +173,12 @@ function Broadcasts({ items }: { items: BattleEvent[] }) {
       </h2>
       <ol tabIndex={0} aria-label="最新事件" aria-live="polite" aria-relevant="additions">
         {items.map(({ time, id, text, shortText, kind }) => {
-          const Icon = icons[kind];
+          const { icon: Icon, tone } = broadcastKinds[kind];
           return (
-            <li key={id}>
+            <li key={id} data-tone={tone}>
               <time>{clock(time)}</time>
-              <span data-negative={kind === '损失' || kind === '减少'}>
-                <Icon size={15} />
+              <span>
+                <Icon size={16} aria-hidden="true" />
                 {kind}
               </span>
               {shortText ?? text}

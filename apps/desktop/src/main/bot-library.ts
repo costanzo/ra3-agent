@@ -309,7 +309,7 @@ export class LocalBotLibrary {
           this.setWork(bot.id, { phase: 'ready', message: '依赖已安装。' });
           break;
         case 'prepare':
-          await this.start(bot, signal, request.autoControl ? request.mode : undefined);
+          await this.start(bot, signal, request, path);
           break;
         case 'start':
         case 'reload':
@@ -408,13 +408,20 @@ export class LocalBotLibrary {
     return { entry, bot: current };
   }
 
-  private async start(bot: LocalBot, signal: AbortSignal, autoControl?: BotLibrary['autoControl']) {
+  private async start(
+    bot: LocalBot,
+    signal: AbortSignal,
+    setup?: Extract<BotRequest, { type: 'prepare' }>,
+    recordings?: string,
+  ) {
     if (this.activeId === bot.id) this.pause();
     const { entry, bot: current } = await this.prepare(bot, signal);
     signal.throwIfAborted();
-    this.recorder.close();
+    this.recorder.reset(
+      setup?.autoRecord && recordings ? { directory: recordings, botId: bot.id, mode: setup.mode } : undefined,
+    );
     this.activeId = bot.id;
-    this.autoControl = autoControl;
+    this.autoControl = setup?.autoControl ? setup.mode : undefined;
     this.entry = entry;
     this.activate({ entry, name: botLabel(current), cwd: bot.kind === 'project' ? bot.path : dirname(entry) });
     this.setWork(bot.id, {
@@ -499,7 +506,7 @@ export class LocalBotLibrary {
   }
 
   private stop() {
-    this.recorder.close();
+    this.recorder.reset();
     if (this.operation && isActivation(this.operation.type)) this.operation.controller.abort();
     this.queuedReloadId = undefined;
     this.unwatch();
@@ -513,7 +520,7 @@ export class LocalBotLibrary {
   async close() {
     this.closed = true;
     this.operation?.controller.abort();
-    this.recorder.close();
+    this.recorder.reset();
     this.unwatch();
     if (this.benchmarkTask) await Promise.allSettled([this.benchmarkTask]);
     await this.discardBenchmark();

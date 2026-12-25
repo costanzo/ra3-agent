@@ -79,7 +79,7 @@ const live = new LiveSession({
     dock?.receive(feed);
     const library = bots?.state;
     joinedMatch = joinedMatchId(feed, !!library?.activeId, joinedMatch);
-    if (library?.recording && library.recording.matchId !== joinedMatch) bots?.recorder.close();
+    if (library?.recording && library.recording.matchId !== joinedMatch) bots?.recorder.interrupt();
     if (
       frame.world &&
       frame.matchId !== handledControlMatch &&
@@ -406,7 +406,16 @@ void app.whenReady().then(async () => {
       live.pause();
       handledControlMatch = null;
       agent.selectBot(
-        bot ? externalProfile(bot.entry, bots?.recorder.writer(), { ...bot, onCleanup: live.trackCleanup }) : undefined,
+        bot
+          ? externalProfile(
+              bot.entry,
+              bots?.recorder.writer(id => joinedMatchId(client.feed, true, null) === id),
+              {
+                ...bot,
+                onCleanup: live.trackCleanup,
+              },
+            )
+          : undefined,
         activeFrame(),
         bot?.name,
       );

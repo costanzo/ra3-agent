@@ -55,7 +55,12 @@ button:focus-visible, .setup :is(select, input, summary):focus-visible, .trouble
   font-size: 15px;
 }
 .setup select:hover:enabled { border-color: var(--muted); }
-.setup-auto-control {
+.setup-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+}
+.setup-options label {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -64,15 +69,15 @@ button:focus-visible, .setup :is(select, input, summary):focus-visible, .trouble
   cursor: pointer;
   user-select: none;
 }
-.setup-auto-control input {
+.setup-options input {
   width: 16px;
   height: 16px;
   margin: 0;
   accent-color: var(--accent);
   cursor: inherit;
 }
-.setup-auto-control:has(:disabled) { color: var(--muted); cursor: default; }
-.setup-auto-control:hover:has(:enabled) { color: var(--accent); }
+.setup-options label:has(:disabled) { color: var(--muted); cursor: default; }
+.setup-options label:hover:has(:enabled) { color: var(--accent); }
 .setup .agent-button.prepare { min-height: 46px; font-size: 16px; border-radius: 8px; }
 button.agent-button[data-tone="primary"]:enabled {
   background: var(--accent);
