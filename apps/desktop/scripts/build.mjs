@@ -16,6 +16,23 @@ async function listPortraits(root, directory) {
 const portraitFiles = (await Promise.all(portraitDirectories.map(dir => listPortraits('assets', dir)))).flat().sort();
 const portraitUrls = Object.fromEntries(portraitFiles.map(file => [basename(file, '.png'), `./${file}`]));
 
+// SDK recordings contain template IDs. Use the same localized names as the live launcher.
+async function replayNames() {
+  const catalog = name => readFile(`../launcher/game/src/catalogs/${name}.rs`, 'utf8');
+  const units = await catalog('units');
+  const buildings = await catalog('buildings');
+  const names = new Map();
+  for (const [, id, name] of units.matchAll(/\((0x[\dA-F]{8}),\s*"([^"]+)"/g)) names.set(id, name);
+  for (const [, id, name] of buildings.matchAll(/(0x[\dA-F]{8}|ALLIED_REFINERY)\s*=>\s*"([^"]+)"/g))
+    names.set(id === 'ALLIED_REFINERY' ? '0x8ECE261C' : id, name);
+  for (const [, variants, id] of buildings.matchAll(/^\s*((?:0x[\dA-F]{8}\s*\|\s*)*0x[\dA-F]{8})\s*=>\s*(0x[\dA-F]{8}|ALLIED_REFINERY),/gm)) {
+    const name = names.get(id === 'ALLIED_REFINERY' ? '0x8ECE261C' : id);
+    if (name) for (const variant of variants.split(/\s*\|\s*/)) names.set(variant, name);
+  }
+  if (!names.has('0x139CBC97') || !names.has('0x61A093F6')) throw new Error('无法读取回放对象名称。');
+  return Object.fromEntries(names);
+}
+
 await build({
   entryPoints: {
     'main/index': 'src/main/index.ts',
@@ -41,6 +58,7 @@ await build({
   define: {
     'process.env.NODE_ENV': '"production"',
     __PORTRAIT_URLS__: JSON.stringify(portraitUrls),
+    __REPLAY_NAMES__: JSON.stringify(await replayNames()),
     __DESKTOP_VERSION__: JSON.stringify(JSON.parse(await readFile('package.json','utf8')).version),
   },
   minify: true,

@@ -25,12 +25,13 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
-import type { MatchMap, Snapshot } from '../../feed';
+import type { Snapshot } from '../../feed';
+import type { Snapshot as BotSnapshot } from '../../../../../framework/sdk/src';
 import { MOVE_STEP as gridCellSize } from '../../../../../framework/sdk/src/navigation';
 import { cellCenter, mapToWorld, type MapBounds } from '../../../../../framework/sdk/src/terrain';
 
-type Terrain = MatchMap['terrain'];
-type Grid = NonNullable<Snapshot['navigationGrid']>;
+type Terrain = NonNullable<BotSnapshot['terrain']>;
+type Grid = NonNullable<BotSnapshot['navigationGrid']>;
 type Position = Snapshot['units'][number]['position'];
 
 export function decodeMapPreview(preview: ArrayBuffer | null | undefined): DataTexture | undefined {
@@ -163,6 +164,7 @@ export function createMapScene(
   grid: Grid | undefined,
   texture: DataTexture | undefined,
   onCameraChange: () => void,
+  controlsElement?: HTMLElement,
 ) {
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -177,7 +179,7 @@ export function createMapScene(
   const center = new Vector3(bounds.x + bounds.width / 2, 100, -bounds.y - bounds.height / 2);
   const extent = Math.max(bounds.width, bounds.height);
   const camera = new OrthographicCamera(-1, 1, 1, -1, 1, extent * 5 + 4096);
-  const controls = new OrbitControls(camera, renderer.domElement);
+  const controls = new OrbitControls(camera, controlsElement ?? renderer.domElement);
   controls.enableRotate = false;
   controls.mouseButtons.LEFT = MOUSE.PAN;
   controls.mouseButtons.RIGHT = MOUSE.PAN;

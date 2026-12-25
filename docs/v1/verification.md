@@ -2038,3 +2038,37 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - [隔离演示](../../scripts/test-desktop-demo.mjs)使用 Windows Electron 解压副本、端口 48137、临时用户目录和禁用实机采集的启动器。首局自动录制从观察帧开始，手动结束再录制，快照过期后退局写入结束记录。第二局自动另存，取消勾选后再启动观察未新增文件。两局三段均可从对战记录回放。两次进程重启分别保留勾选和取消状态，单独勾选录制时捕获 12 帧观察输入。见 `artifacts/ui33/verified.log`、`restart.log`、`setup.png`、`setup-compact.png`、`setup-light.png`、`recording.png`、`history.png` 和 `replay.png`。
 
 未进行真实游戏或外部模型验证。UI02 下次实机在独立和一体化窗口检查首次观察、连续两局、退局回放及长局文件大小，接续 UI32 及之前的验收。HOST02、LAUNCH02、LLM04、LLM07 和 SOUND01 保留原恢复位置。
+
+<a id="ui34"></a>
+### 2026-12-25 · UI34 战局复盘
+
+从「对战记录」点「回放」或「打开录制」进入[战局复盘](../../apps/desktop/src/renderer/components/bot-inspector.tsx)。[录制读取](../../apps/desktop/src/main/bot-recording.ts)逐帧配对决策和输入，按局提取地形、可观测对象、经济与兵力数据，不修改原 JSONL。地图显示建筑、单位、生命值和当时选中的移动、攻击或建造目标。点击播报或走势可跳回对应时刻，支持暂停、逐帧、拖动、0.25× 到 8× 调速与多局切换。缺少地形时使用网格或坐标。重算策略只对照决策，无法重建视野外的敌方行动或模拟另一条对局进程。
+
+- 基于 `5445c9e` 与工作区改动生成 `artifacts/ui34/preview/RA3-Agent.zip`，SHA-256 为 `42367cee6b917482d42e34f763442ebe4e043383c7eca0d15ee190063fb963ec`。逐个比对 ZIP 与便携目录中的 355 个文件，核对 12 个文档链接、正式端口 38133、Release 启动器和桌面构建输出。
+- 格式检查、桌面构建与 343 项测试通过。框架 203 项、桌面对战 31 项、Agent 56 项、工作台 53 项。覆盖旧格式、地形后到、断档、跨局隔离、视野变化与同批目标合并、时间定位、攻击目标归属和策略重算。
+- Windows Electron 测试副本使用临时用户目录、端口 48137 和禁用实机采集的启动器。[两局隔离演示](../../scripts/test-desktop-demo.mjs)覆盖菜单、过期、退局、新局、自动录制、手动分段、三段回放、地图标记、播放暂停、逐帧、点击播报跳转和离线重算。见 `artifacts/ui34/verified.log`、`history.png` 与 `replay.png`。
+- 在同一隔离环境读取「无限岛」历史录制的只读副本，4 分 38 秒共 2,705 帧。检查移动与攻击指令、地图在建筑上缩放和拖动、视角重置、曲线定位、4× 播放、暂停、跳转、重播和关闭。另用混合格式样例验证多局切换、单帧禁播和无地形显示。1046×723、1440×900 和 645×635 窗口无横向溢出，窄窗检查深浅两种主题。见 `artifacts/ui34/native.log`、`native.png`、`native-compact.png`、`native-light.png` 和 `attack.png`。
+
+本轮没有连接真实游戏或外部模型。UI02 下次在独立和一体化窗口接续 UI33 的首次观察和连续两局验收，实测长局文件大小、加载时间、地图与播报同步。桌面回放限制为 256 MiB 源文件、20,000 帧和约 64 MiB 的决策与可视化数据。HOST02、LAUNCH02、LLM04、LLM07 和 SOUND01 保留原恢复位置。
+
+<a id="ui35"></a>
+### 2026-12-25 · UI35 独立复盘页
+
+在「对战记录」点「回放」或「打开录制」，[当前窗口](../../apps/desktop/src/renderer/index.tsx)切换到[独立复盘页](../../apps/desktop/src/renderer/components/bot-inspector.tsx)。左侧导航与实时控制栏让出空间，播放控件位于地图下方。右侧保留三条走势，「战场播报」与「决策详情」可在同一时刻切换。窄窗将指标与详情排在控件下方。点「返回对战记录」或按 Esc 恢复筛选、回放方式、展开项、滚动位置和焦点。局中可点「返回对战」直接回到指挥中心。
+
+- 基于 `5445c9e` 与工作区改动生成 `artifacts/ui35/preview/RA3-Agent.zip`，SHA-256 为 `86543d1426c4fcb364d566ab54890f974b4aaeaf60eafe0b10a2db7dc816015b`。核对 ZIP 与便携目录的 355 个文件、12 个文档链接、Release 启动器、端口和构建输出。保留 UI34 包。
+- 格式检查、桌面构建和 140 项桌面测试通过（对战 31、Agent 56、工作台 53）。[隔离演示](../../scripts/test-desktop-demo.mjs)使用端口 48137、临时用户目录和禁用实机采集的启动器。覆盖菜单、对局、过期、退局与下一局，录制三段、原始回放、重算、面板切换与返回，核对从复盘回到当前对战时指挥保持。见 `artifacts/ui35/verified.log`。
+- 在独立 Electron 测试副本中回看「无限岛」的 2,705 帧录制。1046×723 窗口的地图由约 485×376 增至 672×531，切换详情后尺寸和进度保持。验证滚轮缩放、拖动、播放、暂停、调速、重播、切局、Esc 返回及列表恢复。另检查 1440×900、860×496 和 645×635，窄窗覆盖深浅主题。见 `artifacts/ui35/native.log`、`same-time.png`、`details.png`、`attack.png`、`short.png`、`native-compact.png` 和 `native-light.png`。
+
+本轮未新开真实游戏对局或连接外部模型。UI02 接续 UI34 长局回放验收，并复核一体化模式从复盘回到当前对战的窗口恢复。HOST02、LAUNCH02、LLM04、LLM07 和 SOUND01 保留原恢复位置。
+
+<a id="ui36"></a>
+### 2026-12-25 · UI36 地图悬停提示与对战列表
+
+[复盘地图](../../apps/desktop/src/renderer/components/replay-map.tsx)移除问号光标与延时原生标题。根据当前帧和视角选取距离指针最近的标记，立即显示单位或建筑名称、阵营、可用的生命值，也支持矿点。鼠标移出或开始拖动时清除提示。[对战记录](../../apps/desktop/src/renderer/components/workspace.tsx)移除展开箭头和事件列表，保留最近 30 局的摘要与分段回放入口。首次读取时移除旧摘要中的事件明细，写回空数组供旧版识别。局内播报、录制文件和复盘播报保持原有行为。
+
+- 基于 `5445c9e` 与工作区改动生成 `artifacts/ui36/preview/RA3-Agent.zip`，SHA-256 为 `066eac7febcfecdbc8c282f34a5dcea58096dbeaae44d8da16f5dba21b9cfb5f`。核对 ZIP 与便携目录的 355 个文件、12 个文档链接、Release 启动器、端口和构建输出。
+- 格式检查、桌面构建及 142 项桌面测试通过（对战 32、Agent 56、工作台 54）。覆盖相邻标记、移出或失去目标、已有摘要和录制兼容、无录制记录以及分段合并。[两局隔离演示](../../scripts/test-desktop-demo.mjs)使用临时用户目录、48137 端口和禁用实机采集的启动器，核对菜单、快照过期、退局、换局、三段回放、悬停与隐藏提示、播报和策略重算。见 `artifacts/ui36/verified.log`。
+- 使用「无限岛」历史录制副本和模拟列表检查有无录制的对局。实测维和步兵、帝国建造场、矿点、播放时悬停、右上边界、缩放平移、跳转及列表位置恢复。深浅主题与窄窗检查通过。见 `artifacts/ui36/native.log`、`unit.png`、`building.png`、`edge.png`、`native-light.png`、`history.png` 与 `history-light.png`。
+
+未操作用户实际存储的记录，未新开实机对局。UI02 接续 UI35 及长局复盘，HOST02、LAUNCH02、LLM04、LLM07 和 SOUND01 保留原恢复位置。

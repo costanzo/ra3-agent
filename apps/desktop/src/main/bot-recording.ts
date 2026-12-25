@@ -7,6 +7,7 @@ import type { RecordingClip } from '../bot-api';
 import { stat } from 'node:fs/promises';
 import { replay, type ReplayFrame } from '@runtime/bot/replay';
 import { simulate } from '@runtime/bot/scenario';
+import { ReplayBuilder } from '../replay-battle';
 
 export function clipPath(directory: string, file: string) {
   if (!/^record-\d{13}-[a-f0-9-]{36}\.jsonl$/.test(file)) throw new Error('录制文件名无效。');
@@ -141,17 +142,19 @@ export async function readRecording(file: string, entry?: string, cwd?: string, 
   const info = await stat(file);
   if (!info.isFile() || info.size > 256 * 1024 * 1024) throw new Error('请选择 256 MiB 以内的 JSONL 录制。');
   const frames: ReplayFrame[] = [];
+  const builder = new ReplayBuilder();
   let bytes = 0;
   await replay(
     entry,
     file,
-    frame => {
+    (frame, snapshot) => {
       bytes += Buffer.byteLength(JSON.stringify(frame));
+      bytes += builder.add(snapshot);
       if (frames.length >= 20000 || bytes > 64 * 1024 * 1024) throw new Error('回放过长，请使用独立 Runner 分析。');
       frames.push(frame);
     },
     cwd,
   );
   if (!frames.length) throw new Error('录制中没有可用的决策帧。');
-  return { ok: true, frames, file, summary } as const;
+  return { ok: true, frames, battles: builder.battles, file, summary } as const;
 }

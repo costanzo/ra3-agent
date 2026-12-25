@@ -224,23 +224,7 @@ h2 svg {
   color: var(--muted);
   cursor: default;
 }
-.history-page .replay-panel {
-  padding: 16px 18px;
-  margin-bottom: 20px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-.replay-panel header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.replay-panel header strong {
-  color: var(--text);
-  font-size: 16px;
-}
+
 .observations {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(28%);
@@ -254,10 +238,7 @@ h2 svg {
   display: grid;
   grid-template-columns: subgrid;
   gap: 16px;
-  align-items: flex-start;
-}
-.history-row details {
-  min-width: 0;
+  align-items: center;
 }
 .history-clips {
   flex-wrap: wrap;
@@ -267,44 +248,28 @@ h2 svg {
 .history-clips button {
   font-size: 13px;
 }
-@media (max-width: 720px) {
+@media (max-width: 600px) {
   .history-row { display: block; }
   .history-clips { padding: 0 0 12px; }
 }
-.observations summary {
+.history-summary {
+  min-width: 0;
   display: grid;
   align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.7fr) auto auto 16px;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.7fr) auto auto;
   gap: 16px;
   padding: 16px 0;
   color: var(--muted);
-  cursor: pointer;
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
 }
-.observations summary strong,
-.observations summary:hover {
+.history-summary strong {
   color: var(--text);
 }
-.observations summary :is(strong, span) {
+.history-summary :is(strong, span) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.observations details[open] summary svg {
-  transform: rotate(90deg);
-}
-.observations ol {
-  padding: 0;
-  list-style: none;
-}
-.observations li {
-  display: flex;
-  gap: 16px;
-  margin: 8px 0;
-}
-.observations time {
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
 }
 .settings-layout {
   display: grid;
@@ -419,7 +384,7 @@ h2 svg {
   .settings-layout nav button {
     padding: 8px 10px;
   }
-  .observations summary {
+  .history-summary {
     gap: 8px;
   }
   .desktop-workspace .battle-bar {

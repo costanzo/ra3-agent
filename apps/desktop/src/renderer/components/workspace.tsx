@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, ChevronRight, History, Play, Settings, FolderOpen, X } from 'lucide-react';
+import { Bot, History, Play, Settings, FolderOpen } from 'lucide-react';
 import type { LocalBot, RecordingClip } from '../../bot-api';
 import type { Feed } from '../../feed';
-import { saveObservation, type BattleReport, type RecordRow } from '@/lib/battle-report';
+import { readObservations, saveObservation, type RecordRow } from '@/lib/battle-report';
 import { botName, type Battle } from '@/lib/use-battle';
-import { ReplayInspector, type Review } from './bot-inspector';
+import type { Review } from './bot-inspector';
 import { matchesMap } from '@/lib/map-label';
 import { MapName } from './map-name';
+import { clock } from './broadcasts';
 
 const pages = [
   { id: 'play', label: '对战中心', icon: Play },
@@ -44,34 +45,7 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
 const recordsKey = 'desktop-observations';
 function loadRecords(): RecordRow[] {
   try {
-    const records = JSON.parse(localStorage.getItem(recordsKey) ?? '[]');
-    if (!Array.isArray(records)) return [];
-    return records
-      .filter(
-        r =>
-          typeof r?.id === 'string' &&
-          typeof r.bot === 'string' &&
-          typeof r.map === 'string' &&
-          Number.isFinite(r.started) &&
-          Number.isFinite(r.elapsed) &&
-          typeof r.interrupted === 'boolean' &&
-          (r.source === 'demo' || r.source === 'native') &&
-          (r.clips === undefined ||
-            (Array.isArray(r.clips) &&
-              r.clips.every(
-                (clip: RecordingClip) =>
-                  clip?.matchId === r.id &&
-                  typeof clip.file === 'string' &&
-                  typeof clip.botId === 'string' &&
-                  Number.isFinite(clip.started),
-              ))) &&
-          Array.isArray(r.events) &&
-          r.events.every(
-            (event: BattleReport['events'][number]) =>
-              typeof event?.id === 'string' && typeof event.text === 'string' && Number.isFinite(event.time),
-          ),
-      )
-      .slice(0, 30);
+    return readObservations(JSON.parse(localStorage.getItem(recordsKey) ?? '[]'));
   } catch {
     return [];
   }
@@ -81,7 +55,7 @@ function loadRecords(): RecordRow[] {
 export function useRecords(
   feed: Feed,
   id: string | null,
-  report: BattleReport,
+  elapsed: number,
   map: string,
   bot: LocalBot | undefined,
   disconnecting: boolean,
@@ -116,14 +90,14 @@ export function useRecords(
       map,
       source: status.source,
       started: last?.started ?? Date.now(),
-      elapsed: report.elapsed,
-      events: report.events.slice(0, 50),
+      elapsed,
       interrupted: false,
     };
-  }, [feed, id, report, map, bot, disconnecting, clip]);
+  }, [feed, id, elapsed, map, bot, disconnecting, clip]);
   useEffect(() => {
     try {
-      localStorage.setItem(recordsKey, JSON.stringify(records));
+      // Older clients discard the whole row (including clips) without an events array.
+      localStorage.setItem(recordsKey, JSON.stringify(records.map(row => ({ ...row, events: [] }))));
     } catch {
       /* Keep the current session usable without disk space. */
     }
@@ -131,27 +105,31 @@ export function useRecords(
   return records;
 }
 
-export function clock(value: number) {
-  const seconds = Math.floor(value);
-  return [Math.floor(seconds / 60), seconds % 60].map(v => String(v).padStart(2, '0')).join(':');
-}
-
-export function Records({ records, battle }: { records: RecordRow[]; battle: Battle }) {
+export function Records({
+  records,
+  battle,
+  onReplay,
+}: {
+  records: RecordRow[];
+  battle: Battle;
+  onReplay: (review: Review, trigger: HTMLButtonElement) => void;
+}) {
   const [search, setSearch] = useState('');
   const [botId, setBotId] = useState('');
-  const [review, setReview] = useState<Review>();
   const { library, active, busy, pending, request } = battle;
   const bot = !active && library?.items.find(item => item.id === botId);
   const running = pending === 'view-recording' || pending === 'replay' || pending === 'simulate';
   const disabled = busy || running;
-  async function open(type: 'replay' | 'simulate', file?: string) {
+  async function open(trigger: HTMLButtonElement, type: 'replay' | 'simulate', file?: string) {
     if (disabled) return;
     const reply = await request(
       !bot ? { type: 'view-recording', file } : type === 'simulate' ? { type, id: bot.id } : { type, id: bot.id, file },
     );
-    if (reply.ok && reply.frames?.length) {
-      setReview({ ...reply, frames: reply.frames, strategy: bot ? botName(bot) : undefined });
-      window.scrollTo(0, 0);
+    if (reply.ok && reply.frames?.length && reply.battles?.length) {
+      onReplay(
+        { ...reply, frames: reply.frames, battles: reply.battles, strategy: bot ? botName(bot) : undefined },
+        trigger,
+      );
     }
   }
   const query = search.trim().toLowerCase();
@@ -176,10 +154,7 @@ export function Records({ records, battle }: { records: RecordRow[]; battle: Bat
           <select
             value={bot ? bot.id : ''}
             disabled={disabled || !!active}
-            onChange={event => {
-              setBotId(event.target.value);
-              setReview(undefined);
-            }}
+            onChange={event => setBotId(event.target.value)}
           >
             <option value="">原始决策</option>
             {library?.items.map(item => (
@@ -189,63 +164,45 @@ export function Records({ records, battle }: { records: RecordRow[]; battle: Bat
             ))}
           </select>
         </label>
-        <button className="agent-button" disabled={disabled} onClick={() => void open('replay')}>
+        <button
+          className="agent-button"
+          disabled={disabled}
+          onClick={event => void open(event.currentTarget, 'replay')}
+        >
           <FolderOpen size={16} />
           打开录制
         </button>
         {bot && (
-          <button className="bot-text-button" disabled={disabled} onClick={() => void open('simulate')}>
+          <button
+            className="bot-text-button"
+            disabled={disabled}
+            onClick={event => void open(event.currentTarget, 'simulate')}
+          >
             离线模拟两局
           </button>
         )}
       </div>
       {active && <p className="workspace-muted">停止机器人后可重算策略。</p>}
       {running && <p role="status">{pending === 'view-recording' ? '正在读取录制…' : '正在重新计算决策…'}</p>}
-      {review && !running && (
-        <div className="replay-panel bot-diagnostic-body">
-          <header>
-            <strong title={review.file}>
-              {review.summary ? '离线模拟' : '决策回放'}
-              {review.strategy && ' · ' + review.strategy}
-            </strong>
-            <button className="agent-button" onClick={() => setReview(undefined)}>
-              <X size={15} />
-              关闭回放
-            </button>
-          </header>
-          <ReplayInspector key={review.file} review={review} />
-        </div>
-      )}
       <div className="observations">
         {shown.map(({ clips = [], ...row }) => (
           <div className="history-row" key={row.source + '/' + row.id}>
-            <details>
-              <summary>
-                <span>
-                  {row.source === 'demo' ? '演示' : '实机'} · {row.interrupted ? '连接中断' : '已结束'}
-                </span>
-                <strong>{row.bot}</strong>
-                <MapName value={row.map} />
-                <time title="观测时长">{clock(row.elapsed)}</time>
-                <span>
-                  {new Date(row.started).toLocaleString('zh-CN', {
-                    month: '2-digit',
-                    day: '2-digit',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-                <ChevronRight size={16} />
-              </summary>
-              <ol>
-                {row.events.map(event => (
-                  <li key={event.id}>
-                    <time>{clock(event.time)}</time>
-                    {event.text}
-                  </li>
-                ))}
-              </ol>
-            </details>
+            <div className="history-summary">
+              <span>
+                {row.source === 'demo' ? '演示' : '实机'} · {row.interrupted ? '连接中断' : '已结束'}
+              </span>
+              <strong title={row.bot}>{row.bot}</strong>
+              <MapName value={row.map} />
+              <time title="观测时长">{clock(row.elapsed)}</time>
+              <span>
+                {new Date(row.started).toLocaleString('zh-CN', {
+                  month: '2-digit',
+                  day: '2-digit',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            </div>
             {clips.length > 0 && (
               <div className="history-clips">
                 {clips.map((clip, index) => (
@@ -255,7 +212,7 @@ export function Records({ records, battle }: { records: RecordRow[]; battle: Bat
                     className="agent-button"
                     disabled={disabled}
                     title={new Date(clip.started).toLocaleTimeString('zh-CN') + ' · ' + row.bot}
-                    onClick={() => void open('replay', clip.file)}
+                    onClick={event => void open(event.currentTarget, 'replay', clip.file)}
                   >
                     <Play size={13} />
                     {clips.length > 1 ? '回放 ' + (index + 1) : '回放'}

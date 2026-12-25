@@ -3,21 +3,27 @@ import { test } from 'node:test';
 import type { AgentStatus } from '../../agent-api';
 import type { Feed, Snapshot } from '../../feed';
 import type { UnitRosterView } from '../../unit-roster';
-import { battleGroups, BattleReportTracker, emptyReport, saveObservation, type RecordRow } from './battle-report';
+import {
+  battleGroups,
+  BattleReportTracker,
+  emptyReport,
+  readObservations,
+  saveObservation,
+  type RecordRow,
+} from './battle-report';
 
-test('重连只合并同来源同局的观测时长与事件，保留中断，不跨段推断战损', () => {
+test('重连只合并同来源同局的观测时长和录制片段，保留中断标记', () => {
   const tracker = new BattleReportTracker();
   function segment(start: number, end: number, interrupted: boolean): RecordRow {
     const units = [unit('unit-' + start)];
     tracker.receive(feed(sample(start, { units })));
-    const { elapsed, events } = tracker.receive(feed(sample(end, { units })));
+    const { elapsed } = tracker.receive(feed(sample(end, { units })));
     tracker.receive({ connection: 'disconnected' });
     return {
       id: 'match',
       source: 'native',
       started: start * 1000,
       elapsed,
-      events,
       interrupted,
       bot: start === 1 ? 'Bot' : '手动对局',
       map: start === 1 ? 'Map' : '对局地图',
@@ -41,24 +47,14 @@ test('重连只合并同来源同局的观测时长与事件，保留中断，�
   assert.equal(row.interrupted, true);
   assert.equal(row.bot, 'Bot');
   assert.equal(row.map, 'Map');
-  assert.deepEqual(
-    row.events.map(event => [event.id, event.time]),
-    [
-      ['93/0', 68],
-      ['90/0', 65],
-      ['66/0', 65],
-      ['61/0', 60],
-      ['1/0', 0],
-    ],
-  );
-  assert.ok(row.events.every(event => event.kind === '观测'));
+  assert.ok(!('events' in row));
   assert.equal(first.elapsed, 60);
-  assert.equal(last.events[0].time, 3);
+  assert.equal(last.elapsed, 3);
   assert.equal(saveObservation(records, { ...last, source: 'demo' }).length, 2);
   assert.equal(saveObservation(records, { ...last, id: 'other' }).length, 2);
 });
 
-test('归档保留最近 30 局，每局保留最新 50 条事件', () => {
+test('归档保留最近 30 局，无录制的对局也只保留摘要', () => {
   const row: RecordRow = {
     id: 'id',
     source: 'native',
@@ -67,16 +63,29 @@ test('归档保留最近 30 局，每局保留最新 50 条事件', () => {
     interrupted: true,
     bot: 'Bot',
     map: 'Map',
-    events: [{ id: '0', time: 0, kind: '观测', text: '' }],
   };
   let records: RecordRow[] = [];
   for (let i = 0; i < 31; i++) records = saveObservation(records, { ...row, id: String(i) });
-  for (let i = 0; i < 51; i++)
-    records = saveObservation(records, { ...row, events: [{ ...row.events[0], id: String(i) }] });
   assert.equal(records.length, 30);
-  assert.equal(records[0].events.length, 50);
-  assert.equal(records[0].events.at(-1)?.id, '1');
-  assert.equal(records.at(-1)?.id, '2');
+  assert.equal(records[0].id, '30');
+  assert.equal(records.at(-1)?.id, '1');
+  assert.ok(records.every(r => !('events' in r)));
+});
+
+test('读取历史摘要时丢弃旧事件，保留录制入口，忽略跨局片段', () => {
+  const row = { id: 'm', source: 'native', started: 0, elapsed: 75, interrupted: false, bot: 'Bot', map: 'Map' };
+  const clip = { file: 'm.jsonl', matchId: 'm', started: 1, botId: 'a' };
+  const loaded = readObservations([
+    { ...row, clips: [clip], events: [{ id: 'e', text: '旧播报', time: 5 }] },
+    { ...row, id: 'unrecorded' },
+    { ...row, id: 'other', clips: [clip] },
+    null,
+  ]);
+  assert.equal(loaded.length, 2);
+  assert.deepEqual(loaded[0], { ...row, clips: [clip] });
+  assert.equal(loaded[1].id, 'unrecorded');
+  assert.ok(loaded.every(r => !('events' in r)));
+  assert.deepEqual(readObservations({}), []);
 });
 
 function unit(observationId: string, x = 10): Snapshot['units'][number] {

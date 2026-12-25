@@ -111,7 +111,7 @@ export interface BattleEvent {
   time: number;
   kind: '观测' | '生产' | '消灭' | '建造' | '占领' | '损失' | '新增' | '减少' | '发现' | '电力';
   text: string;
-  // The live feed already shows the event kind. History uses the full sentence.
+  // The broadcast already shows the event kind.
   shortText?: string;
 }
 
@@ -132,25 +132,55 @@ export interface RecordRow {
   source: Status['source'];
   started: number;
   elapsed: number;
-  events: BattleEvent[];
   interrupted: boolean;
+}
+
+// Keep only match metadata and clip references, including when loading older summaries.
+export function readObservations(records: unknown): RecordRow[] {
+  if (!Array.isArray(records)) return [];
+  return records
+    .filter(
+      r =>
+        typeof r?.id === 'string' &&
+        typeof r.bot === 'string' &&
+        typeof r.map === 'string' &&
+        Number.isFinite(r.started) &&
+        Number.isFinite(r.elapsed) &&
+        typeof r.interrupted === 'boolean' &&
+        (r.source === 'demo' || r.source === 'native') &&
+        (r.clips === undefined ||
+          (Array.isArray(r.clips) &&
+            r.clips.every(
+              (clip: RecordingClip) =>
+                clip?.matchId === r.id &&
+                typeof clip.file === 'string' &&
+                typeof clip.botId === 'string' &&
+                Number.isFinite(clip.started),
+            ))),
+    )
+    .slice(0, 30)
+    .map(({ id, bot, map, source, started, elapsed, interrupted, clips }) => ({
+      id,
+      bot,
+      map,
+      source,
+      started,
+      elapsed,
+      interrupted,
+      clips,
+    }));
 }
 
 // The live tracker resets on disconnect. Only archived segments share an observation clock.
 export function saveObservation(records: RecordRow[], segment: RecordRow): RecordRow[] {
   const previous = records.find(item => item.source === segment.source && item.id === segment.id);
   if (!previous) return [segment, ...records].slice(0, 30);
-  const seen = new Set(previous.events.map(event => event.id));
-  const events = segment.events
-    .filter(event => !seen.has(event.id))
-    .map(event => ({ ...event, time: event.time + previous.elapsed }));
   const merged = {
     ...segment,
     bot: segment.bot === '手动对局' ? previous.bot : segment.bot,
     map: segment.map === '对局地图' ? previous.map : segment.map,
     started: previous.started,
     elapsed: previous.elapsed + segment.elapsed,
-    events: [...events, ...previous.events].slice(0, 50),
     interrupted: previous.interrupted || segment.interrupted,
   };
   if (previous.clips?.length) {

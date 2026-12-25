@@ -14,6 +14,7 @@ export interface BenchmarkProgress {
   total: number;
 }
 import type { ReplayFrame } from '@runtime/bot/replay';
+import type { ReplayBattle } from './replay-battle';
 
 export interface Versions {
   host: number;
@@ -91,6 +92,7 @@ export type BotReply =
       ok: true;
       versions?: Versions;
       frames?: ReplayFrame[];
+      battles?: ReplayBattle[];
       file?: string;
       summary?: string;
       report?: BenchmarkSummary;

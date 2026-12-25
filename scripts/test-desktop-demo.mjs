@@ -632,8 +632,8 @@ try {
   assert.equal(JSON.parse(records)[0].id, phases[first][1]);
   assert.equal(JSON.parse(records)[0].bot, label);
   assert.deepEqual(JSON.parse(records)[0].clips, [firstClip, secondClip]);
-  assert.match(records, /发现敌方海啸坦克 ×1、帝国武士 ×1、帝国建造场 ×1/);
-  assert.doesNotMatch(records, /不再可见|瞬息发电机/);
+  assert.ok(JSON.parse(records).every(row => !row.events?.length));
+  assert.doesNotMatch(records, /发现敌方|不再可见|瞬息发电机/);
   assert.doesNotMatch(records, /跨页草稿/);
   console.log('Demo menu, loading, stale controls, exit, saved summary and clean new match passed.');
   await click('对战中心');
@@ -643,6 +643,8 @@ try {
   await shown('.bot-review input[type=range]');
   assert.ok(await evaluate("!document.querySelector('.bot-review').innerText.includes('当前策略预测')"));
   assert.equal(await mode(), 'control');
+  await shown('.desktop-replay [data-page=replay] .review-map');
+  assert.ok(await evaluate("!document.querySelector('.app-sidebar, .battle-bar')"));
   await click('返回对战');
   await click('停止机器人');
   await until('bot stopped without closing demo', () => evaluate(
@@ -705,7 +707,8 @@ try {
   assert.equal(await autoRecord(), false);
   await click('对战记录');
   await shown('.history-page input[type=search]');
-  assert.ok(await evaluate(`[...document.querySelectorAll('.history-row summary strong')]
+  assert.ok(await evaluate("!document.querySelector('.history-row details, .history-row ol')"));
+  assert.ok(await evaluate(`[...document.querySelectorAll('.history-summary strong')]
     .some(bot => bot.innerText === ${JSON.stringify(label)})`));
   await shown('.history-clips button:enabled');
   assert.equal(await evaluate("document.querySelectorAll('.history-clips button').length"), nativeAvailable ? 3 : 2);
@@ -713,18 +716,53 @@ try {
     assert.deepEqual(latest.clips, [nextClip]);
     await click('回放');
     await shown('.bot-review input[type=range]');
-    await click('关闭回放');
+    await click('返回对战记录');
   }
   await click('回放 1');
   await shown('.bot-review input[type=range]');
   await shown('.bot-review button:enabled');
   await click('下一帧');
-  assert.equal(await evaluate("document.querySelector('.bot-review input[type=range]').value"), '1');
-  await click('关闭回放');
+  assert.ok(await evaluate("document.querySelector('.bot-review input[type=range]').valueAsNumber > 0"));
+  await shown('.review-map .review-marker');
+  assert.ok(await evaluate(`(() => {
+    const marker = document.querySelector('.review-marker');
+    const viewport = document.querySelector('.replay-viewport');
+    const center = marker.getBoundingClientRect();
+    viewport.dispatchEvent(new PointerEvent('pointermove', {
+      bubbles:true, clientX:center.x+center.width/2, clientY:center.y+center.height/2, pointerType:'mouse'
+    }));
+    return !!marker.getAttribute('aria-label');
+  })()`));
+  await shown('.review-tooltip[role=tooltip] strong');
+  assert.ok(await evaluate("!!document.querySelector('.review-tooltip strong').innerText.trim()"));
+  await evaluate("document.querySelector('.replay-viewport').dispatchEvent(new PointerEvent('pointerout',{bubbles:true,relatedTarget:document.body}))");
+  await until('replay tooltip cleared', () => evaluate("!document.querySelector('.review-tooltip')"));
+  await shown('.review-intel .broadcasts li button');
+  assert.equal(await evaluate("document.querySelectorAll('.review-trends .trend-plot').length"), 3);
+  const position = await evaluate("document.querySelector('.review-progress input').value");
+  await click('决策详情');
+  await shown('.review-analysis');
+  assert.equal(await evaluate("document.querySelector('.review-progress input').value"), position);
+  assert.ok(await evaluate(`(() => {
+    const map = document.querySelector('.review-map').getBoundingClientRect();
+    const controls = document.querySelector('.review-transport').getBoundingClientRect();
+    return !document.querySelector('.app-sidebar') && map.left < 50 && map.width > innerWidth * 0.5 &&
+      map.height > innerHeight * 0.5 && controls.bottom <= innerHeight + 1;
+  })()`));
+  await click('战场播报');
+  await click('上一帧');
+  await click('播放');
+  await until('playback advances', () => evaluate("document.querySelector('.review-progress input').valueAsNumber > 0"));
+  await click('暂停');
+  await evaluate("document.querySelector('.review-intel .broadcasts li:last-child button').click()");
+  assert.equal(await evaluate("document.querySelector('.review-progress input').value"), '0');
+  await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+  await shown('.app-sidebar [aria-current=page][aria-label=对战记录]');
+  assert.equal(await evaluate('document.activeElement.innerText.trim()'), '回放 1');
   await click('回放 2');
   await shown('.bot-review input[type=range]');
   assert.equal(await evaluate("document.querySelector('.bot-review input[type=range]').value"), '0');
-  await click('关闭回放');
+  await click('返回对战记录');
   await evaluate(`(() => {
     const select = document.querySelector('.replay-tools select');
     select.value = 'hello-bot';
@@ -734,7 +772,9 @@ try {
   await click('回放 2');
   await shown('.bot-review input[type=range]');
   assert.ok(await evaluate("document.querySelector('.bot-review').innerText.includes('当前策略预测')"));
-  await click('关闭回放');
+  await click('返回对战记录');
+  await shown('.replay-tools select');
+  assert.equal(await evaluate("document.querySelector('.replay-tools select').value"), 'hello-bot');
   assert.equal(await evaluate("window.ra3.getBotLibrary().then(s=>s.selectedId)"), 'allied-baseline');
   assert.equal(await evaluate("window.ra3.getBotLibrary().then(s=>s.activeId)"), null);
   assert.equal(await evaluate("window.ra3.requestBot({type:'replay',id:'allied-baseline',file:'../robots.json'}).then(r=>r.ok)"), false);

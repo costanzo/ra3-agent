@@ -1,0 +1,173 @@
+import type { Action } from '../../../../../framework/sdk/src';
+import { describe } from '@runtime/bot/actions';
+import { queryType } from '../../../../../framework/sdk/src/catalog';
+import type { ReplayBattle, ReplayObject, ReplayPosition, ReplaySample } from '../../replay-battle';
+import type { BattleEvent } from './battle-report';
+
+declare const __REPLAY_NAMES__: Record<string, string>;
+const names = new Map(
+  Object.entries({
+    ...(typeof __REPLAY_NAMES__ === 'undefined' ? {} : __REPLAY_NAMES__),
+    peacekeeper: '维和步兵',
+    javelin: '标枪导弹兵',
+    attack_dog: '警犬',
+    engineer: '工程师',
+    riptide: '激流 ACV',
+    barracks: '新兵训练营',
+    refinery: '矿石精炼厂',
+    power_plant: '发电厂',
+    war_factory: '装甲工厂',
+    construction_yard: '建造场',
+    GuardianTank: '守护者坦克',
+    ApolloFighter: '阿波罗战机',
+    TsunamiTank: '海啸坦克',
+    ImperialWarrior: '帝国武士',
+    MechaTengu: '天狗机甲',
+    HammerTank: '铁锤坦克',
+    SovietWarFactory: '苏联战车工厂',
+    JapanConstructionYard: '帝国建造场',
+  }),
+);
+
+export function replayName(type: string) {
+  return names.get(type) ?? names.get(queryType(type) ?? '') ?? type;
+}
+
+// Hit-test the current projection so a moving or vanished unit can't leave a stale label.
+export function nearestMarker<T extends { x: number; y: number }>(
+  markers: T[],
+  pointer: { x: number; y: number } | undefined,
+  radius: number,
+) {
+  if (!pointer) return;
+  let nearest: T | undefined;
+  let distance = radius * radius;
+  for (const marker of markers) {
+    const d = (marker.x - pointer.x) ** 2 + (marker.y - pointer.y) ** 2;
+    if (d <= distance) {
+      distance = d;
+      nearest = marker;
+    }
+  }
+  return nearest;
+}
+
+export function replayAction(action: Action) {
+  if (action.type === 'move' && action.target) {
+    const { x, y } = action.target;
+    return action.unitId + ' 移动至 (' + Math.round(x) + ', ' + Math.round(y) + ')';
+  }
+  return describe(action);
+}
+
+// Binary search works in both directions and never shows a future observation.
+export function sampleAt(samples: ReplaySample[], time: number) {
+  let low = 0,
+    high = samples.length;
+  while (low + 1 < high) {
+    const mid = (low + high) >>> 1;
+    if (samples[mid].time <= time) low = mid;
+    else high = mid;
+  }
+  return low;
+}
+
+export function orderPoints(battle: ReplayBattle, sample: ReplaySample, action: Action) {
+  const find = (test: (o: ReplayObject) => boolean) => {
+    const p = sample.positions.find(([key]) => test(battle.objects[key]));
+    if (p) return { x: p[1], y: p[2], object: battle.objects[p[0]] };
+  };
+  const from = find(
+    o =>
+      o.side === 'local' &&
+      ('unitId' in action
+        ? !o.building && (o.controlId ?? o.id) === action.unitId
+        : o.building && o.id === action.buildingId),
+  );
+  const target =
+    action.type === 'attack'
+      ? find(
+          o =>
+            o.side === 'enemy' &&
+            o.id === action.targetId &&
+            o.player === action.playerId &&
+            o.building === (action.targetType === 'building'),
+        )
+      : undefined;
+  const to = action.type === 'move' ? action.target : 'position' in action ? action.position : target;
+  return { from, to, target };
+}
+
+export type ReplayNotice = BattleEvent & { index: number };
+export function replayNews(battle: ReplayBattle) {
+  const updates: ReplayNotice[][] = [];
+  let previous = new Map<number, ReplayPosition>();
+  let recent: ReplayNotice[] = [];
+  const groups = new Map<BattleEvent['kind'], { start: number; names: Map<string, number>; id: string }>();
+  for (const [index, sample] of battle.samples.entries()) {
+    const prior = battle.samples[index - 1];
+    const continuous = prior && !sample.breakBefore;
+    const current = new Map(sample.positions.map(p => [p[0], p]));
+    const changes = new Set<BattleEvent['kind']>();
+    const note = (kind: BattleEvent['kind'], text: string, id = index + '/' + kind) => {
+      recent = [{ id, kind, text, index, time: sample.time / 1000 }, ...recent.filter(n => n.id !== id)].slice(0, 50);
+    };
+    const group = (kind: BattleEvent['kind'], name: string) => {
+      let batch = groups.get(kind);
+      if (!batch || sample.time - batch.start >= 1000) {
+        batch = { start: sample.time, names: new Map(), id: index + '/' + kind };
+        groups.set(kind, batch);
+      }
+      batch.names.set(name, (batch.names.get(name) ?? 0) + 1);
+      changes.add(kind);
+    };
+    if (!continuous) {
+      groups.clear();
+      note('观测', index ? '恢复观测' : '开始观测');
+    } else {
+      if (sample.power !== undefined && prior.power !== undefined && sample.power < 0 !== prior.power < 0)
+        note('电力', sample.power < 0 ? '电力不足' : '供电恢复');
+      for (const order of sample.orders ?? []) {
+        const building = ['power_plant', 'barracks', 'refinery', 'war_factory'].includes(order);
+        group(building ? '建造' : '生产', replayName(order));
+      }
+      if (!sample.incomplete && !prior.incomplete) {
+        for (const [key, p] of previous) {
+          const obj = battle.objects[key];
+          if (obj.side === 'local' && obj.id && p[3] !== 0 && !current.has(key))
+            group('减少', replayName(obj.type) || (obj.building ? '建筑' : '单位'));
+        }
+      }
+    }
+    for (const [key, p] of current) {
+      const obj = battle.objects[key];
+      if (obj.side !== 'local' && obj.side !== 'enemy') continue;
+      const name = replayName(obj.type) || (obj.building ? '建筑' : '单位');
+      const before = continuous ? previous.get(key) : undefined;
+      if (p[3] === 0) {
+        if (obj.id && (before?.[3] ?? 0) > 0) group(obj.side === 'enemy' ? '消灭' : '损失', name);
+      } else if (!before) {
+        if (obj.side === 'enemy') group('发现', name);
+        else if (continuous && !sample.incomplete && !prior.incomplete) {
+          const captured =
+            obj.building &&
+            obj.id &&
+            prior.positions.some(([key]) => {
+              const old = battle.objects[key];
+              return old.building && old.side === 'neutral' && old.id === obj.id && old.type === obj.type;
+            });
+          group(captured ? '占领' : obj.produced ? '生产' : '新增', name);
+        }
+      }
+    }
+    for (const kind of changes) {
+      const batch = groups.get(kind)!;
+      const text = [...batch.names].map(([name, n]) => (n > 1 ? name + ' ×' + n : name)).join('、');
+      note(kind, kind === '发现' ? '敌方' + text : text, batch.id);
+    }
+    // Each version contains only the arrivals known at that instant, even after seeking backward.
+    updates.push(recent);
+    previous = current;
+  }
+  return updates;
+}

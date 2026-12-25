@@ -8,22 +8,12 @@ import {
   ChevronUp,
   CircleDot,
   Clock3,
-  Eye,
-  Factory,
-  Flag,
-  Hammer,
   Headset,
   Map as MapIcon,
   Minus,
   PanelsTopLeft,
-  Radar,
-  Radio,
-  ShieldX,
   Square,
-  Swords,
   TrendingUp,
-  UserMinus,
-  UserPlus,
   Users,
   X,
   Zap,
@@ -31,7 +21,7 @@ import {
 import type { Feed, Snapshot, Status } from '../../feed';
 import type { UnitRosterView } from '../../unit-roster';
 import type { MapObjects } from '@/lib/map-objects';
-import { battleGroups, type BattleGroup, type BattleReport, type BattleEvent } from '@/lib/battle-report';
+import { battleGroups, type BattleGroup, type BattleReport } from '@/lib/battle-report';
 import { executeOrder, planOrder, tasks, type FieldOrder, type OrderContext } from '@/lib/field-order';
 import { fieldReply } from '@/lib/field-chat';
 import { canTakeControl, type Battle } from '@/lib/use-battle';
@@ -44,7 +34,7 @@ import { BattleBar } from './battle';
 import { RecentCommands } from './command-history';
 import type { GameDockControls } from '@/lib/use-game-dock';
 import { useAdvisorDrawer } from '@/lib/use-advisor-drawer';
-import { clock } from './workspace';
+import { Broadcasts, clock } from './broadcasts';
 
 type Props = {
   matchId: string;
@@ -150,43 +140,6 @@ function Resources({
         </dl>
       )}
     </div>
-  );
-}
-const broadcastKinds = {
-  观测: { icon: Radar, tone: 'neutral' },
-  生产: { icon: Factory, tone: 'friendly' },
-  消灭: { icon: Swords, tone: 'enemy' },
-  建造: { icon: Hammer, tone: 'friendly' },
-  占领: { icon: Flag, tone: 'friendly' },
-  损失: { icon: ShieldX, tone: 'loss' },
-  新增: { icon: UserPlus, tone: 'friendly' },
-  减少: { icon: UserMinus, tone: 'loss' },
-  发现: { icon: Eye, tone: 'enemy' },
-  电力: { icon: Zap, tone: 'neutral' },
-} as const;
-function Broadcasts({ items }: { items: BattleEvent[] }) {
-  return (
-    <section className="broadcasts" aria-label="战场播报">
-      <h2>
-        <Radio size={17} />
-        战场播报
-      </h2>
-      <ol tabIndex={0} aria-label="最新事件" aria-live="polite" aria-relevant="additions">
-        {items.map(({ time, id, text, shortText, kind }) => {
-          const { icon: Icon, tone } = broadcastKinds[kind];
-          return (
-            <li key={id} data-tone={tone}>
-              <time>{clock(time)}</time>
-              <span>
-                <Icon size={16} aria-hidden="true" />
-                {kind}
-              </span>
-              {shortText ?? text}
-            </li>
-          );
-        })}
-      </ol>
-    </section>
   );
 }
 

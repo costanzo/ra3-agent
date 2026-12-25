@@ -25,6 +25,7 @@ import { openCode, upgrade, versions } from './bot-versions';
 import { projectEntry, runNpm } from './bot-project';
 import { Recorder } from '@runtime/bot/recorder';
 import { clipPath, MatchRecorder, readRecording, review } from './bot-recording';
+import { nearestMarker, orderPoints, replayAction, replayNews, sampleAt } from '../renderer/lib/replay-timeline';
 import { stopLauncher } from './launcher-process';
 import type { ReplayFrame } from '@runtime/bot/replay';
 
@@ -434,6 +435,131 @@ test('recording rejects foreign paths and stale writers, skips empty clips and i
   assert.equal(recorder.last, undefined);
 });
 
+test('replay hover uses the nearest visible marker and clears after movement, exit or loss of sight', () => {
+  const one = { x: 101, y: 93 };
+  const two = { x: 105, y: 100 };
+  const pointer = { x: 103, y: 101 };
+  assert.equal(nearestMarker([one, two], pointer, 10), two);
+  assert.equal(nearestMarker([two, one], pointer, 10), two);
+  assert.equal(nearestMarker([one], pointer, 10), one);
+  assert.equal(nearestMarker([{ x: 120, y: 100 }], pointer, 10), undefined);
+  assert.equal(nearestMarker([], pointer, 10), undefined);
+  assert.equal(nearestMarker([one, two], undefined, 10), undefined);
+});
+
+test('visual replay aligns decisions, late terrain, observed targets and time without leaking across games', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-timeline-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const file = join(dir, 'history.jsonl');
+  const terrain = {
+    name: 'map_mp_2_rao1',
+    width: 100,
+    height: 100,
+    step: 100,
+    columns: 2,
+    rows: 2,
+    elevations: [0, 1, 1, 2],
+    waterHeight: null,
+  };
+  const local = {
+    id: 'local',
+    controlId: 'actor',
+    ownership: 'local',
+    typeId: 'Peacekeeper',
+    position: { x: 10, y: 20 },
+  };
+  const enemy = {
+    id: 'target',
+    playerId: 2,
+    ownership: 'enemy',
+    typeId: 'ImperialWarrior',
+    position: { x: 40, y: 55 },
+    health: { current: 90, max: 100 },
+  };
+  const first = {
+    matchId: 'one',
+    sequence: 1,
+    capturedAt: 5000,
+    mode: 'observe',
+    observedUnits: [local],
+    buildings: [],
+    economy: { credits: 1000 },
+    roster: { self: { unitCount: 3, buildingCount: 0 } },
+  };
+  const second = { ...first, sequence: 2, capturedAt: 5120, terrain, observedUnits: [local, enemy] };
+  const killed = { ...enemy, health: { current: 0, max: 100 } };
+  const step = (snapshot: object) => ({ snapshot, results: [] });
+  const rows = [
+    step(first),
+    { type: 'discarded', matchId: 'one', sequence: 1, reason: 'paused' },
+    step(second),
+    { type: 'arbitration', trace: { matchId: 'one', sequence: 2, candidates: [] } },
+    step({ ...first, sequence: 3, capturedAt: 5350, observedUnits: [local, enemy, { ...enemy, id: 'next' }] }),
+    step({ ...first, sequence: 4, capturedAt: 5600, observedUnits: [local, killed] }),
+    step({ ...first, sequence: 5, capturedAt: 9000, observedUnits: [] }),
+    { type: 'match_end', matchId: 'one', results: [] },
+    step({
+      matchId: 'two',
+      sequence: 1,
+      capturedAt: 1,
+      units: [{ id: 'legacy', kind: 'attack_dog', position: { x: 100, y: 200 } }],
+    }),
+  ];
+  await writeFile(file, rows.map(row => JSON.stringify(row)).join('\n'));
+  const { frames, battles } = await readRecording(file);
+  assert.equal(frames.length, 6);
+  assert.equal(frames[0].discarded, 'paused');
+  assert.deepEqual(frames[1].recordedCandidates, []);
+  assert.deepEqual(
+    battles.map(b => [b.matchId, b.offset, b.samples.length]),
+    [
+      ['one', 0, 5],
+      ['two', 5, 1],
+    ],
+  );
+  const [one, two] = battles;
+  assert.deepEqual(one.terrain, terrain);
+  assert.equal(one.samples[0].units, 3);
+  assert.equal(one.samples[0].credits, 1000);
+  assert.deepEqual(
+    one.samples.map(s => s.time),
+    [0, 120, 350, 600, 4000],
+  );
+  assert.deepEqual(
+    [0, 119, 120, 121, 4000, 5000].map(ms => sampleAt(one.samples, ms)),
+    [0, 0, 1, 1, 4, 4],
+  );
+  const attack = { type: 'attack', unitId: 'actor', targetId: 'target', playerId: 2 } as const;
+  assert.equal(orderPoints(one, one.samples[0], attack).to, undefined);
+  const points = orderPoints(one, one.samples[1], attack);
+  assert.equal(points.from?.x, 10);
+  assert.equal(points.to?.y, 55);
+  assert.equal(orderPoints(one, one.samples[1], { ...attack, playerId: 3 }).to, undefined);
+  const news = replayNews(one);
+  assert.deepEqual(
+    news[0].map(n => n.kind),
+    ['观测'],
+  );
+  assert.equal(news[1][0].text, '敌方帝国武士');
+  assert.equal(news[2][0].text, '敌方帝国武士 ×2');
+  assert.equal(news[3][0].kind, '消灭');
+  assert.equal(news[3][0].text, '帝国武士');
+  assert.equal(news[4][0].kind, '观测');
+  assert.equal(
+    news[4].some(n => n.kind === '减少'),
+    false,
+  );
+  assert.equal(two.terrain, undefined);
+  assert.equal(two.samples[0].time, 0);
+  assert.equal(two.samples[0].credits, null);
+  assert.equal(two.objects.length, 1);
+  assert.equal(two.objects[0].id, 'legacy');
+  const move = { type: 'move', unitId: 'legacy', target: { x: 100.4, y: 249.8 } } as const;
+  assert.equal(replayAction(move), 'legacy 移动至 (100, 250)');
+  assert.equal(move.target.y, 249.8);
+  assert.deepEqual(orderPoints(two, two.samples[0], move).to, move.target);
+});
+
 test('first launch selects Allied, remembers the choice and never auto-starts a saved bot', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-choices-'));
   t.after(() => rm(dir, { recursive: true }));
@@ -743,6 +869,14 @@ test('standalone templates, offline installation, dependency updates, replay and
     assert.equal(frames.length, 200);
     const recorded = await readRecording(file);
     assert.equal(recorded.frames.length, frames.length);
+    assert.deepEqual(
+      recorded.battles.map(b => [b.offset, b.samples.length]),
+      [
+        [0, 100],
+        [100, 100],
+      ],
+    );
+    assert.ok(recorded.battles.every(b => b.samples[0].time === 0 && b.terrain?.name === 'offline'));
     assert.deepEqual(
       recorded.frames.map(f => f.recordedCandidates),
       frames.map(f => f.recordedCandidates),

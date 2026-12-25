@@ -19,7 +19,7 @@ export interface ReplayFrame extends Decision {
 export async function replay(
   entry: string | undefined,
   file: string,
-  output: (frame: ReplayFrame) => void,
+  output: (frame: ReplayFrame, snapshot: Step['snapshot']) => void,
   cwd?: string,
 ) {
   const stream = createReadStream(file);
@@ -60,20 +60,23 @@ export async function replay(
           expected.map(c => c.action),
         ) && isDeepStrictEqual(rows, expected);
     }
-    output({
-      matchId,
-      sequence,
-      ...(result ?? {
-        type: 'decision',
-        actions: [],
-        logs: [],
-        elapsedMs: trace && Number.isFinite(trace.elapsedMs) ? trace.elapsedMs : 0,
-      }),
-      feedback: input.results,
-      matchesRecording,
-      discarded,
-      recordedCandidates: trace?.candidates,
-    });
+    output(
+      {
+        matchId,
+        sequence,
+        ...(result ?? {
+          type: 'decision',
+          actions: [],
+          logs: [],
+          elapsedMs: trace && Number.isFinite(trace.elapsedMs) ? trace.elapsedMs : 0,
+        }),
+        feedback: input.results,
+        matchesRecording,
+        discarded,
+        recordedCandidates: trace?.candidates,
+      },
+      input.snapshot,
+    );
     pending = undefined;
   }
   let lineNumber = 0;

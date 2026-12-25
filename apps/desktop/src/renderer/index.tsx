@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { joinedMatchId, type Feed } from '../feed';
 import type { UnitRosterView } from '../unit-roster';
@@ -10,6 +10,7 @@ import { emptyMap, MatchMapTracker, type MapObjects } from '@/lib/map-objects';
 import { BattleReportTracker, emptyReport, type BattleReport } from '@/lib/battle-report';
 import { BattleScreen } from '@/components/battle-screen';
 import { Records, Sidebar, useRecords, type Page } from '@/components/workspace';
+import { ReplayPage, type Review } from '@/components/bot-inspector';
 
 function useRa3Feed() {
   const [view, setView] = useState<{ feed: Feed; objects: MapObjects; report: BattleReport }>({
@@ -81,7 +82,11 @@ function MatchOverview() {
   const { feed, objects, report } = useRa3Feed();
   const roster = useUnitRoster();
   const battle = useBattle(feed);
-  const [page, setPage] = useState<Page>('play');
+  const [screen, setScreen] = useState<Page | Review>('play');
+  const page = typeof screen === 'string' ? screen : 'replay';
+  const historyPosition = useRef<{ top: number; trigger: HTMLButtonElement } | null>(null);
+  const backToRecords = useCallback(() => setScreen('history'), []);
+  const resumeBattle = useCallback(() => setScreen('battle'), []);
   const [visitedBots, setVisitedBots] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('desktop-theme') || 'dark');
   const main = useRef<HTMLElement>(null);
@@ -107,7 +112,7 @@ function MatchOverview() {
   const records = useRecords(
     feed,
     id,
-    report,
+    report.elapsed,
     name,
     battle.active,
     battle.pending === 'switch-mode',
@@ -119,15 +124,24 @@ function MatchOverview() {
     localStorage.setItem('desktop-theme', theme);
   }, [theme]);
   useEffect(() => {
-    setPage(previous => (id && previous === 'play' ? 'battle' : !id && previous === 'battle' ? 'play' : previous));
+    setScreen(previous => (id && previous === 'play' ? 'battle' : !id && previous === 'battle' ? 'play' : previous));
   }, [id]);
-  useEffect(() => {
-    window.scrollTo(0, 0);
-    main.current?.focus({ preventScroll: true });
-  }, [page, id]);
+  useLayoutEffect(() => {
+    const previous = page === 'history' ? historyPosition.current : null;
+    if (page !== 'replay') historyPosition.current = null;
+    window.scrollTo(0, previous?.top ?? 0);
+    const target = previous?.trigger.isConnected ? previous.trigger : main.current;
+    target?.focus({ preventScroll: true });
+  }, [page, page === 'replay' ? null : id]);
+  function openReplay(review: Review, trigger: HTMLButtonElement) {
+    // Reading a large file can finish after the user has left the records page.
+    if (!trigger.isConnected) return;
+    historyPosition.current = { top: window.scrollY, trigger };
+    setScreen(review);
+  }
   function navigate(next: Page) {
     if (next === 'bots') setVisitedBots(true);
-    setPage(next);
+    setScreen(next);
   }
   const bar = (
     <BattleBar
@@ -138,10 +152,14 @@ function MatchOverview() {
     />
   );
   return (
-    <div className={inBattle ? 'desktop-battle' : 'desktop-workspace'} data-docked={!!dock.size} style={dock.style}>
-      {!inBattle && <Sidebar page={page} navigate={navigate} />}
+    <div
+      className={inBattle ? 'desktop-battle' : page === 'replay' ? 'desktop-replay' : 'desktop-workspace'}
+      data-docked={!!dock.size}
+      style={dock.style}
+    >
+      {!inBattle && page !== 'replay' && <Sidebar page={page} navigate={navigate} />}
       <div className="workspace-body" data-page={page}>
-        {!inBattle && bar}
+        {!inBattle && page !== 'replay' && bar}
         <main ref={main} tabIndex={-1}>
           {(battle.error || (inBattle && dock.error)) && (
             <div className="battle-error" role="alert">
@@ -174,7 +192,14 @@ function MatchOverview() {
               <BotManagerPage feed={feed} battle={battle} />
             </div>
           )}
-          {page === 'history' && <Records records={records} battle={battle} />}
+          {(page === 'history' || page === 'replay') && (
+            <div hidden={page === 'replay'}>
+              <Records records={records} battle={battle} onReplay={openReplay} />
+            </div>
+          )}
+          {typeof screen !== 'string' && (
+            <ReplayPage review={screen} onBack={backToRecords} onResume={id ? resumeBattle : undefined} />
+          )}
           {page === 'settings' && (
             <Settings feed={feed} battle={battle} theme={theme} setTheme={setTheme} dock={dock} />
           )}
