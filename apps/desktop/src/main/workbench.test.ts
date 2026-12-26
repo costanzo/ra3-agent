@@ -494,6 +494,56 @@ test('compression failure keeps the original clip playable and shutdown drains t
   await assert.rejects(review('bot', join(dir, 'simulate.jsonl.br'), dir, true), /保存为 JSONL/);
 });
 
+test('history recycles only selected segments, including a pending archive and a legacy JSONL', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-history-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const recorder = new MatchRecorder(() => {});
+  const write = recorder.writer();
+  recorder.start(dir, 'first', 'bot');
+  const file = recorder.current!.file;
+  write({ snapshot: { matchId: 'first', sequence: 1 } as BotSnapshot, results: [] });
+  recorder.close();
+  const legacy = 'record-1798199076728-c069ed02-5efb-4cff-9c5f-496968c1dff9.jsonl';
+  const unrelated = 'record-1798199076842-fb3896d8-9c6d-4383-bf03-acc5d92c336a.jsonl.br';
+  const missing = 'record-1798198856432-2bce8209-e3c6-4c66-ae7c-50494b529ac4.jsonl';
+  for (const name of [legacy, unrelated, 'original.RA3Replay', 'simulate.jsonl']) await writeFile(join(dir, name), '');
+  const moved: string[] = [];
+  await recorder.trashClips(dir, [file, file + '.br', legacy, missing], async path => {
+    moved.push(path);
+  });
+  assert.deepEqual(moved, [join(dir, file + '.br'), join(dir, legacy)]);
+  await assert.rejects(
+    recorder.trashClips(dir, [legacy], async () => {
+      throw new Error('busy');
+    }),
+    /busy/,
+  );
+  assert.equal(await readFile(join(dir, legacy), 'utf8'), '');
+});
+
+test('history validates the full selection before recycling and protects active files', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-history-guard-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const recorder = new MatchRecorder(() => {});
+  recorder.start(dir, 'active', 'bot');
+  const active = recorder.current!.file;
+  const other = 'record-1798199076728-c069ed02-5efb-4cff-9c5f-496968c1dff9.jsonl';
+  await writeFile(join(dir, other), 'old');
+  let calls = 0;
+  const trash = async () => {
+    calls++;
+  };
+  for (const file of [active, active + '.br', '../' + other, other + '.tmp', 'manual.jsonl', 'original.RA3Replay']) {
+    await assert.rejects(recorder.trashClips(dir, [other, file], trash));
+  }
+  const folder = 'record-1798199076842-fb3896d8-9c6d-4383-bf03-acc5d92c336a.jsonl';
+  await mkdir(join(dir, folder));
+  await assert.rejects(recorder.trashClips(dir, [other, folder], trash));
+  assert.equal(calls, 0);
+  assert.equal(recorder.current?.file, active);
+  recorder.close();
+});
+
 test('recording rejects foreign paths and stale writers, skips empty clips and isolates storage errors', async () => {
   assert.throws(() => clipPath('recordings', '../other.jsonl'));
   const recorder = new MatchRecorder(() => {});

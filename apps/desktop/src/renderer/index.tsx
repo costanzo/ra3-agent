@@ -110,7 +110,7 @@ function MatchOverview() {
     [matchKey],
   );
   const name = mapName?.key === matchKey ? mapName.name : status?.source === 'demo' ? '演示地图' : '对局地图';
-  const records = useRecords(
+  const history = useRecords(
     feed,
     id,
     report.elapsed,
@@ -196,7 +196,7 @@ function MatchOverview() {
           )}
           {(page === 'history' || (page === 'replay' && replayOrigin === 'history')) && (
             <div hidden={page === 'replay'}>
-              <Records records={records} battle={battle} onReplay={openReplay} />
+              <Records {...history} battle={battle} onReplay={openReplay} />
             </div>
           )}
           {typeof screen !== 'string' && (

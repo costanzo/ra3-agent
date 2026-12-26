@@ -5,6 +5,8 @@ export function appPaths(root?: string): {
   settings: string;
   robots: string;
   advisor: string;
+  history: string;
+  matches: string;
   bots: string;
   recordings: string;
   reports: string;

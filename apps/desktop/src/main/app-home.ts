@@ -5,6 +5,7 @@ export async function desktopHome(userDataDir?: string) {
   const paths = appPaths(userDataDir);
   const directories = [
     paths.config,
+    paths.history,
     paths.bots,
     paths.recordings,
     paths.reports,

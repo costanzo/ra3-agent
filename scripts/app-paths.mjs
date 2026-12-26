@@ -18,6 +18,7 @@ export function agentHome(override = process.env.RA3_AGENT_HOME) {
 
 export function appPaths(root = agentHome()) {
   const config = join(root, 'config');
+  const history = join(root, 'history');
   const settings = join(config, 'settings.json');
   let preferences = {};
   try {
@@ -42,6 +43,8 @@ export function appPaths(root = agentHome()) {
     settings,
     robots: join(config, 'robots.json'),
     advisor: join(config, 'advisor.json'),
+    history,
+    matches: join(history, 'matches.json'),
     bots: directory('bots'),
     recordings: directory('recordings'),
     reports: directory('reports'),

@@ -96,6 +96,20 @@ try {
     });
   }
   await until('desktop preload', () => evaluate('!!window.ra3?.getFeed'));
+  const historyFile = join(sandbox, 'history', 'matches.json');
+  const readHistory = async () => JSON.parse(await readFile(historyFile, 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '[]';
+    throw error;
+  }));
+  const legacyRow = { id: 'legacy', bot: '手动对局', map: '无限岛', source: 'native', started: 1, elapsed: 12, interrupted: false };
+  const legacy = JSON.stringify([{ ...legacyRow, events: [{ text: '旧播报' }] }]);
+  await until('initial workspace', () => evaluate('!!document.querySelector(".app-sidebar")'));
+  await evaluate(`localStorage.setItem('desktop-observations', ${JSON.stringify(legacy)}); true`);
+  socket.send(JSON.stringify({ id: ++nextId, method: 'Page.reload' }));
+  await until('legacy history migration', async () => (await readHistory()).length);
+  assert.deepEqual(await readHistory(), [legacyRow]);
+  await until('legacy key retired', () => evaluate("localStorage.getItem('desktop-observations') === null"));
+  console.log('Migrated the legacy summary without broadcast details in the isolated profile.');
   await evaluate(`window.demoSeen = []; window.ra3.onFeedChanged(f => {
     if (f.connection !== 'connected' || f.status.source !== 'demo') return;
     const key = f.status.gamePhase + '/' + f.status.snapshotState;
@@ -610,14 +624,18 @@ try {
     !document.querySelector('.map-group, .field-confirm, .group-actions button:enabled, .field-data .unit-action-button, .field-data .building-trigger')`), 45000);
   assert.ok(await evaluate("!document.querySelector('.broadcasts').textContent.includes('不再可见')"));
   console.log('Visible enemies grouped and lost sight messages suppressed.');
-  const finished = await until('history before the next game', () => evaluate(`(async () => {
-    const feed = await window.ra3.getFeed();
-    if (feed.status?.gamePhase !== 'menu') return;
-    const library = await window.ra3.getBotLibrary();
-    const rows = JSON.parse(localStorage.getItem('desktop-observations') || '[]');
-    if (library.activeId === 'allied-baseline' && !library.recording && rows.length) return rows;
-  })()`), 20000);
-  assert.equal(finished.length, 1);
+  const finished = await until('history before the next game', async () => {
+    const ended = await evaluate(`(async () => {
+      const feed = await window.ra3.getFeed();
+      if (feed.status?.gamePhase !== 'menu') return;
+      const library = await window.ra3.getBotLibrary();
+      return library.activeId === 'allied-baseline' && !library.recording;
+    })()`);
+    const rows = await readHistory();
+    if (ended && rows.length > 1) return rows;
+  }, 20000);
+  assert.equal(finished.length, 2);
+  assert.deepEqual(finished[1], legacyRow);
   assert.equal(finished[0].id, firstClip.matchId);
   assert.equal(finished[0].interrupted, false);
   assert.deepEqual(finished[0].clips, [firstClip, secondClip]);
@@ -652,7 +670,8 @@ try {
   await shown('.field-composer textarea:enabled');
   assert.equal(await evaluate("document.querySelector('.field-composer textarea').value"), '');
   assert.equal(await evaluate("document.querySelectorAll('.chat-line, .field-confirm').length"), 0);
-  const records = await evaluate("localStorage.getItem('desktop-observations')");
+  const records = await readFile(historyFile, 'utf8');
+  assert.equal(await evaluate("localStorage.getItem('desktop-observations')"), null);
   assert.equal(JSON.parse(records)[0].id, phases[first][1]);
   assert.equal(JSON.parse(records)[0].bot, label);
   assert.deepEqual(JSON.parse(records)[0].clips, [firstClip, secondClip]);
@@ -724,7 +743,10 @@ try {
   }
   await shown('#battle-bot:enabled');
   assert.equal(await evaluate("window.ra3.getBotLibrary().then(s => !!s.activeId)"), false);
-  const latest = await evaluate("JSON.parse(localStorage.getItem('desktop-observations'))[0]");
+  const latest = await until('history saved on exit', async () => {
+    const [row] = await readHistory();
+    if (!nativeAvailable || row.id === nextClip.matchId) return row;
+  });
   assert.equal(latest.interrupted, false);
   await checkHome();
   assert.equal(await autoControl(), false);
@@ -827,7 +849,7 @@ try {
     await shown('.demo-switch:enabled[aria-checked=true]');
     await evaluate("document.querySelector('.demo-switch').click()");
     await waitForMode('native');
-    assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('desktop-observations'))[0]"), latest);
+    assert.deepEqual((await readHistory())[0], latest);
   } else {
     await shown('.demo-switch:disabled[aria-checked=true]');
   }

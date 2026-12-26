@@ -20,6 +20,7 @@ import type { CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery } fr
 import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
 
 import type { BotLibrary, BotReply, BotRequest } from './bot-api';
+import type { RecordRow } from './match-history';
 import type { AdvisorReply, AdvisorRequest, AdvisorState } from './advisor-api';
 
 export function canTakeControl(feed: Feed, agent?: AgentStatus) {
@@ -54,6 +55,8 @@ export interface DesktopApi {
   requestAdvisor(request: AdvisorRequest): Promise<AdvisorReply>;
   onAdvisorChanged(callback: (state: AdvisorState) => void): () => void;
   matchDiagnostics(action: 'export' | 'open'): Promise<BotReply>;
+  getMatchHistory(): Promise<{ records: RecordRow[]; incomplete?: boolean }>;
+  archiveMatch(segment: RecordRow): Promise<RecordRow[]>;
   getBotLibrary(): Promise<BotLibrary>;
   onBotLibraryChanged(callback: (library: BotLibrary) => void): () => void;
   requestBot(request: BotRequest): Promise<BotReply>;

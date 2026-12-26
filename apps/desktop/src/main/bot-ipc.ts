@@ -1,6 +1,7 @@
-import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
 import type { DesktopWindow } from './game-dock';
 import { benchmarkPresets, botChannels, type BotRequest } from '../bot-api';
+import type { MatchHistory } from './match-history';
 import type { LocalBotLibrary } from './bot-library';
 import type { BridgeLauncher } from './bridge-launcher';
 import { readBenchmarkReport } from './benchmark-report';
@@ -14,6 +15,7 @@ export function registerBotHandlers(
   launcher: BridgeLauncher,
   currentWindow: () => DesktopWindow | null,
   paths: AppPaths,
+  history: MatchHistory,
   canRecord: (matchId: string) => boolean,
 ) {
   const authorize = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) => {
@@ -30,6 +32,14 @@ export function registerBotHandlers(
   ipcMain.handle(botChannels.get, event => {
     if (!authorize(event)) throw new Error('Invalid Bot library request');
     return launcher.withLauncher(library.state);
+  });
+  ipcMain.handle(botChannels.history, (event, legacy: unknown) => {
+    if (!authorize(event)) throw new Error('对战记录请求无效。');
+    return history.load(legacy);
+  });
+  ipcMain.handle(botChannels.archive, (event, segment: unknown) => {
+    if (!authorize(event)) throw new Error('对战记录请求无效。');
+    return history.archive(segment);
   });
   ipcMain.handle(botChannels.request, async (event, value: unknown) => {
     const window = authorize(event);
@@ -94,6 +104,33 @@ export function registerBotHandlers(
         const report = await readBenchmarkReport(file);
         if (!library.state.busy) await library.discardBenchmark();
         return { ok: true, file, report };
+      }
+      if (request.type === 'delete-history') {
+        const count = request.selected.length;
+        const { files, remove } = history.prepareDeletion(request.selected);
+        const answer = await dialog.showMessageBox(window, {
+          type: 'warning',
+          title: '对战记录',
+          message: count === 1 ? '删除这条对战记录？' : `删除这 ${count} 条对战记录？`,
+          detail: files.length
+            ? '删除后无法恢复列表记录。保留的录制仍可通过「打开录制」查看。'
+            : '删除后无法恢复列表记录。',
+          checkboxLabel: files.length ? `同时将关联的 ${files.length} 段录制移到回收站` : undefined,
+          checkboxChecked: false,
+          buttons: ['取消', '删除'],
+          cancelId: 0,
+          defaultId: 0,
+          noLink: true,
+        });
+        if (answer.response !== 1 || window.isDestroyed()) return { ok: true };
+        const recycle = async (targets: string[]) => {
+          try {
+            await library.recorder.trashClips(paths.recordings, targets, path => shell.trashItem(path));
+          } catch {
+            throw new Error('有录制未能移入回收站，已保留列表记录。请检查文件后重试。');
+          }
+        };
+        return { ok: true, history: await remove(answer.checkboxChecked ? recycle : undefined) };
       }
       if (request.type === 'view-recording') {
         if (request.file !== undefined) {
@@ -196,6 +233,10 @@ function parseRequest(value: unknown): BotRequest | undefined {
     case 'view-recording':
       if (request.file === undefined || typeof request.file === 'string')
         return { type: 'view-recording', file: request.file };
+      return;
+    case 'delete-history':
+      if (Array.isArray(request.selected) && request.selected.length > 0 && request.selected.length <= 30)
+        return { type: 'delete-history', selected: request.selected };
       return;
     case 'simulate':
     case 'edit':

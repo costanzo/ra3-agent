@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { agentHome, appPaths } from '../../../../scripts/app-paths.mjs';
 import { desktopHome } from './app-home';
 import { LocalBotLibrary } from './bot-library';
+import { MatchHistory } from './match-history';
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-home-'));
@@ -28,9 +29,124 @@ test('a new home creates the working directories and only an empty settings file
   const paths = await desktopHome(join(dir, '用户 目录'));
   assert.deepEqual(await readdir(paths.config), ['settings.json']);
   assert.deepEqual(await json(paths.settings), {});
+  assert.equal(paths.matches, join(paths.root, 'history', 'matches.json'));
+  assert.deepEqual(await readdir(paths.history), []);
   for (const path of [paths.bots, paths.recordings, paths.reports, paths.diagnostics, paths.logs, paths.cache]) {
     assert.ok((await stat(path)).isDirectory());
   }
+});
+
+const match = (id: string) => ({
+  id,
+  bot: '盟军',
+  map: '无限岛',
+  source: 'native',
+  started: 123,
+  elapsed: 10,
+  interrupted: false,
+});
+const clip = {
+  file: 'record-1798199076728-c069ed02-5efb-4cff-9c5f-496968c1dff9.jsonl',
+  matchId: 'a',
+  botId: 'test',
+  started: 123,
+};
+
+test('一次迁移旧摘要和片段，清空后不从旧版缓存恢复', async t => {
+  const { matches } = await desktopHome(await fixture(t));
+  const history = new MatchHistory(matches, true);
+  const legacy = JSON.stringify([
+    { ...match('a'), events: [{ text: '旧播报' }], clips: [{ ...clip, extra: '旧数据' }] },
+    { ...match('b'), bot: '手动对局' },
+  ]);
+  const { records, migrated } = await history.load(legacy);
+  assert.equal(migrated, true);
+  assert.deepEqual(await json(matches), [
+    { ...match('a'), clips: [clip] },
+    { ...match('b'), bot: '手动对局' },
+  ]);
+  const again = new MatchHistory(matches, true);
+  assert.deepEqual(await again.load('bad legacy'), { records, migrated: false });
+  assert.deepEqual(await again.prepareDeletion(records).remove(), []);
+  assert.deepEqual(await json(matches), []);
+  assert.deepEqual(await new MatchHistory(matches, true).load(legacy), { records: [], migrated: false });
+});
+
+test('隔离目录不读取默认窗口的旧缓存，连续归档和重连按顺序写入', async t => {
+  const { matches } = await desktopHome(await fixture(t));
+  const history = new MatchHistory(matches, false);
+  const calls = [
+    history.load(JSON.stringify([match('old')])),
+    history.archive({ ...match('a'), interrupted: true, clips: [clip] }),
+    history.archive(match('b')),
+    history.archive({ ...match('a'), bot: '手动对局' }),
+  ];
+  await history.flush();
+  assert.deepEqual((await Promise.all(calls))[0], { records: [], migrated: false });
+  assert.deepEqual(await json(matches), [{ ...match('a'), elapsed: 20, interrupted: true, clips: [clip] }, match('b')]);
+  await assert.rejects(history.archive({ ...match('a'), clips: [{ ...clip, file: '../' + clip.file }] }));
+  await assert.rejects(history.archive({ ...match('b'), clips: [clip] }));
+  await Promise.all(Array.from({ length: 32 }, (_, i) => history.archive(match('row' + i))));
+  const rows = await json(matches);
+  assert.equal(rows.length, 30);
+  assert.deepEqual(rows[0], match('row31'));
+  assert.deepEqual(rows.at(-1), match('row2'));
+});
+
+test('损坏的历史文件禁止覆盖，迁移失败后可重试，忽略旧版无效行时保留原缓存', async t => {
+  const { matches } = await desktopHome(await fixture(t));
+  const history = new MatchHistory(matches, true);
+  const legacy = JSON.stringify([match('a')]);
+  assert.deepEqual(await history.load('{'), { records: [], migrated: false, incomplete: true });
+  await assert.rejects(stat(matches), { code: 'ENOENT' });
+  await writeFile(matches + '.tmp', 'reserved');
+  await assert.rejects(history.load(legacy));
+  await assert.rejects(history.archive(match('new')));
+  await rm(matches + '.tmp');
+  const partial = await history.load(JSON.stringify([null, match('a')]));
+  assert.equal(partial.migrated, false);
+  assert.equal(partial.incomplete, true);
+  assert.deepEqual(await json(matches), [match('a')]);
+  for (const bad of ['{', '{}', '[null]', JSON.stringify([match('a'), match('a')]), JSON.stringify([match('a'), {}])]) {
+    await writeFile(matches, bad);
+    await assert.rejects(history.load(legacy), /matches\.json/);
+    await assert.rejects(history.archive(match('b')));
+    assert.equal(await readFile(matches, 'utf8'), bad);
+  }
+});
+
+test('确认期间新增记录保留，重连改写的记录和其他窗口保存的文件不可误删', async t => {
+  const { matches } = await desktopHome(await fixture(t));
+  const first = new MatchHistory(matches, true);
+  const second = new MatchHistory(matches, true);
+  const row = { ...match('a'), clips: [clip] };
+  await first.load(JSON.stringify([row]));
+  const other = (await second.load(null)).records;
+  const stale = second.prepareDeletion(other);
+  const plan = first.prepareDeletion([row]);
+  assert.deepEqual(plan.files, [clip.file]);
+  assert.throws(() => first.prepareDeletion([{ ...row, elapsed: 42 }]));
+  await first.archive(match('b'));
+  await assert.rejects(
+    stale.remove(async () => assert.fail('不能回收')),
+    /其他窗口/,
+  );
+  await assert.rejects(
+    plan.remove(async () => {
+      throw new Error('回收失败');
+    }),
+    /回收失败/,
+  );
+  assert.deepEqual(await json(matches), [match('b'), row]);
+  const changed = first.prepareDeletion([match('b')]);
+  await first.archive(match('b'));
+  await assert.rejects(changed.remove(), /已变化/);
+  await first.archive({ ...match('c'), clips: [{ ...clip, file: clip.file + '.br', matchId: 'c' }] });
+  await plan.remove(async () => assert.fail('共享文件不能回收'));
+  assert.deepEqual(
+    (await json(matches)).map((item: { id: string }) => item.id),
+    ['c', 'b'],
+  );
 });
 
 test('a home reads robot preferences only from its config directory', async t => {

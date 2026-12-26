@@ -10,6 +10,8 @@ import { advisorChannels, type AdvisorRequest } from '../advisor-api';
 import { AdvisorHost } from './advisor-host';
 import { AdvisorProfiles } from './advisor-profiles';
 import { desktopHome } from './app-home';
+import { agentHome } from '../../../../scripts/app-paths.mjs';
+import { MatchHistory } from './match-history';
 import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
 import { commandHistoryChannels, commandStates, type CommandHistoryQuery } from '../command-history';
@@ -50,6 +52,7 @@ const iconPath = join(__dirname, process.platform === 'win32' ? '../icon.ico' : 
 let window: DesktopWindow | null = null;
 let dock: GameDock | undefined;
 let diagnostics: MatchDiagnostics | undefined;
+let history: MatchHistory | undefined;
 let advisor: AdvisorHost | undefined;
 let joinedMatch: string | null = null;
 let handledControlMatch: string | null = null;
@@ -364,6 +367,9 @@ void app.whenReady().then(async () => {
     return;
   }
   process.env.RA3_AGENT_HOME = paths.root;
+  // An environment-only override still shares Electron's default localStorage.
+  // Never copy or consume the default user's history in an isolated home.
+  history = new MatchHistory(paths.matches, app.commandLine.hasSwitch('user-data-dir') || paths.root === agentHome(''));
   const incidentDirectory = paths.diagnostics;
   diagnostics = new MatchDiagnostics(incidentDirectory, app.getVersion());
   ipcMain.handle(botChannels.diagnostics, async (event, action: unknown) => {
@@ -435,6 +441,7 @@ void app.whenReady().then(async () => {
     launcher,
     () => window,
     paths,
+    history,
     matchId => {
       const status = agent.status;
       return (
@@ -671,7 +678,7 @@ app.once('before-quit', event => {
   const reportsClosed = bots?.close();
   event.preventDefault();
   const stopped = live.close();
-  void Promise.allSettled([stopped, launcher.close(), reportsClosed]).then(() => app.quit());
+  void Promise.allSettled([stopped, launcher.close(), reportsClosed, history?.flush()]).then(() => app.quit());
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

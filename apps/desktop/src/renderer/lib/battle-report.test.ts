@@ -3,14 +3,8 @@ import { test } from 'node:test';
 import type { AgentStatus } from '../../agent-api';
 import type { Feed, Snapshot } from '../../feed';
 import type { UnitRosterView } from '../../unit-roster';
-import {
-  battleGroups,
-  BattleReportTracker,
-  emptyReport,
-  readObservations,
-  saveObservation,
-  type RecordRow,
-} from './battle-report';
+import { readObservations, recordingFilesForDeletion, saveObservation, type RecordRow } from '../../match-history';
+import { battleGroups, BattleReportTracker, emptyReport } from './battle-report';
 
 test('重连只合并同来源同局的观测时长和录制片段，保留中断标记', () => {
   const tracker = new BattleReportTracker();
@@ -54,6 +48,29 @@ test('重连只合并同来源同局的观测时长和录制片段，保留中�
   assert.equal(saveObservation(records, { ...last, id: 'other' }).length, 2);
 });
 
+test('删除只回收选中记录的独有片段，排除其他记录引用的归档、外部文件和重复项', () => {
+  const shared = 'record-1798199076728-c069ed02-5efb-4cff-9c5f-496968c1dff9.jsonl';
+  const single = 'record-1798199076842-fb3896d8-9c6d-4383-bf03-acc5d92c336a.jsonl.br';
+  const row = (id: string, files: string[]): RecordRow => ({
+    id,
+    source: 'native',
+    started: 0,
+    elapsed: 1,
+    interrupted: false,
+    bot: 'Bot',
+    map: 'Map',
+    clips: files.map(file => ({ file, matchId: id, botId: 'a', started: 1 })),
+  });
+  const first = row('one', [single, single, shared, '../' + shared, 'file.RA3Replay']);
+  const other = row('two', [shared + '.br']);
+  const manual = row('three', []);
+  const all = [first, other, manual];
+  assert.deepEqual(recordingFilesForDeletion(all, [first, manual]), [single]);
+  assert.deepEqual(recordingFilesForDeletion(all, [other]), []);
+  assert.deepEqual(recordingFilesForDeletion(all, [manual]), []);
+  assert.deepEqual(recordingFilesForDeletion(all, all), [single, shared]);
+});
+
 test('归档保留最近 30 局，无录制的对局也只保留摘要', () => {
   const row: RecordRow = {
     id: 'id',
@@ -74,7 +91,12 @@ test('归档保留最近 30 局，无录制的对局也只保留摘要', () => {
 
 test('读取历史摘要时丢弃旧事件，保留录制入口，忽略跨局片段', () => {
   const row = { id: 'm', source: 'native', started: 0, elapsed: 75, interrupted: false, bot: 'Bot', map: 'Map' };
-  const clip = { file: 'm.jsonl', matchId: 'm', started: 1, botId: 'a' };
+  const clip = {
+    file: 'record-1798199076728-c069ed02-5efb-4cff-9c5f-496968c1dff9.jsonl',
+    matchId: 'm',
+    started: 1,
+    botId: 'a',
+  };
   const loaded = readObservations([
     { ...row, clips: [clip], events: [{ id: 'e', text: '旧播报', time: 5 }] },
     { ...row, id: 'unrecorded' },

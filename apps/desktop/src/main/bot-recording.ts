@@ -4,18 +4,22 @@ import { join } from 'node:path';
 import { compressRecording } from '@runtime/bot/compress-recording';
 import type { Recording, Step } from '@runtime/bot/protocol';
 import { Recorder } from '@runtime/bot/recorder';
-import type { RecordingClip } from '../bot-api';
+import { isRecordingName, type RecordingClip } from '../bot-api';
 import { lstat, stat } from 'node:fs/promises';
 import { replay, type ReplayFrame } from '@runtime/bot/replay';
 import { simulate } from '@runtime/bot/scenario';
 import { ReplayBuilder } from '../replay-battle';
 
 const maxRecordingBytes = 256 * 1024 * 1024;
-const clipName = /^record-\d{13}-[a-f0-9-]{36}\.jsonl(?:\.br)?$/;
 
 export function clipPath(directory: string, file: string) {
-  if (!clipName.test(file)) throw new Error('录制文件名无效。');
+  if (!isRecordingName(file)) throw new Error('录制文件名无效。');
   return join(directory, file);
+}
+
+function clipCandidates(directory: string, file: string) {
+  const path = clipPath(directory, file);
+  return file.endsWith('.br') ? [path] : [path, path + '.br'];
 }
 
 async function clipInfo(path: string) {
@@ -28,8 +32,7 @@ async function clipInfo(path: string) {
 // History keeps the JSONL name. A closed clip is readable immediately, even
 // while this or another match is being compressed in the background.
 export async function readClip(directory: string, file: string) {
-  const path = clipPath(directory, file);
-  for (const candidate of file.endsWith('.br') ? [path] : [path, path + '.br']) {
+  for (const candidate of clipCandidates(directory, file)) {
     const info = await clipInfo(candidate);
     if (!info?.isFile()) continue;
     try {
@@ -59,6 +62,29 @@ export class MatchRecorder {
 
   whenIdle() {
     return this.pending;
+  }
+
+  async trashClips(directory: string, files: string[], trash: (path: string) => Promise<void>) {
+    // Resolve exactly the same files as playback. Never sweep the recordings directory.
+    const groups = [...new Set(files)].map(file => {
+      if (file.replace(/\.br$/, '') === this.current?.file) throw new Error('正在录制的片段不能删除。');
+      return clipCandidates(directory, file);
+    });
+    await this.whenIdle();
+    const targets = new Set<string>();
+    for (const candidates of groups) {
+      for (const path of candidates) {
+        const info = await clipInfo(path);
+        if (!info) continue;
+        if (!info.isFile()) throw new Error('录制路径异常，已取消删除。');
+        targets.add(path);
+        break;
+      }
+    }
+    for (const path of targets) {
+      if (path === this.destination) throw new Error('正在录制的片段不能删除。');
+      await trash(path);
+    }
   }
 
   reset(auto?: AutoRecording) {

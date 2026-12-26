@@ -22,6 +22,15 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(advisorChannels.changed, receive);
   },
   matchDiagnostics: action => ipcRenderer.invoke(botChannels.diagnostics, action),
+  async getMatchHistory() {
+    const key = 'desktop-observations';
+    const legacy = localStorage.getItem(key);
+    const { records, migrated, incomplete } = await ipcRenderer.invoke(botChannels.history, legacy);
+    // Retire only the exact value that the main process successfully committed.
+    if (migrated && localStorage.getItem(key) === legacy) localStorage.removeItem(key);
+    return { records, incomplete };
+  },
+  archiveMatch: segment => ipcRenderer.invoke(botChannels.archive, segment),
   getBotLibrary: () => ipcRenderer.invoke(botChannels.get),
   requestBot: request => ipcRenderer.invoke(botChannels.request, request),
   onBotLibraryChanged(callback) {

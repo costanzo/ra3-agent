@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, History, Play, Settings, FolderOpen } from 'lucide-react';
+import { Bot, History, Play, Settings, FolderOpen, Trash2 } from 'lucide-react';
 import type { LocalBot, RecordingClip } from '../../bot-api';
 import type { Feed } from '../../feed';
-import { readObservations, saveObservation, type RecordRow } from '@/lib/battle-report';
+import type { RecordRow } from '../../match-history';
 import { botName, type Battle } from '@/lib/use-battle';
 import type { OpenReplay } from './bot-inspector';
 import { matchesMap } from '@/lib/map-label';
@@ -42,15 +42,6 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
   );
 }
 
-const recordsKey = 'desktop-observations';
-function loadRecords(): RecordRow[] {
-  try {
-    return readObservations(JSON.parse(localStorage.getItem(recordsKey) ?? '[]'));
-  } catch {
-    return [];
-  }
-}
-
 // A bounded summary, not a recording. It contains no command payloads, chat or model credentials.
 export function useRecords(
   feed: Feed,
@@ -61,8 +52,20 @@ export function useRecords(
   disconnecting: boolean,
   clip?: RecordingClip,
 ) {
-  const [records, setRecords] = useState(loadRecords);
+  const [records, setRecords] = useState<RecordRow[]>();
+  const [historyError, setHistoryError] = useState('');
   const previous = useRef<RecordRow | null>(null);
+  useEffect(() => {
+    void window.ra3.getMatchHistory().then(
+      ({ records, incomplete }) => {
+        setRecords(records);
+        if (incomplete) setHistoryError('部分旧记录无法导入，已保留原始数据。可通过「打开录制」查看已有片段。');
+      },
+      () => {
+        setHistoryError('无法加载对战记录。请检查 history/matches.json 或从备份恢复后重启。');
+      },
+    );
+  }, []);
   useEffect(() => {
     const current = previous.current;
     const status = feed.connection === 'connected' ? feed.status : null;
@@ -71,7 +74,9 @@ export function useRecords(
     }
     if (current && (current.id !== id || current.source !== status?.source)) {
       const row = { ...current, interrupted: !status && !disconnecting };
-      setRecords(old => saveObservation(old, row));
+      void window.ra3.archiveMatch(row).then(setRecords, () => {
+        setHistoryError('本局记录未能保存。请关闭其他窗口，检查存储空间和目录权限后重启。');
+      });
       previous.current = null;
     }
     if (
@@ -94,19 +99,18 @@ export function useRecords(
       interrupted: false,
     };
   }, [feed, id, elapsed, map, bot, disconnecting, clip]);
-  useEffect(() => {
-    try {
-      // Older clients discard the whole row (including clips) without an events array.
-      localStorage.setItem(recordsKey, JSON.stringify(records.map(row => ({ ...row, events: [] }))));
-    } catch {
-      /* Keep the current session usable without disk space. */
-    }
-  }, [records]);
-  return records;
+  return { records, setRecords, historyError };
 }
 
-export function Records({ records, battle, onReplay }: { records: RecordRow[]; battle: Battle; onReplay: OpenReplay }) {
+export function Records({
+  records,
+  setRecords,
+  historyError,
+  battle,
+  onReplay,
+}: ReturnType<typeof useRecords> & { battle: Battle; onReplay: OpenReplay }) {
   const [search, setSearch] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
   const reading = battle.pending === 'view-recording';
   const disabled = battle.busy || reading;
   async function open(trigger: HTMLButtonElement, file?: string) {
@@ -114,13 +118,23 @@ export function Records({ records, battle, onReplay }: { records: RecordRow[]; b
     onReplay(await battle.request({ type: 'view-recording', file }), trigger);
   }
   const query = search.trim().toLowerCase();
-  const shown = records.filter(row => row.bot.toLowerCase().includes(query) || matchesMap(row.map, search));
+  const shown = (records ?? []).filter(row => row.bot.toLowerCase().includes(query) || matchesMap(row.map, search));
+  async function deleteRows(trigger: HTMLButtonElement, selected: RecordRow[]) {
+    if (disabled || !selected.length) return;
+    const answer = await battle.request({ type: 'delete-history', selected });
+    if (answer.ok && answer.history) setRecords(answer.history);
+    requestAnimationFrame(() => {
+      if (trigger.isConnected && !trigger.disabled) trigger.focus();
+      else searchInput.current?.focus({ preventScroll: true });
+    });
+  }
   return (
     <section className="history-page">
       <header className="workspace-title">
         <h1>对战记录</h1>
         <div className="bot-filters">
           <input
+            ref={searchInput}
             type="search"
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -131,15 +145,29 @@ export function Records({ records, battle, onReplay }: { records: RecordRow[]; b
             <FolderOpen size={16} />
             打开录制
           </button>
+          <button
+            type="button"
+            className="agent-button history-clear"
+            disabled={disabled || !shown.length}
+            onClick={event => void deleteRows(event.currentTarget, shown)}
+          >
+            {query ? '删除匹配项' : '清空记录'}
+          </button>
         </div>
       </header>
+      {historyError && <p role="alert">{historyError}</p>}
+      {!records && !historyError && (
+        <p className="workspace-muted" role="status">
+          正在加载对战记录…
+        </p>
+      )}
       {reading && (
         <p className="workspace-muted" role="status">
           正在读取录制…
         </p>
       )}
       <div className="observations">
-        {shown.map(({ clips = [], ...row }) => (
+        {shown.map(row => (
           <div className="history-row" key={row.source + '/' + row.id}>
             <div className="history-summary">
               <span>
@@ -157,9 +185,9 @@ export function Records({ records, battle, onReplay }: { records: RecordRow[]; b
                 })}
               </span>
             </div>
-            {clips.length > 0 && (
+            {!!row.clips?.length && (
               <div className="history-clips">
-                {clips.map((clip, index) => (
+                {row.clips.map((clip, index, clips) => (
                   <button
                     type="button"
                     key={clip.file}
@@ -174,10 +202,20 @@ export function Records({ records, battle, onReplay }: { records: RecordRow[]; b
                 ))}
               </div>
             )}
+            <button
+              type="button"
+              className="agent-button history-delete"
+              aria-label={`删除 ${new Date(row.started).toLocaleString('zh-CN')} 的${row.bot}对战记录`}
+              title="删除记录"
+              disabled={disabled}
+              onClick={event => void deleteRows(event.currentTarget, [row])}
+            >
+              <Trash2 size={16} />
+            </button>
           </div>
         ))}
-        {!shown.length && (
-          <p className="workspace-muted">{search ? '没有匹配的记录' : '对局结束后，这里会保留最近的观测记录。'}</p>
+        {records && !shown.length && !historyError && (
+          <p className="workspace-muted">{query ? '没有匹配的记录' : '对局结束后，这里会保留最近的观测记录。'}</p>
         )}
       </div>
     </section>

@@ -1,5 +1,4 @@
 import type { AgentStatus } from '../../agent-api';
-import type { RecordingClip } from '../../bot-api';
 import type { Feed, Snapshot, Status } from '../../feed';
 import { unitObservationId, type NamedSquad, type UnitRosterView } from '../../unit-roster';
 
@@ -123,72 +122,6 @@ export interface BattleReport {
 }
 
 export const emptyReport: BattleReport = { elapsed: 0, netCredits: null, windowSeconds: 0, events: [] };
-
-export interface RecordRow {
-  id: string;
-  clips?: RecordingClip[];
-  bot: string;
-  map: string;
-  source: Status['source'];
-  started: number;
-  elapsed: number;
-  interrupted: boolean;
-}
-
-// Keep only match metadata and clip references, including when loading older summaries.
-export function readObservations(records: unknown): RecordRow[] {
-  if (!Array.isArray(records)) return [];
-  return records
-    .filter(
-      r =>
-        typeof r?.id === 'string' &&
-        typeof r.bot === 'string' &&
-        typeof r.map === 'string' &&
-        Number.isFinite(r.started) &&
-        Number.isFinite(r.elapsed) &&
-        typeof r.interrupted === 'boolean' &&
-        (r.source === 'demo' || r.source === 'native') &&
-        (r.clips === undefined ||
-          (Array.isArray(r.clips) &&
-            r.clips.every(
-              (clip: RecordingClip) =>
-                clip?.matchId === r.id &&
-                typeof clip.file === 'string' &&
-                typeof clip.botId === 'string' &&
-                Number.isFinite(clip.started),
-            ))),
-    )
-    .slice(0, 30)
-    .map(({ id, bot, map, source, started, elapsed, interrupted, clips }) => ({
-      id,
-      bot,
-      map,
-      source,
-      started,
-      elapsed,
-      interrupted,
-      clips,
-    }));
-}
-
-// The live tracker resets on disconnect. Only archived segments share an observation clock.
-export function saveObservation(records: RecordRow[], segment: RecordRow): RecordRow[] {
-  const previous = records.find(item => item.source === segment.source && item.id === segment.id);
-  if (!previous) return [segment, ...records].slice(0, 30);
-  const merged = {
-    ...segment,
-    bot: segment.bot === '手动对局' ? previous.bot : segment.bot,
-    map: segment.map === '对局地图' ? previous.map : segment.map,
-    started: previous.started,
-    elapsed: previous.elapsed + segment.elapsed,
-    interrupted: previous.interrupted || segment.interrupted,
-  };
-  if (previous.clips?.length) {
-    const clips = new Map([...previous.clips, ...(segment.clips ?? [])].map(clip => [clip.file, clip]));
-    merged.clips = [...clips.values()];
-  }
-  return [merged, ...records.filter(item => item !== previous)].slice(0, 30);
-}
 
 type Report = (kind: BattleEvent['kind'], text: string, shortText?: string) => BattleEvent;
 type ArrivalKind = '发现' | '新增' | '生产';

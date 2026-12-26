@@ -1,5 +1,6 @@
 import type { BenchmarkReport } from '@runtime/bot/benchmark';
 import type { BotMetadata } from '../../../framework/scripts/bot-metadata.mjs';
+import type { RecordRow } from './match-history';
 
 export type BenchmarkSummary = Pick<
   BenchmarkReport,
@@ -49,6 +50,13 @@ export interface RecordingClip {
   started: number;
 }
 
+export function isRecordingName(file: unknown): file is string {
+  return (
+    typeof file === 'string' &&
+    /^record-\d{13}-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.jsonl(?:\.br)?$/.test(file)
+  );
+}
+
 export interface BotLibrary {
   items: readonly LocalBot[];
   selectedId: string | null;
@@ -78,6 +86,7 @@ export type BotRequest =
   | { type: 'record'; id: string; matchId: string }
   | { type: 'finish-record'; file: string }
   | { type: 'view-recording'; file?: string }
+  | { type: 'delete-history'; selected: RecordRow[] }
   | { type: 'simulate'; id: string }
   | { type: 'import'; kind: 'project' | 'script' }
   | { type: 'versions' | 'upgrade' | 'edit' | 'select' | 'start' | 'install' | 'reload' | 'remove'; id: string }
@@ -89,6 +98,7 @@ export type BotRequest =
 export type BotReply =
   | {
       ok: true;
+      history?: RecordRow[];
       versions?: Versions;
       frames?: ReplayFrame[];
       battles?: ReplayBattle[];
@@ -102,6 +112,8 @@ export type BotReply =
 export const botChannels = {
   ready: 'ra3:bot:ready',
   diagnostics: 'ra3:bot:diagnostics',
+  history: 'ra3:history:load',
+  archive: 'ra3:history:archive',
   get: 'ra3:bot:get',
   change: 'ra3:bot:change',
   request: 'ra3:bot:request',

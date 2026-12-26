@@ -35,7 +35,7 @@ export class ConfigFile {
     if (this.readError) throw this.readError;
   }
 
-  async write(text: string) {
+  async write(text: string, beforeCommit?: () => Promise<void>) {
     this.assertWritable();
     await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
     const temp = this.path + '.tmp';
@@ -49,6 +49,8 @@ export class ConfigFile {
       } finally {
         await handle.close();
       }
+      // Keep the reservation while recycling clips. A stale list must never remove files.
+      await beforeCommit?.();
       await rename(temp, this.path);
       this.previous = text;
     } catch (error) {

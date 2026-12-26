@@ -194,7 +194,7 @@ export class LocalBotLibrary {
   }
 
   async run(
-    request: Exclude<BotRequest, { type: 'import' | 'switch-mode' | 'create' | 'view-recording' }>,
+    request: Exclude<BotRequest, { type: 'import' | 'switch-mode' | 'create' | 'view-recording' | 'delete-history' }>,
     path?: string,
   ): Promise<BotReply> {
     if (request.type === 'cancel-benchmark') {
