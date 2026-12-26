@@ -24,7 +24,7 @@ foreach ($Entry in 'icon.png', 'icon.ico', 'preload.cjs', 'renderer', 'kit', 'be
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/$Entry") -Destination $Dist.FullName -Recurse
 }
 $Main = New-Item -ItemType Directory -Path (Join-Path $Dist.FullName 'main')
-foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'advisor-worker.cjs', 'allied-baseline.cjs', 'allied-infantry-rush.cjs', 'hello-bot.cjs') {
+foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'advisor-worker.cjs', 'allied-baseline.cjs', 'allied-infantry-rush.cjs', 'allied-air-rush.cjs', 'hello-bot.cjs') {
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/main/$Entry") -Destination $Main.FullName
 }
 '{"name":"ra3-agent-desktop","productName":"RA3 Agent","main":"dist/main/index.cjs"}' |
@@ -33,6 +33,7 @@ Copy-Item -LiteralPath (Join-Path $Launcher 'ra3-agent-launcher.exe') -Destinati
 Copy-Item -LiteralPath (Join-Path $Project 'LICENSE') -Destination (Join-Path $Stage 'RA3-Agent-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-baseline.cjs') -Destination $Stage
 Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-infantry-rush.cjs') -Destination $Stage
+Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-air-rush.cjs') -Destination $Stage
 node (Join-Path $PSScriptRoot 'distribution-docs.mjs') --windows $Stage
 if ($LASTEXITCODE -ne 0) { throw 'Invalid package documentation.' }
 @'

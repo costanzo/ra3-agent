@@ -16,6 +16,7 @@ export const PRODUCTS: ReadonlyMap<string, TrainableKind> = new Map<string, Trai
   ['0xE1E9179B', 'engineer'],
   ['0x1C331EB6', 'riptide'],
   ['0x4068B3D7', 'riptide'],
+  ['0xB74F8348', 'vindicator'],
 ]);
 
 export const ALLIED_YARDS = new Set(['0x61A093F6', '0x3C2F364B', '0xECFE8555']);
@@ -45,6 +46,10 @@ export const STRUCTURES: ReadonlyMap<string, Structure> = new Map([
   ['0x3DC8001A', 'war_factory'],
   ['0x5B66BA3F', 'war_factory'],
   ['0x3C9FFD45', 'war_factory'],
+  ['0x5B3008B7', 'airfield'],
+  ['0x9D00C8D4', 'airfield'],
+  ['0x02463532', 'airfield'],
+  ['0xE4826FE8', 'airfield'],
 ]);
 
 const aliases = new Map<string, string>([

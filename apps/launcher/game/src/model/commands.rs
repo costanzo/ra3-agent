@@ -15,6 +15,9 @@ pub fn attack_range(template_hash: u32) -> Option<f64> {
         0x139C_BC97 => Some(125.0),
         0x9C5D_3BB8 => Some(195.0),
         ATTACK_DOG => Some(90.0),
+        // A Vindicator can be tasked from its airfield. This is a mission
+        // distance limit, not the weapon's release distance.
+        0xB74F_8348 => Some(16_384.0),
         _ => None,
     }
 }

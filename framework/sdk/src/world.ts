@@ -1,4 +1,5 @@
 import type { Contact, Health, PlayerInfo, Point, Snapshot, Unit } from './index';
+import type { ProtocolView } from './protocols';
 import { Collection } from './collection';
 import { queryType } from './catalog';
 import { moveTo } from './unit-actions';
@@ -40,10 +41,11 @@ export interface World {
     Snapshot,
     'source' | 'matchId' | 'sequence' | 'capturedAt' | 'mode' | 'capabilities' | 'manualUnits'
   >;
-  readonly self: Player & {
-    readonly economy: Snapshot['economy'];
-    readonly production: Pick<Snapshot, 'producers' | 'yards' | 'structures' | 'constructionComplete'>;
-  };
+  readonly self: Player &
+    ProtocolView & {
+      readonly economy: Snapshot['economy'];
+      readonly production: Pick<Snapshot, 'producers' | 'yards' | 'structures' | 'constructionComplete'>;
+    };
   readonly allies: PlayerGroup;
   readonly enemies: PlayerGroup;
   readonly neutral: {
@@ -185,6 +187,9 @@ export function createWorld(input: Snapshot): World {
   const self = Object.freeze({
     ...makePlayer('local', localInfo, local),
     economy,
+    protocolPoints: snapshot.protocolPoints,
+    protocols: snapshot.protocols,
+    selectableProtocols: snapshot.selectableProtocols,
     production: Object.freeze({ producers, yards, structures, constructionComplete: snapshot.constructionComplete }),
   });
   const allies = makeGroup(

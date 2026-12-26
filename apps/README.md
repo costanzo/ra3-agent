@@ -189,6 +189,12 @@ npm --prefix apps/desktop run build
 
 实机仅用于授权的盟军单机局，确保只有一个宿主发令。正常出生后核对空闲建造场，或已识别并提供原地展开能力的基地车。自动指挥会持续花费本局资金。开局后，突击队先集结，基地受威胁时协防，威胁解除且达到出发条件后推进。原生由游戏选择交战对象。暂停会停止新增指令，已提交的操作仍可能生效。记录自然胜负请以游戏结算为准。详见 [SDK 小队指南](../framework/sdk/README.md#小队与策略)。
 
+### 双营空地快攻
+
+退出旧版，使用同一预览包里的桌面端和启动器。在「对战中心」选择「盟军双营空地快攻」，建议勾选「开局自动录制」。在 Steam TUC 1.12 的「无限岛」开盟军对升阳的单机遭遇战，初始资金 10000。要修改脚本，可新建 `allied-air-rush` 项目。原版「盟军双兵营快攻」仍可单独选择。
+
+v0.2.0 用第一个可用协议点购买「先进航空学」，其余点数留给玩家。在「已选协议」确认是否解锁。双营训练 1 犬、5 维和、4 标枪，接电厂、空军基地和首矿。优先轰炸威胁前线的地面载具。遇到防空或连续损失飞机时，转为补充步兵。空袭需要原生对局，演示模式无法核对投弹。当前按飞机返场后的停留时间估算重装。首局请留意飞机能否连续出击两轮，查看[战术说明](../docs/strategies/allied-air-rush.md)和[验证记录](../docs/v1/verification.md#air01)。
+
 ### 双兵营快攻
 
 在「对战中心」直接选择「盟军双兵营快攻」。要修改策略，可在「机器人」新建 `allied-infantry-rush` 项目，或导入编译好的 `framework/examples/allied-infantry-rush/dist/bot.cjs`。在项目中安装依赖后，停止 Bot，打开「批量测试 → 双兵营快攻 · 2 局」。[专用离线场景](../benchmarks/README.md#rush)检查两营并训和部队抵达静态目标。普通「离线模拟两局」按双矿运营评分，快攻会显示未达标。
@@ -254,7 +260,7 @@ Steam TUC 1.12 单机遭遇战的机器人和桌面手动指令共用本地玩�
 
 验证原生重播时，先结束并保存一局新对战，再关闭 Agent 和启动器，重新启动同版本游戏，用游戏自带的重播功能播放到结算。旧录像中缺失的命令无法自动补齐。「对战记录」中的 Agent 快照复盘可独立使用。
 
-生产面板会将尚未满足科技前置条件的项目置灰，并显示解锁条件。「已选协议」会显示已经解锁的协议。原生模式可以查看协议状态。释放主动协议目前只支持 Demo。
+生产面板会将尚未满足科技前置条件的项目置灰，并显示解锁条件。「已选协议」会显示已经解锁的协议。原生盟军单机遭遇战可通过 Bot 选择先进航空学、高科技或侦察扫描，具体以 `player.selectableProtocols` 为准。释放主动协议目前只支持 Demo。
 
 驻军或载具中的己方单位具备 `unloadContainerId` 时，可在单位面板直接请求卸载。游戏执行的是容器卸载，可能同时撤出多个乘员。未识别到支持卸载的容器时，面板会显示不可用。
 
@@ -274,9 +280,10 @@ Steam TUC 1.12 单机遭遇战的机器人和桌面手动指令共用本地玩�
 | `POST /v1/native-unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":123,"action":{"type":"set_stance","stance":"hold_ground"}}`。技能用 `use_ability`，按公布的能力提供目标 |
 | `POST /v1/native-unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":260,"action":{"type":"attack","playerId":4,"targetType":"unit","targetId":261}}`。攻方需有 `nativeControl.directAttack`。敌方单位使用当前可见的 `targetId`，建筑传 `"targetType":"building"` 和转换为数字的 `instanceId` |
 | `POST /v1/production` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","buildingId":"237","action":{"type":"place","typeId":"0x8ECE261C","position":{"x":3541.1865,"y":2292.4441,"z":210}}}`。示例仅适用于当前生产者已完成该建筑的情况 |
+| `POST /v1/hud-action` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","action":{"type":"select_protocol","protocolId":3714862171}}`。选择先进航空学，后续快照的 `player.protocols` 应包含该 ID |
 | `POST /v1/hud-action` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","action":{"type":"evacuate","unitId":"123"}}`。传入乘员 ID，由 Bridge 查找本方容器 |
 
-移动与原生单位操作返回 `204` 表示已提交。生产与卸载返回 `200` 和后续快照序号。建筑落地、矿车返厂和入账需要分别观察。[完整请求和响应定义](../contracts/openapi.yaml)
+移动与原生单位操作返回 `204` 表示已提交。生产、选择协议与卸载返回 `200` 和后续快照序号。建筑落地、矿车返厂和入账需要分别观察。[完整请求和响应定义](../contracts/openapi.yaml)
 
 原生移动使用 `/v1/move`。技能和按目标 ID 的普通攻击使用 `/v1/native-unit-command`，提交时会重新检查敌方目标的可见性。生产与放置使用 `/v1/production`。地图在后台加载，尚未就绪时，绝对坐标移动、镜头定位和盟军精炼厂放置会返回 `409 snapshot_unavailable`。
 

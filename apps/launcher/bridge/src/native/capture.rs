@@ -39,6 +39,7 @@ impl MatchCapture {
             power,
             protocol_points,
             protocols,
+            selectable_protocols,
             units,
         } = observation
         else {
@@ -84,6 +85,7 @@ impl MatchCapture {
             credits,
             power: power.map(Power::from),
             protocol_points,
+            selectable_protocols,
             protocols: protocols.map(|items| items.into_iter().map(Into::into).collect()),
         };
         state.publish_at(self.source_key, telemetry(local, sample), captured);
@@ -106,6 +108,7 @@ fn telemetry(player: Player, sample: MatchUnits) -> Telemetry {
                             credits: ally.credits,
                             power: ally.power.map(Power::from),
                             protocol_points: ally.protocol_points,
+                            selectable_protocols: None,
                             protocols: ally
                                 .protocols
                                 .map(|items| items.into_iter().map(Into::into).collect()),
@@ -178,6 +181,7 @@ mod tests {
             credits: Some(2000),
             power: None,
             protocol_points: None,
+            selectable_protocols: None,
             protocols: None,
         };
         let data = telemetry(

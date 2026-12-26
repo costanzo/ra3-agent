@@ -1,5 +1,6 @@
 import type { CommandUpdate } from '../command-history';
 import type { AttackOrder, Commitment } from '../../../sdk/src';
+import { canSelectProtocol } from '../../../sdk/src/protocols';
 import { checkAttack } from './attack';
 import { arrivalRadius, validDestination } from '../../../sdk/src/unit-actions';
 import { MoveTracker, stallMs, startDistance } from './move-tracker';
@@ -28,7 +29,7 @@ const OBSERVATION_TIMEOUT_MS = 3500;
 const ATTACK_REPEAT_MS = 1500;
 
 interface PendingCommand {
-  nativeAttack?: boolean;
+  submissionOnly?: boolean;
   commitment?: Commitment;
   intent: Intent;
   confirms: (world: WorldView) => boolean;
@@ -37,6 +38,10 @@ interface PendingCommand {
 }
 
 function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefined {
+  if ('protocolId' in intent) {
+    if (!canSelectProtocol(world, intent.protocolId)) return;
+    return { intent, confirms: next => next.protocols?.some(p => p.id === intent.protocolId) === true };
+  }
   if ('buildingId' in intent) {
     const { buildingId, action } = intent;
     if (action.type === 'train') {
@@ -79,6 +84,9 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
         ),
     };
   }
+  // Neither the attacker nor the return command has attributable execution telemetry.
+  if (action.type === 'return_to_base' || (action.type === 'attack' && world.source === 'native'))
+    return { intent, submissionOnly: true, confirms: () => false };
   if (!before) return;
   if (action.type === 'set_mode') {
     if (
@@ -98,7 +106,6 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
   if (action.type === 'attack') {
     // Native acknowledgement only proves the order reached the game. A target's
     // health can change because of an entirely different attacker.
-    if (world.source === 'native') return { intent, nativeAttack: true, confirms: () => false };
     const target = (sample: WorldView) =>
       sample.visibleEnemies.find(enemy => enemy.id === action.targetId && enemy.playerId === action.playerId);
     const health = target(world)?.health?.current;
@@ -225,6 +232,8 @@ export class CommandExecutor {
     if (intent.matchId !== frame.matchId || intent.sequence !== frame.world.sequence) return false;
     if (intent.sequence === this.submittedSequence) return false;
     if (owner === 'external-bot' && this.uncertainExternalTargets.has(this.target(intent))) return false;
+    if ('protocolId' in intent)
+      return !this.pending.has('protocol') && canSelectProtocol(frame.world, intent.protocolId);
     if ('buildingId' in intent)
       return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
     if (this.unitBusy(owner)) return false;
@@ -236,6 +245,12 @@ export class CommandExecutor {
       );
     }
     if (intent.action.type === 'deploy') return frame.world.deployment?.has(intent.unitId) === true;
+    if (intent.action.type === 'return_to_base')
+      return (
+        frame.canControl &&
+        frame.world.source === 'native' &&
+        frame.world.aircraft?.get(intent.unitId)?.canReturn === true
+      );
     if (intent.action.type !== 'attack') return frame.canControl;
     if (checkAttack(frame, intent.unitId, intent.action)) return false;
     const previous = this.lastAttacks.get(intent.unitId);
@@ -250,13 +265,13 @@ export class CommandExecutor {
   }
 
   private target(intent: Intent): string {
-    return 'buildingId' in intent ? 'production' : 'unit:' + intent.unitId;
+    return 'protocolId' in intent ? 'protocol' : 'buildingId' in intent ? 'production' : 'unit:' + intent.unitId;
   }
 
   dispatch(owner: string, intent: Intent, frame: Extract<Frame, { world: WorldView }>): boolean {
     if (!this.available(owner, intent, frame)) return false;
     const { world } = frame;
-    const lane = 'buildingId' in intent ? 'production' : 'unit:' + owner;
+    const lane = 'unitId' in intent ? 'unit:' + owner : this.target(intent);
     const pending = trackCommand(intent, world);
     if (!pending) return false;
     const result = this.submit(intent);
@@ -298,19 +313,16 @@ export class CommandExecutor {
     if (this.pending.get(lane) !== pending) return;
     pending.receipt = { result: outcome, receivedAt: this.now() };
     const { intent } = pending;
-    if (
-      'unitId' in intent &&
-      pending.nativeAttack &&
-      intent.action.type === 'attack' &&
-      (outcome.kind === 'submitted' || outcome.kind === 'unknown')
-    ) {
+    if ('unitId' in intent && pending.submissionOnly && (outcome.kind === 'submitted' || outcome.kind === 'unknown')) {
       // Do not hold the shared lane while waiting for damage or let a lost
       // receipt permanently prevent a later dodge. Only throttle this exact order.
       this.pending.delete(lane);
-      this.lastAttacks.set(intent.unitId, {
-        action: intent.action,
-        until: pending.receipt.receivedAt + ATTACK_REPEAT_MS,
-      });
+      if (intent.action.type === 'attack') {
+        this.lastAttacks.set(intent.unitId, {
+          action: intent.action,
+          until: pending.receipt.receivedAt + ATTACK_REPEAT_MS,
+        });
+      } else this.lastAttacks.delete(intent.unitId);
       if (outcome.kind === 'submitted') {
         this.moves.interrupt(intent.unitId);
         // The player stream only acknowledges submission. There is no

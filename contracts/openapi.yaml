@@ -316,8 +316,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/ControlHeader'
       operationId: orderHudAction
-      summary: Activate a selected protocol or evacuate a contained local unit.
-      description: Native evacuation requires a local unit with an unloadContainerId. Protocol activation is Demo-only. No pixel coordinates are accepted.
+      summary: Purchase a protocol, activate a selected protocol or evacuate a contained local unit.
+      description: Native select_protocol spends one point on a listed Allied opening choice. Check player.protocols in a later snapshot for confirmation. Native evacuation requires a local unit with an unloadContainerId. Protocol activation is Demo-only. No pixel coordinates are accepted.
       requestBody:
         required: true
         content:
@@ -650,7 +650,7 @@ components:
       properties:
         directAttack:
           type: boolean
-          description: True enables direct attack orders. Maximum distances in world units are 125 for Peacekeepers, 195 for Javelin Soldiers, and 90 for Attack Dogs. Dogs can target infantry only.
+          description: True enables direct attack orders. Maximum distances in world units are 125 for Peacekeepers, 195 for Javelin Soldiers, 90 for Attack Dogs, and 16384 for Vindicator sorties from an airfield. These are order limits, not weapon ranges. Dogs can target infantry only.
         stance:
           $ref: '#/components/schemas/UnitStance'
         mode:
@@ -707,6 +707,12 @@ components:
         matchId: { type: string, format: uuid }
         action:
           oneOf:
+            - type: object
+              additionalProperties: false
+              required: [type, protocolId]
+              properties:
+                type: { type: string, const: select_protocol }
+                protocolId: { type: integer, minimum: 1, maximum: 4294967295 }
             - type: object
               additionalProperties: false
               required: [type, protocolId]
@@ -1122,6 +1128,10 @@ components:
           type: [integer, 'null']
           minimum: 0
           description: Available protocol points at capture time, or null when unavailable.
+        selectableProtocols:
+          type: array
+          description: Supported one-point opening purchases for the local Allied player in native skirmish. Omitted if unavailable. Empty when no supported choice is currently available.
+          items: { type: integer, minimum: 1, maximum: 4294967295 }
         protocols:
           type: array
           description: Selected faction protocols. Empty when no protocols have been selected. Omitted when unreadable.

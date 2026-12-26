@@ -24,6 +24,7 @@ npm.cmd run dev
 | `custom-manager` | 替换 EnemyManager，查询附近仍存活或生命值未知的可见单位 |
 | `allied-baseline` | 实机自动建造和放置精炼厂，负责开局、运营、补员和小队调度。演示跳过建筑开局，直接训练与调度 |
 | `allied-infantry-rush` | 双兵营并训、按累计订单控制支出、侦察出生点与分波进攻。使用专用批量测试 `infantry-rush.json`，普通模拟按双矿评分 |
+| `allied-air-rush` | 优先选择先进航空学，双营首波配合维和轰炸机，受阻时合流补员。协议购买与空袭需要原生单机对局 |
 
 也可在仓库根目录执行 `npm --prefix framework run build` 后直接运行示例，例如 `node framework/runner/dist/cli.cjs framework/examples/sentry-bot/dist/bot.cjs`。
 
@@ -126,7 +127,7 @@ export default class WatchBot extends Bot {
 
 ### 单位和建筑集合
 
-- 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。已识别的三类步兵和三类开局建筑统一接受 SDK 种类、演示名称和已知模板 ID。工程师、激流 ACV 和装甲工厂可用 SDK 种类或已知模板 ID 查询。使用 `construction_yard` 查询各阵营建造场，其他类型按原始 ID 匹配。
+- 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。已识别的三类步兵和三类开局建筑统一接受 SDK 种类、演示名称和已知模板 ID。工程师、激流 ACV、装甲工厂、维和轰炸机和空军基地可用 SDK 种类或已知模板 ID 查询。使用 `construction_yard` 查询各阵营建造场，其他类型按原始 ID 匹配。
 - 用 `count`、`exists`、`first`、`items`、`map(fn)` 或 `for...of` 读取结果。`damaged` 只包含已知受损对象，`healthPercentage` 范围 0 到 1，未知为 `undefined`。
 - `closestTo(target)`、`furthestFrom(target)`、`withinDistance(target, radius)` 和 `sortedByDistance(target)` 接受 XY 点或有 `position` 的对象。按世界坐标平面距离计算，半径含边界，同距保持输入顺序。无效坐标不参加空间计算，负数或非有限半径返回空集合。空集合的极值、`first` 和 `center` 返回 `undefined`。
 - `world.self.units` 包含只能观测的对象。`available` 筛选可提交候选的对象，不表示空闲。用筛选后单位的 **`control.id`** 发令，`id` 是可能缺失的观测标识。建筑的 `available` 表示关联了当前可用的本地生产者或建造场，仍需检查队列、成本和余额。
@@ -222,6 +223,7 @@ export default class MonitorBot extends Bot {
 | `units` | 已识别且具有控制句柄的盟军维和步兵、标枪导弹兵与警犬。检查 `available` 后提出动作 |
 | `observedUnits`、`enemies`、`buildings` | 观测对象、可见敌军和建筑。敌方对象经过本地可见性过滤 |
 | `economy` | 资金、电力、现存与在训步兵、排队费用。资金未知为 `null`，生产决策应检查 `complete` |
+| `protocolPoints`、`protocols`、`selectableProtocols` | 可选的本方剩余点数、已选协议及本帧可购买的协议 ID。`createWorld(frame).self` 也提供这三个字段 |
 | `producers`、`yards`、`structures` | 生产者、建造场和已识别的盟军建筑。生产队列为 `null` 表示未知 |
 | `capabilities` | `canControl`、`canTrain`、`canBuild` 和可选 `moveTo`、`directAttack`、`directBuildingAttack` 表示本帧能力。原生指定攻击还需检查 `unit.directAttack`。展开另查 `deployment` |
 | `deployment`、`manualUnits` | 可选的盟军基地车及其位置、可用性，以及宿主已接管的单位 ID。基地车与普通步兵控制集合分开 |
@@ -235,7 +237,7 @@ export default class MonitorBot extends Bot {
 { type: 'train', buildingId: producer.id, kind: 'peacekeeper' }
 ```
 
-训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已确认 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。训练确认表示对应项目已入队。各类动作的确认证据见下表。
+训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`、`vindicator`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已确认 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。训练确认表示对应项目已入队。各类动作的确认证据见下表。
 
 ### 坐标移动
 
@@ -272,6 +274,7 @@ export default class RallyBot extends Bot {
 | `hold_ground`、`set_stance` | 支持 | 有姿态读数时支持 | 后续快照姿态与请求一致 |
 | `set_mode` | 不支持 | 有 `alternateMode` 读数的单位 | 后续快照中同一单位的模式与 `alternate` 一致 |
 | `attack` | 仅可见、存活、在范围内的单位 | 支持在范围内指定可见敌军或敌方建筑，待实机验证 | 演示观察同玩家同 ID 目标生命降低。原生成功提交后以 `submitted` 结束，无法据此判断命中 |
+| `return_to_base` | 不支持 | 仅支持带 `canReturn` 的维和轰炸机 | 成功提交后以 `submitted` 结束，降落和补弹需要另行观察 |
 | `deploy` | 不支持 | 仅有 `deploy/position` 能力的盟军陆地基地车，己方建筑明细完整且没有建造场 | 完整快照中，原位置 100 范围内出现建造场 |
 | `train` | 按生产目录 | 按生产目录 | 对应生产者队列出现该项 |
 | `build`、`place` | 不支持 | 有建造场和对应选项时支持 | 分别确认入队与目标位置建筑落地 |
@@ -298,7 +301,34 @@ if (unit && frame.capabilities.directAttack) {
 
 维和、标枪、警犬的原生下令距离上限分别为 125、195、90，演示为 160、225、90。警犬只能攻击步兵。原生模式还需要该单位的 `directAttack` 为真。缺少能力时可使用移动和姿态让游戏自动选敌。原生攻击进入玩家命令流后只报告 `submitted`，随即释放通道。快照无法归因伤害，策略不应等待 `confirmed`。对同一单位和目标的重复攻击限频 1.5 秒，允许期间撤离或改换目标。
 
-提案前可调用 `unitActionReason(snapshot, action)`。返回 `undefined` 表示通过本帧预检。常见原因有 `stance_already_set`、`direct_attack_unsupported`、`target_unavailable`、`target_incompatible`、`target_out_of_range`、`deployment_unavailable` 和 `yard_exists`。宿主仍会在最新帧复核，历史观测不能授权攻击。
+提案前可调用 `unitActionReason(snapshot, action)`。返回 `undefined` 表示通过本帧预检。常见原因有 `stance_already_set`、`direct_attack_unsupported`、`target_unavailable`、`target_incompatible`、`target_out_of_range`、`return_unavailable`、`deployment_unavailable` 和 `yard_exists`。宿主仍会在最新帧复核，历史观测不能授权攻击。
+
+### 选择盟军协议
+
+在 Steam TUC 1.12 盟军单机遭遇战中，Bot 可以用一个协议点购买一项已开放的起始协议。SDK 提供 `alliedProtocols.advancedAeronautics`（先进航空学）、`highTechnology`（高科技）和 `surveillanceSweep`（侦察扫描）。每次只按当前快照提出候选。
+
+```ts
+import { alliedProtocols, Bot, selectProtocol, type Snapshot } from '@ra3-agent/sdk';
+
+export default class AirSupport extends Bot {
+  onStep(frame: Snapshot) {
+    return selectProtocol(frame, alliedProtocols.advancedAeronautics);
+  }
+}
+```
+
+- `canSelectProtocol(frame, id)` 可单独预检。`selectProtocol(frame, id)` 返回 `{ type: 'select_protocol', protocolId: id }` 或 `undefined`。这是玩家指令，无需选中单位或建筑，不消耗资金。购买主动协议不会释放技能。
+- `protocols` 中每项有 `id`、`name` 和 `state`。`selectableProtocols` 缺失表示本帧无法提供购买能力，空数组表示当前没有可选项或上一条申请还在等待确认。演示、离线模拟、旧录制和旧版启动器可能没有这些数据。
+- 观察模式只预览。自动指挥时，宿主在提交前复核本局资格，`submitted` 后仅在本局后续快照读到目标协议才报告 `confirmed`。点数减少可能来自玩家另一次选择。等待期间仍可生产和指挥单位。结果未知时避免重复购买。
+
+### 空军基地和维和轰炸机
+
+在 Steam TUC 1.12 使用同一版本的启动器和宿主。建造场开放 `airfield` 后可用 `BuildOrder` 建机场，生产列表开放 `vindicator` 后可用 `ProductionPlan` 训练轰炸机。用 `productionCount(frame, 'vindicator')` 统计已有、在训和已提交数量。
+
+`frame.aircraft ?? []` 单独列出有控制信息的本地维和轰炸机，旧录制可能缺少该字段。飞机不进入 `frame.units`、步兵编组或地面寻路。先检查 `available` 和手动接管状态，再检查以下能力。
+
+- `directAttack` 允许对当前可见且可指定的地面单位或建筑提出 `attack`。原生任务距离上限为 16384，实际投弹距离由游戏决定。变形载具的 `airborne === true` 表示已观察到飞行形态，缺省时无法单凭这个字段判断。宿主和启动器还会复核当前目标。
+- `canReturn` 允许提出 `{ type: 'return_to_base', unitId: plane.id }`，由宿主调用本机的返回机场技能。当前无弹药读数。示例观察离场和回场，再以低空连续停留时间估算重装，实机效果待核对。
 
 ## 小队与策略
 

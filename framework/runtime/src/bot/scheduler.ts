@@ -27,6 +27,8 @@ export interface Arbitration {
 /** Metadata never changes the actual command fingerprint. */
 function commandKey(action: Action) {
   switch (action.type) {
+    case 'select_protocol':
+      return JSON.stringify([action.type, action.protocolId]);
     case 'move':
       return action.target
         ? JSON.stringify([action.type, action.unitId, action.target.x, action.target.y])
@@ -45,6 +47,7 @@ function commandKey(action: Action) {
         action.targetType ?? 'unit',
         action.targetId,
       ]);
+    case 'return_to_base':
     case 'deploy':
       return JSON.stringify([action.type, action.unitId]);
     case 'train':
@@ -62,6 +65,7 @@ function retryKey(action: Action) {
 }
 
 function turnKey(action: Action) {
+  if (action.type === 'select_protocol') return JSON.stringify([action.task?.id, action.type, action.protocolId]);
   return JSON.stringify([
     action.task?.id,
     'unitId' in action ? 'unit' : 'building',

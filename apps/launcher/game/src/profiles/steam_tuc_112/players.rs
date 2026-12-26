@@ -22,7 +22,9 @@ const MAP_BUCKETS: usize = 0x08;
 const MAX_BUCKETS: usize = 128;
 const ENEMY: u32 = 0;
 const ALLIED: u32 = 2;
-const PLAYER_PROTOCOL_STORE: usize = 0x1320;
+pub(super) const PLAYER_PROTOCOL_STORE: usize = 0x1320;
+pub(super) const PROTOCOL_POINTS: usize = 0x34;
+const DISABLED_PROTOCOLS: usize = 0x44;
 const OWNED_PROTOCOLS: usize = 0x18;
 const MAX_PROTOCOLS: usize = 256;
 
@@ -104,7 +106,7 @@ pub(super) fn read_protocol_points(
     if !valid_pointer(object) {
         return None;
     }
-    let points = read_value(read, object as usize, 0x34).ok()?;
+    let points = read_value(read, object as usize, PROTOCOL_POINTS).ok()?;
     i32::try_from(points).ok().map(|points| points as u32)
 }
 
@@ -168,6 +170,50 @@ pub(super) fn read_protocols(
                 } else {
                     ProtocolState::Active
                 },
+            })
+            .collect(),
+    )
+}
+
+// Steam 1.12 checks the SCPoint disabled-ID list at RVA 0x47a450 after
+// checking price, ownership and prerequisites (RVA 0x4c3b50).
+pub(super) fn selectable_protocols(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    player: usize,
+    faction: Option<Faction>,
+    points: Option<u32>,
+    owned: Option<&[Protocol]>,
+) -> Option<Vec<u32>> {
+    let owned = owned?;
+    if faction? != Faction::Allies || points? == 0 {
+        return Some(Vec::new());
+    }
+    let store = read_pointer(read, player, PLAYER_PROTOCOL_STORE)?;
+    let address = checked_address(store, DISABLED_PROTOCOLS).ok()?;
+    let mut bounds = [0; 8];
+    read(address, &mut bounds).ok()?;
+    let start = word(&bounds, 0);
+    let size = word(&bounds, 4).checked_sub(start)? as usize;
+    if size > MAX_PROTOCOLS * 4 || !size.is_multiple_of(4) || (size > 0 && !valid_pointer(start)) {
+        return None;
+    }
+    let mut disabled = [0; MAX_PROTOCOLS * 4];
+    if size > 0 {
+        read(start as usize, &mut disabled[..size]).ok()?;
+    }
+    let mut latest = [0; 8];
+    read(address, &mut latest).ok()?;
+    if latest != bounds || read_pointer(read, player, PLAYER_PROTOCOL_STORE)? != store {
+        return None;
+    }
+    Some(
+        protocols::ALLIED_OPENING
+            .into_iter()
+            .filter(|id| {
+                !owned.iter().any(|tech| tech.id == *id)
+                    && !disabled[..size]
+                        .chunks_exact(4)
+                        .any(|raw| word(raw, 0) == *id)
             })
             .collect(),
     )
@@ -343,6 +389,51 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    #[test]
+    fn protocol_choices_require_points_ownership_and_a_readable_exclusion_list() {
+        let player = 0x300000usize;
+        let store = 0x400000u32;
+        let list = 0x500000u32;
+        let [air, high_tech, scan] = protocols::ALLIED_OPENING;
+        let owned = [Protocol {
+            id: scan,
+            name: "侦察扫描",
+            state: ProtocolState::Active,
+        }];
+        let choices = |side, points, known, size: u32| {
+            selectable_protocols(
+                &mut |address, bytes| {
+                    if address == player + PLAYER_PROTOCOL_STORE {
+                        bytes.copy_from_slice(&store.to_le_bytes());
+                    } else if address == store as usize + DISABLED_PROTOCOLS {
+                        bytes[..4].copy_from_slice(&list.to_le_bytes());
+                        bytes[4..].copy_from_slice(&(list + size).to_le_bytes());
+                    } else if address == list as usize {
+                        bytes.copy_from_slice(&high_tech.to_le_bytes());
+                    } else {
+                        return Err(io::ErrorKind::NotFound.into());
+                    }
+                    Ok(())
+                },
+                player,
+                Some(side),
+                points,
+                known,
+            )
+        };
+        let allies = Faction::Allies;
+        assert_eq!(
+            choices(allies, Some(1), Some(&[]), 0),
+            Some(protocols::ALLIED_OPENING.to_vec())
+        );
+        assert_eq!(choices(allies, Some(1), Some(&owned), 4), Some(vec![air]));
+        assert_eq!(choices(allies, Some(0), Some(&owned), 0), Some(vec![]));
+        assert_eq!(choices(Faction::Japan, Some(1), Some(&[]), 0), Some(vec![]));
+        assert_eq!(choices(allies, None, Some(&[]), 0), None);
+        assert_eq!(choices(allies, Some(1), None, 0), None);
+        assert_eq!(choices(allies, Some(1), Some(&[]), 5), None);
+    }
 
     #[test]
     fn reads_effective_power_and_distinguishes_zero_from_unavailable() {

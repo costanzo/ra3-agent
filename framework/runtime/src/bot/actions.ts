@@ -1,4 +1,5 @@
 import type { Action, Snapshot, Unit } from '../../../sdk/src';
+import { canSelectProtocol, protocolName } from '../../../sdk/src/protocols';
 import { validTask } from '../../../sdk/src/action-manager';
 import { stances, unitActionReason, validDestination } from '../../../sdk/src/unit-actions';
 import { checkAttack } from '../core/attack';
@@ -66,6 +67,15 @@ export function snapshotForBot(
       world.deployment && [...world.deployment].map(([id, position]) => ({ id, position, available: available(id) })),
     manualUnits: manualUnits?.size ? [...manualUnits] : undefined,
     units: local,
+    protocolPoints: world.protocolPoints,
+    protocols: world.protocols,
+    selectableProtocols: blocked.has('protocol') ? [] : world.selectableProtocols,
+    aircraft:
+      world.aircraft &&
+      [...world.aircraft.values()].map(plane => ({
+        ...plane,
+        available: canControl && available(plane.id) && !manualUnits?.has(plane.id),
+      })),
     observedUnits: world.observedUnits ?? [],
     enemies: world.visibleEnemies,
     buildings: world.buildings ?? [],
@@ -85,6 +95,8 @@ const names = {
   attack_dog: '警犬',
   engineer: '工程师',
   riptide: '激流 ACV',
+  vindicator: '维和轰炸机',
+  airfield: '空军基地',
   power_plant: '发电厂',
   barracks: '训练营',
   refinery: '精炼厂',
@@ -94,6 +106,8 @@ const directions = { up: '上', down: '下', left: '左', right: '右' };
 
 export function describe(action: Action): string {
   switch (action.type) {
+    case 'select_protocol':
+      return '选择协议 ' + protocolName(action.protocolId);
     case 'move':
       return action.target
         ? action.unitId + ' 移动至 (' + action.target.x + ', ' + action.target.y + ')'
@@ -106,6 +120,8 @@ export function describe(action: Action): string {
       return action.unitId + (action.alternate ? ' 切换副模式' : ' 恢复主模式');
     case 'attack':
       return action.unitId + ' 攻击 ' + action.targetId;
+    case 'return_to_base':
+      return action.unitId + ' 返航';
     case 'deploy':
       return action.unitId + ' 展开建造场';
     case 'train':
@@ -122,8 +138,18 @@ export function validAction(action: Action): boolean {
   if (action.task !== undefined && !validTask(action.task)) return false;
   if ('unitId' in action && (typeof action.unitId !== 'string' || !action.unitId || 'buildingId' in action))
     return false;
+  if (action.type !== 'select_protocol' && 'protocolId' in action) return false;
   switch (action.type) {
+    case 'select_protocol':
+      return (
+        !('unitId' in action) &&
+        !('buildingId' in action) &&
+        Number.isSafeInteger(action.protocolId) &&
+        action.protocolId > 0 &&
+        action.protocolId <= 0xffffffff
+      );
     case 'hold_ground':
+    case 'return_to_base':
     case 'deploy':
       return 'unitId' in action;
     case 'move':
@@ -155,14 +181,14 @@ export function validAction(action: Action): boolean {
       return (
         !('unitId' in action) &&
         typeof action.buildingId === 'string' &&
-        ['peacekeeper', 'javelin', 'attack_dog', 'engineer', 'riptide'].includes(action.kind)
+        ['peacekeeper', 'javelin', 'attack_dog', 'engineer', 'riptide', 'vindicator'].includes(action.kind)
       );
     case 'build':
     case 'place':
       return (
         !('unitId' in action) &&
         typeof action.buildingId === 'string' &&
-        ['power_plant', 'barracks', 'refinery', 'war_factory'].includes(action.kind) &&
+        ['power_plant', 'barracks', 'refinery', 'war_factory', 'airfield'].includes(action.kind) &&
         (action.autoSite === undefined || typeof action.autoSite === 'boolean') &&
         !!action.position &&
         validWorldPoint(action.position)
@@ -177,6 +203,11 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
   const { world } = frame;
   const { matchId, sequence } = world;
   if (matchId !== source.matchId || world.capturedAt - source.capturedAt > 1000) return;
+  if (action.type === 'select_protocol') {
+    const { protocolId } = action;
+    if (!canSelectProtocol(source, protocolId) || !canSelectProtocol(world, protocolId)) return;
+    return { matchId, sequence, protocolId, action: { type: 'select_protocol' }, label };
+  }
   if ('unitId' in action) {
     const { unitId } = action;
     if (unitActionReason(source, action)) return;
@@ -195,6 +226,17 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       )
         return;
       return { matchId, sequence, unitId, reason: 'task', label, action: { type: 'deploy', position } };
+    }
+    const aircraft = source.aircraft?.find(item => item.id === unitId);
+    if (aircraft || action.type === 'return_to_base') {
+      const plane = world.aircraft?.get(unitId);
+      if (!aircraft || !plane || plane.kind !== aircraft.kind || !frame.canControl || world.source !== 'native') return;
+      const base = { matchId, sequence, unitId, reason: 'task' as const, label };
+      if (action.type === 'return_to_base')
+        return plane.canReturn ? { ...base, action: { type: 'return_to_base' } } : undefined;
+      if (action.type !== 'attack' || checkAttack(frame, unitId, action)) return;
+      const { type, playerId, targetId, targetType } = action;
+      return { ...base, action: { type, playerId, targetId, targetType } };
     }
     const before = source.units.find(item => item.id === unitId);
     const unit = controllableUnit(world, unitId);

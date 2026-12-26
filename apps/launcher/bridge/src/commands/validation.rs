@@ -28,6 +28,28 @@ pub(crate) fn validate_camera(state: &GameState, focus: CameraFocus) -> Result<(
         .map_err(Reason::from)?
 }
 
+pub(crate) fn validate_protocol(state: &GameState, match_id: Uuid, id: u32) -> Result<(), Reason> {
+    state
+        .with_fresh_snapshot(match_id, |sample, _| {
+            let p = &sample.telemetry.local.player;
+            if !matches!(p.faction, Some(crate::api::telemetry::Faction::Allies))
+                || !p.protocol_points.is_some_and(|n| n > 0)
+                || !p
+                    .protocols
+                    .as_ref()
+                    .is_some_and(|items| items.iter().all(|item| item.id != id))
+                || !p
+                    .selectable_protocols
+                    .as_ref()
+                    .is_some_and(|items| items.contains(&id))
+            {
+                return Err(Reason::ProtocolUnavailable);
+            }
+            Ok(())
+        })
+        .map_err(Reason::from)?
+}
+
 pub(crate) fn prepare_hud(
     state: &GameState,
     match_id: Uuid,
@@ -370,6 +392,12 @@ fn validate_attack(
                     && u.containment.is_none()
                     && matches!(u.local_visibility, Some(Visibility::Visible))
                     && u.target_kind.is_some()
+                    && !(hash == 0xB74F_8348
+                        && (u.object.type_id == "0x12E7D7A4"
+                            || matches!(
+                                u.weapon_mode,
+                                Some("战机形态" | "直升机形态" | "天翼形态")
+                            )))
                     && (!dog || u.target_kind == Some(TargetUnitKind::Infantry))
             })
             .map(|u| &u.object)

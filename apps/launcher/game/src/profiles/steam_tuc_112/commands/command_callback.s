@@ -34,6 +34,20 @@
     mov edx, dword ptr [ebx + {owner}]
     cmp dword ptr [eax + {local_player}], edx
     jne 7f
+    // A protocol purchase belongs to the local player. Reject a raced point
+    // expenditure before the normal player stream takes the order.
+    cmp dword ptr [ebx + {action}], {select_protocol}
+    jne .Lfind_actor
+    mov eax, dword ptr [edx + {protocol_store}]
+    test eax, eax
+    jz 7f
+    mov ecx, dword ptr [eax + {protocol_points}]
+    test ecx, ecx
+    jle 7f
+    cmp ecx, dword ptr [ebx + {args} + 4]
+    jne 7f
+    jmp .Lvalidated
+.Lfind_actor:
     mov eax, dword ptr [esi + {thing_list}]
     mov ecx, {max_things}
 2:
@@ -95,6 +109,7 @@
     mov edx, dword ptr [ebx + {move_function}]
     cmp dword ptr [eax + {move_slot}], edx
     jne 7f
+.Lvalidated:
     mov edi, esp
     and esp, -16
     sub esp, 528

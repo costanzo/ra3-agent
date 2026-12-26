@@ -96,6 +96,7 @@ impl DemoBackend {
     pub(crate) fn order_hud(&self, order: hud::Order) -> Result<Receipt, Reason> {
         self.apply_order(order.match_id, |simulation, player| {
             match order.action {
+                hud::Action::SelectProtocol { .. } => return Err(Reason::UnsupportedSource),
                 hud::Action::ActivateProtocol { protocol_id, .. } => {
                     let active = player.player.protocols.iter().flatten().any(|protocol| {
                         protocol.id == protocol_id && protocol.state == ProtocolState::Active

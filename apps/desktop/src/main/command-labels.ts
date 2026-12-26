@@ -1,3 +1,4 @@
+import { protocolName } from '../../../../framework/sdk/src/protocols';
 import type { CommandDraft } from '../command-history';
 import type {
   HudOrder,
@@ -28,6 +29,8 @@ const products = {
   engineer: '盟军工程师',
   riptide: '激流 ACV',
   war_factory: '装甲工厂',
+  airfield: '空军基地',
+  vindicator: '维和轰炸机',
   power_plant: '盟军发电厂',
   barracks: '新兵训练营',
   refinery: '盟军矿石精炼厂',
@@ -168,6 +171,13 @@ export function describeManual(
       action: '撤出',
     };
   }
+  if (action?.type === 'select_protocol')
+    return {
+      ...base,
+      target: '协议',
+      targetId: String(action.protocolId),
+      action: '选择' + protocolName(action.protocolId),
+    };
   const protocol =
     action?.type === 'activate_protocol'
       ? snapshot?.player.protocols?.find(protocol => protocol.id === action.protocolId)
@@ -184,13 +194,20 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
   const { matchId } = intent;
   if (snapshot?.matchId !== matchId) snapshot = null;
   const base = { matchId, source: 'agent' } as const;
+  if ('protocolId' in intent)
+    return {
+      ...base,
+      target: '协议',
+      targetId: String(intent.protocolId),
+      action: '选择' + protocolName(intent.protocolId),
+    };
   if ('buildingId' in intent) {
     const { action } = intent;
     const building = snapshot?.buildings?.find(building => building.instanceId === intent.buildingId);
     if (action.type === 'train') {
       return {
         ...base,
-        target: building?.name ?? '新兵训练营',
+        target: building?.name ?? (action.kind === 'vindicator' ? '空军基地' : '新兵训练营'),
         targetId: intent.buildingId,
         action: `训练${products[action.kind]}`,
         details: [intent.label ?? '自动补员'],
@@ -210,11 +227,13 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
   const task = intent.reason === 'task' ? intent.label : reasons[intent.reason];
   const order = intent.action;
   const action =
-    order.type === 'deploy'
-      ? { action: '展开建造场' }
-      : order.type === 'hold_ground'
-        ? { action: '固守' }
-        : unitAction(order, unit);
+    order.type === 'return_to_base'
+      ? { action: '返航' }
+      : order.type === 'deploy'
+        ? { action: '展开建造场' }
+        : order.type === 'hold_ground'
+          ? { action: '固守' }
+          : unitAction(order, unit);
   return {
     ...base,
     target: labelForUnit?.(matchId, intent.unitId) ?? unit?.name ?? '单位',

@@ -144,6 +144,20 @@ impl GameInspection {
         self.dispatch_order(expected, unit_id, commands::Order::Unit(order), active)
     }
 
+    pub fn select_protocol(
+        &self,
+        expected: &LocalMatch,
+        protocol_id: u32,
+        active: impl Fn() -> bool,
+    ) -> Result<(), InputError> {
+        self.dispatch_order(
+            expected,
+            0,
+            commands::Order::SelectProtocol(protocol_id),
+            active,
+        )
+    }
+
     pub fn order_production(
         &self,
         expected: &LocalMatch,

@@ -1,4 +1,4 @@
-import type { Action, AttackOrder, Movement, Point, Snapshot, Stance, Unit } from './index';
+import type { Action, Aircraft, AttackOrder, Movement, Point, Snapshot, Stance, Unit } from './index';
 import { elevationAt, worldToCell } from './terrain';
 import { nextStep, type PathStep } from './navigation';
 
@@ -45,7 +45,7 @@ export const stances: readonly Stance[] = ['guard', 'aggressive', 'hold_ground',
 export type UnitAction = Extract<Action, { unitId: string }>;
 export const demoRange = { peacekeeper: 160, javelin: 225, attack_dog: 90 } as const;
 /** Conservative order limits to avoid chasing an out-of-range enemy. */
-export const nativeAttackRange = { peacekeeper: 125, javelin: 195, attack_dog: 90 } as const;
+export const nativeAttackRange = { peacekeeper: 125, javelin: 195, attack_dog: 90, vindicator: 16384 } as const;
 
 function alive(target: Pick<Unit, 'health'>) {
   const hp = target.health?.current ?? 0;
@@ -53,14 +53,21 @@ function alive(target: Pick<Unit, 'health'>) {
 }
 
 export function attackReason(
-  unit: Pick<Unit, 'position' | 'kind' | 'directAttack'>,
+  unit: Pick<Unit | Aircraft, 'position' | 'kind' | 'directAttack'>,
   enemy?: Snapshot['enemies'][number],
 ) {
   if (!enemy || enemy.targetable === false || !alive(enemy)) return 'target_unavailable';
+  // The Burst Drone is airborne even when a recording classifies it as a vehicle.
+  if (unit.kind === 'vindicator' && (enemy.airborne || enemy.typeId === '0x12E7D7A4')) return 'target_incompatible';
   if (unit.kind === 'attack_dog' && enemy.targetKind !== 'infantry') return 'target_incompatible';
-  const range = unit.directAttack ? nativeAttackRange : demoRange;
+  const range = unit.directAttack
+    ? nativeAttackRange[unit.kind]
+    : unit.kind === 'vindicator'
+      ? undefined
+      : demoRange[unit.kind];
+  if (range === undefined) return 'direct_attack_unsupported';
   const distance = Math.hypot(unit.position.x - enemy.position.x, unit.position.y - enemy.position.y);
-  if (!Number.isFinite(distance) || distance > range[unit.kind]) return 'target_out_of_range';
+  if (!Number.isFinite(distance) || distance > range) return 'target_out_of_range';
 }
 
 export function observedTarget(snapshot: Pick<Snapshot, 'enemies'>, playerId: number, targetId: string) {
@@ -74,7 +81,7 @@ function nativeId(id: string) {
 /** Shared validation for the strategy snapshot, host recheck and Bridge submission. */
 export function attackOrderReason(
   snapshot: Pick<Snapshot, 'source' | 'roster' | 'capabilities' | 'enemies' | 'buildings'>,
-  unit: Omit<Unit, 'available'> | undefined,
+  unit: Omit<Unit | Aircraft, 'available'> | undefined,
   order: AttackOrder,
 ) {
   const { playerId, targetId, targetType = 'unit' } = order;
@@ -86,6 +93,7 @@ export function attackOrderReason(
     return 'direct_attack_unsupported';
   }
   if (!snapshot.capabilities.canControl || !unit || (unit.health?.current ?? 1) <= 0) return 'unit_unavailable';
+  if (unit.kind === 'vindicator' && !native) return 'direct_attack_unsupported';
   if (native) {
     if (!unit.directAttack) return 'direct_attack_unsupported';
     if (!nativeId(unit.id) || !alive(unit)) return 'unit_unavailable';
@@ -125,11 +133,24 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
       return 'yard_exists';
     return;
   }
+  const plane = snapshot.aircraft?.find(item => item.id === action.unitId);
+  if (action.type === 'return_to_base') {
+    if (snapshot.source !== 'native' || !plane?.canReturn) return 'return_unavailable';
+    if (
+      !snapshot.capabilities.canControl ||
+      !plane.available ||
+      !alive(plane) ||
+      snapshot.manualUnits?.includes(plane.id)
+    )
+      return 'unit_unavailable';
+    return;
+  }
   const unit = snapshot.units.find(item => item.id === action.unitId);
   if (action.type === 'attack') {
+    const actor = unit ?? plane;
     return attackOrderReason(
       snapshot,
-      unit?.available && !snapshot.manualUnits?.includes(unit.id) ? unit : undefined,
+      actor?.available && !snapshot.manualUnits?.includes(actor.id) ? actor : undefined,
       action,
     );
   }

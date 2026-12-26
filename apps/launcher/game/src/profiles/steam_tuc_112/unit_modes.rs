@@ -154,6 +154,11 @@ pub(super) fn read_mode(
     Some(if active { alternate } else { normal })
 }
 
+pub(super) fn airborne_form(template: u32, thing: &[u8]) -> bool {
+    matches!(template, 0xC398_6ED4 | 0x6E8C_5FFF | 0xB142_DEC6)
+        && has_status(thing, TRANSFORMATION_TOGGLE_STATE)
+}
+
 fn has_status(thing: &[u8], index: usize) -> bool {
     word(thing, OBJECT_STATUS + index / 32 * 4) & (1 << (index % 32)) != 0
 }

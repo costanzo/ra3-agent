@@ -27,7 +27,7 @@ const terrain = {
     ],
   },
 };
-const costs = { power_plant: 800, barracks: 500, refinery: 2000, war_factory: 2000 };
+const costs = { power_plant: 800, barracks: 500, refinery: 2000, war_factory: 2000, airfield: 1000 };
 const tuition = { peacekeeper: 200, javelin: 300, attack_dog: 200 };
 const unitTypes = { peacekeeper: 'Peacekeeper', javelin: 'JavelinSoldier', attack_dog: 'AttackDog' };
 
@@ -255,6 +255,7 @@ class Scenario {
       !('unitId' in action) ||
       !this.units.some(u => u.id === action.unitId) ||
       action.type === 'attack' ||
+      action.type === 'return_to_base' ||
       action.type === 'deploy'
     )
       return 'unsupported';

@@ -1,5 +1,13 @@
 import type { ConstructionKind, WorldPoint } from './construction';
-import type { Movement, Roster, Terrain, TrainableKind } from '../../../../sdk/src';
+import type {
+  Aircraft,
+  Movement,
+  Roster,
+  Terrain,
+  TrainableKind,
+  ProtocolView,
+  SelectedProtocol,
+} from '../../../../sdk/src';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Position = Readonly<{ x: number; y: number }>;
@@ -37,6 +45,7 @@ export interface VisibleEnemy {
   readonly health?: Health;
   readonly targetKind?: 'infantry' | 'vehicle';
   readonly targetable?: boolean;
+  readonly airborne?: boolean;
 }
 
 export interface ObservedBuilding {
@@ -49,12 +58,7 @@ export interface ObservedBuilding {
   readonly constructionYard: boolean;
 }
 
-export interface ObservedProtocol {
-  readonly id: number;
-  readonly name: string;
-  readonly state: 'active' | 'passive' | 'superseded' | 'cooling_down';
-  readonly cooldownSeconds?: number;
-}
+export type ObservedProtocol = SelectedProtocol;
 
 export interface Soldier {
   readonly id: string;
@@ -67,7 +71,7 @@ export interface Soldier {
   readonly kind?: TrainableUnitKind;
 }
 
-export interface WorldView {
+export interface WorldView extends ProtocolView {
   readonly movements?: ReadonlyMap<string, Movement>;
   readonly terrain?: Terrain;
   readonly source?: 'demo' | 'native';
@@ -77,6 +81,7 @@ export interface WorldView {
   readonly capturedAt: number;
   readonly soldiers: ReadonlyMap<string, Soldier>;
   readonly dedicatedScouts?: ReadonlyMap<string, Soldier>;
+  readonly aircraft?: ReadonlyMap<string, Omit<Aircraft, 'available'>>;
   readonly deployment?: ReadonlyMap<string, WorldPoint>;
   readonly infantryRoster?: ReadonlySet<string>;
   readonly visibleEnemies: readonly VisibleEnemy[];
@@ -84,8 +89,6 @@ export interface WorldView {
   readonly buildings?: readonly ObservedBuilding[];
   readonly navigationGrid?: NavigationGrid;
   readonly power?: Readonly<{ generated: number; consumed: number }>;
-  readonly protocols?: readonly ObservedProtocol[];
-  readonly protocolPoints?: number;
   readonly production?: ProductionView;
   readonly construction?: ConstructionView;
 }

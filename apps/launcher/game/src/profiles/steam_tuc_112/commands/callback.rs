@@ -200,6 +200,9 @@ global_asm!(
     template_hash = const TEMPLATE_HASH,
     ai = const unit_orders::AI,
     ai_state = const unit_orders::AI_STATE_MACHINE,
+    select_protocol = const SELECT_PROTOCOL,
+    protocol_store = const super::super::players::PLAYER_PROTOCOL_STORE,
+    protocol_points = const super::super::players::PROTOCOL_POINTS,
     attack_action = const ATTACK,
     attack_slot = const unit_orders::ATTACK_SLOT,
     attack_function = const offset_of!(Record, attack_function),
@@ -272,6 +275,16 @@ impl Profile {
         }
         let old_end = offset_of!(Record, repair_start);
         for (size, hash, end) in [
+            // First player-stream release, before player-tech purchases.
+            (
+                2306,
+                [
+                    0xcc, 0x11, 0x5d, 0x1e, 0x96, 0x1d, 0xf8, 0x80, 0xd4, 0x50, 0x5b, 0x1e, 0x4d,
+                    0x49, 0x09, 0xa5, 0x1d, 0x52, 0x4e, 0x48, 0x67, 0x60, 0x67, 0x91, 0xf8, 0x34,
+                    0xc8, 0xe7, 0xfe, 0x60, 0x70, 0x8a,
+                ],
+                MESSAGE_OFFSET,
+            ),
             (
                 SINGLE_QUEUE_CALLBACK_SIZE,
                 SINGLE_QUEUE_CALLBACK_SHA256,

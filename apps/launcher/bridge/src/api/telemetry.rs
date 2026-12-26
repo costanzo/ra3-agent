@@ -248,6 +248,8 @@ pub struct Player {
     pub protocol_points: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protocols: Option<Vec<Protocol>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selectable_protocols: Option<Vec<u32>>,
 }
 
 #[derive(Clone, Copy, Serialize)]

@@ -18,6 +18,8 @@ const names = new Map(
     refinery: '矿石精炼厂',
     power_plant: '发电厂',
     war_factory: '装甲工厂',
+    airfield: '空军基地',
+    vindicator: '维和轰炸机',
     construction_yard: '建造场',
     GuardianTank: '守护者坦克',
     ApolloFighter: '阿波罗战机',
@@ -83,7 +85,7 @@ export function orderPoints(battle: ReplayBattle, sample: ReplaySample, action: 
       o.side === 'local' &&
       ('unitId' in action
         ? !o.building && (o.controlId ?? o.id) === action.unitId
-        : o.building && o.id === action.buildingId),
+        : 'buildingId' in action && o.building && o.id === action.buildingId),
   );
   const target =
     action.type === 'attack'
@@ -131,7 +133,7 @@ export function replayNews(battle: ReplayBattle) {
       if (sample.power !== undefined && prior.power !== undefined && sample.power < 0 !== prior.power < 0)
         note('电力', sample.power < 0 ? '电力不足' : '供电恢复');
       for (const order of sample.orders ?? []) {
-        const building = ['power_plant', 'barracks', 'refinery', 'war_factory'].includes(order);
+        const building = ['power_plant', 'barracks', 'refinery', 'war_factory', 'airfield'].includes(order);
         group(building ? '建造' : '生产', replayName(order));
       }
       if (!sample.incomplete && !prior.incomplete) {

@@ -2415,3 +2415,21 @@ test('roster keeps departed names reserved until match end and blocks commands a
   );
   assert.deepEqual(roster.view, { matchId: null, fresh: false, units: [], squads: [] });
 });
+
+test('command history distinguishes buying Advanced Aeronautics from activating a power', () => {
+  const protocolId = 3714862171;
+  const matchId = 'one';
+  const agent = describeAgent(
+    { matchId, sequence: 1, protocolId, action: { type: 'select_protocol' }, label: '先进航空学' },
+    null,
+  );
+  assert.equal(agent.target, '协议');
+  assert.equal(agent.targetId, String(protocolId));
+  assert.equal(agent.action, '选择先进航空学');
+  const manual = describeManual({ matchId, action: { type: 'select_protocol', protocolId } }, null);
+  assert.equal(manual.action, agent.action);
+  assert.equal(
+    describeManual({ matchId, action: { type: 'activate_protocol', protocolId: 1 } }, null).action,
+    '释放协议',
+  );
+});

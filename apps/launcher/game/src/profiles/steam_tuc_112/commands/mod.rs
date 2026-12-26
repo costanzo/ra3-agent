@@ -29,6 +29,7 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount;
 pub(crate) enum Order {
     Unit(UnitOrder),
     Production(ProductionOrder),
+    SelectProtocol(u32),
 }
 
 pub(crate) fn dispatch(
@@ -54,48 +55,71 @@ pub(crate) fn dispatch(
         }
     };
     check_match(&mut read)?;
-    let mut object = None;
-    let target_id = match &order {
-        Order::Unit(UnitOrder::Attack { target_id, .. }) => Some(*target_id),
-        _ => None,
-    };
-    let mut target = None;
-    units::visit_things(&mut read, base, expected.game_logic, |_, address, thing| {
-        let id = word(thing, OBJECT_ID);
-        if id == object_id && word(thing, OWNER) as usize == expected.player {
-            object = Some(address);
-        }
-        if Some(id) == target_id {
-            target = Some(address);
-        }
-        Ok(())
-    })
-    .map_err(|_| InputError::InputUnavailable)?;
-    let address = object.ok_or(InputError::UnitUnavailable)?;
     let profile = Profile::read(base, &mut read).map_err(|_| InputError::CommandUnavailable)?;
     if read_value(&mut read, expected.game_logic, 0).ok()
         != Some((profile.slot - TICK_SLOT_OFFSET) as u32)
     {
         return Err(InputError::CommandUnavailable);
     }
-    let mut thing = [0; THING_BYTES];
-    read(address as usize, &mut thing).map_err(|_| InputError::UnitUnavailable)?;
-    if word(&thing, 0) != profile.thing_vtable
-        || word(&thing, OBJECT_ID) != object_id
-        || word(&thing, OWNER) as usize != expected.player
-    {
-        return Err(InputError::UnitUnavailable);
-    }
-    if matches!(&order, Order::Unit(_)) && units::containment(&thing).is_some() {
-        return Err(InputError::CommandRejected);
-    }
-    let actor = encoding::Actor {
-        address,
-        thing: &thing,
-        expected,
-        target,
+    let (address, action, args) = if let Order::SelectProtocol(id) = order {
+        // Player orders have no unit, producer or selection. Validate against
+        // current game data independently of the previously published snapshot.
+        let player = expected.player;
+        let faction = super::players::read_faction(&mut read, player);
+        let points = super::players::read_protocol_points(&mut read, player);
+        let owned = super::players::read_protocols(&mut read, player);
+        if object_id != 0
+            || !super::players::selectable_protocols(
+                &mut read,
+                player,
+                faction,
+                points,
+                owned.as_deref(),
+            )
+            .is_some_and(|choices| choices.contains(&id))
+        {
+            return Err(InputError::CommandRejected);
+        }
+        (0, SELECT_PROTOCOL, [id, points.unwrap_or(0), 0, 0, 0, 0])
+    } else {
+        let mut object = None;
+        let target_id = match &order {
+            Order::Unit(UnitOrder::Attack { target_id, .. }) => Some(*target_id),
+            _ => None,
+        };
+        let mut target = None;
+        units::visit_things(&mut read, base, expected.game_logic, |_, address, thing| {
+            let id = word(thing, OBJECT_ID);
+            if id == object_id && word(thing, OWNER) as usize == expected.player {
+                object = Some(address);
+            }
+            if Some(id) == target_id {
+                target = Some(address);
+            }
+            Ok(())
+        })
+        .map_err(|_| InputError::InputUnavailable)?;
+        let address = object.ok_or(InputError::UnitUnavailable)?;
+        let mut thing = [0; THING_BYTES];
+        read(address as usize, &mut thing).map_err(|_| InputError::UnitUnavailable)?;
+        if word(&thing, 0) != profile.thing_vtable
+            || word(&thing, OBJECT_ID) != object_id
+            || word(&thing, OWNER) as usize != expected.player
+        {
+            return Err(InputError::UnitUnavailable);
+        }
+        if matches!(&order, Order::Unit(_)) && units::containment(&thing).is_some() {
+            return Err(InputError::CommandRejected);
+        }
+        let actor = encoding::Actor {
+            address,
+            thing: &thing,
+            expected,
+            target,
+        };
+        let (action, args) = encoding::encode(&mut read, base, &actor, &profile, order)?;
+        (address, action, args)
     };
-    let (action, args) = encoding::encode(&mut read, base, &actor, &profile, order)?;
     let message = player_commands::encode(object_id, action, args)?;
     let selection = selection::capture(&mut read, expected.player, action)?;
     check_match(&mut read)?;

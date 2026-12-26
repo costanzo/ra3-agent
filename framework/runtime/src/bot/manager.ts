@@ -75,7 +75,12 @@ export class BotManager implements AgentManager {
 
   canControl(frame: ReadyFrame) {
     return (
-      !this.status.error && (frame.canControl || frame.canTrain || frame.canBuild || !!frame.world.deployment?.size)
+      !this.status.error &&
+      (frame.canControl ||
+        frame.canTrain ||
+        frame.canBuild ||
+        !!frame.world.deployment?.size ||
+        !!frame.world.selectableProtocols?.length)
     );
   }
 
@@ -253,8 +258,11 @@ export class BotManager implements AgentManager {
     const blocked = decision.actions.map((action, i) => {
       const intent = intents[i];
       if (world.capturedAt - source.capturedAt > 1000) return '决策已过期';
-      if ('unitId' in action ? reserved.has(action.unitId) : this.manual.has(action.buildingId)) return '已被接管';
-      const target = 'unitId' in action ? 'unit:' + action.unitId : 'production';
+      if (
+        'unitId' in action ? reserved.has(action.unitId) : 'buildingId' in action && this.manual.has(action.buildingId)
+      )
+        return '已被接管';
+      const target = 'unitId' in action ? 'unit:' + action.unitId : 'buildingId' in action ? 'production' : 'protocol';
       if (context.blockedTargets?.has(target)) return '通道待确认或已停用';
       if (!intent && 'unitId' in action) {
         const before = unitActionReason(source, action);

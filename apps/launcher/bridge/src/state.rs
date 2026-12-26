@@ -401,6 +401,7 @@ mod tests {
                     credits: None,
                     power: None,
                     protocol_points: None,
+                    selectable_protocols: None,
                     protocols: None,
                     faction: None,
                 },

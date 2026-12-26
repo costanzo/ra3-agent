@@ -1,4 +1,6 @@
 import { measure } from './debug';
+import type { ProtocolView } from './protocols';
+export * from './protocols';
 export { draw, measure, type Drawing, type Timing } from './debug';
 import type { WorldEvent, GameEnd } from './events';
 import type { Task } from './action-manager';
@@ -8,8 +10,8 @@ import type { World } from './world';
 export const apiVersion = 1;
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type UnitKind = 'peacekeeper' | 'javelin' | 'attack_dog';
-export type TrainableKind = UnitKind | 'engineer' | 'riptide';
-export type Structure = 'power_plant' | 'barracks' | 'refinery' | 'war_factory';
+export type TrainableKind = UnitKind | 'engineer' | 'riptide' | 'vindicator';
+export type Structure = 'power_plant' | 'barracks' | 'refinery' | 'war_factory' | 'airfield';
 export type Point = Readonly<{ x: number; y: number }>;
 export type MoveOrder =
   | { type: 'move'; target: Point; direction?: never }
@@ -35,6 +37,17 @@ export interface Unit {
   readonly directAttack?: boolean;
   /** False while manually controlled or waiting for command confirmation. */
   readonly available: boolean;
+}
+
+/** Kept out of infantry formations and ground navigation. No ammunition reading is available. */
+export interface Aircraft {
+  readonly id: string;
+  readonly kind: 'vindicator';
+  readonly position: Location;
+  readonly health: Health;
+  readonly available: boolean;
+  readonly directAttack: boolean;
+  readonly canReturn: boolean;
 }
 
 export interface Contact {
@@ -79,7 +92,7 @@ export interface Yard {
   readonly queue: readonly { readonly kind: Structure | null; readonly ready: boolean }[];
 }
 
-export interface Snapshot {
+export interface Snapshot extends ProtocolView {
   readonly terrain?: import('./terrain').Terrain;
   readonly source?: 'demo' | 'native';
   readonly matchId: string;
@@ -101,6 +114,7 @@ export interface Snapshot {
   readonly manualUnits?: readonly string[];
   /** Recognized local units with action handles. */
   readonly units: readonly Unit[];
+  readonly aircraft?: readonly Aircraft[];
   readonly observedUnits: readonly (Contact & {
     ownership: 'local' | 'ally' | 'enemy';
     contained: boolean;
@@ -112,6 +126,8 @@ export interface Snapshot {
   readonly enemies: readonly (Contact & {
     readonly targetKind?: 'infantry' | 'vehicle';
     readonly targetable?: boolean;
+    /** Confirmed airborne form of a transforming vehicle. */
+    readonly airborne?: boolean;
   })[];
   readonly buildings: readonly (Contact & {
     ownership: 'local' | 'ally' | 'enemy' | 'neutral';
@@ -138,6 +154,8 @@ export type Action = { readonly task?: Task } & (
   | { type: 'set_mode'; unitId: string; alternate: boolean }
   | (AttackOrder & { unitId: string })
   | { type: 'deploy'; unitId: string }
+  | { type: 'select_protocol'; protocolId: number }
+  | { type: 'return_to_base'; unitId: string }
   | { type: 'train'; buildingId: string; kind: TrainableKind }
   | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean }
 );

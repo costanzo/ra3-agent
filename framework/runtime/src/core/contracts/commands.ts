@@ -42,12 +42,21 @@ export interface TaskUnitIntent extends Omit<SquadIntent, 'reason' | 'action'> {
     | { type: 'set_stance'; stance: NonNullable<Soldier['stance']> }
     | { type: 'set_mode'; alternate: boolean }
     | AttackOrder
+    | { type: 'return_to_base' }
     | { type: 'deploy'; position: WorldPoint };
   reason: 'task';
   label: string;
 }
 
-export type Intent = SquadIntent | TrainIntent | ConstructionIntent | ScoutIntent | TaskUnitIntent;
+export interface ProtocolIntent {
+  matchId: string;
+  sequence: number;
+  protocolId: number;
+  action: { type: 'select_protocol' };
+  label: string;
+}
+
+export type Intent = ProtocolIntent | SquadIntent | TrainIntent | ConstructionIntent | ScoutIntent | TaskUnitIntent;
 
 export type Submission =
   | { kind: 'submitted'; sequence?: number }

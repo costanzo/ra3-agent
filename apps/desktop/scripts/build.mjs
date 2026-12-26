@@ -73,7 +73,7 @@ for (const directory of portraitDirectories) {
   }
 }
 await Promise.all([
-  ...['hello-bot', 'allied-baseline', 'allied-infantry-rush'].map(name =>
+  ...['hello-bot', 'allied-baseline', 'allied-infantry-rush', 'allied-air-rush'].map(name =>
     copyFile(`../../framework/examples/${name}/dist/bot.cjs`, `dist/main/${name}.cjs`)),
   copyFile('assets/icon.png', 'dist/icon.png'),
   copyFile('assets/icon.ico', 'dist/icon.ico'),

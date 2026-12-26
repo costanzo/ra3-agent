@@ -15,7 +15,7 @@ import type { BotLibrary, BotReply, BotRequest, BotWork, LocalBot } from '../bot
 import { ConfigFile } from './config-file';
 import { describeProject, isBotScript, isFile, projectEntry, runNpm, stopBuild } from './bot-project';
 
-const examples = ['allied-baseline', 'allied-infantry-rush', 'hello-bot'];
+const examples = ['allied-baseline', 'allied-infantry-rush', 'allied-air-rush', 'hello-bot'];
 const ok = { ok: true } as const;
 const failed = (reason: string) => ({ ok: false, reason }) as const;
 const exampleBots = (): LocalBot[] =>

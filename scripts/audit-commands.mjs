@@ -17,7 +17,7 @@ const names = new Map([
   [534, 'force_move'], [535, 'waypoint'], [536, 'guard_position'], [537, 'guard_object'],
   [538, 'stop'], [539, 'scatter'], [545, 'logic_crc'], [552, 'repair_start'],
   [553, 'repair_stop'], [554, 'select_all'], [555, 'wall'], [556, 'formation_move'],
-  [558, 'set_stance'], [559, 'order_mode'], [566, 'reverse_move'], [583, 'camera_reset'],
+  [558, 'set_stance'], [559, 'order_mode'], [566, 'reverse_move'], [583, 'camera_reset'], [590, 'select_protocol'],
 ]);
 
 function value(bytes, { type, at, size }) {

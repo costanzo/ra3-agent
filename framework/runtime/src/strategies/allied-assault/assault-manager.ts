@@ -106,7 +106,7 @@ export class AssaultManager implements AgentManager {
     if ('buildingId' in intent) {
       if (failure === 'rejected') this.rejectedYards.add(intent.buildingId);
       else this.trainingSuspended = true;
-    } else if (intent.action.type !== 'attack' || failure === 'unknown') {
+    } else if ('unitId' in intent && (intent.action.type !== 'attack' || failure === 'unknown')) {
       this.blocked.add(intent.unitId);
     }
   }

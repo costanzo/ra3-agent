@@ -31,7 +31,8 @@
 | 可控单位 | 本地可控维和步兵、标枪兵和警犬进 `soldiers/dedicatedScouts` → `units`。演示用 `control.instanceId`，原生用 `nativeId` 的字符串形式 | 观测 ID 依次取 `observationId`、`nativeId`、`control.instanceId`。不能盲目假设两套 ID 相同。按明确映射关联，无法关联时保持只读。可操作与空闲分开 |
 | 完整性 | HTTP 单位、建筑明细各有 100 行上限。另有计数和可选 `unitRoster`。内部 `infantryRoster` 由明细构造，外部无完整名册 | 不能从单帧消失推断阵亡。区分截断、缺帧、换主、驻留、失去视野和确认销毁。缺稳定 ID 时仅做帧内查询 |
 | 建筑 | 自己、队友、本地可见敌方建筑及 `mapBuildings` 汇入 `buildings`，含 `ownership`、`constructionYard` 和可选 ID | 中立科技建筑不能当作矿点。主基地可能未展开或有多座。记录选取规则，无法确定时返回未知 |
-| 经济 | 本方 `credits/power`、队列和单位明细经 [productionInput](../../framework/runtime/src/core/production-planner.ts) 形成 `economy`。现存和在训统计限两种步兵 | 资金 null、队列 null 和 `complete=false` 分开处理。队列剩余费用依据已知成本及进度估算。内部协议点、协议状态尚未成为公开 Snapshot 字段 |
+| 经济 | 本方 `credits/power`、队列和单位明细经 [productionInput](../../framework/runtime/src/core/production-planner.ts) 形成 `economy`。现存和在训统计限两种步兵 | 资金 null、队列 null 和 `complete=false` 分开处理。队列剩余费用依据已知成本及进度估算。 |
+| 协议（AIR02） | 本方 `player.protocolPoints/protocols/selectableProtocols` 进入公开 `Snapshot` 与 `World.self`，见 [SDK](../../framework/sdk/src/protocols.ts) | 缺失与空数组含义不同。只允许在受支持的原生盟军单机对局中购买当前开放的一阶协议。以新快照中的已选 ID 确认 |
 | 训练 | `trainable/production` → `production.producers` → `producers`，包含可用成本与队列 | 空队列、未知队列和未知队列项不同。指令确认入队与单位生产完成分开跟踪 |
 | 建造 | 支持的原生构建读取盟军建造场、成本和队列 → `yards/structures`。目前识别发电厂、训练营和精炼厂 | `opening()` 和 `toIntent()` 均有同类建筑限制。多座建筑还需改计划、宿主校验及落地确认。SDK 未完整暴露禁用原因和建筑数据完整性 |
 | 位置与地图 | SDK `Point` 提供 XY，`Location` 含 Z。`/v1/map` 的地形独立于快照。演示有 `navigationGrid`，[原生采集](../../apps/launcher/bridge/src/native/runtime.rs) 当前置为 `None` | 地形预览不能证明可通行或可建造。缺网格时现有 `nextStep` 用直接方向。出生位、矿点、扩张点和建筑占地仍需来源与实测 |

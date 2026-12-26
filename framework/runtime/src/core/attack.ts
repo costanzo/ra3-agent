@@ -14,7 +14,7 @@ export function checkAttack(frame: ReadyFrame, unitId: string, order: AttackOrde
       enemies: world.visibleEnemies,
       buildings: world.buildings ?? [],
     },
-    unit?.kind ? { ...unit, kind: unit.kind } : undefined,
+    unit?.kind ? { ...unit, kind: unit.kind } : world.aircraft?.get(unitId),
     order,
   );
 }

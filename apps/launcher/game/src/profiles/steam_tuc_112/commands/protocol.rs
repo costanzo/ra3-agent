@@ -21,3 +21,4 @@ pub(super) const PLACE_STRUCTURE: u32 = 8;
 pub(super) const SELL: u32 = 9;
 pub(super) const SET_REPAIR: u32 = 10;
 pub(super) const ATTACK: u32 = 11;
+pub(super) const SELECT_PROTOCOL: u32 = 12;

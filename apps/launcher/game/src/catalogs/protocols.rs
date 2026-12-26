@@ -1,5 +1,13 @@
 //! Original Steam 1.12 PlayerTech entries with a purchase button in a faction's protocol tree.
 
+// Steam 1.12 Allied opening purchases. Each costs one point with no prerequisite.
+// Only these explicitly supported choices may enter the player command stream.
+pub(crate) const ALLIED_OPENING: [u32; 3] = [
+    0xDD6C4C5B, // 先进航空学
+    0x3911B2A0, // 高科技
+    0x0A255943, // 侦察扫描
+];
+
 #[derive(Clone, Copy)]
 pub(crate) struct ProtocolDefinition {
     pub name: &'static str,

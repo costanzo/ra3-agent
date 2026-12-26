@@ -1,6 +1,12 @@
 import type { AgentStatus } from '../../agent-api';
 
-const names = { power_plant: '发电厂', barracks: '训练营', refinery: '精炼厂', war_factory: '装甲工厂' };
+const names = {
+  power_plant: '发电厂',
+  barracks: '训练营',
+  refinery: '精炼厂',
+  war_factory: '装甲工厂',
+  airfield: '空军基地',
+};
 
 export function placementHint(status?: AgentStatus) {
   const pending = status?.bot?.manualPlacement;

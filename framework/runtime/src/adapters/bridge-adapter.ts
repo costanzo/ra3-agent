@@ -1,4 +1,12 @@
-import type { Feed, MatchMap, NativeUnitFailure, ProductionReason, Snapshot, UnitOrderReason } from '../feed';
+import type {
+  Feed,
+  MatchMap,
+  NativeUnitFailure,
+  HudOrderReason,
+  ProductionReason,
+  Snapshot,
+  UnitOrderReason,
+} from '../feed';
 import type { BridgeClient } from '../bridge-client';
 import { isConstructionYard, openingKind, readConstruction } from './construction-adapter';
 import {
@@ -14,8 +22,9 @@ import {
   type VisibleEnemy,
 } from '../core/contracts';
 import { PRODUCTS, UNIT_KINDS } from '../../../sdk/src/catalog';
+import { canSelectProtocol } from '../../../sdk/src/protocols';
 import { checkAttack } from '../core/attack';
-import type { TrainableKind } from '../../../sdk/src';
+import type { Aircraft, TrainableKind } from '../../../sdk/src';
 
 const MAX_SAMPLE_AGE_MS = 2500;
 
@@ -91,6 +100,7 @@ function observeUnits(
         visibleEnemies.push({
           ...observation,
           targetKind: unit.targetKind,
+          ...(['战机形态', '直升机形态', '天翼形态'].includes(unit.weaponMode ?? '') && { airborne: true }),
           ...(!demo && (!unit.targetId || String(unit.targetId) !== unit.observationId) ? { targetable: false } : {}),
         });
     }
@@ -195,6 +205,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
   const demo = status.source === 'demo';
   const canUseNative = !demo && nativeAvailable && status.buildSupport === 'supported';
   const soldiers = new Map<string, Soldier>();
+  const aircraft = new Map<string, Omit<Aircraft, 'available'>>();
   const deployment = new Map<string, Snapshot['units'][number]['position']>();
   const dedicatedScouts = new Map<string, Soldier>();
   const handles = new Map<Snapshot['units'][number], string>();
@@ -212,6 +223,31 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       unit.nativeControl?.abilities?.some(ability => ability.id === 'deploy' && ability.target === 'position')
     ) {
       deployment.set(String(unit.nativeId), unit.position);
+    }
+    if (
+      canUseNative &&
+      unit.nativeId &&
+      !unit.containment &&
+      unit.nativeControl &&
+      unit.health &&
+      unit.health.current > 0 &&
+      PRODUCTS.get(unit.typeId) === 'vindicator'
+    ) {
+      const id = String(unit.nativeId);
+      const canAttack = unit.nativeControl.directAttack === true;
+      const canReturn = !!unit.nativeControl.abilities?.some(a => a.id === 'return' && a.target === 'none');
+      aircraft.set(id, {
+        id,
+        kind: 'vindicator',
+        position: unit.position,
+        health: unit.health,
+        directAttack: canAttack,
+        canReturn,
+      });
+      handles.set(unit, id);
+      directAttack ||= canAttack;
+      directBuildingAttack ||= canAttack;
+      continue;
     }
     const kind = UNIT_KINDS.get(unit.typeId);
     if (!kind) continue;
@@ -254,6 +290,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       soldiers,
       dedicatedScouts,
       infantryRoster,
+      aircraft: aircraft.size ? aircraft : undefined,
       deployment: deployment.size ? deployment : undefined,
       terrain: map?.matchId === matchId ? map.terrain : undefined,
       observedUnits,
@@ -262,11 +299,13 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       navigationGrid: readNavigationGrid(snapshot.navigationGrid),
       power: snapshot.player.power ?? undefined,
       protocols: snapshot.player.protocols,
+      selectableProtocols:
+        canUseNative && snapshot.player.faction === 'allies' ? snapshot.player.selectableProtocols : undefined,
       protocolPoints: snapshot.player.protocolPoints ?? undefined,
       production,
       construction,
     },
-    canControl: demo || (canUseNative && (soldiers.size > 0 || dedicatedScouts.size > 0)),
+    canControl: demo || (canUseNative && (soldiers.size > 0 || dedicatedScouts.size > 0 || aircraft.size > 0)),
     canTrain: (demo || canUseNative) && [...production.producers.values()].some(producer => producer.options.size > 0),
     canBuild: canUseNative && !!construction?.yards.size,
     directAttack,
@@ -275,7 +314,8 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
 }
 
 export async function sendIntent(
-  client: Pick<BridgeClient, 'feed' | 'orderUnit' | 'orderNativeUnit' | 'orderProduction'>,
+  client: Pick<BridgeClient, 'feed' | 'orderUnit' | 'orderNativeUnit' | 'orderProduction'> &
+    Partial<Pick<BridgeClient, 'orderHud'>>,
   intent: Intent,
   now: number,
   nativeAvailable: boolean,
@@ -286,6 +326,15 @@ export async function sendIntent(
   if (frame.matchId !== intent.matchId) return { kind: 'busy', reason: 'match_changed' };
   if (!frame.world || frame.world.sequence !== intent.sequence) {
     return { kind: 'busy', reason: !frame.world && frame.reason === 'stale' ? 'snapshot_stale' : 'snapshot_changed' };
+  }
+  if ('protocolId' in intent) {
+    if (!client.orderHud || !canSelectProtocol(frame.world, intent.protocolId))
+      return { kind: 'unavailable', reason: 'protocol_unavailable' };
+    const result = await client.orderHud({
+      matchId: intent.matchId,
+      action: { type: 'select_protocol', protocolId: intent.protocolId },
+    });
+    return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
   }
   if ('buildingId' in intent) {
     const { action, buildingId, matchId } = intent;
@@ -347,8 +396,19 @@ export async function sendIntent(
     );
     return result.ok ? { kind: 'submitted' } : failure(result.reason);
   }
-  const unit = controllableUnit(frame.world, intent.unitId);
-  if (!unit || (unit.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };
+  if (action.type === 'return_to_base') {
+    if (frame.world.source !== 'native' || !frame.world.aircraft?.get(unitId)?.canReturn)
+      return { kind: 'unavailable', reason: 'return_unavailable' };
+    const result = await client.orderNativeUnit(
+      {
+        matchId,
+        unitId: Number(unitId),
+        action: { type: 'use_ability', abilityId: 'return', target: { type: 'none' } },
+      },
+      new AbortController().signal,
+    );
+    return result.ok ? { kind: 'submitted' } : failure(result.reason);
+  }
   if (!frame.canControl) return { kind: 'unavailable', reason: 'command_unavailable' };
   if (action.type === 'attack') {
     const reason = checkAttack(frame, unitId, action);
@@ -369,6 +429,8 @@ export async function sendIntent(
     const result = await client.orderUnit({ matchId, unitId, action: { type: 'attack', playerId, targetId } });
     return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
   }
+  const unit = controllableUnit(frame.world, intent.unitId);
+  if (!unit || (unit.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };
   if (action.type === 'set_mode') {
     if (frame.world.source !== 'native' || typeof unit.alternateMode !== 'boolean') {
       return { kind: 'unavailable', reason: 'mode_unavailable' };
@@ -397,7 +459,7 @@ export async function sendIntent(
   return result.ok ? { kind: 'submitted' } : failure(result.reason);
 }
 
-function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason): Submission {
+function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason | HudOrderReason): Submission {
   switch (reason) {
     case 'input_busy':
     case 'queue_changed':

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPackages, buildScripts, copySkill, packages, templateFiles, templates } from './bot-kit.mjs';
@@ -35,8 +35,15 @@ export async function packKit(kit, skill = join(kit, 'skills/ra3-bot')) {
     const { name, description, faction, tags, apiVersion } = metadata;
     artifacts.templates[template] = { name, description, faction, tags, apiVersion };
     for (const [source, packed] of templateFiles(template)) {
+      // The air template references the infantry modules already packaged above.
+      // A generated project gets its own flat, editable copy of those modules.
+      if (template === 'allied-air-rush' && dirname(packed) === 'allied-infantry-rush') continue;
       await mkdir(dirname(join(kit, packed)), { recursive: true });
-      await copyFile(join(cwd, 'examples', template, 'src', source), join(kit, packed));
+      const file = join(cwd, 'examples', template, 'src', source);
+      if (template === 'allied-air-rush') {
+        const content = await readFile(file, 'utf8');
+        await writeFile(join(kit, packed), content.replaceAll('../../allied-infantry-rush/src/', './'));
+      } else await copyFile(file, join(kit, packed));
     }
   }
   await writeFile(join(kit, 'artifacts.json'), JSON.stringify(artifacts));

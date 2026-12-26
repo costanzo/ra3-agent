@@ -16,6 +16,7 @@ pub struct Order {
     deny_unknown_fields
 )]
 pub enum Action {
+    SelectProtocol { protocol_id: u32 },
     ActivateProtocol { protocol_id: u32 },
     Evacuate { unit_id: String },
 }
@@ -29,6 +30,8 @@ mod tests {
         let parse = axum::Json::<Action>::from_bytes;
         assert!(parse(br#"{"type":"evacuate","unitId":"42"}"#).is_ok());
         assert!(parse(br#"{"type":"activate_protocol","protocolId":1}"#).is_ok());
+        assert!(parse(br#"{"type":"select_protocol","protocolId":3714862171}"#).is_ok());
+        assert!(parse(br#"{"type":"select_protocol","protocolId":1,"unitId":3}"#).is_err());
         assert!(parse(br#"{"type":"evacuate","unitId":"42","selection":{"x":1,"y":2}}"#).is_err());
         assert!(parse(br#"{"type":"evacuate","unitId":"42","button":{"x":1,"y":2}}"#).is_err());
         assert!(

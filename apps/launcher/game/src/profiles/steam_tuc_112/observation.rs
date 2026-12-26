@@ -57,6 +57,20 @@ pub fn observe(
     let power = players::read_power(&mut read, player.player);
     let protocol_points = players::read_protocol_points(&mut read, player.player);
     let protocols = players::read_protocols(&mut read, player.player);
+    let selectable_protocols =
+        (read_value(&mut read, player.game_logic, super::capabilities::GAME_MODE).ok()
+            == Some(super::capabilities::SKIRMISH)
+            && super::capabilities::stream_available(&mut read, image_base))
+        .then(|| {
+            players::selectable_protocols(
+                &mut read,
+                player.player,
+                faction,
+                protocol_points,
+                protocols.as_deref(),
+            )
+        })
+        .flatten();
     let units = read_match_units(&mut read, image_base, &player);
     match observe_once(image_base, &mut read)? {
         MatchState::InMatch(latest) if latest == player => Ok(Observation::InMatch {
@@ -67,6 +81,7 @@ pub fn observe(
             power,
             protocol_points,
             protocols,
+            selectable_protocols,
             units,
         }),
         _ => Ok(Observation::Loading),

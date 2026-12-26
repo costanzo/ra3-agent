@@ -298,6 +298,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
                     generated: if cycle_ms < 12_000 { 100 } else { 200 },
                     consumed: if cycle_ms < 8_000 { 80 } else { 120 },
                 }),
+                selectable_protocols: None,
                 protocol_points: Some(2 + cycle_ms / 12_000),
                 protocols: Some(vec![
                     Protocol {
@@ -331,6 +332,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
                         generated: 150,
                         consumed: 100,
                     }),
+                    selectable_protocols: None,
                     protocol_points: Some(1),
                     protocols: Some(vec![Protocol {
                         id: 0x9584D47B,
@@ -391,6 +393,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
                         generated: 0,
                         consumed: 0,
                     }),
+                    selectable_protocols: None,
                     protocol_points: Some(0),
                     protocols: Some(Vec::new()),
                 },

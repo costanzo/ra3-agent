@@ -4,7 +4,13 @@ import { distance, pairedOreNode, refinerySite, resourceView, type ResourceInput
 import { terrainAt } from './terrain';
 
 // Conservative planning margins for the Allied opening, not engine collision shapes.
-const radii: Record<Structure, number> = { power_plant: 70, barracks: 75, refinery: 85, war_factory: 110 };
+const radii: Record<Structure, number> = {
+  power_plant: 70,
+  barracks: 75,
+  refinery: 85,
+  war_factory: 110,
+  airfield: 120,
+};
 const range = 450;
 export type Plot = { readonly kind: Structure; readonly position: Point };
 export type SiteFailure =

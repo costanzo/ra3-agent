@@ -77,7 +77,10 @@ pub(super) fn arguments(
         hash != ATTACK_DOG && buildings::name(target_hash).is_some()
     } else {
         let kind = target_unit_kind(get(0xc0)?, get(0xd8)?);
+        let airborne = target_hash == 0x12E7_D7A4
+            || super::super::unit_modes::airborne_form(target_hash, &target);
         catalog::name(target_hash).is_some()
+            && !(hash == 0xB74F_8348 && airborne)
             && kind.is_some()
             && (hash != ATTACK_DOG || kind == Some(TargetUnitKind::Infantry))
     };
@@ -210,6 +213,28 @@ mod tests {
         );
         assert!(prepare(true, &[]).is_err());
         assert!(prepare(true, &[(TEMPLATE_B + 8, 0x356F_A3A9)]).is_ok());
+    }
+
+    #[test]
+    fn vindicator_launches_across_the_map_only_against_visible_ground_targets() {
+        let mut data = vec![
+            (TEMPLATE_A + 8, 0xB74F_8348),
+            (TARGET + POSITION, 4000f32.to_bits()),
+        ];
+        assert!(prepare(false, &data).is_ok());
+        let mut jet = data.clone();
+        jet.extend([(TEMPLATE_B + 8, 0xC398_6ED4), (TARGET + 0x98, 1 << 3)]);
+        assert!(prepare(false, &jet).is_err());
+        for rejected in [
+            (TARGET + POSITION, 16385f32.to_bits()),
+            (TEMPLATE_B + 8, 0x12E7_D7A4),
+            (TEMPLATE_B + 0xc0, 1 << 14),
+            (SIGHT + object_details::SHROUD_STATES + 8, 3),
+        ] {
+            data.push(rejected);
+            assert!(prepare(false, &data).is_err());
+            data.pop();
+        }
     }
 
     #[test]

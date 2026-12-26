@@ -3,13 +3,19 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-export const templates = ['hello-bot', 'sentry-bot', 'production-bot', 'custom-manager', 'allied-baseline', 'allied-infantry-rush'];
+export const templates = ['hello-bot', 'sentry-bot', 'production-bot', 'custom-manager', 'allied-baseline', 'allied-infantry-rush', 'allied-air-rush'];
 export const packages = ['@ra3-agent/sdk', '@ra3-agent/runner'];
 export const buildPackages = ['typescript', 'esbuild-wasm'];
 export const buildScripts = ['bot-metadata.mjs', 'bot-kit-build.mjs'];
 
 // Keep the original single-file kit paths stable, including those linked by the offline guide.
 export function templateFiles(example) {
+  if (example === 'allied-air-rush') {
+    const local = ['bot', 'air', 'ground', 'economy', 'threats'].map(name => [name + '.ts', join(example, name + '.ts')]);
+    const shared = templateFiles('allied-infantry-rush').filter(([file]) =>
+      !['bot.ts', 'construction.ts', 'production.ts', 'squads.ts', 'cleanup.ts'].includes(file));
+    return [...local, ...shared];
+  }
   if (example !== 'allied-infantry-rush') return [['bot.ts', example + '.ts']];
   return ['bot', 'config', 'construction', 'production', 'intelligence', 'scout', 'squads', 'combat', 'weapons',
     'movement', 'towers', 'evasion', 'response', 'cleanup', 'targeting']

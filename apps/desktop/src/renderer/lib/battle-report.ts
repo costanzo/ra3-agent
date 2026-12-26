@@ -47,6 +47,7 @@ function groupTask(group: BattleGroup, snapshot: Snapshot, agent?: AgentStatus) 
           set_stance: '切换姿态',
           set_mode: '切换模式',
           deploy: '展开',
+          return_to_base: '返航',
         };
         return '计划' + labels[planned.action.type];
       }

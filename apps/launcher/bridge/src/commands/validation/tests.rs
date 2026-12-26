@@ -334,6 +334,16 @@ fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
     assert!(matches!(tank(), Err(Reason::UnitContained)));
     change(|u, _| u.object.type_id = "0x139CBC97".into());
     assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    change(|u, e| {
+        u.object.type_id = "0xB74F8348".into();
+        e.units[0].object.position.x += 4000.;
+    });
+    tank().unwrap();
+    change(|u, e| {
+        u.object.type_id = "0xB74F8348".into();
+        e.units[0].target_kind = None;
+    });
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
     let mut dog = sample;
     dog.local.units[0].object.type_id = "0xDDFC28DE".into();
     dog.local.units[0].object.position.x += 105.;
@@ -483,4 +493,38 @@ fn production_uses_the_requested_match_and_fresh_snapshot() {
     assert!(matches!(prepare(), Err(Reason::SnapshotUnavailable)));
     state.begin_match(2, 2, None);
     assert!(matches!(prepare(), Err(Reason::MatchChanged)));
+}
+
+#[test]
+fn protocol_spending_is_local_and_requires_a_current_listed_choice() {
+    use crate::api::telemetry::Faction;
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    let mut sample = capture::demo_sample(5000);
+    let tech = 0xDD6C4C5B;
+    let purchase = || validate_protocol(&state, id, tech);
+    sample.local.player.selectable_protocols = Some(vec![tech]);
+    state.publish(1, sample.clone());
+    assert!(matches!(purchase(), Err(Reason::ProtocolUnavailable)));
+    sample.local.player.protocols = Some(Vec::new());
+    state.publish(1, sample.clone());
+    purchase().unwrap();
+    assert!(matches!(
+        validate_protocol(&state, id, 1),
+        Err(Reason::ProtocolUnavailable)
+    ));
+    sample.local.player.faction = Some(Faction::Soviet);
+    state.publish(1, sample.clone());
+    assert!(matches!(purchase(), Err(Reason::ProtocolUnavailable)));
+    sample.local.player.faction = Some(Faction::Allies);
+    sample.local.player.protocol_points = Some(0);
+    state.publish(1, sample.clone());
+    assert!(matches!(purchase(), Err(Reason::ProtocolUnavailable)));
+    sample.local.player.protocol_points = Some(1);
+    sample.local.player.protocols = None;
+    state.publish(1, sample);
+    assert!(matches!(purchase(), Err(Reason::ProtocolUnavailable)));
+    state.invalidate_snapshot();
+    assert!(matches!(purchase(), Err(Reason::SnapshotUnavailable)));
 }

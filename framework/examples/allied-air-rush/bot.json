@@ -1,0 +1,11 @@
+{
+  "$schema": "../../../contracts/bot.schema.json",
+  "id": "ra3-agent.allied-air-rush",
+  "name": "盟军双营空地快攻",
+  "version": "0.2.0",
+  "description": "优先选择先进航空学，双兵营抢占前线，维和轰炸机打击装甲，单矿持续补员。",
+  "author": "RA3 Agent",
+  "faction": "allies",
+  "tags": ["快攻", "空军", "步兵"],
+  "apiVersion": 1
+}

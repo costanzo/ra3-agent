@@ -65,6 +65,13 @@ pub(super) fn encode(
     let flags = Int(0);
     let position = Position([c, d, e]);
     Ok(match action {
+        // Both PlayerTech purchase paths (RVAs 0x61b3e9 and 0x622386)
+        // append message 590 and the asset-name hash as a single integer.
+        SELECT_PROTOCOL
+            if actor == 0 && b > 0 && crate::catalogs::protocols::ALLIED_OPENING.contains(&a) =>
+        {
+            message(590, &[Int(a)])
+        }
         MOVE => message(532, &[Position([a, b, c])]),
         ATTACK => message(525, &[Object(c)]),
         SET_STANCE if a <= 3 => message(558, &[Int(a), one, unit]),
@@ -98,6 +105,16 @@ mod tests {
                 .map(|v| v.try_into().unwrap())
                 .collect(),
         )
+    }
+
+    #[test]
+    fn protocol_purchase_is_a_single_integer_without_an_actor() {
+        let args = [0xDD6C4C5B, 1, 0, 0, 0, 0];
+        let order = encode(0, SELECT_PROTOCOL, args).unwrap();
+        assert_eq!(&order[..6], &[590, 1, ARG_INT, args[0], 0, 0]);
+        assert!(encode(237, SELECT_PROTOCOL, args).is_err());
+        assert!(encode(0, SELECT_PROTOCOL, [0xDD6C4C5B, 0, 0, 0, 0, 0]).is_err());
+        assert!(encode(0, SELECT_PROTOCOL, [0xD40D5B6A, 1, 0, 0, 0, 0]).is_err());
     }
 
     #[test]

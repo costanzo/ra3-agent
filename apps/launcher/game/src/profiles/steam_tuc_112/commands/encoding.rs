@@ -35,6 +35,7 @@ pub(super) fn encode(
     let (address, thing) = (actor.address, actor.thing);
     let object_id = word(thing, OBJECT_ID);
     Ok(match order {
+        Order::SelectProtocol(_) => return Err(InputError::CommandRejected),
         Order::Unit(UnitOrder::Attack {
             player_id,
             target_id,
