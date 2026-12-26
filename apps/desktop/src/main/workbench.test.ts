@@ -28,6 +28,7 @@ import { Recorder } from '@runtime/bot/recorder';
 import { compressRecording } from '@runtime/bot/compress-recording';
 import { clipPath, MatchRecorder, readClip, readRecording, review } from './bot-recording';
 import { nearestMarker, orderPoints, replayAction, replayNews, sampleAt } from '../renderer/lib/replay-timeline';
+import type { ReplayBattle, ReplayPosition } from '../replay-battle';
 import { stopLauncher } from './launcher-process';
 import type { ReplayFrame } from '@runtime/bot/replay';
 
@@ -577,6 +578,62 @@ test('replay hover uses the nearest visible marker and clears after movement, ex
   assert.equal(nearestMarker([one, two], undefined, 10), undefined);
 });
 
+test('复盘区分敌方建筑摧毁、单位消灭和我方损失，只在确认空地后补报跳过零血帧的建筑', () => {
+  const frame = (time: number, ...positions: ReplayPosition[]) => ({
+    time,
+    credits: null,
+    units: null,
+    buildings: null,
+    positions,
+  });
+  const scout: ReplayPosition = [0, 10, 10, 100];
+  const battle: ReplayBattle = {
+    matchId: 'one',
+    offset: 0,
+    bounds: { x: 0, y: 0, width: 500, height: 500 },
+    objects: [
+      { side: 'local', building: false, id: 'a', type: 'peacekeeper' },
+      { side: 'enemy', building: true, id: 'b', type: 'power_plant' },
+      { side: 'enemy', building: true, id: 'c', type: 'refinery' },
+      { side: 'local', building: true, id: 'd', type: 'barracks' },
+    ],
+    samples: [
+      frame(0, scout, [1, 30, 30, 60], [2, 40, 40, 60], [3, 80, 80, 10]),
+      frame(250, scout, [1, 30, 30, 0], [2, 40, 40, 10], [3, 80, 80, 0]),
+      frame(500, scout),
+      frame(1000, scout),
+      frame(1500, scout),
+    ],
+  };
+  const news = replayNews(battle);
+  assert.deepEqual(
+    news[1].slice(0, 2).map(e => [e.kind, e.text]),
+    [
+      ['损失', '我方新兵训练营'],
+      ['摧毁', '敌方发电厂'],
+    ],
+  );
+  assert.equal(news[3], news[1]);
+  assert.equal(news[4][0].text, '敌方矿石精炼厂');
+  assert.equal(news[4][0].kind, '摧毁');
+  assert.equal(news[4][0].index, 4);
+  // Rounding can leave the final few hits indistinguishable at 1%.
+  const rounded = [
+    frame(0, scout, [2, 40, 40, 2]),
+    ...[100, 500, 1000].map(t => frame(t, scout, [2, 40, 40, 1])),
+    ...[1101, 1601, 2101].map(t => frame(t, scout)),
+  ];
+  assert.equal(replayNews({ ...battle, samples: rounded }).at(-1)?.[0].kind, '摧毁');
+  for (const change of [
+    { incomplete: true },
+    { breakBefore: true },
+    { positions: [[0, 300, 300, 100] as ReplayPosition] },
+  ]) {
+    const samples = battle.samples.map((s, i) => (i === 3 ? { ...s, ...change } : s));
+    assert.ok(!replayNews({ ...battle, samples })[4].some(e => e.kind === '摧毁' && e.text.includes('精炼厂')));
+  }
+});
+
 test('visual replay aligns decisions, late terrain, observed targets and time without leaking across games', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-timeline-'));
   t.after(() => rm(dir, { recursive: true }));
@@ -673,7 +730,7 @@ test('visual replay aligns decisions, late terrain, observed targets and time wi
   assert.equal(news[1][0].text, '敌方帝国武士');
   assert.equal(news[2][0].text, '敌方帝国武士 ×2');
   assert.equal(news[3][0].kind, '消灭');
-  assert.equal(news[3][0].text, '帝国武士');
+  assert.equal(news[3][0].text, '敌方帝国武士');
   assert.equal(news[4][0].kind, '观测');
   assert.equal(
     news[4].some(n => n.kind === '减少'),

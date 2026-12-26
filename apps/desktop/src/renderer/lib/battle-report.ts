@@ -1,6 +1,7 @@
 import type { AgentStatus } from '../../agent-api';
 import type { Feed, Snapshot, Status } from '../../feed';
 import { unitObservationId, type NamedSquad, type UnitRosterView } from '../../unit-roster';
+import { BuildingDamageTracker, type BuildingSite, maxSampleGapMs, scoutRadius } from './building-damage';
 
 type Unit = Snapshot['units'][number];
 type Building = NonNullable<Snapshot['buildings']>[number];
@@ -108,7 +109,7 @@ export function battleGroups(snapshot: Snapshot | null, roster?: UnitRosterView,
 export interface BattleEvent {
   id: string;
   time: number;
-  kind: '观测' | '生产' | '消灭' | '建造' | '占领' | '损失' | '新增' | '减少' | '发现' | '电力';
+  kind: '观测' | '生产' | '消灭' | '摧毁' | '建造' | '占领' | '损失' | '新增' | '减少' | '发现' | '电力';
   text: string;
   // The broadcast already shows the event kind.
   shortText?: string;
@@ -133,7 +134,7 @@ function arrivalText(kind: ArrivalKind, names: Map<string, string>) {
   const counts = new Map<string, number>();
   for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
   const summary = [...counts].map(([name, count]) => (names.size === 1 ? name : `${name} ×${count}`)).join('、');
-  if (kind === '发现') return { text: '发现敌方' + summary };
+  if (kind === '发现') return { text: '发现敌方' + summary, shortText: '敌方' + summary };
   if (kind === '生产')
     return { text: names.size === 1 ? summary + '完成训练' : '训练完成，' + summary, shortText: summary };
   return { text: '我方新增' + summary, shortText: summary };
@@ -144,16 +145,23 @@ function buildingId(b: Building) {
 }
 
 function visibleEnemies(snapshot: Snapshot) {
-  return snapshot.enemies?.flatMap(enemy => [
-    ...enemy.units.filter(u => u.localVisibility === 'visible' && !u.containment),
-    ...(enemy.buildings ?? []).filter(b => b.localVisibility === 'visible'),
-  ]);
+  return snapshot.enemies?.flatMap(({ playerId, units, buildings }) =>
+    [
+      ...units.filter(u => u.localVisibility === 'visible' && !u.containment),
+      ...(buildings ?? []).filter(b => b.localVisibility === 'visible'),
+    ].map(item => ({ item, playerId, id: enemyId(item, playerId) })),
+  );
 }
 
-function enemyId(row: Unit | Building) {
-  if ('production' in row) return 'building/' + buildingId(row);
+function enemyId(row: Unit | Building, playerId: number) {
+  if ('production' in row) return playerId + '/building/' + buildingId(row);
   const id = unitObservationId(row);
-  if (id) return 'unit/' + row.typeId + '/' + id;
+  if (id) return playerId + '/unit/' + row.typeId + '/' + id;
+}
+
+function healthPercent(item: Unit | Building) {
+  const hp = item.health;
+  return hp && hp.max > 0 ? (100 * hp.current) / hp.max : null;
 }
 
 function unitChanges(before: Snapshot, after: Snapshot, source: Status['source'], report: Report, arrive: Arrive) {
@@ -170,7 +178,7 @@ function unitChanges(before: Snapshot, after: Snapshot, source: Status['source']
         const trained = source === 'demo' && /^trained-\d+$/.test(unit.control?.instanceId ?? '');
         arrive(trained ? '生产' : '新增', 'unit/' + id, unit);
       } else if ((previous.health?.current ?? 0) > 0 && unit.health?.current === 0) {
-        report('损失', '我方' + displayName(unit) + '生命值归零');
+        report('损失', '我方' + displayName(unit));
       }
     }
     for (const [id, unit] of old) {
@@ -214,16 +222,43 @@ function buildingChanges(before: Snapshot, after: Snapshot, report: Report, arri
     for (const [key, b] of current) {
       const previous = old.get(key);
       if (previous) {
-        if ((previous.health?.current ?? 0) > 0 && b.health?.current === 0)
-          report('损失', '我方' + displayName(b) + '生命值归零');
-      } else if (neutral.has(key)) report('占领', '我方占领' + displayName(b));
+        if ((previous.health?.current ?? 0) > 0 && b.health?.current === 0) report('损失', '我方' + displayName(b));
+      } else if (neutral.has(key)) report('占领', '我方占领' + displayName(b), displayName(b));
       else if (placed.delete(b.typeId)) report('建造', displayName(b) + '已建成');
       else arrive('新增', 'building/' + key, b);
     }
   }
 }
 
-function changes(before: Snapshot, after: Snapshot, source: Status['source'], report: Report, arrive: Arrive) {
+function scoutedEmptySite(snapshot: Snapshot, site: BuildingSite) {
+  const enemy = snapshot.enemies?.find(e => e.playerId === site.owner);
+  if (!enemy?.buildings || enemy.buildingCount !== enemy.buildings.length) return false;
+  // A hidden or unidentified building can veto confirmation, never trigger it.
+  if (enemy.buildings.some(b => !b.instanceId || b.instanceId === site.id)) return false;
+  const occupied = (b: Building) => b.instanceId === site.id || (b.position.x === site.x && b.position.y === site.y);
+  if (
+    snapshot.buildings?.some(occupied) ||
+    snapshot.mapBuildings?.some(occupied) ||
+    snapshot.allies?.some(a => a.buildings?.some(occupied)) ||
+    snapshot.enemies?.some(e => e.buildings?.some(b => b.localVisibility === 'visible' && occupied(b)))
+  )
+    return false;
+  return snapshot.units.some(
+    u =>
+      !u.containment &&
+      (u.health?.current ?? 0) > 0 &&
+      Math.hypot(u.position.x - site.x, u.position.y - site.y) <= scoutRadius,
+  );
+}
+
+function changes(
+  before: Snapshot,
+  after: Snapshot,
+  source: Status['source'],
+  report: Report,
+  arrive: Arrive,
+  damage: BuildingDamageTracker<string>,
+) {
   const oldPower = before.player.power;
   const power = after.player.power;
   if (oldPower && power) {
@@ -236,15 +271,30 @@ function changes(before: Snapshot, after: Snapshot, source: Status['source'], re
   buildingChanges(before, after, report, arrive);
   const previous = visibleEnemies(before);
   const visible = visibleEnemies(after);
-  if (!previous || !visible) return;
-  const old = new Map(previous.map(e => [enemyId(e), e]));
-  for (const enemy of visible) {
-    const id = enemyId(enemy);
+  if (!previous || !visible) return damage.reset();
+  const now = Date.parse(after.capturedAt);
+  const old = new Map(previous.map(e => [e.id, e.item]));
+  const buildings = new Set<string>();
+  for (const { item: enemy, playerId, id } of visible) {
     if (!id) continue;
     const prior = old.get(id);
-    if (!prior) arrive('发现', id, enemy);
-    else if ((prior.health?.current ?? 0) > 0 && enemy.health?.current === 0)
-      report('消灭', '敌方' + displayName(enemy) + '生命值归零');
+    const building = 'production' in enemy;
+    if (building && enemy.instanceId) {
+      buildings.add(id);
+      damage.observe(
+        id,
+        { ...enemy.position, name: displayName(enemy), id: enemy.instanceId, owner: playerId },
+        now,
+        prior ? healthPercent(prior) : null,
+        healthPercent(enemy),
+      );
+    }
+    if (enemy.health?.current === 0) {
+      if ((prior?.health?.current ?? 0) > 0) report(building ? '摧毁' : '消灭', '敌方' + displayName(enemy));
+    } else if (!prior) arrive('发现', id, enemy);
+  }
+  for (const name of damage.check(now, buildings, site => scoutedEmptySite(after, site))) {
+    report('摧毁', '敌方' + name);
   }
 }
 
@@ -254,6 +304,7 @@ export class BattleReportTracker {
   private start = 0;
   private sequence = 0;
   private previous?: Snapshot;
+  private readonly damage = new BuildingDamageTracker<string>();
   private batches = new Map<ArrivalKind, ArrivalBatch>();
   private credits: { time: number; value: number }[] = [];
   private report = emptyReport;
@@ -318,8 +369,10 @@ export class BattleReportTracker {
       updates.set(batch.eventId, batch);
     };
     const gap = this.previous ? now - Date.parse(this.previous.capturedAt) : Infinity;
+    if (gap < 0 || gap > maxSampleGapMs) this.damage.reset();
     // Match the SDK's continuity boundary. Never infer production or losses across an outage.
-    if (this.previous && gap >= 0 && gap < 2500) changes(this.previous, snapshot, status.source, report, arrive);
+    if (this.previous && gap >= 0 && gap < 2500)
+      changes(this.previous, snapshot, status.source, report, arrive, this.damage);
     else {
       this.credits = [];
       this.batches.clear();
@@ -331,7 +384,9 @@ export class BattleReportTracker {
           ' 个单位' +
           (snapshot.buildingCount != null ? '、' + snapshot.buildingCount + ' 座建筑' : ''),
       );
-      visibleEnemies(snapshot)?.forEach((enemy, index) => arrive('发现', enemyId(enemy) ?? 'initial/' + index, enemy));
+      visibleEnemies(snapshot)?.forEach(({ item, id }, index) => {
+        if (item.health?.current !== 0) arrive('发现', id ?? 'initial/' + index, item);
+      });
     }
     let recent = events.length ? [...events.reverse(), ...this.report.events].slice(0, 50) : this.report.events;
     if (updates.size) {

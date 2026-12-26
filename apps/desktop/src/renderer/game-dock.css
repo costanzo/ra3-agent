@@ -491,7 +491,6 @@
 }
 .dock-events li {
   display: grid;
-  align-items: baseline;
   gap: 12px;
   font-size: 14px;
   padding: 5px 0;
@@ -504,6 +503,7 @@
   padding-left: var(--rail-padding);
 }
 .recent-commands li {
+  align-items: baseline;
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 .recent-commands :is(.command-time, .command-state, .command-empty) {

@@ -3,6 +3,7 @@ import { describe } from '@runtime/bot/actions';
 import { queryType } from '../../../../../framework/sdk/src/catalog';
 import type { ReplayBattle, ReplayObject, ReplayPosition, ReplaySample } from '../../replay-battle';
 import type { BattleEvent } from './battle-report';
+import { BuildingDamageTracker, maxSampleGapMs, scoutRadius } from './building-damage';
 
 declare const __REPLAY_NAMES__: Record<string, string>;
 const names = new Map(
@@ -101,12 +102,14 @@ export function orderPoints(battle: ReplayBattle, sample: ReplaySample, action: 
 export type ReplayNotice = BattleEvent & { index: number };
 export function replayNews(battle: ReplayBattle) {
   const updates: ReplayNotice[][] = [];
+  const damage = new BuildingDamageTracker<number>();
   let previous = new Map<number, ReplayPosition>();
   let recent: ReplayNotice[] = [];
   const groups = new Map<BattleEvent['kind'], { start: number; names: Map<string, number>; id: string }>();
   for (const [index, sample] of battle.samples.entries()) {
     const prior = battle.samples[index - 1];
     const continuous = prior && !sample.breakBefore;
+    if (!continuous || sample.time - prior.time > maxSampleGapMs) damage.reset();
     const current = new Map(sample.positions.map(p => [p[0], p]));
     const changes = new Set<BattleEvent['kind']>();
     const note = (kind: BattleEvent['kind'], text: string, id = index + '/' + kind) => {
@@ -144,8 +147,12 @@ export function replayNews(battle: ReplayBattle) {
       if (obj.side !== 'local' && obj.side !== 'enemy') continue;
       const name = replayName(obj.type) || (obj.building ? '建筑' : '单位');
       const before = continuous ? previous.get(key) : undefined;
+      if (obj.side === 'enemy' && obj.building && obj.id) {
+        damage.observe(key, { x: p[1], y: p[2], id: obj.id, name }, sample.time, before?.[3] ?? null, p[3]);
+      }
       if (p[3] === 0) {
-        if (obj.id && (before?.[3] ?? 0) > 0) group(obj.side === 'enemy' ? '消灭' : '损失', name);
+        if ((obj.id || obj.building) && (before?.[3] ?? 0) > 0)
+          group(obj.side === 'local' ? '损失' : obj.building ? '摧毁' : '消灭', name);
       } else if (!before) {
         if (obj.side === 'enemy') group('发现', name);
         else if (continuous && !sample.incomplete && !prior.incomplete) {
@@ -160,10 +167,25 @@ export function replayNews(battle: ReplayBattle) {
         }
       }
     }
+    const destroyed = damage.check(sample.time, current, site => {
+      if (sample.incomplete) return false;
+      let scouted = false;
+      for (const [key, x, y, hp] of sample.positions) {
+        const obj = battle.objects[key];
+        if (obj.building) {
+          if (obj.id === site.id || (x === site.x && y === site.y)) return false;
+        } else if (obj.side === 'local' && hp && Math.hypot(x - site.x, y - site.y) <= scoutRadius) {
+          scouted = true;
+        }
+      }
+      return scouted;
+    });
+    for (const name of destroyed) group('摧毁', name);
     for (const kind of changes) {
       const batch = groups.get(kind)!;
       const text = [...batch.names].map(([name, n]) => (n > 1 ? name + ' ×' + n : name)).join('、');
-      note(kind, kind === '发现' ? '敌方' + text : text, batch.id);
+      const side = kind === '发现' || kind === '消灭' || kind === '摧毁' ? '敌方' : kind === '损失' ? '我方' : '';
+      note(kind, side + text, batch.id);
     }
     // Each version contains only the arrivals known at that instant, even after seeking backward.
     updates.push(recent);

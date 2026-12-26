@@ -1,4 +1,17 @@
-import { Eye, Factory, Flag, Hammer, Radar, Radio, ShieldX, Swords, UserMinus, UserPlus, Zap } from 'lucide-react';
+import {
+  BrickWallFire,
+  Eye,
+  Factory,
+  Flag,
+  Hammer,
+  Radar,
+  Radio,
+  ShieldX,
+  Swords,
+  UserMinus,
+  UserPlus,
+  Zap,
+} from 'lucide-react';
 import type { BattleEvent } from '@/lib/battle-report';
 
 export function clock(value: number) {
@@ -10,6 +23,7 @@ const broadcastKinds = {
   观测: { icon: Radar, tone: 'neutral' },
   生产: { icon: Factory, tone: 'friendly' },
   消灭: { icon: Swords, tone: 'enemy' },
+  摧毁: { icon: BrickWallFire, tone: 'enemy' },
   建造: { icon: Hammer, tone: 'friendly' },
   占领: { icon: Flag, tone: 'friendly' },
   损失: { icon: ShieldX, tone: 'loss' },
@@ -36,7 +50,7 @@ export function Broadcasts<T extends BattleEvent>({ items, seek }: { items: T[];
               {seek ? (
                 <button
                   type="button"
-                  aria-label={clock(time) + ' ' + kind + ' ' + text}
+                  aria-label={clock(time) + ' ' + kind + ' ' + (shortText ?? text)}
                   title="跳转到这条播报"
                   onClick={event => {
                     event.currentTarget.closest('ol')?.scrollTo(0, 0);

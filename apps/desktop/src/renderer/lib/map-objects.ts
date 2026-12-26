@@ -1,4 +1,5 @@
 import type { Feed, Snapshot } from '../../feed';
+import { maxSampleGapMs, recheckMs, scoutRadius } from './building-damage';
 
 type Unit = Snapshot['units'][number];
 type Building = NonNullable<Snapshot['buildings']>[number];
@@ -19,10 +20,6 @@ export type MapObjects = {
 };
 
 export const emptyMap: MapObjects = { markers: [], units: 0, buildings: 0, remembered: 0, omitted: 0 };
-
-const scoutRadius = 100;
-const recheckMs = 1000;
-const maxSampleGapMs = 500;
 
 function site({ x, y }: Building['position']) {
   return x + ',' + y;

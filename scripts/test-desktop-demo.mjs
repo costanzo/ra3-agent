@@ -359,8 +359,21 @@ try {
   console.log('Default automatic control, saved preference and manual observation passed.');
   assert.equal((await read('/v1/status'))?.source, 'demo');
   await shown('.broadcasts li');
+  const alignedBroadcasts = selector => evaluate(`[...document.querySelectorAll('${selector} li')].every(row => {
+    const time = row.querySelector('time,button').getBoundingClientRect();
+    const kind = row.querySelector('span').getBoundingClientRect();
+    const icon = row.querySelector('svg').getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(row.lastChild);
+    const text = range.getClientRects()[0];
+    const mid = rect => rect.top + rect.height / 2;
+    return Math.abs(mid(time) - mid(kind)) < 1 && Math.abs(mid(icon) - mid(kind)) < 1 &&
+      Math.abs(mid(text) - mid(kind)) <= 2;
+  })`);
+  assert.ok(await alignedBroadcasts('.broadcasts'));
   const sightings = await evaluate(`[...document.querySelectorAll('.broadcasts li')]
     .map(row => row.textContent).filter(text => text.includes('发现敌方'))`);
+  assert.ok(sightings.every(text => !text.includes('发现发现')));
   assert.equal(sightings.filter(text => text.includes('海啸坦克')).length, 1);
   assert.ok(sightings.some(text => text.includes('海啸坦克 ×1、帝国武士 ×1、帝国建造场 ×1')));
   assert.ok(sightings.every(text => !text.includes('瞬息发电机')));
@@ -784,17 +797,7 @@ try {
   await evaluate("document.querySelector('.replay-viewport').dispatchEvent(new PointerEvent('pointerout',{bubbles:true,relatedTarget:document.body}))");
   await until('replay tooltip cleared', () => evaluate("!document.querySelector('.review-tooltip')"));
   await shown('.review-intel .broadcasts li button');
-  assert.ok(await evaluate(`[...document.querySelectorAll('.review-intel .broadcasts li')].every(row => {
-    const time = row.querySelector('button').getBoundingClientRect();
-    const kind = row.querySelector('span').getBoundingClientRect();
-    const icon = row.querySelector('svg').getBoundingClientRect();
-    const range = document.createRange();
-    range.selectNodeContents(row.lastChild);
-    const text = range.getClientRects()[0];
-    const mid = rect => rect.top + rect.height / 2;
-    return Math.abs(mid(time) - mid(kind)) < 1 && Math.abs(mid(icon) - mid(kind)) < 1 &&
-      Math.abs(mid(text) - mid(kind)) <= 2;
-  })`));
+  assert.ok(await alignedBroadcasts('.review-intel .broadcasts'));
   assert.equal(await evaluate("document.querySelectorAll('.review-trends .trend-plot').length"), 3);
   const position = await evaluate("document.querySelector('.review-progress input').value");
   await click('决策详情');

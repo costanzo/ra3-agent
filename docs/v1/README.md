@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 战场播报 | 2026-12-26 [UI39](verification.md#ui39) 已对齐首行、精简文案并区分「消灭」与「摧毁」。Windows 预览包 `artifacts/ui39/preview/RA3-Agent.zip` 含 REC01–03。两局隔离演示和「无限岛」历史录制验证通过。下一次 UI02 实机在一体化窗口对照建筑被毁、出售和撤离视野的播报，再核对同一局复盘。保留 REC03、REC02、REC01 与 CMD02–09 的恢复位置。 |
 | 对战记录迁移 | 2026-12-26 [REC03](verification.md#rec03) 已将列表迁入 `history/matches.json`。Windows 预览包 `artifacts/rec-03/preview/RA3-Agent.zip` 含 REC01 和 REC02。已通过旧版列表迁移、两局隔离演示、删除与重载验证。未启动用户的实际配置。下次使用新版时先退出旧版，核对原有列表和回放入口，再接续 REC02、REC01、UI02 和 CMD02–09。 |
 | 对战记录删除 | 2026-12-26 [REC02](verification.md#rec02) 已移除独立清理工具，Windows 预览包 `artifacts/rec-02/preview/RA3-Agent.zip` 含 REC01。桌面端支持单条删除、清空记录和删除匹配项。默认保留文件，勾选回收只处理所删记录独有的录制。隔离验证通过，待用测试片段复核 Windows 原生确认框和回收站。保留 REC01、UI02 与 CMD02–09 验收位置。 |
 | 战后录制 | 2026-12-25 [REC01](verification.md#rec01) 预览包 `artifacts/rec-01/preview/RA3-Agent.zip` 含 CMD01 和 UI38。已核对原局在退局当秒归档，旧版把随后播放的游戏重播记成两局。新版在采集时排除游戏重播，历史回放可在压缩期间打开。两局隔离演示已通过，待用配套启动器实测保持机器人开启、播放重播、再开新局。保留以下各项恢复位置。 |

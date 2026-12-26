@@ -2179,3 +2179,16 @@ UI15 的输入框和三个快捷问题始终调用 [fieldReply](../../apps/deskt
 - Windows 预览包 `artifacts/rec-03/preview/RA3-Agent.zip` 基于 `ba71995` 与工作区改动，SHA-256 为 `debcef5467b71a67905f632a47aae31987fb75848453bbb204cf140b3ee047f3`。逐项核对 355 个文件、12 个文档链接、正式端口 38133、发布启动器和系统回收站调用。
 
 本次未迁移真实用户目录。下次 UI02 升级复核先退出旧版，在默认目录核对摘要、手动对局和关联回放。REC02 原生确认框与回收站、REC01 游戏重播实测继续保留。
+
+<a id="ui39"></a>
+### 2026-12-26 · UI39 战场播报与建筑摧毁
+
+[指挥中心和一体化窗口](../../apps/desktop/src/renderer/components/broadcasts.tsx)的时间、图标、分类和正文首行居中对齐，长内容仅在第三列换行。发现、消灭、损失和新增的「摧毁」在右侧只列阵营和目标。[实时播报](../../apps/desktop/src/renderer/lib/battle-report.ts)与[复盘](../../apps/desktop/src/renderer/lib/replay-timeline.ts)区分敌方单位和建筑，连续可见时生命值降至零立即播报。
+
+原生采集可能跳过建筑零血帧。[补判规则](../../apps/desktop/src/renderer/lib/building-damage.ts)要求有建筑标识，在最后一次可见前 1 秒内曾受击降至 20% 或以下，随后我方存活且未驻防或搭乘的单位在原址 100 范围内连续侦察 1 秒，间隔不超过 500 毫秒。原址被占用、目标重现或侦察中断即取消。实时还要求敌方建筑列表完整且没有该目标的隐藏记录。复盘只有当时可见的目标，缺少完整的敌方名册。
+
+- 对 `artifacts/rush-03-native-01/native.jsonl` 的 2076 帧运行复盘，并将可见对象转换为实时播报输入对照。9 座建筑最后记录的生命值均大于零。两条路径报告的名称、顺序和时间一致，包括 4 座瞬息发电机、2 座防卫者 VX、瞬息道场、帝国建造场和帝国矿石精炼厂各 1 座。见 `artifacts/ui39/history.log`。
+- Rust 格式、工作区检查和发布构建、框架格式与 205 项测试、桌面构建及 156 项测试（工作台 63、对战 37、Agent 56）通过。隔离 Electron 副本使用 38249 端口和临时用户目录，禁用游戏识别。两局[演示](../../scripts/test-desktop-demo.mjs)核对了菜单、入局、过期、退局、播报对齐、回放和跳转。另以测试快照实测独立窗口和一体化各两种尺寸及复盘，首行中心偏差不超过 1 个 CSS 像素。Impeccable 检测无报告。见 `artifacts/ui39/` 中的 `demo-replay.log`、`visual.json`、`live.png`、`narrow.png`、`dock.png`、`dock-compact.png` 和 `review.png`。
+- Windows 预览包 `artifacts/ui39/preview/RA3-Agent.zip` 基于 `19845fe` 和工作区改动，SHA-256 为 `3270cbafba4baeb79325a63c46c20e420606141e9d0c080f805861c971bd72a3`。已核对 355 个文件、12 个文档链接、桌面构建、发布启动器和正式端口 38133。
+
+未开启新实机对局。UI02 下一次核对近距离摧毁、残血出售或收起、远程击毁和撤离视野。补判无法完全区分残血时主动出售，缺少持续侦察也可能漏报。保留 REC01–03 与 CMD02–09 的实机验收项。

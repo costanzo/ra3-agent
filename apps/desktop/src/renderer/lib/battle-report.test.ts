@@ -267,6 +267,7 @@ test('隐藏目标不参与播报，只有连续可见且生命值归零才报�
     );
   const first = capture(1, 'visible', 100);
   assert.equal(first.events[0].text, '发现敌方维和步兵');
+  assert.equal(first.events[0].shortText, '敌方维和步兵');
   const lost = capture(2, 'hidden', 0);
   assert.equal(lost.events, first.events);
   const returned = capture(3, 'visible', 50);
@@ -274,7 +275,101 @@ test('隐藏目标不参与播报，只有连续可见且生命值归零才报�
   assert.notEqual(returned.events[0].id, first.events[0].id);
   const destroyed = capture(4, 'visible', 0);
   assert.equal(destroyed.events[0].kind, '消灭');
+  assert.equal(destroyed.events[0].text, '敌方维和步兵');
   assert(!JSON.stringify(destroyed).includes('不可见敌人'));
+});
+
+function enemyPlant(current: number): NonNullable<Snapshot['buildings']>[number] {
+  return {
+    typeId: 'power',
+    name: '瞬息发电机',
+    instanceId: 'plant',
+    localVisibility: 'visible',
+    health: { current, max: 100 },
+    position: { x: 50, y: 50, z: 0 },
+    production: null,
+  };
+}
+
+function plantFrame(sequence: number, buildings: Snapshot['buildings'], overrides: Partial<Snapshot> = {}) {
+  return feed(
+    sample(sequence, {
+      capturedAt: new Date(sequence * 250).toISOString(),
+      enemies: [{ playerId: 2, unitCount: 0, units: [], buildingCount: buildings?.length, buildings }],
+      ...overrides,
+    }),
+  );
+}
+
+test('敌方建筑清零只播报一次摧毁，我方单位和建筑只显示阵营和名称', () => {
+  const tracker = new BattleReportTracker();
+  const frame = (sequence: number, current: number) =>
+    plantFrame(sequence, [enemyPlant(current)], {
+      units: [{ ...unit('a'), health: { current, max: 100 } }],
+      buildings: [{ ...enemyPlant(current), instanceId: 'own', name: '发电厂' }],
+      buildingCount: 1,
+    });
+  tracker.receive(frame(1, 100));
+  tracker.receive(frame(2, 10));
+  const { events } = tracker.receive(frame(3, 0));
+  assert.deepEqual(
+    events.slice(0, 3).map(e => [e.kind, e.text]),
+    [
+      ['摧毁', '敌方瞬息发电机'],
+      ['损失', '我方发电厂'],
+      ['损失', '我方维和步兵'],
+    ],
+  );
+  assert.equal(tracker.receive(frame(4, 0)).events, events);
+  for (let i = 5; i <= 10; i++) assert.equal(tracker.receive(plantFrame(i, [])).events, events);
+});
+
+test('残血建筑跳过零血帧时，需要最近受击且连续近距离确认原址空置一秒', () => {
+  const tracker = new BattleReportTracker();
+  tracker.receive(plantFrame(1, [enemyPlant(60)]));
+  tracker.receive(plantFrame(2, [enemyPlant(15)]));
+  const before = tracker.receive(plantFrame(3, [enemyPlant(15)]));
+  for (let i = 4; i < 8; i++) assert.equal(tracker.receive(plantFrame(i, [])).events, before.events);
+  const { events } = tracker.receive(plantFrame(8, []));
+  assert.equal(events[0].kind, '摧毁');
+  assert.equal(events[0].text, '敌方瞬息发电机');
+  assert.equal(tracker.receive(plantFrame(9, [])).events, events);
+});
+
+test('失去视野、名册不全、侦察中断、占领和采集间断都不会推断摧毁', () => {
+  const plant = enemyPlant(10);
+  for (const frame of [
+    plantFrame(4, [{ ...plant, localVisibility: 'hidden' }]),
+    plantFrame(4, [{ ...plant, localVisibility: 'unknown' }]),
+    plantFrame(4, [plant]),
+    plantFrame(4, [], { enemies: [{ playerId: 2, unitCount: 0, units: [], buildings: [], buildingCount: 1 }] }),
+    plantFrame(4, [], { units: [unit('a', 300)] }),
+    plantFrame(4, [], { units: [{ ...unit('a'), containment: 'garrisoned' }] }),
+    plantFrame(4, [], { buildings: [plant], buildingCount: 1 }),
+    plantFrame(4, [], { freshness: 'stale' }),
+    plantFrame(4, [], { matchId: 'new' }),
+    plantFrame(6, []),
+  ]) {
+    const tracker = new BattleReportTracker();
+    tracker.receive(plantFrame(1, [enemyPlant(40)]));
+    tracker.receive(plantFrame(2, [plant]));
+    tracker.receive(plantFrame(3, []));
+    tracker.receive(frame);
+    for (let i = 5; i <= 11; i++) assert.ok(!tracker.receive(plantFrame(i, [])).events.some(e => e.kind === '摧毁'));
+  }
+});
+
+test('仅有低血量、未受重创或过早受击后消失都不播报摧毁', () => {
+  for (const health of [
+    [10, 10],
+    [100, 90],
+    [30, 10, 10, 10, 10, 10, 10],
+  ]) {
+    const tracker = new BattleReportTracker();
+    health.forEach((hp, i) => tracker.receive(plantFrame(i + 1, [enemyPlant(hp)])));
+    for (let i = 1; i <= 6; i++)
+      assert.ok(!tracker.receive(plantFrame(health.length + i, [])).events.some(e => e.kind === '摧毁'));
+  }
 });
 
 test('同批敌军按名称汇总，忽略不可见单位、驻军和建筑，视野闪烁不重复计数', () => {
@@ -314,7 +409,11 @@ test('同批敌军按名称汇总，忽略不可见单位、驻军和建筑，�
   assert.equal(first.events[0].text, '发现敌方坦克杀手 ×2');
   const second = capture(3, 1050, [b, c], [{ ...yard, localVisibility: 'visible' }]);
   assert.deepEqual(second.events, [
-    { ...first.events[0], text: '发现敌方坦克杀手 ×2、帝国武士 ×1、帝国建造场 ×1' },
+    {
+      ...first.events[0],
+      text: '发现敌方坦克杀手 ×2、帝国武士 ×1、帝国建造场 ×1',
+      shortText: '敌方坦克杀手 ×2、帝国武士 ×1、帝国建造场 ×1',
+    },
     first.events[1],
   ]);
   assert.equal(first.events[0].text, '发现敌方坦克杀手 ×2');
@@ -370,7 +469,7 @@ test('同批我方新增、训练完成、生产订单和敌方发现各自播�
   assert.deepEqual(
     events.slice(0, -1).map(e => [e.kind, e.shortText ?? e.text]),
     [
-      ['发现', '发现敌方维和步兵'],
+      ['发现', '敌方维和步兵'],
       ['生产', '维和步兵'],
       ['生产', '维和步兵 ×2'],
       ['新增', '维和步兵 ×2'],
