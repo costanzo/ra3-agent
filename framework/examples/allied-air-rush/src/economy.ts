@@ -4,6 +4,7 @@ import {
   ProductionPlan,
   budget,
   canAfford,
+  placementCandidates,
   productionCount,
   propose,
   unitActionReason,
@@ -12,7 +13,8 @@ import {
   type Snapshot,
   type Structure,
 } from '@ra3-agent/sdk';
-import { alive, type Threats } from './threats';
+import { distance } from '../../allied-infantry-rush/src/config';
+import { alive, armor, type Threats } from './threats';
 
 const line = (peacekeepers: number, javelins: number) =>
   new ProductionPlan([
@@ -25,6 +27,9 @@ export class Base {
   private project?: { kind: Structure; order: BuildOrder };
   private readonly dog = new ProductionPlan([{ kind: 'attack_dog', count: 1, priority: 92 }]);
   private readonly front = line(5, 4);
+  private readonly minimum = new ProductionPlan([{ kind: 'javelin', count: 3, priority: 93 }]);
+  private readonly screen = new ProductionPlan([{ kind: 'peacekeeper', count: 5, priority: 70 }]);
+  private readonly navalStrike = new ProductionPlan([{ kind: 'vindicator', count: 4, priority: 81 }]);
   private readonly missiles = new ProductionPlan([
     { kind: 'javelin', count: 4, priority: 85 },
     { kind: 'peacekeeper', count: 5, priority: 70 },
@@ -51,7 +56,18 @@ export class Base {
   feedback(result: CommandResult) {
     if (result.action.task?.id === 'base') this.project?.order.onCommandResult(result);
     if (result.action.type === 'train')
-      for (const plan of [this.dog, this.front, this.missiles, this.air, this.pair, this.infantry, this.reinforce])
+      for (const plan of [
+        this.dog,
+        this.front,
+        this.minimum,
+        this.screen,
+        this.missiles,
+        this.air,
+        this.pair,
+        this.navalStrike,
+        this.infantry,
+        this.reinforce,
+      ])
         plan.onCommandResult(result);
   }
 
@@ -87,7 +103,33 @@ export class Base {
     }
     if (regrouping || threats.airDenied) this.stalledSince ??= now;
     else this.stalledSince = undefined;
-    if (mined && this.stalledSince !== undefined && now - this.stalledSince >= 15000) this.expand = true;
+    const queue = frame.yards.flatMap(y => y.queue)[0];
+    const needsSecond = count('refinery') < 2;
+    const underAttack = frame.yards.some(
+      y =>
+        y.position &&
+        frame.enemies.some(
+          e =>
+            alive(e) &&
+            !e.airborne &&
+            (e.targetKind === 'infantry' || armor(e)) &&
+            distance(e.position, y.position!) < 650,
+        ),
+    );
+    const expansionDue =
+      (!mined && queue?.kind === 'refinery' && threats.productionSeen) ||
+      (this.stalledSince !== undefined && now - this.stalledSince >= 15000);
+    // Check the second ore axis before saving. The first site may still only be a paid queue entry.
+    if (!this.expand && expansionDue && needsSecond && (mined || queue?.kind === 'refinery')) {
+      this.expand = frame.yards.some(
+        y =>
+          y.position &&
+          y.costs.refinery !== undefined &&
+          placementCandidates(frame, y.position, 'refinery').filter(p => !p.reason).length >= (mined ? 1 : 2),
+      );
+      if (this.expand) this.log('确认二矿位置，先扩经济再补第二架');
+    }
+    const saving = this.expand && needsSecond && !!frame.yards.length && !underAttack;
     const jets = productionCount(frame, 'vindicator');
     if (jets.owned && !frame.aircraft?.some(p => p.directAttack)) {
       this.missingControlSince ??= now;
@@ -98,13 +140,19 @@ export class Base {
     } else this.missingControlSince = undefined;
     const airSafe =
       !threats.airDenied && !this.airUnavailable && this.missingControlSince === undefined && this.lostAirframes < 2;
-    const aimForTwo = airSafe && !threats.infantryOnly;
-    const queue = frame.yards.flatMap(y => y.queue)[0];
+    const expandWing = airSafe && !underAttack && threats.seaStalled && mined && pk >= 3 && jav >= 3;
+    const aimForTwo = airSafe && (!threats.infantryOnly || threats.seaStalled);
+    const lines = frame.producers.filter(p => p.costs.javelin !== undefined);
+    const short = this.deployed && productionCount(frame, 'javelin').total < 3;
+    // Keep the next missile team's actual price intact, even while both queues are occupied.
+    const prices = lines.filter(p => p.available).map(p => p.costs.javelin!);
+    const missileFund = short && prices.length ? Math.min(...prices) : 0;
     const nextProject = (): Structure | undefined => {
       if (powerMargin < 0) return 'power_plant';
       if (!count('barracks')) return 'barracks';
       if (!this.deployed && count('barracks') < 2) return 'barracks';
       if (!count('power_plant')) return 'power_plant';
+      if (short && !mined) return 'refinery';
       if (
         !airfield &&
         hasAirTech &&
@@ -113,7 +161,7 @@ export class Base {
       )
         return 'airfield';
       if (!mined) return 'refinery';
-      if (this.expand && count('refinery') < 2) {
+      if (saving) {
         if (powerMargin < 50 && count('power_plant') < 2) return 'power_plant';
         return 'refinery';
       }
@@ -140,11 +188,20 @@ export class Base {
       this.airUnavailable = true;
       this.project = undefined;
     }
+    const expansionBlocked =
+      !queue &&
+      mined &&
+      (order?.status.state === 'no_site' ||
+        order?.status.state === 'rejected' ||
+        order?.status.state === 'waiting_for_tech' ||
+        order?.status.state === 'waiting_for_yard');
     if (build && (build.type === 'place' || build.type === 'build')) {
-      const floor =
-        mined && build.type === 'build' && build.kind !== 'power_plant' && count('barracks') > 0 && (pk < 3 || jav < 3)
-          ? 900
-          : 0;
+      const essential =
+        build.type === 'place' ||
+        !count('barracks') ||
+        (build.kind === 'power_plant' && (powerMargin < 0 || !count('power_plant'))) ||
+        (build.kind === 'refinery' && !mined);
+      const floor = essential ? 0 : Math.max(missileFund, mined && (pk < 3 || jav < 3) ? 900 : 0);
       if (
         build.type === 'place' ||
         canAfford(frame.economy, frame.yards.find(y => y.id === build.buildingId)?.costs[build.kind] ?? Infinity, floor)
@@ -158,8 +215,9 @@ export class Base {
     const reserveOre = !mined && frame.yards.length && queue?.kind !== 'refinery' ? 2000 : 0;
     const plans: [ProductionPlan, number][] = [];
     if (!this.scouted && !this.deployed) plans.push([this.dog, reserveOre]);
-    if (!this.deployed || pk < 3 || jav < 3) {
-      const lines = frame.producers.filter(p => p.costs.javelin !== undefined);
+    const reserve = reserveOre + missileFund;
+    if (short) plans.push([this.minimum, reserveOre]);
+    else if (!this.deployed || pk < 3 || jav < 3) {
       // Favor the second idle barracks for missiles. Either can cover the other queue.
       const rear = lines.length > 1 && (!lines[0].available || lines[0].queue?.length);
       plans.push([rear || (this.deployed && jav < 3) ? this.missiles : this.front, reserveOre]);
@@ -167,29 +225,40 @@ export class Base {
     const lineOpen = airfield && frame.producers.some(p => p.costs.vindicator !== undefined);
     const flight = jets.total;
     if (lineOpen && airSafe) {
-      plans.push([this.air, reserveOre]);
-      if (aimForTwo) plans.push([this.pair, reserveOre]);
+      plans.push([this.air, reserve]);
+      if (aimForTwo && !underAttack && (!saving || expansionBlocked)) plans.push([this.pair, reserve]);
+      if (expandWing && !saving) plans.push([this.navalStrike, Math.max(reserve, 900)]);
     }
     if (this.deployed && (mined || !frame.yards.length)) {
-      const spare = lineOpen && airSafe && !regrouping ? Math.max(0, (aimForTwo ? 2 : 1) - flight) * 1200 : 0;
+      const buildingMine = saving && !expansionBlocked;
+      const spare =
+        lineOpen && airSafe && !regrouping && !underAttack
+          ? Math.max(0, (aimForTwo && !buildingMine ? 2 : 1) - flight) * 1200
+          : 0;
       // Save for the second mine only once a viable ground force has been restored.
       const bank =
-        this.expand && count('refinery') < 2 && pk >= 3 && jav >= 3 && !queue
-          ? desired === 'power_plant'
-            ? 800
-            : 2000
+        buildingMine && pk >= 3 && jav >= 3 && queue?.kind !== 'refinery'
+          ? (frame.yards[0]?.costs.refinery ?? 2000) +
+            (desired === 'power_plant' && !queue ? (frame.yards[0]?.costs.power_plant ?? 800) : 0)
           : 0;
-      const cushion = aimForTwo && lineOpen && !regrouping ? 400 : 0;
-      plans.push([threats.armorExpected ? this.reinforce : this.infantry, Math.max(cushion, bank) + spare]);
+      const cushion = aimForTwo && lineOpen && !regrouping && !underAttack ? 400 : 0;
+      if (short && missileFund) {
+        // If a missile order cannot be placed, reserve its price even on a fallback screen order.
+        plans.push([this.screen, missileFund + spare]);
+      } else plans.push([threats.armorExpected ? this.reinforce : this.infantry, Math.max(cushion, bank) + spare]);
     }
     const mode =
       !hasAirTech || this.airUnavailable
         ? '机场不可用，地面补员'
         : !airSafe
           ? '暂停增派飞机'
-          : aimForTwo
-            ? '双机支援'
-            : '单机支援，增派步兵';
+          : saving && !expansionBlocked
+            ? '二矿优先，保留前线补员'
+            : expandWing
+              ? '海上目标久攻未下，增派至四机'
+              : aimForTwo
+                ? '双机支援'
+                : '单机支援，增派步兵';
     if (mode !== this.previous) {
       this.log(mode);
       this.previous = mode;

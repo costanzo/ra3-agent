@@ -6,8 +6,10 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 空地快攻实机 | 2026-12-26 [AIR01 两局](verification.md#air01-native-2)均运行 v0.1.0。中等升阳一局海岸僵持手退、一局败。下一次用 AIR02 配套包验证协议，并跟踪首波标枪、海上选敌、返航与补员。离线复盘图 `artifacts/air-review-744f-a2d0/index.html`。 |
-| 盟军协议选择 | 2026-12-26 [AIR02](verification.md#air02) 已接入 SDK 与双营空地快攻 v0.2.0。新包 `artifacts/air-02/preview/RA3-Agent.zip`。首次原生对局核对「先进航空学」扣点、已选状态与重播，接续下方 AIR01 空袭验收。其他脚本沿用原策略。 |
+| 空地快攻 v0.3.1 | 2026-12-26 [AIR04](verification.md#air04) 修改集结射击、撤退重整、飞机选敌与条件二矿。[战术与复测](../strategies/allied-air-rush.md)。下一局用 `artifacts/air-031/preview/RA3-Agent.zip` 同包实测。核对二矿入账、标枪集火、首队损失、机甲工厂净掉血和自然胜负。 |
+| 空地快攻 v0.3.0 | 2026-12-26 [AIR03 版本](verification.md#air03)与[实机反馈](verification.md#air03-native)。8 分 28 秒的 `1de3333e` 已确认先进航空学扣点与选中。单矿对双矿，重整时遗漏反甲射击，机甲工厂可见样本满血，最终我方全灭。保留原包 `artifacts/air-03/preview/RA3-Agent.zip`。 |
+| 空地快攻实机 | 2026-12-26 [AIR01 两局](verification.md#air01-native-2)均运行 v0.1.0。中等升阳一局海岸僵持手退、一局败。继续跟踪首波标枪、海上选敌、返航与补员。离线复盘图 `artifacts/air-review-744f-a2d0/index.html`。 |
+| 盟军协议选择 | 2026-12-26 [AIR02](verification.md#air02) 已接入 SDK 与双营空地快攻 v0.2.0。保留原包 `artifacts/air-02/preview/RA3-Agent.zip`。AIR03 已从原生对局录制核对「先进航空学」扣点和已选状态，待游戏重播交叉验证。接续下方 AIR01 空袭验收。其他脚本沿用原策略。 |
 | 双营空地快攻 | 2026-12-26 [AIR01](verification.md#air01) 已接入独立脚本、桌面内置机器人和项目模板。[战术与预算](../strategies/allied-air-rush.md)。Windows 预览包 `artifacts/air-01/preview/RA3-Agent.zip` 含配套启动器与原双兵营版。离线与隔离演示通过。首轮实机观察和待复测项见上方空地快攻实机记录。保留 RUSH02、RUSH04–09、UI02、REC01–03 及 CMD02–09 恢复位置。 |
 | 战场播报 | 2026-12-26 [UI39](verification.md#ui39) 已对齐首行、精简文案并区分「消灭」与「摧毁」。Windows 预览包 `artifacts/ui39/preview/RA3-Agent.zip` 含 REC01–03。两局隔离演示和「无限岛」历史录制验证通过。下一次 UI02 实机在一体化窗口对照建筑被毁、出售和撤离视野的播报，再核对同一局复盘。保留 REC03、REC02、REC01 与 CMD02–09 的恢复位置。 |
 | 对战记录迁移 | 2026-12-26 [REC03](verification.md#rec03) 已将列表迁入 `history/matches.json`。Windows 预览包 `artifacts/rec-03/preview/RA3-Agent.zip` 含 REC01 和 REC02。已通过旧版列表迁移、两局隔离演示、删除与重载验证。未启动用户的实际配置。下次使用新版时先退出旧版，核对原有列表和回放入口，再接续 REC02、REC01、UI02 和 CMD02–09。 |

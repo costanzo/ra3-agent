@@ -16,7 +16,7 @@ import { Threats } from './threats';
 
 export default class AlliedAirRush extends Bot {
   private context?: BotContext;
-  private readonly air = new AirWing();
+  private readonly air = new AirWing(line => this.context?.log(line));
   private readonly threats = new Threats();
   private readonly base = new Base(line => this.context?.log(line));
   private front!: Front;
@@ -33,7 +33,7 @@ export default class AlliedAirRush extends Bot {
   onStep(frame: Snapshot) {
     this.threats.update(frame);
     const air = measure(frame, 'air', () => this.air.step(frame, this.threats));
-    const ground = measure(frame, 'front', () => this.front.step(frame, this.air.supporting));
+    const ground = measure(frame, 'front', () => this.front.step(frame, this.air.supporting, this.air.covering));
     const production = measure(frame, 'base', () => this.base.step(frame, this.threats, this.front.regrouping));
     const actions = [...production, ...air, ...ground];
     if (frame.source === 'native' && this.aviation !== 'owned') {

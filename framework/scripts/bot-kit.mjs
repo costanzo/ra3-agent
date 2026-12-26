@@ -11,7 +11,7 @@ export const buildScripts = ['bot-metadata.mjs', 'bot-kit-build.mjs'];
 // Keep the original single-file kit paths stable, including those linked by the offline guide.
 export function templateFiles(example) {
   if (example === 'allied-air-rush') {
-    const local = ['bot', 'air', 'ground', 'economy', 'threats'].map(name => [name + '.ts', join(example, name + '.ts')]);
+    const local = ['bot', 'air', 'ground', 'cover', 'economy', 'threats'].map(name => [name + '.ts', join(example, name + '.ts')]);
     const shared = templateFiles('allied-infantry-rush').filter(([file]) =>
       !['bot.ts', 'construction.ts', 'production.ts', 'squads.ts', 'cleanup.ts'].includes(file));
     return [...local, ...shared];

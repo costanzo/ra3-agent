@@ -5,6 +5,8 @@ import { budget } from './economy';
 export interface Task {
   readonly id: string;
   readonly source: string;
+  /** Opt into bounded re-proposal after a transient attack or recall rejection. */
+  readonly retryOnRejection?: boolean;
   readonly priority: number;
   /** Exclusive deadline in the same clock as Snapshot.capturedAt. */
   readonly expiresAt: number;
@@ -14,6 +16,7 @@ export interface Task {
 
 export interface TaskOptions {
   readonly source?: string;
+  readonly retryOnRejection?: boolean;
   readonly priority?: number;
   readonly ttlMs?: number;
   readonly reserveCredits?: number;
@@ -30,6 +33,7 @@ export function validTask(task: Task) {
     !!task &&
     name(task.id) &&
     name(task.source) &&
+    (task.retryOnRejection === undefined || typeof task.retryOnRejection === 'boolean') &&
     Number.isInteger(task.priority) &&
     task.priority >= 0 &&
     task.priority <= 100 &&
@@ -44,6 +48,7 @@ export function propose(snapshot: Snapshot, id: string, action: Action, options:
   const task = {
     id,
     source: options.source ?? id,
+    ...(options.retryOnRejection !== undefined && { retryOnRejection: options.retryOnRejection }),
     priority: options.priority ?? 50,
     expiresAt: snapshot.capturedAt + ttl,
     reserveCredits: options.reserveCredits ?? 0,

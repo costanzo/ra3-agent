@@ -90,9 +90,15 @@ export class Scheduler {
     if (result.status === 'skipped' && result.retryable === undefined) return result;
     const key = retryKey(result.action);
     const retries = this.failures.get(key)?.retries ?? 0;
+    // These native orders end at submission. Only an explicitly opted-in Bot can
+    // re-propose them after rejection. The host never replays a stale command.
+    const { action, status, reason } = result;
+    const optIn = action.task?.retryOnRejection && (action.type === 'attack' || action.type === 'return_to_base');
+    const retry = optIn && status === 'rejected' && (reason === 'command_rejected' || reason === 'target_unavailable');
+    if (retry && result.retryable === undefined) result = { ...result, retryable: true };
     if (result.retryable && retries >= MAX_RETRIES) result = { ...result, retryable: false };
-    if (result.status === 'confirmed') this.failures.delete(key);
-    else if (result.status === 'rejected' || result.retryable === false)
+    if (status === 'confirmed' || (optIn && status === 'submitted')) this.failures.delete(key);
+    else if ((status === 'rejected' && !retry) || result.retryable === false)
       this.failures.set(key, { retries, stopped: true });
     else if (result.retryable) this.failures.set(key, { retries: retries + 1, stopped: false });
     return result;
