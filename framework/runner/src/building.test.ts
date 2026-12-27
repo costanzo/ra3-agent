@@ -568,3 +568,15 @@ test('demo allied-baseline completes the six opening actions from one static ter
     bot.end();
   }
 });
+
+test('naval yards require water while land buildings reject the same site', () => {
+  const water = { ...base, terrain: { ...terrain, waterHeight: 220, landmarks: undefined } };
+  const land = { ...base, terrain: { ...terrain, landmarks: undefined } };
+  const point = { ...origin, x: origin.x + 300 };
+  for (const kind of ['AlliedNavalYard', 'SovietNavalYard'] as const) {
+    assert.equal(inspectSite(water, origin, kind, point), undefined);
+    assert.equal(inspectSite(land, origin, kind, point), 'land');
+    assert.ok(placementCandidates(water, origin, kind).some(site => !site.reason));
+  }
+  assert.equal(inspectSite(water, origin, 'power_plant', point), 'water');
+});

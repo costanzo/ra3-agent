@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPackages, buildScripts, copySkill, packages, templateFiles, templates } from './bot-kit.mjs';
-import { readProjectMetadata } from './bot-metadata.mjs';
+import { buildPackages, buildScripts, copySkill, packages } from './bot-kit.mjs';
+import { packExamples } from './examples.mjs';
 
 export async function packKit(kit, skill = join(kit, 'skills/ra3-bot')) {
   const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -28,24 +28,7 @@ export async function packKit(kit, skill = join(kit, 'skills/ra3-bot')) {
   for (const file of buildScripts) {
     await copyFile(join(cwd, 'scripts', file), join(kit, file));
   }
-  artifacts.templates = {};
-  for (const template of templates) {
-    const metadata = await readProjectMetadata(join(cwd, 'examples', template));
-    if (!metadata) throw new Error('模板缺少 bot.json，' + template);
-    const { name, description, faction, tags, apiVersion } = metadata;
-    artifacts.templates[template] = { name, description, faction, tags, apiVersion };
-    for (const [source, packed] of templateFiles(template)) {
-      // The combined-arms templates reuse infantry modules already packaged above.
-      // A generated project gets its own flat, editable copy of those modules.
-      const shared = template === 'allied-air-rush' || template === 'allied-armored-push';
-      if (shared && dirname(packed) === 'allied-infantry-rush') continue;
-      await mkdir(dirname(join(kit, packed)), { recursive: true });
-      const file = join(cwd, 'examples', template, 'src', source);
-      if (shared) {
-        const content = await readFile(file, 'utf8');
-        await writeFile(join(kit, packed), content.replaceAll('../../allied-infantry-rush/src/', './'));
-      } else await copyFile(file, join(kit, packed));
-    }
-  }
+  Object.assign(artifacts, await packExamples(join(cwd, 'examples'), kit));
   await writeFile(join(kit, 'artifacts.json'), JSON.stringify(artifacts));
+  return artifacts;
 }

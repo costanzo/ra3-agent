@@ -7,5 +7,6 @@
   "author": "RA3 Agent",
   "faction": "allies",
   "tags": ["快攻", "空军", "步兵"],
+  "distribution": {"order": 20},
   "apiVersion": 1
 }

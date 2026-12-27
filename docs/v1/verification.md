@@ -27,7 +27,7 @@ npm.cmd --prefix apps/desktop run build
 git diff --check
 ```
 
-`npm --prefix framework test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前 [构建脚本](../../framework/scripts/build.mjs) 显式打包 [runner.test.ts](../../framework/runner/src/runner.test.ts)、[world.test.ts](../../framework/runner/src/world.test.ts)、[events.test.ts](../../framework/runner/src/events.test.ts)、[scheduler.test.ts](../../framework/runner/src/scheduler.test.ts)、[building.test.ts](../../framework/runner/src/building.test.ts)、[economy.test.ts](../../framework/runner/src/economy.test.ts) 和 [squads.test.ts](../../framework/runner/src/squads.test.ts)，拆分测试文件时确保新文件也会执行。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
+`npm --prefix framework test` 会生成契约类型、构建 SDK、Runner 和示例并运行框架测试。当前[构建脚本](../../framework/scripts/build.mjs)自动发现 `framework/runner/src/` 下的 `*.test.ts`，另运行[目录和元数据检查](../../framework/scripts/bot-metadata.test.mjs)。桌面测试入口为 [agent.test.ts](../../apps/desktop/src/main/agent/agent.test.ts)。编译通过不能替代行为验证。
 
 ## 演示与离线回放
 
@@ -2339,6 +2339,83 @@ Windows 预览包 `artifacts/air-03/preview/RA3-Agent.zip` 基于 `4507bac` 及�
 预览包 `artifacts/air-031/preview/RA3-Agent.zip` 基于 `4507bac` 和当前工作区，SHA-256 为 `4b0ebfa4a5ff361acdedd2bbd085cdaeee8afbe50210b540ca2f2255e47bc21b`。核验归档 363 个文件、16 个关键文件摘要和 12 个包内链接，原 AIR03 包摘要不变。证据保存在 `artifacts/air-031/` 的测试日志、`1de3333e-review.json`、三份 `*-bot.json`、`terrain-simulation.json`、`sea-funding.json`、`demo.json` 和 `package.json`。
 
 **待实机。** 用同包客户端、启动器和脚本在无限岛盟军对升阳、10000 开局启用自动录制。核对第二矿实际入账、补员与二机的先后、重整是否卡住、标枪对地面及空中天狗的有效攻击、机甲工厂血量、真实投弹与重装、海上收尾和自然胜负。保留原生重播以交叉核对协议和指令。当前尚无 v0.3.1 原生实测。
+
+<a id="gen09"></a>
+### 2026-12-27 · GEN09 核心、生产条件、队列与主动协议
+
+基于 `e4d7d2b` 和三轮工作区改动。使用公开 Bot API v1、已有原生读数和位置技能。交付包使用标准端口和原生采集。本次验证未访问实际游戏或默认端口。见[能力矩阵](platform.md#gen09-底层缺口)和[示例源码](../../framework/sdk/README.md#升阳核心示例)。
+
+| 范围 | 验证证据 |
+| --- | --- |
+| 目录与命令 | 按项目的 [Mod SDK 图鉴](../../apps/site/README.md)核对位置展开能力。20 种模板包括十种升阳核心、三阵营六种基地车和四种前哨站车辆。Rust 与 TypeScript 目录校验拒绝错误目标。Game 采样和发令共用已有部署状态，Bridge 检查控制权、存活、目标和位置。未新增游戏内存读取路径 |
+| [展开回归](../../framework/runner/src/platform.test.ts) | 合成输入覆盖逐种核心生产及原地展开、规范 ID 与变体、海陆基地车、苏联起重机与勘探车、部署中失去控制句柄、接管、换局、移位、地形和旧能力缺失。外部 Bot 观察、控制、去重、认领与 12 秒超时通过。101 个单位的用例中，未显示在详情中的核心仍在完整身份名单时不能确认展开。旧建筑、错误阵营、缺身份、已死、距离过远和不完整样本均不确认 |
+| 历史样本 | 仓库已有敌方录制，电厂 `271→277` 与道场 `315→330` 见 `artifacts/rush-03-native-01/native.jsonl`，矿厂 `1061→1162` 见 `artifacts/r05-b817bbd-infinity/01-2v1/native.jsonl`，防卫者 `764→837` 见 `artifacts/s06-live/native.jsonl`。相邻样本间隔 99–100 毫秒，新建筑距离原核心约 0–13，见 `artifacts/platform-03/observed-cores.json`。仅佐证位置和身份变化，不能证明 Bot 己方发令效果 |
+| [生产与科技](../../framework/runner/src/technology.test.ts) | Rust 按生产者计算升级、就绪与全部缺失前置，保留原优先提示。[契约](../../contracts/openapi.yaml)增加可选 `TrainingOption.requirements`。脚本可查本地选项和原生队列，测试覆盖旧录制、同类不同模板、变体、未知和多前置、预算、二级许可、手动接管和已完成待放置项目 |
+| [队列](../../framework/runner/src/production-queue.test.ts)和[协议](../../framework/runner/src/activate-protocol.test.ts) | 仅在受支持的演示快照中用队首 UUID 控制，或激活已选且就绪的主动协议。覆盖时效、跨局、重复项目、无权限、冷却、丢失回执及接管。暂停和继续须同一项目状态变化，取消只报告提交，协议激活须收到后续序号回执并有对应冷却 |
+| 构建与测试 | Rust 格式、锁定依赖的工作区检查、测试与发布构建通过。Bridge 52、Game 48、CLI 3 项通过，交互窗口与离线游戏映像两项按默认设置忽略。框架格式检查、312 项测试通过，随后桌面构建和 Agent 57、对战 37、工作台 65 项通过。合计 574 项通过 |
+| 外部示例 | [工作台](../../apps/desktop/src/main/workbench.test.ts)在仓库外创建空项目，直接编译指南的电厂核心示例。交付 ZIP 解压后 `npm.cmd ci --offline --no-audit --no-fund`、构建、单文件打包通过。开发入口、重打单文件与交付单文件回放 `core.jsonl` 的 12 帧合成输入，只有第 1 帧从 12 号建造场请求训练、第 10 帧请求 42 号核心展开。另对三个入口传入合成回执，确认收到训练提交后不再重复购买，核心展开结果未知时不再重试。重打单文件的 SHA-256 相同。见 `artifacts/platform-03/core-builder-replay.json` |
+| 分发与隔离演示 | 逐个核对归档 384 个文件的 SHA-256，解压核对 13 个文档链接、8 个模板、5 个内置入口、4 个单文件以及原始 Launcher、主进程与四个依赖包。仅测试副本使用 38347 端口、关闭原生采集、独立临时用户目录。控制权互斥、接管与异常恢复通过。演示西兵营队首暂停时进度保持 1%，继续后到 7%，取消后原第二项接替。侦察扫描冷却从 12 秒降至 1 秒后恢复可用，未模拟视野变化。桌面演示覆盖菜单、加载、过期、退局、换局、录制与历史回放。日志位于 `artifacts/platform-03/final-{control,queue,desktop}-demo.log` |
+
+**桌面复测。** 最初两次按默认参数运行时，均在历史回放的自动播放进度断言超时。诊断副本关闭后台限速后通过，恢复默认启动参数、仅增加诊断的复测也通过。窗口可见且有焦点，470 毫秒内记录到 29 次动画帧回调，进度从 0 推进至 399 毫秒。无法据此确定首次超时的原因。[演示测试](../../scripts/test-desktop-demo.mjs)补充等待首帧定位和进入播放状态的检查，保留原进度断言，默认参数下完整重跑通过。未更改播放器。保留 `first-desktop-demo.log`、`second-desktop-demo.log`、`instrumented-desktop-demo.log` 和 `final-diagnostic-demo.log`。
+
+**交付物** 位于 `artifacts/platform-03/final/`。保留前两版包。包内 `revision.txt` 为 Git 基线，归档以 SHA-256 标识。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `RA3-Agent.zip` | `76efc874ff52e4de4a249475371ca2fe1d50bda4fae59846692fdbe8f3e5b927` |
+| `core-builder.zip` | `db94ef108b590e867f118f4a086e990a77a982db64a8e8813eb57d7beb9ecb88` |
+| `core-builder.cjs` | `d679e6df596b988e5c9bc975e7f6702a21b7004b42499bef4beddc5550296c2d` |
+
+**GEN10 待实机。** 按[实机清单](platform.md#gen10-实机验收)分局核对己方可控核心与基地车的展开、科技解锁、选中保持、接管和重播。其他科技研发、原生队列控制与主动协议施放仍未开放。保留 GEN06、GEN08、ARM01、AIR04 及 CMD 的实机项。
+
+<a id="gen07"></a>
+### 2026-12-27 · GEN07 公开对空、批量训练、整组撤出与技能
+
+在 `e4d7d2b` 加两轮工作区变更上验证。使用 Windows、Node.js 22.13.0、npm 10.9.2。新增 HTTP 目标分类 `aircraft`，沿用现有指定攻击、生产、技能与 HUD 命令。保留旧的维和轰炸机集合。详见[能力矩阵](platform.md)与[双文件脚本](../../framework/sdk/README.md#游戏目录和逐帧能力)。
+
+| 项目 | 验证方法与结果 |
+| --- | --- |
+| Rust | Cargo 格式、锁定工作区检查、测试、release 构建均通过。Bridge 50、Game 45、CLI 3 项通过，默认跳过交互窗口与离线游戏镜像各一项。合成输入检查飞机分类、目标可见性、变形、地面、建筑及攻击者限制 |
+| SDK 与宿主 | [平台测试](../../framework/runner/src/platform.test.ts)核对阿波罗对空、变形目标落地、身份错配、隐藏、接管、失去攻击能力、距离上限与旧录制。盟军海上基地车单独走展开流程，采矿车保留前哨站技能。间谍分别以本地、盟友、可见敌军为伪装目标，拒绝错误身份、死亡、驻留与非步兵 |
+| 训练 | [批次测试](../../framework/runner/src/batch.test.ts)覆盖单个、五个、非法数量、余额及预留款、空队列、部分入队、未知结果、去重与模拟出兵。离线兵营一次扣费，队列逐个完成，未插队或重复记账 |
+| 撤出 | [撤出测试](../../framework/runner/src/evacuation.test.ts)覆盖运输载具、仅余驻军、手动接管、容器或成员变化、重复下令、过期、切局和超时。后续观测需确认原乘员全部存活且离开容器。通用卸载被拦截以保护整组接管 |
+| TypeScript | 框架 `format:check` 与 `test` 286 项通过，随后桌面 `build`、`test:agent` 57、`test:battle` 37、`test:workbench` 64 项通过。首次桌面编译发现计划动作名称表遗漏撤出，现由 [Runtime](../../framework/runtime/src/command-labels.ts) 统一提供计划、日志及回放说明。含 Rust 共 542 项通过 |
+| 独立项目 | [工作台测试](../../apps/desktop/src/main/workbench.test.ts)在仓库外直接编译 SDK 指南中的两个源文件，项目与单文件均可导入。另对交付 ZIP 解压，运行 `npm.cmd ci --offline --no-audit --no-fund`、`npm.cmd run build`、`npm.cmd run bundle`。开发入口、重建单文件及交付单文件回放 `air.jsonl` 的动作一致。第 1 帧请求训练，第 3 帧指挥 21 号阿波罗攻击 2 号玩家的 31 号飞机。余额不足、地面目标、手动接管、缺能力、无目标、超出策略半径及已有两架均无提案。结果在 `artifacts/platform-02/air-defense-replay.json` |
+| 分发与隔离演示 | 新 Windows 包解压后复核 13 个文档链接、8 个模板、5 个内置入口、4 个额外单文件、Launcher 及主进程。外部项目与桌面包中的 SDK、Runner、TypeScript 与 esbuild-wasm 压缩包逐字节相同。隔离方法沿用 [GEN05](#platform)，测试副本端口 38347，停用该副本的原生采集。控制与桌面演示通过，覆盖控制冲突、接管、菜单、加载、对局、快照过期、退局、下一局、录制与历史回放。另用解压后的 SDK 对演示东兵营发起一次五连，观察到五个不同队列 ID、确认回执、首个出兵和原顺序剩余四项。日志位于 `artifacts/platform-02/final-{control,desktop,batch}-demo.log` |
+
+**交付物** 位于 `artifacts/platform-02/final/`，保留 `platform-01` 的原始包。包内 `revision.txt` 为 Git 基线，工作区构建由各自的 SHA-256 标识。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `RA3-Agent.zip` | `34605f47863aaf0e4d0b3cb0573859146924debfc82e1794b919e485e604fbb5` |
+| `air-defense.zip` | `5ccd4d69a42e18d3c3675c4133357d4ebaf6276072e1653a8854d231b0409ddd` |
+| `air-defense.cjs` | `3ba14eb9e5c523b343434247a027e3505a7f29da457fb5d11763a1c6093bbbd2` |
+
+**GEN08 待实机。** 本轮未连接或操作实际游戏。交付版使用标准端口和正常采集。后续按[实机清单](platform.md#gen08-新增能力实机验收)核对阿波罗起飞与实际开火、入队数量、撤出成员、海上展开、伪装、手选保持及游戏重播。GEN06、ARM01、AIR04 和 CMD 的实机任务仍按原位置恢复。
+
+<a id="platform"></a>
+### 2026-12-27 · GEN01–GEN05 通用脚本平台
+
+基线 `e4d7d2b` 加本次工作区变更，Windows、Node.js 22.13.0、npm 10.9.2。见[能力矩阵](platform.md)和[SDK 双文件示例](../../framework/sdk/README.md#游戏目录和逐帧能力)。本轮没有调整 HTTP 结构或新增游戏底层发令机制。
+
+| 范围 | 方法和结果 |
+| --- | --- |
+| GEN01 目录迁移 | 对照基线的 Rust 表核对 84 个单位、53 座建筑定义、29 组共 54 个建筑变体、45 项协议、109 项产品与成本、15 类生产者、41 项建筑前置、20 项升级前置、7 项模式、17 种带技能的模板和 8 种带指定攻击限制的模板。目录生成测试拒绝重复 ID 和不存在的产品或前置。对照统计在 `artifacts/platform-01/catalog-parity.json` |
+| GEN02 / GEN04 公开能力 | [平台测试](../../framework/runner/src/platform.test.ts)用三阵营合成快照经 Runtime、SDK World、动作校验、意图绑定和模拟 Bridge 客户端，核对 123 个生产选项及其中 42 个建筑选项的就绪放置请求。覆盖升阳混合队列、两种激流 ID、阿波罗返航、缩小光线、维修状态确认、出售仅提交、过期、切局、手动接管、科技禁用、资金不足、技能消失、失去视野与旧快照。另测盟军和苏联船厂的水面候选 |
+| GEN03 发现与打包 | [模板测试](../../framework/scripts/bot-metadata.test.mjs)在临时目录加入全新 Bot、嵌套模块及跨示例依赖，检查清单、导入改写、越界引用与重复 ID。桌面从同一份清单创建并离线构建、打包全部 8 个模板。Windows 包含 5 个内置 Bot 和 4 个额外单文件。增量构建已排除旧模板目录 |
+| GEN05 外部项目 | [工作台测试](../../apps/desktop/src/main/workbench.test.ts)在系统临时目录创建清单外的项目，直接编译 SDK 文档中的两个模块，离线模拟两局并回放。验证开发入口和改名单文件在有钱、缺钱样本中的提案一致，两种入口均可导入本地机器人库并启动。另对独立 ZIP 解压运行 `npm.cmd ci --offline --no-audit --no-fund`、`npm.cmd run build`、`npm.cmd run bundle` 及 `node node_modules/@ra3-agent/runner/dist/cli.cjs dist/bot.cjs --replay air.jsonl`。有钱、缺钱、已有两架和被接管四帧的提案数分别为 1、0、0、0 |
+| 编译和回归 | 两个 npm 项目均执行 `ci`。上方 Rust 格式、锁定检查、测试及 release 构建通过。95 项通过，默认忽略交互窗口和离线游戏镜像两项。框架 `format:check` 和 `test` 267 项通过。桌面 `build` 通过，`test:agent` 57、`test:battle` 37、`test:workbench` 64 项通过。独立离线模板 `pack:offline` 通过 |
+| Windows 分发 | `./scripts/pack-windows.ps1 -OutputDirectory artifacts/platform-01/final` 通过。重新解压核对 13 个文档链接、所有模板源文件、内置入口、Launcher 和桌面主进程。核对独立项目与桌面包的 SDK、Runner 压缩文件字节相同 |
+| 隔离演示 | 本机已有会话。测试副本使用 `127.0.0.1:38347`，在 Launcher 副本停用原生采集，仅在复制的桌面入口、Runner 和测试脚本中改端口。依次运行 `test-control-demo.mjs` 和 `test-desktop-demo.mjs`，验证独占控制、独立观察、手动接管、崩溃释放、菜单、加载、对局、快照过期、退局、下一局、录制压缩、历史回放和模式切换。日志为 `artifacts/platform-01/final-control-demo.log`、`final-desktop-demo.log`。交付包仍使用标准端口 38133 和正常原生采集 |
+
+**修复记录** 初次目录替换导致参谋对天狗的识别与回放发电厂短名回归。已改用共享目录并保留旧短名，完整回归通过。首次打包未能自动取得 Electron 运行时，使用本机缓存的 Electron 45.5.0 ZIP，对照依赖包的 SHA-256 校验后解压恢复。发现旧模板目录残留后重建生成目录，再次完成工作台与新包验收。
+
+**交付物** 均在 `artifacts/platform-01/final/`。文件名旁有对应的 `.sha256`。包内 `revision.txt` 标注 Git 基线，本次未提交的工作区内容以包摘要为准。
+
+- `RA3-Agent.zip` 的 SHA-256 为 `50517b9de1f408710a964c1885f5c586dd129e8baad4d284e93b528ce36a49d4`。
+- `air-patrol.zip` 的 SHA-256 为 `09b47395e8cf7843ea0f6e7082090e6542d129a89e70b5ab98166a687ac83071`。直接导入脚本可用同目录的 `air-patrol.cjs`。
+
+**GEN06 待实机。** 以上证据覆盖合成测试、Windows 编译和演示。没有启动或控制实际游戏。下次在获授权的 Windows Steam TUC 1.12 单机遭遇战中按[分阵营清单](platform.md#gen06-实机恢复位置)记录游戏内效果，保留 ARM01、AIR04、RUSH、CMD 和 UI 的恢复位置。
 
 <a id="arm01"></a>
 ### 2026-12-27 · ARM01 盟军装甲推进 v0.3.0

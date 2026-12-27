@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliDecompressSync } from 'node:zlib';
-import { createBot, templates } from '../../../../framework/scripts/bot-kit.mjs';
+import { createBot, listExamples } from '../../../../framework/scripts/bot-kit.mjs';
 import {
   metadataBanner,
   readProjectMetadata,
@@ -767,7 +767,7 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
     return library;
   };
   const first = await load();
-  for (const id of templates) {
+  for (const id of first.state.templates) {
     const source = await readProjectMetadata(resolve('../../framework/examples', id));
     assert.ok(source);
     assert.equal(first.state.templateNames?.[id], source.name);
@@ -987,10 +987,275 @@ test('portable skill creates a project offline and its examples make the documen
   );
 });
 
+test('a third-party multi-file bot builds, replays and imports with the published SDK alone', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'ra3-external-'));
+  t.after(() => rm(temp, { recursive: true }));
+  const root = join(temp, '空中巡逻');
+  await createBot(kit, root, 'hello-bot');
+  const meta = {
+    id: 'outside.air-patrol',
+    name: '独立空中巡逻',
+    description: '测试两架阿波罗的补充计划',
+    version: '1.0.0',
+    apiVersion: 1,
+  };
+  await writeFile(join(root, 'bot.json'), JSON.stringify(meta));
+  const guide = (await readFile('../../framework/sdk/README.md', 'utf8')).replaceAll('\r\n', '\n');
+  const sample = guide.split('### 独立项目示例 · 补充两架阿波罗')[1].split('## 观测与动作')[0];
+  const sources = sample
+    .split('```ts\n')
+    .slice(1)
+    .map(block => block.split('\n```')[0]);
+  assert.equal(sources.length, 2);
+  await mkdir(join(root, 'src/air'));
+  await writeFile(join(root, 'src/air/plan.ts'), sources[0]);
+  await writeFile(join(root, 'src/bot.ts'), sources[1]);
+  await npm(root, 'install');
+  await npm(root, 'build');
+  const node = (...args: string[]) => promisify(execFile)(process.execPath, args, { cwd: root, maxBuffer: 8000000 });
+  const cli = 'node_modules/@ra3-agent/runner/dist/cli.cjs';
+  const simulation = await node(cli, 'dist/bot.js', '--simulate', 'match.jsonl');
+  assert.equal(JSON.parse(simulation.stdout).length, 2);
+  await node('vendor/bot-kit-build.mjs', '--bundle');
+  const script = join(temp, 'renamed.cjs');
+  await copyFile(join(root, 'dist/bot.cjs'), script);
+  assert.deepEqual(await readScriptMetadata(script), meta);
+  await node(cli, script, '--replay', 'match.jsonl');
+  const counts = { peacekeeper: 0, javelin: 0 };
+  const frame: BotSnapshot = {
+    source: 'native',
+    mode: 'observe',
+    matchId: 'air',
+    sequence: 1,
+    capturedAt: 1000,
+    capabilities: { canControl: false, canBuild: false, canTrain: true },
+    units: [],
+    observedUnits: [],
+    enemies: [],
+    yards: [],
+    structures: [],
+    buildings: [
+      { id: '12', ownership: 'local', constructionYard: false, typeId: '0x5B3008B7', position: { x: 0, y: 0 } },
+    ],
+    producers: [{ id: '12', available: true, queue: [], costs: { AlliedFighterAircraft: 1000 } }],
+    economy: { credits: 1300, remainingQueueCost: 0, complete: true, owned: counts, queued: counts },
+  };
+  const position = { x: 25, y: 40, z: 10 };
+  const health = { current: 100, max: 100 };
+  const actor = {
+    id: '21',
+    typeId: '0x3C82B910',
+    position,
+    health,
+    directAttack: true,
+    available: true,
+    abilities: [],
+  };
+  const enemy = {
+    id: '31',
+    playerId: 2,
+    typeId: '0xB74F8348',
+    position: { ...position, x: 500 },
+    health,
+    targetKind: 'aircraft' as const,
+    targetable: true,
+    airborne: true,
+  };
+  const ready = {
+    ...frame,
+    economy: { ...frame.economy, credits: 800 },
+    capabilities: { ...frame.capabilities, canControl: true, directAttack: true },
+    actors: [actor],
+    observedUnits: [{ ...actor, controlId: actor.id, ownership: 'local' as const, contained: false, playerId: 1 }],
+    enemies: [enemy],
+  };
+  const rows = [
+    frame,
+    { ...frame, economy: ready.economy },
+    ready,
+    { ...ready, enemies: [{ ...enemy, typeId: '0x07B91527', targetKind: 'vehicle' as const, airborne: false }] },
+    { ...ready, manualUnits: ['21'] },
+    { ...ready, actors: [{ ...actor, directAttack: false }] },
+    { ...ready, enemies: [] },
+    { ...ready, enemies: [{ ...enemy, position: { ...position, x: 1200 } }] },
+    {
+      ...ready,
+      economy: frame.economy,
+      observedUnits: ['21', '22'].map(id => ({ ...ready.observedUnits[0], id, controlId: id })),
+      enemies: [],
+    },
+  ].map((row, i) => ({ ...row, sequence: i + 1, capturedAt: 1000 + i * 250 }));
+  await writeFile(join(root, 'air.jsonl'), rows.map(snapshot => JSON.stringify({ snapshot, results: [] })).join('\n'));
+  for (const entry of ['dist/bot.js', script]) {
+    const { stdout } = await node(cli, entry, '--replay', 'air.jsonl');
+    const actions = stdout
+      .trim()
+      .split('\n')
+      .map(row => JSON.parse(row).actions);
+    assert.deepEqual(actions, [
+      [{ type: 'train', buildingId: '12', kind: 'AlliedFighterAircraft' }],
+      [],
+      [{ type: 'attack', unitId: '21', targetId: '31', playerId: 2 }],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ]);
+  }
+  const path = join(temp, 'robots.json');
+  const entries: string[] = [];
+  const library = new LocalBotLibrary(
+    path,
+    resolve('dist/main'),
+    bot => {
+      if (bot) entries.push(bot.entry);
+    },
+    () => {},
+    () => {},
+  );
+  t.after(() => library.close());
+  assert.ok(!library.state.templates.includes(meta.id));
+  for (const [kind, file] of [
+    ['project', root],
+    ['script', script],
+  ] as const) {
+    assert.ok((await library.add(kind, file)).ok);
+    const id = library.state.selectedId!;
+    assert.ok((await library.run({ type: 'start', id })).ok);
+    assert.equal(library.state.items.find(item => item.id === id)?.metadata?.id, meta.id);
+    await library.run({ type: 'stop' });
+  }
+  assert.deepEqual(entries, [join(root, 'dist/bot.js'), script]);
+  const saved = JSON.parse(await readFile(path, 'utf8'));
+  await writeFile(path, JSON.stringify({ ...saved, selectedId: 'retired-example' }));
+  await library.load();
+  assert.equal(library.state.items.filter(item => item.metadata?.id === meta.id).length, 2);
+  assert.equal(library.state.selectedId, library.state.items[0].id);
+});
+
+test('the SDK core builder runs outside the repository with the packaged declarations and Runner', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'ra3-core-'));
+  t.after(() => rm(temp, { recursive: true }));
+  const root = join(temp, '升阳电厂核心');
+  await createBot(kit, root, 'hello-bot');
+  const guide = (await readFile('../../framework/sdk/README.md', 'utf8')).replaceAll('\r\n', '\n');
+  const source = guide.split('### 升阳核心示例')[1].split('```ts\n')[1].split('\n```')[0];
+  await writeFile(join(root, 'src/bot.ts'), source);
+  await npm(root, 'install');
+  await npm(root, 'build');
+  const position = { x: 120, y: 320, z: 5 };
+  const health = { current: 100, max: 100 };
+  const counts = { peacekeeper: 0, javelin: 0 };
+  const yard = {
+    id: '12',
+    ownership: 'local',
+    playerId: 1,
+    constructionYard: true,
+    typeId: '0x356FA3A9',
+    position,
+    health,
+    productionOptions: [
+      {
+        typeId: '0xC6B3F8AA',
+        name: '电厂核心',
+        cost: 800,
+        requirements: { producerReady: true, upgrade: 'not_required', missingStructures: [] },
+      },
+    ],
+  };
+  const producer = { id: '12', available: true, queue: [], costs: { JapanPowerPlantEgg: 800 } };
+  const self = { id: 1, unitsComplete: true, buildingsComplete: true };
+  const frame = {
+    source: 'native',
+    mode: 'observe',
+    matchId: 'core',
+    sequence: 1,
+    capturedAt: 1000,
+    roster: { self, allies: [], enemies: [] },
+    constructionComplete: true,
+    capabilities: { canControl: false, canBuild: true, canTrain: true },
+    units: [],
+    observedUnits: [],
+    enemies: [],
+    yards: [],
+    structures: [],
+    buildings: [yard],
+    producers: [producer],
+    economy: { credits: 1000, remainingQueueCost: 0, complete: true, owned: counts, queued: counts },
+  };
+  const actor = {
+    id: '42',
+    typeId: '0xC6B3F8AA',
+    position: { ...position, x: 250 },
+    health,
+    available: true,
+    abilities: [{ id: 'deploy', label: '展开电厂', target: 'position' }],
+  };
+  const ready = {
+    ...frame,
+    capabilities: { ...frame.capabilities, canControl: true },
+    actors: [actor],
+    observedUnits: [{ ...actor, controlId: actor.id, ownership: 'local', contained: false, playerId: 1 }],
+  };
+  const rows = [
+    frame,
+    { ...frame, economy: { ...frame.economy, credits: 799 } },
+    { ...frame, producers: [{ ...producer, queue: ['JapanPowerPlantEgg'] }] },
+    { ...frame, producers: [{ ...producer, available: false }] },
+    { ...frame, buildings: [], producers: [] },
+    { ...frame, constructionComplete: false },
+    { ...ready, manualUnits: ['42'] },
+    { ...ready, actors: [{ ...actor, abilities: [] }] },
+    { ...ready, actors: [{ ...actor, deploying: true }] },
+    ready,
+    {
+      ...frame,
+      buildings: [
+        yard,
+        {
+          id: '70',
+          typeId: '0x309480DD',
+          health,
+          position: actor.position,
+          ownership: 'local',
+          playerId: 1,
+          constructionYard: false,
+        },
+      ],
+    },
+    { ...frame, source: 'demo' },
+  ].map((row, i) => ({ ...row, sequence: i + 1, capturedAt: 1000 + i * 250 }));
+  await writeFile(join(root, 'core.jsonl'), rows.map(snapshot => JSON.stringify({ snapshot, results: [] })).join('\n'));
+  const cli = 'node_modules/@ra3-agent/runner/dist/cli.cjs';
+  const { stdout } = await promisify(execFile)(process.execPath, [cli, 'dist/bot.js', '--replay', 'core.jsonl'], {
+    cwd: root,
+  });
+  const actions = stdout
+    .trim()
+    .split('\n')
+    .map(line => JSON.parse(line).actions);
+  assert.deepEqual(actions, [
+    [{ type: 'train', kind: 'JapanPowerPlantEgg', buildingId: '12' }],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [{ type: 'deploy_core', unitId: '42' }],
+    [],
+    [],
+  ]);
+});
+
 test('standalone templates, offline installation, dependency updates, replay and recovery', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'ra3-workbench-'));
   t.after(() => rm(temp, { recursive: true }));
-  for (const template of templates) {
+  for (const template of Object.keys(listExamples(kit).templates)) {
     const root = join(temp, '测试 ' + template);
     await createBot(kit, root, template);
     assert.equal(
@@ -999,9 +1264,10 @@ test('standalone templates, offline installation, dependency updates, replay and
     );
     const source = join(root, 'src/bot.ts');
     const original = await readFile(source, 'utf8');
-    for (const name of await readdir(join(root, 'src'))) {
+    for (const name of await readdir(join(root, 'src'), { recursive: true })) {
+      if (!name.endsWith('.ts')) continue;
       const code = await readFile(join(root, 'src', name), 'utf8');
-      assert.doesNotMatch(code, /from ['"](?!@ra3-agent\/sdk['"]|\.\/[\w-]+['"])/);
+      assert.doesNotMatch(code, /from ['"](?!@ra3-agent\/sdk['"]|\.\.?\/)/);
     }
     await assert.rejects(createBot(kit, root, template), /已存在/);
     assert.equal(await readFile(source, 'utf8'), original);
@@ -1012,13 +1278,12 @@ test('standalone templates, offline installation, dependency updates, replay and
     assert.ok(metadata);
     assert.deepEqual(await readScriptMetadata(entry), metadata);
     assert.equal((await versions(root, kit)).upgradable, false);
-    if (template === 'allied-infantry-rush' || template === 'allied-air-rush' || template === 'allied-armored-push') {
-      await promisify(execFile)(process.execPath, ['vendor/bot-kit-build.mjs', '--bundle'], { cwd: root });
-      const bundled = join(temp, template + '-renamed.cjs');
-      await copyFile(join(root, 'dist/bot.cjs'), bundled);
-      assert.deepEqual(await readScriptMetadata(bundled), metadata);
-      // The infantry benchmark explicitly requires exactly two buildings and 37 infantry.
-      if (template !== 'allied-infantry-rush') continue;
+    const bundled = join(temp, template + '-renamed.cjs');
+    await promisify(execFile)(process.execPath, ['vendor/bot-kit-build.mjs', '--bundle'], { cwd: root });
+    await copyFile(join(root, 'dist/bot.cjs'), bundled);
+    assert.deepEqual(await readScriptMetadata(bundled), metadata);
+    // The infantry benchmark explicitly requires exactly two buildings and 37 infantry.
+    if (template === 'allied-infantry-rush') {
       const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
       const suite = resolve('dist/benchmarks/infantry-rush.json');
       const run = await promisify(execFile)(

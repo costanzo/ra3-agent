@@ -1,10 +1,10 @@
 use super::super::{capabilities, layout::*, object_details, players, units};
 use super::encoding::Actor;
 use crate::{
-    ATTACK_DOG, attack_range,
+    attack_range, attack_target_limit,
     catalogs::{allied_abilities::target_unit_kind, buildings, units as catalog},
     memory::{read_value, word},
-    model::{InputError, TargetUnitKind, Visibility},
+    model::{InputError, Visibility},
 };
 use std::io;
 
@@ -73,22 +73,21 @@ pub(super) fn arguments(
     let mut get =
         |offset| read_value(read, template as usize, offset).map_err(|_| TargetUnavailable);
     let target_hash = get(TEMPLATE_HASH as usize)?;
+    let kind = if building {
+        buildings::name(target_hash).ok_or(TargetUnavailable)?;
+        None
+    } else {
+        catalog::name(target_hash).ok_or(TargetUnavailable)?;
+        Some(target_unit_kind(target_hash, get(0xc0)?, get(0xd8)?).ok_or(TargetUnavailable)?)
+    };
     let airborne = !building
         && (target_hash == 0x12E7_D7A4
             || super::super::unit_modes::airborne_form(target_hash, &target));
-    let range = crate::attack_limit(hash, airborne).ok_or(TargetUnavailable)?;
-    let compatible = if building {
-        hash != ATTACK_DOG && buildings::name(target_hash).is_some()
-    } else {
-        let kind = target_unit_kind(get(0xc0)?, get(0xd8)?);
-        catalog::name(target_hash).is_some()
-            && kind.is_some()
-            && (hash != ATTACK_DOG || kind == Some(TargetUnitKind::Infantry))
-    };
+    let range = attack_target_limit(hash, kind, airborne).ok_or(TargetUnavailable)?;
     let [x, y, _] = units::position(actor.thing);
     let [tx, ty, _] = units::position(&target);
     let distance = (tx - x).hypot(ty - y);
-    if !compatible || !distance.is_finite() || f64::from(distance) > range {
+    if !distance.is_finite() || f64::from(distance) > range {
         return Err(TargetUnavailable);
     }
     Ok([
@@ -108,7 +107,7 @@ fn alive(read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>, thing: &[u8]
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::LocalMatch;
+    use crate::{ATTACK_DOG, model::LocalMatch};
     use std::collections::BTreeMap;
 
     const BASE: usize = 0x400000;
@@ -263,6 +262,60 @@ mod tests {
             assert!(prepare(false, &data).is_err());
             data.pop();
         }
+    }
+
+    #[test]
+    fn apollo_requires_a_visible_air_target_within_the_sortie_limit() {
+        let apollo = (TEMPLATE_A + 8, 0x3C82_B910);
+        let aircraft = [(TEMPLATE_B + 8, 0xB74F_8348), (TEMPLATE_B + 0xc0, 1 << 14)];
+        assert!(prepare(false, &[apollo]).is_err());
+        assert!(prepare(false, &[apollo, (TEMPLATE_B + 0xc0, 1 << 10)]).is_err());
+        assert!(prepare(true, &[apollo, (TEMPLATE_B + 8, 0x356F_A3A9)]).is_err());
+        let mut data = vec![apollo, (TARGET + POSITION, 16384f32.to_bits())];
+        data.extend(aircraft);
+        assert_eq!(
+            prepare(false, &data).unwrap()[5],
+            (16384f32 * 16384.).to_bits()
+        );
+        for rejected in [
+            (TARGET + POSITION, 16385f32.to_bits()),
+            (SIGHT + object_details::SHROUD_STATES + 8, 3),
+            (TEMPLATE_B + 8, 0),
+            (TEMPLATE_B + 0xc0, 0),
+        ] {
+            data.push(rejected);
+            assert!(prepare(false, &data).is_err());
+            data.pop();
+        }
+        // Existing anti-air units retain their previous set of target classes.
+        assert!(prepare(false, &aircraft).is_err());
+        let mut ifv = aircraft.to_vec();
+        ifv.push((TEMPLATE_A + 8, 0xBB06_395A));
+        assert!(prepare(false, &ifv).is_err());
+    }
+
+    #[test]
+    fn apollo_rechecks_transformations_and_burst_drone_classification() {
+        let apollo = (TEMPLATE_A + 8, 0x3C82_B910);
+        for hash in [0xC398_6ED4, 0x6E8C_5FFF, 0xB142_DEC6] {
+            let mut data = vec![apollo, (TEMPLATE_B + 8, hash)];
+            assert!(prepare(false, &data).is_err());
+            data.push((TEMPLATE_B + 0xc0, (1 << 14) | (1 << 15)));
+            assert!(prepare(false, &data).is_err());
+            data.push((TARGET + 0x98, 1 << 3));
+            assert!(prepare(false, &data).is_ok());
+        }
+        assert!(
+            prepare(
+                false,
+                &[
+                    apollo,
+                    (TEMPLATE_B + 8, 0x12E7_D7A4),
+                    (TEMPLATE_B + 0xc0, 1 << 10)
+                ]
+            )
+            .is_ok()
+        );
     }
 
     #[test]

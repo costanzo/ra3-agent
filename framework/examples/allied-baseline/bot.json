@@ -10,5 +10,6 @@
     "运营",
     "防守"
   ],
+  "distribution": {"order": 0},
   "apiVersion": 1
 }

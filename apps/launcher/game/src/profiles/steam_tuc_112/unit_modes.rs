@@ -40,26 +40,14 @@ pub(super) struct ToggleMode {
     pub power_hash: u32,
 }
 
-pub(super) fn toggle_mode(template_hash: u32) -> Option<ToggleMode> {
-    let (normal, alternate, power_hash) = match template_hash {
-        0x139C_BC97 => ("霰弹枪", "盾牌", 0x06E5_BFEC), // SpecialPower_ToggleRiotShield
-        0x9C5D_3BB8 => ("常规导弹", "激光锁定", 0xBD94_92EB), // SpecialPower_RadarLock
-        0x07B9_1527 => ("主炮", "目标指示器", 0x35C4_96FE),
-        0x52BF_E9C5 => ("光谱炮", "幻影力场", 0x018C_29E4),
-        0x2E21_1A99 => ("防空炮", "武器干扰", 0xA685_F09C),
-        0x5AE5_34FC => ("舰炮", "黑洞装甲", 0x3E56_12C7),
-        0xE1E9_179B => ("常规", "医疗帐篷", 0x3A5A_938F),
-        _ => return None,
-    };
-    Some(ToggleMode {
-        normal,
-        alternate,
-        power_hash,
-    })
-}
+include!(concat!(env!("OUT_DIR"), "/modes.rs"));
 
 pub(super) fn toggle_active(thing: &[u8]) -> bool {
     has_status(thing, GENERIC_TOGGLE_STATE)
+}
+
+pub(super) fn unpacking(thing: &[u8]) -> bool {
+    has_status(thing, UNPACKING)
 }
 
 #[cfg(windows)]
@@ -155,12 +143,39 @@ pub(super) fn read_mode(
 }
 
 pub(super) fn airborne_form(template: u32, thing: &[u8]) -> bool {
-    matches!(template, 0xC398_6ED4 | 0x6E8C_5FFF | 0xB142_DEC6)
+    crate::catalogs::allied_abilities::has_airborne_form(template)
         && has_status(thing, TRANSFORMATION_TOGGLE_STATE)
 }
 
 fn has_status(thing: &[u8], index: usize) -> bool {
     word(thing, OBJECT_STATUS + index / 32 * 4) & (1 << (index % 32)) != 0
+}
+
+#[cfg(test)]
+#[test]
+fn deployment_stops_being_available_once_unpacking_starts() {
+    use super::{capabilities::available_abilities, layout::THING_BYTES};
+    for template in [
+        0x57F0_7A3A,
+        0xAF4C_0DA5,
+        0xD2EC_DA2C,
+        0x9271_8B35,
+        0x2A19_6E71,
+    ] {
+        let mut thing = [0; THING_BYTES];
+        assert!(
+            available_abilities(template, &thing)
+                .iter()
+                .any(|a| a.id == "deploy")
+        );
+        thing[OBJECT_STATUS + UNPACKING / 8] |= 1 << (UNPACKING % 8);
+        assert_eq!(
+            read_mode(&mut |_, _| unreachable!(), 0, template, 0, &thing),
+            Some("部署中")
+        );
+        assert!(available_abilities(template, &thing).is_empty());
+        assert!(!available_abilities(0x3C82_B910, &thing).is_empty());
+    }
 }
 
 fn read_model_condition(

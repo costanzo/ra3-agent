@@ -2,7 +2,7 @@ import { readFrame, sendIntent } from './adapters/bridge-adapter';
 import { BridgeClient } from './bridge-client';
 import type { ControlError } from './control';
 import { CommandGate, type AgentCommandObserver } from './core/command-executor';
-import type { AgentStatus, Frame, Intent } from './core/contracts';
+import { hasBotControls, type AgentStatus, type Frame, type Intent } from './core/contracts';
 import type { AgentRuntime } from './core/runtime';
 import type { Feed } from './feed';
 import type { configureAgent } from './index';
@@ -73,12 +73,7 @@ export class LiveSession {
     const frame = this.frame();
     this.options.beforeFrame?.(feed, frame, ms);
     let auto = false;
-    if (
-      this.options.autoControl &&
-      frame.world &&
-      this.enabled !== frame.matchId &&
-      (frame.canControl || frame.canTrain || frame.canBuild || frame.world.deployment?.size)
-    ) {
+    if (this.options.autoControl && frame.world && this.enabled !== frame.matchId && hasBotControls(frame)) {
       const generation = this.generation;
       const error = await this.client.control.acquire(frame.matchId);
       if (this.closed || generation !== this.generation) return;

@@ -28,7 +28,7 @@ export function overlays(snapshot: Snapshot, map: DesktopMatchMap | undefined, l
   if (!trace || trace.matchId !== snapshot.matchId || trace.sequence > snapshot.sequence) return marks;
   if (layers.tasks) {
     for (const { action, selected } of trace.candidates) {
-      if (action.type === 'select_protocol') continue;
+      if ('protocolId' in action) continue;
       const at =
         'unitId' in action
           ? snapshot.units.find(u => (u.control?.instanceId ?? u.nativeId?.toString()) === action.unitId)?.position

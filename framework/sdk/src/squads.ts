@@ -39,7 +39,12 @@ export class SquadManager implements Manager {
     this.available.clear();
     const local = new Map<string, Unit>();
     for (const unit of world.self.units) {
-      if (!unit.control) continue;
+      // Keep legacy infantry squads isolated from vehicles and other actors.
+      if (
+        !unit.control ||
+        (unit.control.kind !== 'peacekeeper' && unit.control.kind !== 'javelin' && unit.control.kind !== 'attack_dog')
+      )
+        continue;
       local.set(unit.control.id, unit.control);
       if (unit.available && (unit.control.health?.current ?? 1) > 0) this.available.set(unit.control.id, unit.control);
     }

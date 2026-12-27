@@ -10,5 +10,6 @@
     "警戒",
     "防守"
   ],
+  "distribution": {"builtin": false},
   "apiVersion": 1
 }

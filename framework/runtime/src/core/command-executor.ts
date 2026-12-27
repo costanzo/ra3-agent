@@ -1,8 +1,12 @@
 import type { CommandUpdate } from '../command-history';
 import type { AttackOrder, Commitment } from '../../../sdk/src';
-import { canAfford, clearanceCost } from '../../../sdk/src/economy';
-import { canSelectProtocol } from '../../../sdk/src/protocols';
+import { canAfford, clearanceCost, trainingCost } from '../../../sdk/src/economy';
+import { protocolAllowed } from './protocols';
+import { abilityReason, maintenanceReason } from '../../../sdk/src/capabilities';
+import { deploymentObserver, sameDeployment } from './deployment';
 import { checkAttack } from './attack';
+import { evacuationIds, sameEvacuation } from './evacuation';
+import { currentQueueTarget, queueTransitionObserved } from './production-queue';
 import { arrivalRadius, validDestination } from '../../../sdk/src/unit-actions';
 import { MoveTracker, stallMs, startDistance } from './move-tracker';
 import { buildingPlaced } from './managers/building-manager';
@@ -40,18 +44,62 @@ interface PendingCommand {
 
 function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefined {
   if ('protocolId' in intent) {
-    if (!canSelectProtocol(world, intent.protocolId)) return;
+    if (!protocolAllowed(world, intent.action.type, intent.protocolId)) return;
+    if (intent.action.type === 'activate_protocol') {
+      const playerId = world.roster?.self.id;
+      return {
+        intent,
+        confirms: next => {
+          if (next.source !== 'demo' || next.roster?.self.id !== playerId) return false;
+          const rows = next.protocols?.filter(p => p.id === intent.protocolId);
+          if (rows?.length !== 1 || rows[0].state !== 'cooling_down') return false;
+          const seconds = rows[0].cooldownSeconds;
+          return seconds !== undefined && Number.isSafeInteger(seconds) && seconds > 0;
+        },
+      };
+    }
     return { intent, confirms: next => next.protocols?.some(p => p.id === intent.protocolId) === true };
   }
   if ('buildingId' in intent) {
     const { buildingId, action } = intent;
-    if (action.type === 'train') {
-      const producer = world.production?.producers.get(buildingId);
-      if (producer?.queue?.length !== 0 || !producer.options.has(action.kind)) return;
+    if ('itemId' in action) {
+      if (!currentQueueTarget(world, buildingId, action)) return;
+      // A job can disappear because it finished before the cancellation reached the game.
+      if (action.type === 'cancel') return { intent, submissionOnly: true, confirms: () => false };
+      const playerId = world.roster?.self.id;
       return {
         intent,
-        commitment: { ...action, buildingId, cost: producer.options.get(action.kind)! },
+        confirms: next => next.roster?.self.id === playerId && queueTransitionObserved(next, buildingId, action),
+      };
+    }
+    if (action.type === 'train') {
+      const producer = world.production?.producers.get(buildingId);
+      const cost = trainingCost(producer?.options.get(action.kind), action.count);
+      if (
+        producer?.queue?.length !== 0 ||
+        producer.disabled?.has(action.kind) ||
+        cost === undefined ||
+        !world.production ||
+        !canAfford(world.production, cost, 'reserveCredits' in intent ? intent.reserveCredits : 0)
+      )
+        return;
+      return {
+        intent,
+        commitment: { ...action, buildingId, cost },
         confirms: next => next.production?.producers.get(buildingId)?.queue?.includes(action.kind) === true,
+      };
+    }
+    if (action.type === 'repair' || action.type === 'sell') {
+      const control = world.maintenance?.get(buildingId);
+      if (world.source !== 'native' || !control || maintenanceReason(control, action)) return;
+      // Selling cannot be distinguished from destruction in a later observation.
+      if (action.type === 'sell') return { intent, submissionOnly: true, confirms: () => false };
+      return {
+        intent,
+        confirms: next => {
+          const current = next.maintenance?.get(buildingId);
+          return current?.typeId === control.typeId && current.repairing === action.enabled;
+        },
       };
     }
     const yard = world.construction?.yards.get(buildingId);
@@ -85,19 +133,37 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
 
   const before = controllableUnit(world, intent.unitId);
   const { action } = intent;
-  if (action.type === 'deploy') {
-    if (!world.deployment?.has(intent.unitId)) return;
+  if (action.type === 'evacuate') {
+    const group = sameEvacuation(world, intent.unitId, action);
+    if (!group) return;
+    const playerId = world.roster?.self.id;
     return {
       intent,
       confirms: next =>
-        next.construction?.complete === true &&
-        [...next.construction.yards.values()].some(
-          yard => Math.hypot(yard.position.x - action.position.x, yard.position.y - action.position.y) <= 100,
+        next.source === 'native' &&
+        group.passengers.every(p =>
+          next.observedUnits?.some(
+            unit =>
+              unit.ownership === 'local' &&
+              unit.playerId === playerId &&
+              unit.id === p.id &&
+              unit.typeId === p.typeId &&
+              unit.contained === false &&
+              (unit.health?.current ?? 0) > 0,
+          ),
         ),
     };
   }
+  if (action.type === 'deploy' || action.type === 'deploy_core') {
+    if (!sameDeployment(world, intent.unitId, action)) return;
+    return { intent, confirms: deploymentObserver(world, intent.unitId, action) };
+  }
   // Neither the attacker nor the return command has attributable execution telemetry.
-  if (action.type === 'return_to_base' || (action.type === 'attack' && world.source === 'native'))
+  if (
+    action.type === 'use_ability' ||
+    action.type === 'return_to_base' ||
+    (action.type === 'attack' && world.source === 'native')
+  )
     return { intent, submissionOnly: true, confirms: () => false };
   if (!before) return;
   if (action.type === 'set_mode') {
@@ -151,9 +217,13 @@ function observedEffect(command: PendingCommand, world: WorldView | null, now: n
   const { result } = receipt;
   if (result.kind !== 'submitted' && result.kind !== 'unknown') return;
   const minSequence = result.kind === 'submitted' ? (result.sequence ?? 0) : 0;
-  if (command.observedSequence !== undefined && command.observedSequence >= minSequence) return 'observed';
+  // A manual action can cause the same queue change or cooldown.
+  const needsReceipt = intent.action.type === 'activate_protocol' || 'itemId' in intent.action;
+  const attributable = !needsReceipt || (result.kind === 'submitted' && minSequence > intent.sequence);
+  if (attributable && command.observedSequence !== undefined && command.observedSequence >= minSequence)
+    return 'observed';
   const timeout =
-    intent.action.type === 'deploy'
+    intent.action.type === 'deploy' || intent.action.type === 'deploy_core'
       ? 12000
       : intent.action.type === 'move' && intent.action.target
         ? stallMs
@@ -222,6 +292,7 @@ export class CommandExecutor {
   externalReservations(): ReadonlySet<string> {
     const targets = new Set(this.uncertainExternalTargets);
     for (const command of this.pending.values()) targets.add(this.target(command.intent));
+    for (const [id] of this.pendingUnits()) targets.add('unit:' + id);
     return targets;
   }
 
@@ -231,7 +302,9 @@ export class CommandExecutor {
 
   *pendingUnits(): Iterable<[string, string]> {
     for (const { intent, owner } of this.pending.values()) {
-      if ('unitId' in intent) yield [intent.unitId, owner];
+      if (intent.action.type === 'evacuate') {
+        for (const id of evacuationIds(intent.action)) yield [id, owner];
+      } else if ('unitId' in intent) yield [intent.unitId, owner];
     }
   }
 
@@ -259,11 +332,28 @@ export class CommandExecutor {
         canAfford(production, clearanceCost)
       );
     }
+    if ('buildingId' in intent && 'itemId' in intent.action)
+      return (
+        !this.productionBusy && frame.canTrain && !!currentQueueTarget(frame.world, intent.buildingId, intent.action)
+      );
+    if ('buildingId' in intent && (intent.action.type === 'sell' || intent.action.type === 'repair'))
+      return (
+        !this.productionBusy &&
+        frame.world.source === 'native' &&
+        !maintenanceReason(frame.world.maintenance?.get(intent.buildingId), intent.action)
+      );
     if ('protocolId' in intent)
-      return !this.pending.has('protocol') && canSelectProtocol(frame.world, intent.protocolId);
+      return !this.pending.has('protocol') && protocolAllowed(frame.world, intent.action.type, intent.protocolId);
     if ('buildingId' in intent)
       return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
     if (this.unitBusy(owner)) return false;
+    if (intent.action.type === 'evacuate') {
+      const blocked = this.externalReservations();
+      return (
+        !!sameEvacuation(frame.world, intent.unitId, intent.action) &&
+        evacuationIds(intent.action).every(id => !blocked.has('unit:' + id))
+      );
+    }
     if (intent.action.type === 'move' && intent.action.target) {
       return (
         frame.canControl &&
@@ -271,7 +361,20 @@ export class CommandExecutor {
         this.moves.canStart(intent.unitId, intent.action.target, frame.world)
       );
     }
-    if (intent.action.type === 'deploy') return frame.world.deployment?.has(intent.unitId) === true;
+    if (intent.action.type === 'use_ability')
+      return (
+        frame.canControl &&
+        frame.world.source === 'native' &&
+        !abilityReason(
+          frame.world.actors?.get(intent.unitId),
+          intent.action,
+          frame.world.visibleEnemies,
+          frame.world.roster,
+          frame.world.observedUnits,
+        )
+      );
+    if (intent.action.type === 'deploy' || intent.action.type === 'deploy_core')
+      return frame.canControl && sameDeployment(frame.world, intent.unitId, intent.action);
     if (intent.action.type === 'return_to_base')
       return (
         frame.canControl &&
@@ -292,6 +395,7 @@ export class CommandExecutor {
   }
 
   private target(intent: Intent): string {
+    if (intent.action.type === 'evacuate') return 'evacuation:' + intent.action.containerId;
     return 'protocolId' in intent ? 'protocol' : 'buildingId' in intent ? 'production' : 'unit:' + intent.unitId;
   }
 
@@ -340,6 +444,20 @@ export class CommandExecutor {
     if (this.pending.get(lane) !== pending) return;
     pending.receipt = { result: outcome, receivedAt: this.now() };
     const { intent } = pending;
+    if (
+      'buildingId' in intent &&
+      pending.submissionOnly &&
+      (outcome.kind === 'submitted' || outcome.kind === 'unknown')
+    ) {
+      this.pending.delete(lane);
+      this.onCommand?.(
+        intent,
+        outcome.kind === 'submitted' ? { state: 'submitted' } : { state: 'unknown', reason: outcome.reason },
+        pending.owner,
+      );
+      this.onChange();
+      return;
+    }
     if ('unitId' in intent && pending.submissionOnly && (outcome.kind === 'submitted' || outcome.kind === 'unknown')) {
       // Do not hold the shared lane while waiting for damage or let a lost
       // receipt permanently prevent a later dodge. Only throttle this exact order.
@@ -427,7 +545,7 @@ export class CommandExecutor {
         if (owner === 'reinforcement' && (intent.action.kind === 'peacekeeper' || intent.action.kind === 'javelin')) {
           this.reinforcementCommand = state ? { unit: intent.action.kind, state } : null;
         }
-      } else if (owner === 'construction' && intent.action.type !== 'upgrade_clearance')
+      } else if (owner === 'construction' && (intent.action.type === 'build' || intent.action.type === 'place'))
         this.openingCommand = state ? { action: intent.action.type, state } : null;
     } else if (owner === 'squad' && (intent.action.type === 'move' || intent.action.type === 'hold_ground')) {
       this.squadCommand = state ? { action: intent.action.type, state } : null;

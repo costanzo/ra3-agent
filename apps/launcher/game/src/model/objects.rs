@@ -50,8 +50,7 @@ pub struct Building {
     pub object: WorldObject,
     pub local_visibility: Option<Visibility>,
     pub production: Option<Vec<ProductionItem>>,
-    pub options: &'static [ProductionOption],
-    pub unavailable_options: Vec<(u32, String)>,
+    pub options: Vec<ProductionOffer>,
     pub control: Option<BuildingControl>,
 }
 
@@ -123,4 +122,41 @@ pub struct ProductionOption {
     pub template_hash: u32,
     pub base_cost: i32,
     pub structure: bool,
+}
+
+/// One local producer's observations for an option in the static catalog.
+#[derive(Debug)]
+pub struct ProductionOffer {
+    pub option: ProductionOption,
+    pub producer_ready: Option<bool>,
+    pub upgrade: UpgradeRequirement,
+    pub missing_structures: Vec<u32>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum UpgradeRequirement {
+    NotRequired,
+    Met,
+    Missing(&'static str),
+    Unknown,
+}
+
+impl ProductionOffer {
+    /// Preserve the original first-error text for existing Bridge clients.
+    pub fn disabled_reason(&self) -> Option<String> {
+        match self.producer_ready {
+            Some(false) => return Some("生产建筑尚未就绪".into()),
+            None => return Some("生产建筑状态暂不可读".into()),
+            Some(true) => {}
+        }
+        match self.upgrade {
+            UpgradeRequirement::Missing(label) => return Some(label.into()),
+            UpgradeRequirement::Unknown => return Some("科技状态暂不可读".into()),
+            _ => {}
+        }
+        self.missing_structures.first().map(|&id| {
+            let name = crate::catalogs::buildings::name(id).unwrap_or("前置建筑");
+            format!("需要{name}")
+        })
+    }
 }

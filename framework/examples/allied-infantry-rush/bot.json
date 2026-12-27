@@ -10,5 +10,6 @@
     "快攻",
     "步兵"
   ],
+  "distribution": {"order": 10},
   "apiVersion": 1
 }

@@ -18,6 +18,7 @@ const OPTIONS: [TrainingOption; 3] = [
         name: "维和步兵",
         cost: 200,
         structure: None,
+        requirements: None,
         disabled_reason: None,
     },
     TrainingOption {
@@ -25,6 +26,7 @@ const OPTIONS: [TrainingOption; 3] = [
         name: "标枪导弹兵",
         cost: 300,
         structure: None,
+        requirements: None,
         disabled_reason: None,
     },
     TrainingOption {
@@ -32,6 +34,7 @@ const OPTIONS: [TrainingOption; 3] = [
         name: "警犬",
         cost: 200,
         structure: None,
+        requirements: None,
         disabled_reason: None,
     },
 ];
@@ -209,6 +212,7 @@ impl DemoProduction {
             name: "谭雅",
             cost: 2000,
             structure: None,
+            requirements: None,
             disabled_reason: Some("需要三级盟军许可".into()),
         });
         building.trainable = Some(options);

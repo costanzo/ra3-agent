@@ -9,29 +9,8 @@ pub enum Stance {
 
 pub const ATTACK_DOG: u32 = 0xDDFC_28DE;
 
-/// Conservative order limits in world units. The game decides weapon reach.
-pub fn attack_range(template_hash: u32) -> Option<f64> {
-    match template_hash {
-        0x139C_BC97 => Some(125.0),
-        0x9C5D_3BB8 => Some(195.0),
-        ATTACK_DOG => Some(90.0),
-        0x4068_B3D7 | 0x1C33_1EB6 | 0xBB06_395A | 0x07B9_1527 => Some(150.0),
-        // A Vindicator can be tasked from its airfield. This is a mission
-        // distance limit, not the weapon's release distance.
-        0xB74F_8348 => Some(16_384.0),
-        _ => None,
-    }
-}
-
-/// Take account of the missile IFV's longer anti-air reach. Other previously
-/// supported air targets (including airborne Tengus for Javelins) stay intact.
-pub fn attack_limit(hash: u32, airborne: bool) -> Option<f64> {
-    match (hash, airborne) {
-        (0xB74F_8348 | 0x4068_B3D7 | 0x1C33_1EB6 | 0x07B9_1527, true) => None,
-        (0xBB06_395A, true) => Some(290.0),
-        _ => attack_range(hash),
-    }
-}
+// Conservative order limits in world units. The game decides weapon reach.
+include!(concat!(env!("OUT_DIR"), "/ranges.rs"));
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnitOrder {
@@ -89,6 +68,27 @@ pub enum TargetKind {
 pub enum TargetUnitKind {
     Infantry,
     Vehicle,
+    Aircraft,
+}
+
+/// Only a confirmed building may use `None`. Reject units with unknown kinds
+/// before calling. Existing anti-air orders cover flying forms and drones,
+/// but dedicated aircraft targets are reserved for air-only attackers.
+pub fn attack_target_limit(
+    id: u32,
+    kind: Option<TargetUnitKind>,
+    airborne_form: bool,
+) -> Option<f64> {
+    if id == ATTACK_DOG && kind != Some(TargetUnitKind::Infantry) {
+        return None;
+    }
+    let airborne = match kind {
+        None => false,
+        Some(TargetUnitKind::Aircraft) if !air_only(id) => return None,
+        Some(TargetUnitKind::Aircraft) => true,
+        Some(_) => airborne_form,
+    };
+    attack_limit(id, airborne)
 }
 
 #[derive(Clone, Copy, Debug)]

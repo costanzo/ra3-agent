@@ -1,27 +1,12 @@
 import type { Action } from '../../../../../framework/sdk/src';
-import { describe } from '@runtime/bot/actions';
-import { queryType } from '../../../../../framework/sdk/src/catalog';
+import { describe } from '@runtime/command-labels';
+import { queryType, gameObject, isStructure } from '../../../../../framework/sdk/src/catalog';
 import type { ReplayBattle, ReplayObject, ReplayPosition, ReplaySample } from '../../replay-battle';
 import type { BattleEvent } from './battle-report';
 import { BuildingDamageTracker, maxSampleGapMs, scoutRadius } from './building-damage';
 
-declare const __REPLAY_NAMES__: Record<string, string>;
 const names = new Map(
   Object.entries({
-    ...(typeof __REPLAY_NAMES__ === 'undefined' ? {} : __REPLAY_NAMES__),
-    peacekeeper: '维和步兵',
-    javelin: '标枪导弹兵',
-    attack_dog: '警犬',
-    engineer: '工程师',
-    riptide: '激流 ACV',
-    ifv: '多功能步兵战车',
-    guardian: '守护者坦克',
-    barracks: '新兵训练营',
-    refinery: '矿石精炼厂',
-    power_plant: '发电厂',
-    war_factory: '装甲工厂',
-    airfield: '空军基地',
-    vindicator: '维和轰炸机',
     construction_yard: '建造场',
     GuardianTank: '守护者坦克',
     ApolloFighter: '阿波罗战机',
@@ -35,7 +20,9 @@ const names = new Map(
 );
 
 export function replayName(type: string) {
-  return names.get(type) ?? names.get(queryType(type) ?? '') ?? type;
+  const entry = gameObject(type);
+  if (entry && !type.startsWith('0x')) return entry.name.replace(/^盟军(?=发电厂|工程师|矿石精炼厂)/, '');
+  return entry?.name ?? names.get(type) ?? names.get(queryType(type) ?? '') ?? type;
 }
 
 // Hit-test the current projection so a moving or vanished unit can't leave a stale label.
@@ -135,7 +122,7 @@ export function replayNews(battle: ReplayBattle) {
       if (sample.power !== undefined && prior.power !== undefined && sample.power < 0 !== prior.power < 0)
         note('电力', sample.power < 0 ? '电力不足' : '供电恢复');
       for (const order of sample.orders ?? []) {
-        const building = ['power_plant', 'barracks', 'refinery', 'war_factory', 'airfield'].includes(order);
+        const building = isStructure(order);
         group(building ? '建造' : '生产', replayName(order));
       }
       if (!sample.incomplete && !prior.incomplete) {

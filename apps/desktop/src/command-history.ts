@@ -1,14 +1,5 @@
 export * from '@runtime/command-history';
-import type { CommandSource, CommandUpdate, CommandState } from '@runtime/command-history';
-
-export interface CommandDraft {
-  matchId: string;
-  source: CommandSource;
-  target: string;
-  targetId?: string;
-  action: string;
-  details?: readonly string[];
-}
+import type { CommandSource, CommandUpdate, CommandState, CommandDraft } from '@runtime/command-history';
 
 export interface CommandEntry extends CommandDraft, CommandUpdate {
   id: number;

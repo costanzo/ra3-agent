@@ -1,7 +1,12 @@
-import type { Action, Aircraft, AttackOrder, Movement, Point, Snapshot, Stance, Unit, Vehicle } from './index';
+import type { Action, Actor, Aircraft, AttackOrder, Movement, Point, Snapshot, Stance, Unit, Vehicle } from './index';
 import { elevationAt, worldToCell } from './terrain';
 import { nextStep, type PathStep } from './navigation';
 
+import { abilityReason } from './capabilities';
+import { deployCore, hasYard } from './deployment';
+import { evacuate } from './evacuation';
+import { ranges } from './generated/catalog';
+import { gameObject } from './catalog';
 export const arrivalRadius = 30;
 
 export function destinationReason(position: Point, target: Point, previous?: Movement) {
@@ -45,39 +50,34 @@ export const stances: readonly Stance[] = ['guard', 'aggressive', 'hold_ground',
 export type UnitAction = Extract<Action, { unitId: string }>;
 export const demoRange = { peacekeeper: 160, javelin: 225, attack_dog: 90 } as const;
 /** Conservative order limits to avoid chasing an out-of-range enemy. */
-export const nativeAttackRange = {
-  peacekeeper: 125,
-  javelin: 195,
-  attack_dog: 90,
-  vindicator: 16384,
-  guardian: 150,
-  ifv: 150,
-  riptide: 150,
-} as const;
+export const nativeAttackRange = Object.freeze(ranges);
 
 function alive(target: Pick<Unit, 'health'>) {
   const hp = target.health?.current ?? 0;
   return Number.isFinite(hp) && hp > 0;
 }
 
-export function attackReason(
-  unit: Pick<Unit | Aircraft | Vehicle, 'position' | 'kind' | 'directAttack'>,
-  enemy?: Snapshot['enemies'][number],
-) {
+type Attacker =
+  | Pick<Unit | Aircraft | Vehicle, 'position' | 'kind' | 'directAttack'>
+  | Pick<Actor, 'position' | 'typeId' | 'directAttack'>;
+
+export function attackReason(unit: Attacker, enemy?: Snapshot['enemies'][number]) {
   if (!enemy || enemy.targetable === false || !alive(enemy)) return 'target_unavailable';
-  // The Burst Drone is airborne even when a recording classifies it as a vehicle.
-  const airborne = enemy.airborne || enemy.typeId === '0x12E7D7A4';
-  if (airborne && (unit.kind === 'vindicator' || unit.kind === 'riptide' || unit.kind === 'guardian'))
-    return 'target_incompatible';
-  if (unit.kind === 'attack_dog' && enemy.targetKind !== 'infantry') return 'target_incompatible';
+  const airborne = enemy.targetKind === 'aircraft' || enemy.airborne || enemy.typeId === '0x12E7D7A4';
+  const def = gameObject('typeId' in unit ? unit.typeId : unit.kind);
+  const attack = def?.attack;
+  if (attack?.airOnly && !airborne) return 'target_incompatible';
+  if (enemy.targetKind === 'aircraft' && !attack?.airOnly) return 'target_incompatible';
+  if (airborne && attack?.air === null) return 'target_incompatible';
+  if (def?.kind === 'attack_dog' && enemy.targetKind !== 'infantry') return 'target_incompatible';
   const range = unit.directAttack
-    ? unit.kind === 'ifv' && airborne
-      ? 290
-      : nativeAttackRange[unit.kind]
-    : unit.kind === 'peacekeeper' || unit.kind === 'javelin' || unit.kind === 'attack_dog'
+    ? airborne
+      ? attack?.air
+      : attack?.range
+    : 'kind' in unit && (unit.kind === 'peacekeeper' || unit.kind === 'javelin' || unit.kind === 'attack_dog')
       ? demoRange[unit.kind]
       : undefined;
-  if (range === undefined) return 'direct_attack_unsupported';
+  if (range == null) return 'direct_attack_unsupported';
   const distance = Math.hypot(unit.position.x - enemy.position.x, unit.position.y - enemy.position.y);
   if (!Number.isFinite(distance) || distance > range) return 'target_out_of_range';
 }
@@ -93,7 +93,7 @@ function nativeId(id: string) {
 /** Shared validation for the strategy snapshot, host recheck and Bridge submission. */
 export function attackOrderReason(
   snapshot: Pick<Snapshot, 'source' | 'roster' | 'capabilities' | 'enemies' | 'buildings'>,
-  unit: Omit<Unit | Aircraft | Vehicle, 'available'> | undefined,
+  unit: (Attacker & Pick<Unit, 'id' | 'health'>) | undefined,
   order: AttackOrder,
 ) {
   const { playerId, targetId, targetType = 'unit' } = order;
@@ -105,7 +105,7 @@ export function attackOrderReason(
     return 'direct_attack_unsupported';
   }
   if (!snapshot.capabilities.canControl || !unit || (unit.health?.current ?? 1) <= 0) return 'unit_unavailable';
-  if (!(unit.kind in demoRange) && !native) return 'direct_attack_unsupported';
+  if (!native && (!('kind' in unit) || !(unit.kind in demoRange))) return 'direct_attack_unsupported';
   if (native) {
     if (!unit.directAttack) return 'direct_attack_unsupported';
     if (!nativeId(unit.id) || !alive(unit)) return 'unit_unavailable';
@@ -125,7 +125,13 @@ export function attackOrderReason(
     return attackReason(unit, site);
   }
   const target = observedTarget(snapshot, playerId, targetId);
-  if (targetType !== 'unit' || (native && target?.targetKind !== 'infantry' && target?.targetKind !== 'vehicle')) {
+  if (
+    targetType !== 'unit' ||
+    (native &&
+      target?.targetKind !== 'infantry' &&
+      target?.targetKind !== 'vehicle' &&
+      target?.targetKind !== 'aircraft')
+  ) {
     return 'target_unavailable';
   }
   return attackReason(unit, target);
@@ -133,17 +139,30 @@ export function attackOrderReason(
 
 /** The host repeats these checks using the latest frame. */
 export function unitActionReason(snapshot: Snapshot, action: UnitAction): string | undefined {
+  if (action.type === 'evacuate') return evacuate(snapshot, action.unitId) ? undefined : 'evacuation_unavailable';
+  if (action.type === 'deploy_core') return deployCore(snapshot, action.unitId) ? undefined : 'deployment_unavailable';
   if (action.type === 'deploy') {
     if (snapshot.source !== 'native' || !snapshot.deployment?.some(mcv => mcv.id === action.unitId))
       return 'deployment_unavailable';
-    if (!snapshot.deployment.some(mcv => mcv.id === action.unitId && mcv.available)) return 'unit_unavailable';
-    if (!snapshot.constructionComplete) return 'incomplete_roster';
     if (
-      snapshot.yards.length ||
-      snapshot.buildings.some(building => building.ownership === 'local' && building.constructionYard)
+      snapshot.manualUnits?.includes(action.unitId) ||
+      !snapshot.deployment.some(mcv => mcv.id === action.unitId && mcv.available)
     )
-      return 'yard_exists';
+      return 'unit_unavailable';
+    if (!snapshot.constructionComplete) return 'incomplete_roster';
+    if (hasYard(snapshot.buildings, snapshot.yards)) return 'yard_exists';
     return;
+  }
+  const actor = snapshot.actors?.find(a => a.id === action.unitId);
+  if (action.type === 'use_ability') {
+    if (
+      snapshot.source !== 'native' ||
+      !snapshot.capabilities.canControl ||
+      !actor?.available ||
+      snapshot.manualUnits?.includes(actor.id)
+    )
+      return 'unit_unavailable';
+    return abilityReason(actor, action, snapshot.enemies, snapshot.roster, snapshot.observedUnits);
   }
   const plane = snapshot.aircraft?.find(item => item.id === action.unitId);
   if (action.type === 'return_to_base') {
@@ -159,12 +178,13 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
   }
   const vehicle = snapshot.vehicles?.find(item => item.id === action.unitId);
   if (vehicle && snapshot.source !== 'native') return 'unit_unavailable';
-  const unit = snapshot.units.find(item => item.id === action.unitId) ?? vehicle;
+  const known = snapshot.units.find(item => item.id === action.unitId) ?? vehicle;
+  const unit = known ?? (snapshot.source === 'native' ? actor : undefined);
   if (action.type === 'attack') {
-    const actor = unit ?? plane;
+    const attacker = known ?? plane ?? actor;
     return attackOrderReason(
       snapshot,
-      actor?.available && !snapshot.manualUnits?.includes(actor.id) ? actor : undefined,
+      attacker?.available && !snapshot.manualUnits?.includes(attacker.id) ? attacker : undefined,
       action,
     );
   }

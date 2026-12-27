@@ -10,5 +10,6 @@
     "教学",
     "移动"
   ],
+  "distribution": {"order": 40, "standalone": false},
   "apiVersion": 1
 }

@@ -1,5 +1,5 @@
 use crate::api::{
-    production::{QueueState, TrainingOption},
+    production::{ProductionRequirements, QueueState, TrainingOption},
     telemetry::{
         Building, BuildingControl, Faction, Health, Player, PlayerTelemetry, Position, Power,
         ProductionItem, Protocol, ProtocolState, TargetUnitKind, Unit, UnitIdentity, Visibility,
@@ -140,19 +140,25 @@ fn unit_telemetry(
         unit.target_kind.map(|kind| match kind {
             ra3_agent_game::TargetUnitKind::Infantry => TargetUnitKind::Infantry,
             ra3_agent_game::TargetUnitKind::Vehicle => TargetUnitKind::Vehicle,
+            ra3_agent_game::TargetUnitKind::Aircraft => TargetUnitKind::Aircraft,
         })
     } else {
         None
     };
     let native_control = unit.native_control.map(|mut control| {
-        control.direct_attack &= local
+        let available = local
             && valid_id
             && unit.containment.is_none()
             && unit
                 .object
                 .health
                 .is_some_and(|h| h.current.is_finite() && h.current > 0.);
-        control.into()
+        control.direct_attack &= available;
+        let mut mapped = NativeCapabilities::from(control);
+        if !available {
+            mapped.abilities.retain(|ability| ability.id != "deploy");
+        }
+        mapped
     });
     Unit {
         object: world_object(unit.object),
@@ -186,22 +192,75 @@ fn world_object(object: ra3_agent_game::WorldObject) -> WorldObject {
     }
 }
 
+fn training_option(offer: &ra3_agent_game::ProductionOffer) -> Option<TrainingOption> {
+    use ra3_agent_game::UpgradeRequirement;
+    let option = offer.option;
+    Some(TrainingOption {
+        type_id: format!("0x{:08X}", option.template_hash).into(),
+        name: option.name()?,
+        cost: option.base_cost,
+        structure: option.structure.then_some(true),
+        disabled_reason: offer.disabled_reason(),
+        requirements: Some(ProductionRequirements {
+            producer_ready: offer.producer_ready,
+            missing_structures: offer
+                .missing_structures
+                .iter()
+                .map(|id| format!("0x{id:08X}"))
+                .collect(),
+            upgrade: match offer.upgrade {
+                UpgradeRequirement::Met => "met",
+                UpgradeRequirement::Missing(_) => "missing",
+                UpgradeRequirement::Unknown => "unknown",
+                UpgradeRequirement::NotRequired => "not_required",
+            },
+        }),
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn production_requirements_preserve_all_blockers_and_legacy_reason() {
+    use ra3_agent_game::{ProductionOffer, ProductionOption, UpgradeRequirement};
+    let mut offer = ProductionOffer {
+        option: ProductionOption {
+            template_hash: 0x53E0EB12,
+            base_cost: 2000,
+            structure: false,
+        },
+        producer_ready: Some(true),
+        missing_structures: vec![0xCA9257EB],
+        upgrade: UpgradeRequirement::Missing("需要三级盟军许可"),
+    };
+
+    let value = training_option(&offer).unwrap();
+    assert_eq!(value.disabled_reason.as_deref(), Some("需要三级盟军许可"));
+    let requirements = value.requirements.unwrap();
+    assert_eq!(requirements.producer_ready, Some(true));
+    assert_eq!(requirements.missing_structures, ["0xCA9257EB"]);
+    assert_eq!(requirements.upgrade, "missing");
+    offer.upgrade = UpgradeRequirement::Met;
+    assert_eq!(
+        training_option(&offer).unwrap().disabled_reason.as_deref(),
+        Some("需要科技中心")
+    );
+    offer.missing_structures.clear();
+    assert!(training_option(&offer).unwrap().disabled_reason.is_none());
+    offer.producer_ready = None;
+    let unknown = training_option(&offer).unwrap();
+    assert_eq!(unknown.requirements.unwrap().producer_ready, None);
+    assert_eq!(
+        unknown.disabled_reason.as_deref(),
+        Some("生产建筑状态暂不可读")
+    );
+}
+
 pub(super) fn building(building: ra3_agent_game::Building) -> Building {
-    let unavailable: std::collections::HashMap<_, _> =
-        building.unavailable_options.into_iter().rev().collect();
     let trainable = (!building.options.is_empty()).then(|| {
         building
             .options
             .iter()
-            .filter_map(|option| {
-                Some(TrainingOption {
-                    type_id: format!("0x{:08X}", option.template_hash).into(),
-                    name: option.name()?,
-                    cost: option.base_cost,
-                    structure: option.structure.then_some(true),
-                    disabled_reason: unavailable.get(&option.template_hash).cloned(),
-                })
-            })
+            .filter_map(training_option)
             .collect()
     });
     Building {

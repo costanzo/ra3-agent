@@ -1,11 +1,13 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createBot, templates } from './bot-kit.mjs';
+import { discoverExamples } from './examples.mjs';
+import { createBot } from './bot-kit.mjs';
 import { packKit } from './pack-kit.mjs';
 import { appPaths } from '../../scripts/app-paths.mjs';
 
 const [, , destination, example = 'hello-bot'] = process.argv;
+const templates = (await discoverExamples('examples')).map(o=>o.id);
 if (destination === '' || !templates.includes(example)) {
   throw new Error('npm run create:bot -- [新目录] [' + templates.join('|') + ']');
 }

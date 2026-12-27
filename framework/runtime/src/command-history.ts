@@ -15,3 +15,12 @@ export interface CommandUpdate {
   state: CommandState;
   reason?: string;
 }
+
+export interface CommandDraft {
+  matchId: string;
+  source: CommandSource;
+  target: string;
+  targetId?: string;
+  action: string;
+  details?: readonly string[];
+}

@@ -1,5 +1,11 @@
 import type { ConstructionKind, WorldPoint } from './construction';
 import type {
+  Actor,
+  UnitContact,
+  BuildingControl,
+  ProductionItem,
+  ProductionOption,
+  Evacuation,
   Aircraft,
   Vehicle,
   Yard,
@@ -25,32 +31,24 @@ export interface NavigationGrid {
   readonly rows: readonly string[];
 }
 
-export interface ObservedUnit {
+export interface ObservedUnit extends UnitContact {
   readonly produced?: true;
+  readonly deploying?: boolean;
   readonly controlId?: string;
-  readonly id?: string;
   readonly playerId: number;
   readonly ownership: Ownership;
   readonly typeId: string;
   readonly faction?: Faction;
-  readonly position: Position;
-  readonly health?: Health;
   readonly contained: boolean;
 }
 
-export interface VisibleEnemy {
-  readonly id?: string;
-  readonly playerId?: number;
-  readonly typeId?: string;
+export interface VisibleEnemy extends UnitContact {
   readonly faction?: Faction;
-  readonly position: Position;
-  readonly health?: Health;
-  readonly targetKind?: 'infantry' | 'vehicle';
-  readonly targetable?: boolean;
-  readonly airborne?: boolean;
 }
 
 export interface ObservedBuilding {
+  readonly productionOptions?: readonly ProductionOption[];
+  readonly productionQueue?: readonly ProductionItem[] | null;
   readonly health?: Health;
   readonly id?: string;
   readonly playerId?: number;
@@ -74,6 +72,7 @@ export interface Soldier {
 }
 
 export interface WorldView extends ProtocolView {
+  readonly evacuations?: readonly EvacuationGroup[];
   readonly movements?: ReadonlyMap<string, Movement>;
   readonly terrain?: Terrain;
   readonly source?: 'demo' | 'native';
@@ -82,6 +81,8 @@ export interface WorldView extends ProtocolView {
   readonly sequence: number;
   readonly capturedAt: number;
   readonly soldiers: ReadonlyMap<string, Soldier>;
+  readonly actors?: ReadonlyMap<string, Omit<Actor, 'available'> & { kind?: never }>;
+  readonly maintenance?: ReadonlyMap<string, Omit<BuildingControl, 'available'>>;
   readonly vehicles?: ReadonlyMap<string, Omit<Vehicle, 'available'>>;
   readonly dedicatedScouts?: ReadonlyMap<string, Soldier>;
   readonly aircraft?: ReadonlyMap<string, Omit<Aircraft, 'available'>>;
@@ -96,17 +97,20 @@ export interface WorldView extends ProtocolView {
   readonly construction?: ConstructionView;
 }
 
+export type EvacuationGroup = Omit<Evacuation, 'available'>;
+
 export function controllableInfantry(world: WorldView, id: string) {
   return world.soldiers.get(id) ?? world.dedicatedScouts?.get(id);
 }
 
 export function controllableUnit(world: WorldView, id: string) {
-  return controllableInfantry(world, id) ?? world.vehicles?.get(id);
+  return controllableInfantry(world, id) ?? world.vehicles?.get(id) ?? world.actors?.get(id);
 }
 
 export interface Producer {
   readonly id: string;
   readonly options: ReadonlyMap<TrainableKind, number>;
+  readonly disabled?: ReadonlyMap<TrainableKind, string>;
   readonly queue: readonly (TrainableKind | null)[] | null;
 }
 
@@ -124,6 +128,7 @@ export interface ConstructionYard {
   readonly position: WorldPoint;
   readonly costs: ReadonlyMap<ConstructionKind, number>;
   readonly disabled?: ReadonlySet<ConstructionKind>;
+  readonly disabledReasons?: ReadonlyMap<ConstructionKind, string>;
   readonly queue: readonly { readonly kind: ConstructionKind | null; readonly ready: boolean }[];
 }
 

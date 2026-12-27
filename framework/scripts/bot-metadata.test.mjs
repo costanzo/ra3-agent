@@ -1,14 +1,27 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { embedBotMetadata, metadataBanner, metadataLabel, readProjectMetadata, readScriptMetadata } from './bot-metadata.mjs';
-import { templates } from './bot-kit.mjs';
+import {
+  embedBotMetadata,
+  metadataBanner,
+  metadataLabel,
+  readProjectMetadata,
+  readScriptMetadata,
+} from './bot-metadata.mjs';
+import { discoverExamples, packExamples } from './examples.mjs';
 
 const bot = {
-  id: 'test.example', name: '测试机器人', version: '1.2.0-rc.1+test', description: '守卫基地',
-  author: '小张', faction: 'allies', tags: ['步兵', '防守'], apiVersion: 1, homepage: 'https://example.org/',
+  id: 'test.example',
+  name: '测试机器人',
+  version: '1.2.0-rc.1+test',
+  description: '守卫基地',
+  author: '小张',
+  faction: 'allies',
+  tags: ['步兵', '防守'],
+  apiVersion: 1,
+  homepage: 'https://example.org/',
 };
 
 async function workspace(t) {
@@ -43,8 +56,11 @@ test('old, invalid, truncated and misplaced headers fall back without executing 
   assert.equal(await readProjectMetadata(root), undefined);
   const banner = metadataBanner(bot);
   for (const source of [
-    'throw new Error("legacy")', '/* ==RA3Bot== { ==/RA3Bot== */', banner.slice(0, -3),
-    'const value = ' + JSON.stringify(banner), ' '.repeat(16 * 1024) + banner,
+    'throw new Error("legacy")',
+    '/* ==RA3Bot== { ==/RA3Bot== */',
+    banner.slice(0, -3),
+    'const value = ' + JSON.stringify(banner),
+    ' '.repeat(16 * 1024) + banner,
     banner.replace('"apiVersion": 1', '"apiVersion": -1'),
   ]) {
     await writeFile(file, source);
@@ -58,8 +74,15 @@ test('an invalid bot.json fails the build with a field diagnostic before touchin
   const { root, file, manifest } = await workspace(t);
   await writeFile(file, 'original');
   for (const [field, value] of Object.entries({
-    id: '../bad', name: '  ', version: 'abc', description: '字'.repeat(501), author: 12,
-    faction: 'other', tags: ['a', 'a'], apiVersion: '1', homepage: 'javascript:alert(1)',
+    id: '../bad',
+    name: '  ',
+    version: 'abc',
+    description: '字'.repeat(501),
+    author: 12,
+    faction: 'other',
+    tags: ['a', 'a'],
+    apiVersion: '1',
+    homepage: 'javascript:alert(1)',
   })) {
     await writeFile(manifest, JSON.stringify({ ...bot, [field]: value }));
     await assert.rejects(embedBotMetadata(root, file), new RegExp(field));
@@ -72,6 +95,7 @@ test('an invalid bot.json fails the build with a field diagnostic before touchin
 });
 
 test('every official example carries its unique project metadata and includes its SDK', async () => {
+  const templates = (await discoverExamples('examples')).map(o => o.id);
   const ids = new Set();
   for (const name of templates) {
     const root = join('examples', name);
@@ -83,4 +107,113 @@ test('every official example carries its unique project metadata and includes it
     ids.add(meta.id);
   }
   assert.equal(ids.size, templates.length);
+});
+
+test('a new nested example and its shared files need no changes to the kit or host', async t => {
+  const { root } = await workspace(t);
+  const kit = join(root, 'kit');
+  const examples = join(root, 'examples');
+  for (const id of ['new-bot', 'shared-bot']) {
+    const base = join(examples, id);
+    await mkdir(join(base, 'src', 'logic'), { recursive: true });
+    await writeFile(
+      join(base, 'bot.json'),
+      JSON.stringify({ ...bot, id, ...(id === 'shared-bot' && { distribution: { builtin: false } }) }),
+    );
+    await writeFile(join(base, 'src', 'bot.ts'), "export { decide } from './logic/decision';");
+    await writeFile(
+      join(base, 'src', 'logic', 'decision.ts'),
+      id === 'new-bot'
+        ? "export { decide } from '../../../shared-bot/src/logic/decision';"
+        : 'export const decide=()=>1;',
+    );
+  }
+  const manifest = await packExamples(examples, kit);
+  assert.deepEqual(manifest.builtins, ['new-bot']);
+  assert.deepEqual(manifest.standalone, ['new-bot']);
+  assert.equal(manifest.sources['new-bot'].length, 3);
+  const decision = await readFile(join(kit, 'sources/new-bot/logic/decision.ts'), 'utf8');
+  assert.equal(decision, "export { decide } from '../_shared/shared-bot/src/logic/decision';");
+  await writeFile(join(examples, 'new-bot', 'src', 'bot.ts'), "import '../../../../../outside';");
+  await assert.rejects(packExamples(examples, kit), /找不到依赖/);
+  await writeFile(join(examples, 'new-bot', 'bot.json'), JSON.stringify({ ...bot, id: 'shared-bot' }));
+  await assert.rejects(discoverExamples(examples), /重复/);
+});
+
+test('catalog generation rejects duplicate IDs and missing products', async () => {
+  const { generate } = await import('./generate-catalog.mjs');
+  const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
+  assert.throws(() => generate({ ...data, objects: [...data.objects, data.objects[0]] }), /repeated/);
+  const missing = structuredClone(data);
+  missing.objects.find(o => o.requires).requires.push('0xFF00FF00');
+  assert.throws(() => generate(missing), /Invalid prerequisite/);
+  const protocol = structuredClone(data);
+  protocol.protocols[0].id = protocol.objects[0].id;
+  assert.throws(() => generate(protocol), /repeated/);
+  data.objects.find(o => o.products).products.push('0xFFFFFFFF');
+  assert.throws(() => generate(data), /Invalid product/);
+});
+
+test('catalog generation rejects unsupported yard deployment and an air-only unit with no air limit', async () => {
+  const { generate } = await import('./generate-catalog.mjs');
+  const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
+  const fighter = data.objects.find(o => o.attack?.airOnly);
+  fighter.deploysYard = true;
+  assert.throws(() => generate(data), /Invalid yard deployment/);
+  delete fighter.deploysYard;
+  fighter.attack.air = null;
+  assert.throws(() => generate(data), /Invalid attack limits/);
+});
+
+test('catalog maps every Imperial core to its own building and distinguishes MCVs from outpost vehicles', async () => {
+  const { generate } = await import('./generate-catalog.mjs');
+  const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
+  const byTemplate = new Map(data.objects.map(o => [o.template, o]));
+  const yard = byTemplate.get('JapanConstructionYard');
+  const cores = data.objects.filter(o => o.template.endsWith('Egg') && o.faction === 'japan');
+  assert.equal(cores.length, 10);
+  for (const core of cores) {
+    assert.ok(yard.products.includes(core.id));
+    const building = byTemplate.get(core.template.slice(0, -3));
+    assert.equal(core.deploysInto, building.id);
+    assert.equal(building.category, 'building');
+    assert.ok(!yard.products.includes(building.id));
+    assert.ok(!core.deploysYard);
+  }
+  assert.equal(byTemplate.get('JapanNavalYard').water, true);
+  for (const suffix of ['', '_Naval']) {
+    for (const faction of ['Allied', 'Soviet', 'Japan']) {
+      const mcv = byTemplate.get(faction + 'MCV' + suffix);
+      assert.equal(mcv.deploysYard, true);
+      assert.equal(mcv.deploysInto, undefined);
+    }
+    for (const template of ['AlliedMiner', 'SovietSurveyor']) {
+      const vehicle = byTemplate.get(template + suffix);
+      assert.ok(!vehicle.deploysYard && !vehicle.deploysInto);
+      assert.ok(vehicle.abilities.some(a => a.id === 'deploy' && a.target === 'position'));
+    }
+  }
+  const source = generate(data);
+  assert.match(source, /"deploysInto":"0x04F32965"/);
+  assert.doesNotMatch(source, /0xCD754906/);
+});
+
+test('catalog rejects ambiguous, noncanonical or incompatible core deployments', async () => {
+  const { generate } = await import('./generate-catalog.mjs');
+  const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
+  const core = data.objects.find(o => o.template === 'JapanRefineryEgg');
+  const building = data.objects.find(o => o.id === core.deploysInto);
+  for (const change of [
+    { deploysInto: '0xFFFFFFFF' },
+    { deploysInto: core.id },
+    { deploysInto: building.variants[0] },
+    { deploysInto: data.objects.find(o => o.template === 'SovietRefinery').id },
+    { deploysInto: data.objects.find(o => o.template === 'JapanConstructionYard').id },
+    { deploysYard: true },
+    { abilities: [] },
+    { abilities: [{ ...core.abilities[0], target: 'none' }] },
+  ]) {
+    const objects = data.objects.map(o => (o === core ? { ...core, ...change } : o));
+    assert.throws(() => generate({ ...data, objects }), /Invalid deployment target/);
+  }
 });

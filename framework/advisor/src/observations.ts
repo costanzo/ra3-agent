@@ -1,7 +1,7 @@
 import { snapshotForBot } from '../../runtime/src/bot/actions';
 import type { ReadyFrame } from '../../runtime/src/core/contracts';
 import type { Contact, Point, Snapshot } from '../../sdk/src';
-import { queryType } from '../../sdk/src/catalog';
+import { gameObject, queryType } from '../../sdk/src/catalog';
 import { createWorld } from '../../sdk/src/world';
 
 const empty: ReadonlySet<string> = new Set();
@@ -49,32 +49,15 @@ const names = new Map<string, string>([
   ['ImperialWarrior', '帝国武士'],
   ['0x2A196E71', '采矿车'],
   ['0x75288D70', '采矿车'],
-  ['0x28DA574E', '盟军基地车'],
-  ['0x07B91527', '守护者坦克'],
-  ['0x3C82B910', '阿波罗战斗机'],
-  ['0xC3986ED4', '天狗机甲'],
-  ['0x6E8C5FFF', '打击者 VX'],
-  ['0x0FB02C55', '帝国武士'],
-  ['0xCEB7DA1F', '海啸坦克'],
-  ['0xBA8E535F', '海啸坦克'],
-  ['0x12E7D7A4', '爆裂无人机'],
-  ['0x7D0549DD', '坦克杀手'],
-  ['0xA768E216', '忍者'],
-  ['0xFF4A8B60', '矿厂核心'],
-  ['0x6586A5A0', '欧米茄百合子'],
-  ['0x92CDE50F', '帝国采矿车'],
-  ['0xCEDA61FD', '长枪迷你潜艇'],
-  ['0x1F496B6B', '防卫者核心'],
-  ['0xD81C1012', '火箭天使'],
-  ['0x1791E072', '迅雷运输艇'],
-  ['0x20DBDFCC', '帝国工程师'],
-  ['0xC6B3F8AA', '电厂核心'],
-  ['0x59908E62', '鬼王机甲'],
-  ['0xFC5E3314', '将军战舰'],
 ]);
 
 export function label(typeId?: string | null) {
-  return names.get(queryType(typeId ?? undefined) ?? '') ?? '未识别';
+  return (
+    names.get(queryType(typeId ?? undefined) ?? '') ??
+    names.get(typeId ?? '') ??
+    gameObject(typeId ?? undefined)?.name ??
+    '未识别'
+  );
 }
 
 export function composition(units: readonly Contact[]) {

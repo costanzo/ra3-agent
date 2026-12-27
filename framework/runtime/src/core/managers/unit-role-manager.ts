@@ -28,7 +28,10 @@ export class UnitRoleManager {
         if (
           this.owners.has(id) ||
           this.manual.has(id) ||
-          (!controllableUnit(world, id) && !world.deployment?.has(id) && !world.aircraft?.has(id))
+          (!controllableUnit(world, id) &&
+            !world.deployment?.has(id) &&
+            !world.aircraft?.has(id) &&
+            !world.evacuations?.some(group => group.passengers.some(p => p.id === id)))
         )
           return false;
         for (const [pendingId, task] of this.pending()) if (pendingId === id && task !== owner) return false;

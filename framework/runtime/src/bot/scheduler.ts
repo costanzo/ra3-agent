@@ -28,6 +28,7 @@ export interface Arbitration {
 function commandKey(action: Action) {
   switch (action.type) {
     case 'select_protocol':
+    case 'activate_protocol':
       return JSON.stringify([action.type, action.protocolId]);
     case 'move':
       return action.target
@@ -48,12 +49,23 @@ function commandKey(action: Action) {
         action.targetId,
       ]);
     case 'return_to_base':
+    case 'evacuate':
+    case 'deploy_core':
     case 'deploy':
       return JSON.stringify([action.type, action.unitId]);
+    case 'use_ability':
+      return JSON.stringify([action.type, action.unitId, action.abilityId, action.target]);
+    case 'repair':
+      return JSON.stringify([action.type, action.buildingId, action.enabled]);
+    case 'pause':
+    case 'resume':
+    case 'cancel':
+      return JSON.stringify([action.type, action.buildingId, action.itemId]);
+    case 'sell':
     case 'upgrade_clearance':
       return JSON.stringify([action.type, action.buildingId]);
     case 'train':
-      return JSON.stringify([action.type, action.buildingId, action.kind]);
+      return JSON.stringify([action.type, action.buildingId, action.kind, action.count ?? 1]);
     case 'build':
     case 'place': {
       const { x, y, z } = action.position;
@@ -67,7 +79,7 @@ function retryKey(action: Action) {
 }
 
 function turnKey(action: Action) {
-  if (action.type === 'select_protocol') return JSON.stringify([action.task?.id, action.type, action.protocolId]);
+  if ('protocolId' in action) return JSON.stringify([action.task?.id, action.type, action.protocolId]);
   return JSON.stringify([
     action.task?.id,
     'unitId' in action ? 'unit' : 'building',

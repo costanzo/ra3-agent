@@ -9,7 +9,7 @@ use super::{
     protocol::*,
 };
 use crate::{
-    catalogs::{allied_abilities, production as production_catalog},
+    catalogs::production as production_catalog,
     memory::{read_value, word},
     model::{
         AbilityDispatch as Dispatch, AbilityTarget, InputError, LocalMatch, ProductionOrder,
@@ -99,7 +99,7 @@ pub(super) fn encode(
             }
             let hash = read_value(read, word(thing, TEMPLATE) as usize, TEMPLATE_HASH as usize)
                 .map_err(|_| InputError::UnitUnavailable)?;
-            let ability = allied_abilities::for_unit(hash)
+            let ability = unit_orders::available_abilities(hash, thing)
                 .iter()
                 .find(|ability| ability.id == id)
                 .ok_or(InputError::CommandRejected)?;

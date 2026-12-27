@@ -1,3 +1,4 @@
+import { unitActionLabels } from '@runtime/command-labels';
 import type { AgentStatus } from '../../agent-api';
 import type { Feed, Snapshot, Status } from '../../feed';
 import { unitObservationId, type NamedSquad, type UnitRosterView } from '../../unit-roster';
@@ -40,16 +41,7 @@ function groupTask(group: BattleGroup, snapshot: Snapshot, agent?: AgentStatus) 
           group.members.some(unit => (unit.control?.instanceId ?? unit.nativeId?.toString()) === action.unitId),
       );
       if (planned && 'unitId' in planned.action) {
-        const labels = {
-          move: '移动',
-          attack: '攻击',
-          hold_ground: '固守',
-          set_stance: '切换姿态',
-          set_mode: '切换模式',
-          deploy: '展开',
-          return_to_base: '返航',
-        };
-        return '计划' + labels[planned.action.type];
+        return '计划' + unitActionLabels[planned.action.type];
       }
     }
   }

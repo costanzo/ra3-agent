@@ -32,6 +32,7 @@ const hp = { current: 100, max: 100 };
 const costs = { barracks: 500, power_plant: 800, refinery: 2000, war_factory: 2000, airfield: 1000 };
 const infantry = { peacekeeper: 200, javelin: 300, attack_dog: 200 };
 const vehicles = { riptide: 750, ifv: 900, guardian: 950 };
+const hasKind = <T extends object>(items: T, key: string): key is keyof T & string => Object.hasOwn(items, key);
 const order: Structure[] = ['barracks', 'power_plant', 'refinery', 'war_factory', 'power_plant', 'refinery'];
 const yard = { id: '10', position: origin, available: true, costs, queue: [], clearance: 'available' as const };
 const camp = { id: '20', costs: infantry, queue: [], available: true };
@@ -212,6 +213,7 @@ test('bundled bot builds on 10000, upgrades once, fields the column and marches 
       case 'build':
         assert.ok(!building && (!tech || unlocked));
         assert.equal(a.kind, order[structures.length]);
+        assert.ok(hasKind(costs, a.kind));
         credits -= costs[a.kind];
         building = { kind: a.kind, finish: n + (costs[a.kind] === 2000 ? 80 : 40) };
         break;
@@ -233,7 +235,7 @@ test('bundled bot builds on 10000, upgrades once, fields the column and marches 
         credits -= 1500;
         break;
       case 'train':
-        assert.ok(a.kind !== 'engineer' && a.kind !== 'vindicator');
+        assert.ok(hasKind(infantry, a.kind) || hasKind(vehicles, a.kind));
         assert.ok(a.kind !== 'guardian' || unlocked);
         assert.ok(!jobs.has(a.buildingId));
         assert.equal(a.buildingId, a.kind in vehicles ? '30' : '20');

@@ -82,6 +82,7 @@ mod refinery_tests {
                 name: "精炼厂",
                 cost: 2000,
                 structure: Some(true),
+                requirements: None,
                 disabled_reason: None,
             }]),
         };
@@ -384,6 +385,30 @@ fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
         e.units[0].target_kind = None;
     });
     assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    change(|u, _| u.object.type_id = "0x3C82B910".into());
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+    change(|u, e| {
+        u.object.type_id = "0x3C82B910".into();
+        e.units[0].object.type_id = "0xC3986ED4".into();
+        e.units[0].weapon_mode = Some("战机形态");
+    });
+    tank().unwrap();
+    change(|u, e| {
+        u.object.type_id = "0x3C82B910".into();
+        e.units[0].target_kind = Some(TargetUnitKind::Aircraft);
+        e.units[0].object.type_id = "0xB74F8348".into();
+        e.units[0].object.position.x = u.object.position.x + 16384.;
+    });
+    tank().unwrap();
+    change(|u, e| {
+        u.object.type_id = "0x3C82B910".into();
+        e.units[0].target_kind = Some(TargetUnitKind::Aircraft);
+        e.units[0].object.position.x = u.object.position.x + 16385.;
+    });
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    change(|_, e| e.units[0].target_kind = Some(TargetUnitKind::Aircraft));
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
     change(|u, e| {
         u.object.type_id = "0x07B91527".into();
         u.object.position.x += 45.;
@@ -471,6 +496,86 @@ fn native_ability_requires_the_selected_unit_to_still_offer_it() {
         validate_unit(&state, id, 40, &mut action),
         Err(Reason::MatchChanged)
     ));
+}
+
+#[test]
+fn deployment_checks_life_mode_and_map_bounds_without_lowering_water_targets() {
+    use ra3_agent_game::{AbilityTarget, MapTerrain, UnitOrder};
+    use unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities};
+
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    state.set_match_terrain(
+        1,
+        MapTerrain {
+            name: "sea".into(),
+            width: 100,
+            height: 100,
+            step: 100,
+            columns: 2,
+            rows: 2,
+            water_height: Some(150.),
+            elevations: vec![100.; 4],
+            landmarks: None,
+            preview: None,
+        },
+    );
+    let mut sample = capture::demo_sample(5000);
+    let actor = &mut sample.local.units[0];
+    actor.native_id = Some(40);
+    actor.object.type_id = "0xF0455D99".into();
+    actor.weapon_mode = Some("移动形态");
+    actor.native_control = Some(NativeCapabilities {
+        direct_attack: None,
+        stance: None,
+        mode: None,
+        abilities: vec![NativeAbility {
+            id: "deploy",
+            label: "展开船坞",
+            target: AbilityTargetKind::Position,
+        }],
+    });
+    state.publish(1, sample.clone());
+    let deploy = |target| {
+        let mut order = UnitOrder::UseAbility {
+            id: "deploy".into(),
+            target,
+        };
+        validate_unit(&state, id, 40, &mut order)?;
+        assert!(matches!(order, UnitOrder::UseAbility { target: actual, .. } if actual == target));
+        Ok::<(), Reason>(())
+    };
+    let sea = AbilityTarget::Position([50., 100., 150.]);
+    deploy(sea).unwrap();
+    assert_eq!(deploy(AbilityTarget::None), Err(Reason::TargetUnavailable));
+    for point in [
+        [f32::NAN, 50., 150.],
+        [50., f32::INFINITY, 150.],
+        [50., 50., 65_537.],
+        [-1., 50., 150.],
+        [50., 101., 150.],
+    ] {
+        assert_eq!(
+            deploy(AbilityTarget::Position(point)),
+            Err(Reason::InvalidPoint)
+        );
+    }
+    sample.local.units[0].weapon_mode = Some("部署中");
+    state.publish(1, sample.clone());
+    assert_eq!(deploy(sea), Err(Reason::CommandRejected));
+    sample.local.units[0].weapon_mode = Some("移动形态");
+    sample.local.units[0]
+        .object
+        .health
+        .as_mut()
+        .unwrap()
+        .current = 0.;
+    state.publish(1, sample.clone());
+    assert_eq!(deploy(sea), Err(Reason::UnitUnavailable));
+    sample.local.units[0].object.health = None;
+    state.publish(1, sample);
+    assert_eq!(deploy(sea), Err(Reason::UnitUnavailable));
 }
 
 #[test]

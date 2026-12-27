@@ -31,7 +31,8 @@ function BotDetails({ bot }: { bot: LocalBot }) {
 export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle: Battle; onReplay: OpenReplay }) {
   const { library, agent, selected, active, busy } = battle;
   const [view, setView] = useState<'benchmark' | 'versions'>('benchmark');
-  const [template, setTemplate] = useState('allied-baseline');
+  const [chosenTemplate, setTemplate] = useState('');
+  const template = library?.templates.includes(chosenTemplate) ? chosenTemplate : (library?.templates[0] ?? '');
   const [creating, setCreating] = useState(false);
   const [versions, setVersions] = useState<Versions>();
   const [report, setReport] = useState<BenchmarkResult>();

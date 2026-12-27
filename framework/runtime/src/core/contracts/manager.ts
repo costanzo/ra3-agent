@@ -19,6 +19,20 @@ import type { UnitManager } from '../managers/unit-manager';
 
 export type ReadyFrame = Extract<Frame, { world: WorldView }>;
 
+/** All hosted actions share the same readiness check, including a lone garrison. */
+export function hasBotControls(frame: ReadyFrame) {
+  return (
+    frame.canControl ||
+    frame.canTrain ||
+    frame.canBuild ||
+    !!frame.world.deployment?.size ||
+    !!frame.world.maintenance?.size ||
+    !!frame.world.evacuations?.length ||
+    !!frame.world.selectableProtocols?.length ||
+    !!frame.world.activatableProtocols?.length
+  );
+}
+
 export interface TaskUnits {
   reserved(): ReadonlySet<string>;
   claim(unitId: string): boolean;

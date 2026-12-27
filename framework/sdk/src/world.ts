@@ -1,4 +1,5 @@
-import type { Contact, Health, PlayerInfo, Point, Snapshot, Unit } from './index';
+import { buildingOrders, unitOrders, withOrders } from './orders';
+import type { Actor, Aircraft, Vehicle, Contact, Health, PlayerInfo, Point, Snapshot, Unit } from './index';
 import type { ProtocolView } from './protocols';
 import { Collection } from './collection';
 import { queryType } from './catalog';
@@ -8,17 +9,21 @@ export type Position = Point;
 type Observation = Readonly<Snapshot['observedUnits'][number]>;
 type Ownership = Observation['ownership'];
 
-export type WorldUnit = Observation & {
-  readonly healthPercentage?: number;
-} & (
-    | { readonly available: true; readonly control: Unit; moveTo(target: Point): ReturnType<typeof moveTo> }
-    | { readonly available: false; readonly control?: Unit }
+type Controller = Unit | Vehicle | (Actor & { kind?: never }) | (Aircraft & { stance?: never });
+export type WorldUnit = Observation &
+  ReturnType<typeof unitOrders> & {
+    readonly abilities?: Actor['abilities'];
+    readonly healthPercentage?: number;
+  } & (
+    | { readonly available: true; readonly control: Controller; moveTo(target: Point): ReturnType<typeof moveTo> }
+    | { readonly available: false; readonly control?: Controller }
   );
 
-export type Building = Readonly<Snapshot['buildings'][number]> & {
-  readonly available: boolean;
-  readonly healthPercentage?: number;
-};
+export type Building = Readonly<Snapshot['buildings'][number]> &
+  ReturnType<typeof buildingOrders> & {
+    readonly available: boolean;
+    readonly healthPercentage?: number;
+  };
 
 interface Objects {
   readonly units: Collection<WorldUnit>;
@@ -71,14 +76,17 @@ function freeze<T>(value: T): T {
 }
 
 function worldUnits(snapshot: Snapshot): WorldUnit[] {
-  const handles = new Map(snapshot.units.map(unit => [unit.id, unit]));
+  const actors = new Map(snapshot.actors?.map(actor => [actor.id, actor]));
+  const handles = new Map<string, Controller>(actors);
+  for (const unit of [...snapshot.units, ...(snapshot.vehicles ?? []), ...(snapshot.aircraft ?? [])])
+    handles.set(unit.id, unit);
   const rows = [...snapshot.observedUnits];
   // The two enemy lists describe the same contacts, including contacts without IDs.
   if (!rows.some(row => row.ownership === 'enemy')) {
     for (const enemy of snapshot.enemies) rows.push({ ...enemy, ownership: 'enemy', contained: false });
   }
   if (!rows.some(row => row.ownership === 'local')) {
-    for (const unit of snapshot.units)
+    for (const unit of handles.values())
       rows.push({
         ownership: 'local',
         playerId: snapshot.roster?.self.id,
@@ -87,7 +95,7 @@ function worldUnits(snapshot: Snapshot): WorldUnit[] {
         controlId: unit.id,
         position: unit.position,
         health: unit.health,
-        typeId: unit.kind,
+        typeId: 'typeId' in unit ? unit.typeId : unit.kind,
       });
   }
   return rows.map((row): WorldUnit => {
@@ -95,18 +103,20 @@ function worldUnits(snapshot: Snapshot): WorldUnit[] {
     const id = row.controlId ?? (!snapshot.roster ? row.id : undefined);
     const candidate = row.ownership === 'local' && !row.contained && id ? handles.get(id) : undefined;
     const control = candidate && (row.controlId || queryType(row.typeId) === candidate.kind) ? candidate : undefined;
-    const unit = { ...row, controlId: control?.id, healthPercentage: healthPercentage(row.health) };
-    if (!control?.available || !snapshot.capabilities.canControl) {
-      return Object.freeze({ ...unit, available: false as const, control });
-    }
-    const available = {
-      ...unit,
-      available: true as const,
-      control,
-      moveTo: (target: Point) => moveTo(control, target),
+    const unit = {
+      ...row,
+      abilities: control && actors.get(control.id)?.abilities,
+      controlId: control?.id,
+      healthPercentage: healthPercentage(row.health),
     };
-    Object.defineProperty(available, 'moveTo', { enumerable: false });
-    return Object.freeze(available);
+    if (!control?.available || !snapshot.capabilities.canControl || snapshot.manualUnits?.includes(control.id)) {
+      const passenger = row.ownership === 'local' && row.contained ? row.id : undefined;
+      return withOrders({ ...unit, available: false as const, control }, unitOrders(snapshot, undefined, passenger));
+    }
+    return withOrders(
+      { ...unit, available: true as const, control },
+      { ...unitOrders(snapshot, control.id), moveTo: (target: Point) => moveTo(control.id, target) },
+    );
   });
 }
 
@@ -166,17 +176,25 @@ export function createWorld(input: Snapshot): World {
   const units = new Collection(worldUnits(snapshot));
   const available = new Set(
     [
+      ...(snapshot.maintenance ?? []).filter(item => item.available),
       ...producers.filter(item => capabilities.canTrain && item.available),
       ...yards.filter(item => capabilities.canBuild && item.available),
     ].map(item => item.id),
   );
   const buildings = new Collection<Building>(
     snapshot.buildings.map(item =>
-      Object.freeze({
-        ...item,
-        healthPercentage: healthPercentage(item.health),
-        available: item.ownership === 'local' && !!item.id && available.has(item.id),
-      }),
+      withOrders(
+        {
+          ...item,
+          healthPercentage: healthPercentage(item.health),
+          available: item.ownership === 'local' && !!item.id && available.has(item.id),
+        },
+        buildingOrders(
+          snapshot,
+          item.ownership === 'local' ? item.id : undefined,
+          item.ownership === 'local' ? item.productionOptions : undefined,
+        ),
+      ),
     ),
   );
   const local = {
@@ -190,6 +208,7 @@ export function createWorld(input: Snapshot): World {
     protocolPoints: snapshot.protocolPoints,
     protocols: snapshot.protocols,
     selectableProtocols: snapshot.selectableProtocols,
+    activatableProtocols: snapshot.activatableProtocols,
     production: Object.freeze({ producers, yards, structures, constructionComplete: snapshot.constructionComplete }),
   });
   const allies = makeGroup(

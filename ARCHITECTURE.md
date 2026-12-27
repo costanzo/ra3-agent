@@ -48,7 +48,17 @@ flowchart LR
 | `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建、采集对局数据，并读取和控制当前游戏进程的后台声音。 | [进程访问](apps/launcher/game/src/platform/windows/process.rs) · [对局识别](apps/launcher/game/src/profiles/steam_tuc_112/observation.rs) · [后台声音](apps/launcher/game/src/profiles/steam_tuc_112/sound.rs) |
 | `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](framework/runtime/src/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
 | `framework/` | npm workspace，包含 SDK、Runtime、Runner、模型客户端和战局参谋。示例随框架构建。 | [工作区清单](framework/package.json) · [构建脚本](framework/scripts/build.mjs) · [Runner](framework/runner/src/cli.ts) |
-| `contracts/` | 以 OpenAPI 3.1 定义 HTTP 路由、字段、响应码和示例。 | [OpenAPI 契约](contracts/openapi.yaml) |
+| `contracts/` | 维护 HTTP 路由、字段和响应，共享三阵营对象、生产关系及能力定义。 | [OpenAPI 契约](contracts/openapi.yaml) · [游戏目录](contracts/game-catalog.json) |
+
+### 游戏目录和脚本边界
+
+[游戏目录](contracts/game-catalog.json)保存模板 ID、变体、阵营、科技前置、生产选项、技能、模式、指定攻击限制与协议。[Cargo 构建脚本](apps/launcher/game/build.rs)生成 Game 静态表，[SDK 生成器](framework/scripts/generate-catalog.mjs)生成公开类型和目录。原生派发细节仅供 Launcher 使用。生成文件随构建更新，提交共享源文件即可。桌面显示与参谋从同一目录取名。
+
+目录表示平台认识的对象，实际能力来自每帧快照。Runtime 将快照映射为 SDK 数据，保留旧的步兵、车辆与轰炸机视图，通过 `actors`、`evacuations` 和 `maintenance` 补充本地对象能力。脚本返回提案，宿主复核当前对象、可见性、手动接管和预算，最后由 Bridge 根据当前快照校验命令。[能力矩阵](docs/v1/platform.md)区分已登记、可提交、可确认和待实机项。
+
+[Runtime 命令说明](framework/runtime/src/command-labels.ts)统一生成脚本候选、桌面计划、日志与回放的动作说明。单个单位技能由当前能力和目标种类决定。部署建造场与整组撤出使用专项动作，防止绕过建造条件和成员接管检查。
+
+独立项目直接由桌面或 Runner 加载。随平台发布的模板由[示例发现脚本](framework/scripts/examples.mjs)读取 `framework/examples/*/bot.json`，支持多文件源码。桌面、建项工具和 Windows 打包读取同一份 `artifacts.json`。普通策略迭代无需修改宿主或重打平台包。
 
 ### Rust workspace 与进程生命周期
 

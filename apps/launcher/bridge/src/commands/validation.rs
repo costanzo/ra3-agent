@@ -276,7 +276,7 @@ pub(crate) fn validate_unit(
 ) -> Result<(), Reason> {
     state
         .with_fresh_snapshot(match_id, |sample, terrain| {
-            unit_order(sample, unit_id, order)?;
+            unit_order(sample, unit_id, order, terrain)?;
             if let ra3_agent_game::UnitOrder::MoveTo([x, y, z]) = order {
                 let map = terrain.ok_or(Reason::SnapshotUnavailable)?;
                 *z = elevation_at(map, *x, *y).ok_or(Reason::InvalidPoint)?;
@@ -290,6 +290,7 @@ fn unit_order(
     sample: &Snapshot,
     unit_id: u32,
     order: &ra3_agent_game::UnitOrder,
+    terrain: Option<&Terrain>,
 ) -> Result<(), Reason> {
     let unit = sample
         .telemetry
@@ -316,6 +317,29 @@ fn unit_order(
             .as_ref()
             .and_then(|control| control.abilities.iter().find(|ability| ability.id == id))
             .ok_or(Reason::CommandRejected)?;
+        if id == "deploy" {
+            if matches!(unit_id, 0 | u32::MAX) || !alive(&unit.object) {
+                return Err(Reason::UnitUnavailable);
+            }
+            if unit.weapon_mode == Some("部署中")
+                || !matches!(ability.target, AbilityTargetKind::Position)
+            {
+                return Err(Reason::CommandRejected);
+            }
+            let ra3_agent_game::AbilityTarget::Position([x, y, z]) = *target else {
+                return Err(Reason::TargetUnavailable);
+            };
+            // Preserve the supplied height for amphibious units on water.
+            if ![x, y, z]
+                .iter()
+                .all(|v| v.is_finite() && v.abs() <= 65_536.)
+                || x < 0.
+                || y < 0.
+                || terrain.is_some_and(|map| x > map.width as f32 || y > map.height as f32)
+            {
+                return Err(Reason::InvalidPoint);
+            }
+        }
         if let ra3_agent_game::AbilityTarget::Unit(target_id) = *target {
             let enemy_units = sample
                 .telemetry
@@ -395,16 +419,15 @@ fn validate_attack(
         .find(|enemy| enemy.player_id == player_id)
         .ok_or(Reason::TargetUnavailable)?;
     let id = target_id.to_string();
-    let dog = hash == ra3_agent_game::ATTACK_DOG;
-    let target = if building {
+    let (target, kind, airborne) = if building {
         enemy
             .buildings
             .iter()
             .find(|b| {
-                !dog && b.instance_id.as_deref() == Some(id.as_str())
+                b.instance_id.as_deref() == Some(id.as_str())
                     && matches!(b.local_visibility, Some(Visibility::Visible))
             })
-            .map(|b| (&b.object, false))
+            .map(|b| (&b.object, None, false))
     } else {
         enemy
             .units
@@ -414,21 +437,20 @@ fn validate_attack(
                     && u.observation_id.as_deref() == Some(id.as_str())
                     && u.containment.is_none()
                     && matches!(u.local_visibility, Some(Visibility::Visible))
-                    && u.target_kind.is_some()
-                    && (!dog || u.target_kind == Some(TargetUnitKind::Infantry))
             })
-            .map(|u| {
-                (
+            .and_then(|u| {
+                Some((
                     &u.object,
+                    Some(u.target_kind?.into()),
                     u.object.type_id == "0x12E7D7A4"
                         || matches!(u.weapon_mode, Some("战机形态" | "直升机形态" | "天翼形态")),
-                )
+                ))
             })
     }
-    .filter(|(object, _)| alive(object))
+    .filter(|(object, ..)| alive(object))
     .ok_or(Reason::TargetUnavailable)?;
-    let (target, airborne) = target;
-    let range = ra3_agent_game::attack_limit(hash, airborne).ok_or(Reason::TargetUnavailable)?;
+    let range = ra3_agent_game::attack_target_limit(hash, kind, airborne)
+        .ok_or(Reason::TargetUnavailable)?;
     let from = &unit.object.position;
     let to = &target.position;
     if (to.x - from.x).hypot(to.y - from.y) <= range {

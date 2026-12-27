@@ -1,10 +1,18 @@
+import { directions } from '../command-labels';
+export { describe } from '../command-labels';
 import type { Action, Snapshot, Unit } from '../../../sdk/src';
-import { canSelectProtocol, protocolName } from '../../../sdk/src/protocols';
+import { isTrainableKind, isStructure } from '../../../sdk/src/catalog';
+import { abilityReason, maintenanceReason, validAbility } from '../../../sdk/src/capabilities';
+import { protocolAllowed } from '../core/protocols';
 import { validTask } from '../../../sdk/src/action-manager';
 import { stances, unitActionReason, validDestination } from '../../../sdk/src/unit-actions';
+import { currentDeployment } from '../core/deployment';
 import { checkAttack } from '../core/attack';
+import { evacuationIds, sameEvacuation } from '../core/evacuation';
+import { currentQueueTarget } from '../core/production-queue';
+import { availableQueueTarget, validItemId } from '../../../sdk/src/production-queue';
 import { inspectSite } from '../../../sdk/src/placement';
-import { canAfford, clearanceCost } from '../../../sdk/src/economy';
+import { canAfford, clearanceCost, trainingCost, validTrainingCount } from '../../../sdk/src/economy';
 import { controllableUnit, type FrameContext, type Intent, type ReadyFrame } from '../core/contracts';
 import { productionInput } from '../core/production-planner';
 import { validWorldPoint } from '../core/placement';
@@ -23,7 +31,7 @@ export function snapshotForBot(
 ): Snapshot {
   const { world, canControl, canTrain, canBuild, directAttack } = frame;
   const reserved = units.reserved();
-  const available = (id: string) => !reserved.has(id) && !blocked.has('unit:' + id);
+  const available = (id: string) => !manualUnits?.has(id) && !reserved.has(id) && !blocked.has('unit:' + id);
   const local: Unit[] = [];
   for (const unit of [...world.soldiers.values(), ...(world.dedicatedScouts?.values() ?? [])]) {
     if (unit.kind)
@@ -38,6 +46,7 @@ export function snapshotForBot(
     id: producer.id,
     queue: producer.queue,
     costs: Object.fromEntries(producer.options),
+    ...(producer.disabled?.size && { disabledReasons: Object.fromEntries(producer.disabled) }),
     available: canTrain && !manual.has(producer.id) && !blocked.has('production'),
   }));
   const yards = [...(world.construction?.yards.values() ?? [])].map(yard => ({
@@ -47,6 +56,7 @@ export function snapshotForBot(
     ...(yard.clearance && !blocked.has('clearance') && { clearance: yard.clearance }),
     position: yard.position,
     disabled: [...(yard.disabled ?? [])],
+    ...(yard.disabledReasons?.size && { disabledReasons: Object.fromEntries(yard.disabledReasons) }),
     available: canBuild && !manual.has(yard.id) && !blocked.has('production'),
   }));
   return {
@@ -67,22 +77,40 @@ export function snapshotForBot(
     deployment:
       world.deployment && [...world.deployment].map(([id, position]) => ({ id, position, available: available(id) })),
     manualUnits: manualUnits?.size ? [...manualUnits] : undefined,
+    evacuations: world.evacuations?.map(group => ({
+      ...group,
+      available:
+        !manual.has(group.containerId) &&
+        !blocked.has('evacuation:' + group.containerId) &&
+        evacuationIds(group).every(available),
+    })),
     units: local,
+    actors:
+      world.actors &&
+      [...world.actors.values()].map(a => ({
+        ...a,
+        movement: world.movements?.get(a.id),
+        available: canControl && available(a.id),
+      })),
+    maintenance:
+      world.maintenance &&
+      [...world.maintenance.values()].map(b => ({ ...b, available: !manual.has(b.id) && !blocked.has('production') })),
     vehicles:
       world.vehicles &&
       [...world.vehicles.values()].map(vehicle => ({
         ...vehicle,
         movement: world.movements?.get(vehicle.id),
-        available: canControl && available(vehicle.id) && !manualUnits?.has(vehicle.id),
+        available: canControl && available(vehicle.id),
       })),
     protocolPoints: world.protocolPoints,
     protocols: world.protocols,
     selectableProtocols: blocked.has('protocol') ? [] : world.selectableProtocols,
+    activatableProtocols: blocked.has('protocol') ? [] : world.activatableProtocols,
     aircraft:
       world.aircraft &&
       [...world.aircraft.values()].map(plane => ({
         ...plane,
-        available: canControl && available(plane.id) && !manualUnits?.has(plane.id),
+        available: canControl && available(plane.id),
       })),
     observedUnits: world.observedUnits ?? [],
     enemies: world.visibleEnemies,
@@ -97,72 +125,53 @@ export function snapshotForBot(
   };
 }
 
-const names = {
-  peacekeeper: '维和步兵',
-  javelin: '标枪导弹兵',
-  attack_dog: '警犬',
-  engineer: '工程师',
-  riptide: '激流 ACV',
-  ifv: '多功能步兵战车',
-  guardian: '守护者坦克',
-  vindicator: '维和轰炸机',
-  airfield: '空军基地',
-  power_plant: '发电厂',
-  barracks: '训练营',
-  refinery: '精炼厂',
-  war_factory: '装甲工厂',
-};
-const directions = { up: '上', down: '下', left: '左', right: '右' };
-
-export function describe(action: Action): string {
-  switch (action.type) {
-    case 'upgrade_clearance':
-      return action.buildingId + ' 升级二级盟军许可';
-    case 'select_protocol':
-      return '选择协议 ' + protocolName(action.protocolId);
-    case 'move':
-      return action.target
-        ? action.unitId + ' 移动至 (' + action.target.x + ', ' + action.target.y + ')'
-        : action.unitId + ' 向' + directions[action.direction] + '移动';
-    case 'hold_ground':
-      return action.unitId + ' 固守';
-    case 'set_stance':
-      return action.unitId + ' 切换姿态 ' + action.stance;
-    case 'set_mode':
-      return action.unitId + (action.alternate ? ' 切换副模式' : ' 恢复主模式');
-    case 'attack':
-      return action.unitId + ' 攻击 ' + action.targetId;
-    case 'return_to_base':
-      return action.unitId + ' 返航';
-    case 'deploy':
-      return action.unitId + ' 展开建造场';
-    case 'train':
-      return action.buildingId + ' 训练' + names[action.kind];
-    case 'build':
-      return action.buildingId + ' 建造' + names[action.kind];
-    case 'place':
-      return action.buildingId + ' 放置' + names[action.kind];
-  }
-}
-
 export function validAction(action: Action): boolean {
   if (!action || typeof action !== 'object') return false;
   if (action.task !== undefined && !validTask(action.task)) return false;
   if ('unitId' in action && (typeof action.unitId !== 'string' || !action.unitId || 'buildingId' in action))
     return false;
-  if (action.type !== 'select_protocol' && 'protocolId' in action) return false;
+  if (action.type !== 'select_protocol' && action.type !== 'activate_protocol' && 'protocolId' in action) return false;
+  if (action.type !== 'train' && 'count' in action) return false;
+  if ('itemId' in action && action.type !== 'pause' && action.type !== 'resume' && action.type !== 'cancel')
+    return false;
   switch (action.type) {
-    case 'select_protocol':
+    case 'pause':
+    case 'resume':
+    case 'cancel':
       return (
         !('unitId' in action) &&
-        !('buildingId' in action) &&
+        !('kind' in action) &&
+        !('typeId' in action) &&
+        typeof action.buildingId === 'string' &&
+        !!action.buildingId &&
+        validItemId(action.itemId)
+      );
+    case 'select_protocol':
+    case 'activate_protocol':
+      return (
+        Object.keys(action).every(key => key === 'type' || key === 'protocolId' || key === 'task') &&
         Number.isSafeInteger(action.protocolId) &&
         action.protocolId > 0 &&
         action.protocolId <= 0xffffffff
       );
-    case 'hold_ground':
-    case 'return_to_base':
+    case 'use_ability':
+      return 'unitId' in action && validAbility(action);
+    case 'repair':
+    case 'sell':
+      return (
+        !('unitId' in action) &&
+        typeof action.buildingId === 'string' &&
+        !!action.buildingId &&
+        (action.type === 'sell' || typeof action.enabled === 'boolean')
+      );
+    case 'deploy_core':
     case 'deploy':
+      return (
+        'unitId' in action && Object.keys(action).every(key => key === 'unitId' || key === 'type' || key === 'task')
+      );
+    case 'hold_ground':
+    case 'evacuate':
+    case 'return_to_base':
       return 'unitId' in action;
     case 'move':
       if ('target' in action) {
@@ -197,16 +206,17 @@ export function validAction(action: Action): boolean {
       return (
         !('unitId' in action) &&
         typeof action.buildingId === 'string' &&
-        ['peacekeeper', 'javelin', 'attack_dog', 'engineer', 'riptide', 'ifv', 'guardian', 'vindicator'].includes(
-          action.kind,
-        )
+        !!action.buildingId &&
+        validTrainingCount(action.count) &&
+        isTrainableKind(action.kind)
       );
     case 'build':
     case 'place':
       return (
         !('unitId' in action) &&
         typeof action.buildingId === 'string' &&
-        ['power_plant', 'barracks', 'refinery', 'war_factory', 'airfield'].includes(action.kind) &&
+        !!action.buildingId &&
+        isStructure(action.kind) &&
         (action.autoSite === undefined || typeof action.autoSite === 'boolean') &&
         !!action.position &&
         validWorldPoint(action.position)
@@ -221,32 +231,55 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
   const { world } = frame;
   const { matchId, sequence } = world;
   if (matchId !== source.matchId || world.capturedAt - source.capturedAt > 1000) return;
-  if (action.type === 'select_protocol') {
-    const { protocolId } = action;
-    if (!canSelectProtocol(source, protocolId) || !canSelectProtocol(world, protocolId)) return;
-    return { matchId, sequence, protocolId, action: { type: 'select_protocol' }, label };
+  if (action.type === 'select_protocol' || action.type === 'activate_protocol') {
+    const { type, protocolId } = action;
+    if (type === 'activate_protocol' && source.roster?.self.id !== world.roster?.self.id) return;
+    if (!validAction(action) || !protocolAllowed(source, type, protocolId) || !protocolAllowed(world, type, protocolId))
+      return;
+    return { matchId, sequence, protocolId, action: { type }, label };
   }
   if ('unitId' in action) {
     const { unitId } = action;
     if (unitActionReason(source, action)) return;
-    if (action.type === 'deploy') {
-      const before = source.deployment?.find(mcv => mcv.id === unitId);
-      const position = world.deployment?.get(unitId);
+    if (action.type === 'evacuate') {
+      const before = source.evacuations?.find(group => group.passengers.some(p => p.id === unitId));
+      const group = before && sameEvacuation(world, unitId, before);
+      if (!group) return;
+      return { matchId, sequence, unitId, reason: 'task', label, action: { type: 'evacuate', ...group } };
+    }
+    const original = source.actors?.find(u => u.id === unitId);
+    const current = world.actors?.get(unitId);
+    if (original && (current?.typeId !== original.typeId || world.source !== 'native')) return;
+    if (action.type === 'deploy' || action.type === 'deploy_core') {
+      if (!validAction(action) || !frame.canControl || source.roster?.self.id !== world.roster?.self.id) return;
+      const before = action.type === 'deploy' ? source.deployment?.find(mcv => mcv.id === unitId) : original;
+      const deployment = currentDeployment(world, unitId, action.type);
       if (
-        !position ||
         !before ||
-        !validWorldPoint(position) ||
-        world.source !== 'native' ||
-        !world.construction?.complete ||
-        world.construction.yards.size ||
-        world.buildings?.some(b => b.ownership === 'local' && b.constructionYard) ||
-        Math.hypot(position.x - before.position.x, position.y - before.position.y) > 10
+        !deployment ||
+        !(Math.hypot(deployment.position.x - before.position.x, deployment.position.y - before.position.y) <= 10)
       )
         return;
-      return { matchId, sequence, unitId, reason: 'task', label, action: { type: 'deploy', position } };
+      return { matchId, sequence, unitId, reason: 'task', label, action: deployment };
+    }
+    if (action.type === 'use_ability') {
+      if (
+        !original ||
+        !frame.canControl ||
+        abilityReason(current, action, world.visibleEnemies, world.roster, world.observedUnits)
+      )
+        return;
+      return {
+        matchId,
+        sequence,
+        unitId,
+        reason: 'task',
+        label,
+        action: { type: 'use_ability', abilityId: action.abilityId, target: action.target },
+      };
     }
     const aircraft = source.aircraft?.find(item => item.id === unitId);
-    if (aircraft || action.type === 'return_to_base') {
+    if ((aircraft && action.type === 'attack') || action.type === 'return_to_base') {
       const plane = world.aircraft?.get(unitId);
       if (!aircraft || !plane || plane.kind !== aircraft.kind || !frame.canControl || world.source !== 'native') return;
       const base = { matchId, sequence, unitId, reason: 'task' as const, label };
@@ -256,14 +289,15 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       const { type, playerId, targetId, targetType } = action;
       return { ...base, action: { type, playerId, targetId, targetType } };
     }
-    const before = source.units.find(item => item.id === unitId) ?? source.vehicles?.find(item => item.id === unitId);
+    const before =
+      source.units.find(item => item.id === unitId) ?? source.vehicles?.find(item => item.id === unitId) ?? original;
     const unit = controllableUnit(world, unitId);
     if (
       !frame.canControl ||
       !before ||
       !unit ||
       (unit.health?.current ?? 1) <= 0 ||
-      before.kind !== unit.kind ||
+      ('kind' in before && before.kind !== unit.kind) ||
       before.stance !== unit.stance
     )
       return;
@@ -306,6 +340,34 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     return { ...base, action: { type: 'hold_ground' } };
   }
   const { buildingId } = action;
+  if ('itemId' in action) {
+    const before = availableQueueTarget(source, buildingId, action);
+    if (!before || !frame.canTrain || world.roster?.self.id !== source.roster?.self.id) return;
+    const { type, itemId } = action;
+    const order = { type, itemId, typeId: before.typeId, state: before.state };
+    if (!currentQueueTarget(world, buildingId, order)) return;
+    return { matchId, sequence, buildingId, label, action: order };
+  }
+  if (action.type === 'repair' || action.type === 'sell') {
+    const before = source.maintenance?.find(b => b.id === buildingId);
+    const current = world.maintenance?.get(buildingId);
+    if (
+      source.source !== 'native' ||
+      world.source !== 'native' ||
+      !before?.available ||
+      before.typeId !== current?.typeId ||
+      maintenanceReason(before, action) ||
+      maintenanceReason(current, action)
+    )
+      return;
+    return {
+      matchId,
+      sequence,
+      buildingId,
+      label,
+      action: action.type === 'sell' ? { type: 'sell' } : { type: 'repair', enabled: action.enabled },
+    };
+  }
   const production = world.production;
   const reserve = action.task?.reserveCredits ?? 0;
   if (action.type === 'upgrade_clearance') {
@@ -331,27 +393,43 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     return { matchId, sequence, buildingId, label, action: { type: 'upgrade_clearance' } };
   }
   if (action.type === 'train') {
+    const { kind, count } = action;
     const before = source.producers.find(item => item.id === buildingId);
     const producer = production?.producers.get(buildingId);
-    const cost = producer?.options.get(action.kind);
+    const unitCost = producer?.options.get(kind);
+    const cost = trainingCost(unitCost, count);
     if (
+      source.source !== world.source ||
+      !source.capabilities.canTrain ||
+      !frame.canTrain ||
       !before?.available ||
       before.queue?.length !== 0 ||
-      before.costs[action.kind] !== cost ||
+      before.costs[kind] !== unitCost ||
+      before.disabledReasons?.[kind] !== undefined ||
       !production ||
       cost === undefined ||
       producer?.queue?.length !== 0 ||
+      producer.disabled?.has(kind) ||
       !canAfford(production, cost, reserve) ||
       !canAfford(source.economy, cost, reserve)
     )
       return;
-    return { matchId, sequence, buildingId, label, action: { type: 'train', kind: action.kind } };
+    return {
+      matchId,
+      sequence,
+      buildingId,
+      label,
+      ...(reserve > 0 && { reserveCredits: reserve }),
+      action: { type: 'train', kind, ...(count !== undefined && { count }) },
+    };
   }
   const { kind, position } = action;
   const yard = world.construction?.yards.get(buildingId);
   const cost = yard?.costs.get(kind);
   const previous = source.yards.find(item => item.id === buildingId);
   if (
+    !source.capabilities.canBuild ||
+    !frame.canBuild ||
     !world.construction?.complete ||
     source.constructionComplete !== true ||
     !previous?.available ||

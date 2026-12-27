@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import buildings from '../../../assets/building-portrait-map.json';
 import templates from '../../../assets/portrait-templates.json';
 import units from '../../../assets/unit-portrait-map.json';
+import { gameCatalog } from '../../../../../framework/sdk/src/catalog';
 import { portraitName } from './portrait';
 
 test('原版头像齐全，每张只存一份，纳米核心和建筑共用建筑目录', () => {
@@ -32,12 +33,9 @@ test('原版头像齐全，每张只存一份，纳米核心和建筑共用建�
 });
 
 test('启动器单位、建筑、生产目录及游戏模板均能找到对应头像', () => {
-  for (const catalog of ['units', 'buildings', 'production']) {
-    const source = readFileSync(`../launcher/game/src/catalogs/${catalog}.rs`, 'utf8').split('#[cfg(test)]')[0];
-    const ids = catalog === 'production' ? /(?:unit|structure)\((0x[\dA-F]{8})/g : /(0x[\dA-F]{8})/g;
-    const matches = Array.from(source.matchAll(ids));
-    assert.ok(matches.length, catalog);
-    for (const [, id] of matches) assert.ok(Object.hasOwn(templates, portraitName(id) ?? ''), id);
+  for (const object of gameCatalog.objects) {
+    for (const id of [object.id, ...(object.variants ?? []), ...(object.products ?? [])])
+      assert.ok(Object.hasOwn(templates, portraitName(id) ?? ''), id);
   }
   for (const [name, entries] of Object.entries(templates)) {
     for (const [id, template] of Object.entries(entries)) {

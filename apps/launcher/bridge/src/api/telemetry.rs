@@ -327,6 +327,17 @@ pub enum Visibility {
 pub enum TargetUnitKind {
     Infantry,
     Vehicle,
+    Aircraft,
+}
+
+impl From<TargetUnitKind> for ra3_agent_game::TargetUnitKind {
+    fn from(kind: TargetUnitKind) -> Self {
+        match kind {
+            TargetUnitKind::Infantry => Self::Infantry,
+            TargetUnitKind::Vehicle => Self::Vehicle,
+            TargetUnitKind::Aircraft => Self::Aircraft,
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]

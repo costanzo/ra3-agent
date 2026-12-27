@@ -1,31 +1,54 @@
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { constants, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-export const templates = ['hello-bot', 'sentry-bot', 'production-bot', 'custom-manager', 'allied-baseline', 'allied-infantry-rush', 'allied-air-rush', 'allied-armored-push'];
 export const packages = ['@ra3-agent/sdk', '@ra3-agent/runner'];
 export const buildPackages = ['typescript', 'esbuild-wasm'];
 export const buildScripts = ['bot-metadata.mjs', 'bot-kit-build.mjs'];
 
-// Keep the original single-file kit paths stable, including those linked by the offline guide.
-export function templateFiles(example) {
-  if (example === 'allied-armored-push') {
-    const local = ['bot', 'economy', 'column', 'targets'].map(name => [name + '.ts', join(example, name + '.ts')]);
-    const shared = templateFiles('allied-infantry-rush').filter(([file]) =>
-      ['config.ts', 'intelligence.ts', 'movement.ts', 'towers.ts', 'weapons.ts'].includes(file));
-    return [...local, ...shared];
-  }
-  if (example === 'allied-air-rush') {
-    const local = ['bot', 'air', 'ground', 'cover', 'economy', 'threats'].map(name => [name + '.ts', join(example, name + '.ts')]);
-    const shared = templateFiles('allied-infantry-rush').filter(([file]) =>
-      !['bot.ts', 'construction.ts', 'production.ts', 'squads.ts', 'cleanup.ts'].includes(file));
-    return [...local, ...shared];
-  }
-  if (example !== 'allied-infantry-rush') return [['bot.ts', example + '.ts']];
-  return ['bot', 'config', 'construction', 'production', 'intelligence', 'scout', 'squads', 'combat', 'weapons',
-    'movement', 'towers', 'evasion', 'response', 'cleanup', 'targeting']
-    .map(name => [name + '.ts', join(example, name + '.ts')]);
+export function validExampleId(id) {
+  return (
+    typeof id === 'string' &&
+    /^[a-z0-9][a-z0-9_-]*$/.test(id) &&
+    !['index', 'bot-worker', 'advisor-worker', 'constructor', 'prototype', 'con', 'prn', 'aux', 'nul'].includes(id) &&
+    !/^(com|lpt)[1-9]$/.test(id)
+  );
+}
+
+export function listExamples(kit) {
+  const { templates, builtins } = JSON.parse(readFileSync(join(kit, 'artifacts.json'), 'utf8'));
+  if (
+    !templates ||
+    !Object.keys(templates).every(validExampleId) ||
+    !Array.isArray(builtins) ||
+    new Set(builtins).size !== builtins.length ||
+    !builtins.every(id => validExampleId(id) && Object.hasOwn(templates, id))
+  )
+    throw new Error('机器人目录无效');
+  return { templates, builtins };
+}
+
+function sourceFiles(artifacts, id) {
+  const pairs = artifacts.sources?.[id];
+  const valid = path =>
+    typeof path === 'string' &&
+    path.endsWith('.ts') &&
+    path.split('/').every(part => /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u.test(part));
+  if (
+    !Array.isArray(pairs) ||
+    !pairs.every(
+      pair =>
+        Array.isArray(pair) &&
+        pair.length === 2 &&
+        valid(pair[0]) &&
+        valid(pair[1]) &&
+        (pair[1] === 'sources/' + id + '/' + pair[0] || (pair[0] === 'bot.ts' && pair[1] === id + '.ts')),
+    ) ||
+    !pairs.some(([file]) => file === 'bot.ts')
+  )
+    throw new Error('机器人模板文件无效');
+  return pairs;
 }
 
 async function readArtifacts(kit) {
@@ -51,8 +74,14 @@ export async function installKit(kit, vendor) {
 // Only copy the authoring resources. A standalone skill can itself contain the entire kit.
 export async function copySkill(source, destination) {
   const files = [
-    'SKILL.md', 'agents/openai.yaml', 'scripts/create.mjs', 'scripts/probe.mjs', 'scripts/replay.mjs',
-    'references/production.md', 'references/tactics.md', 'references/testing.md',
+    'SKILL.md',
+    'agents/openai.yaml',
+    'scripts/create.mjs',
+    'scripts/probe.mjs',
+    'scripts/replay.mjs',
+    'references/production.md',
+    'references/tactics.md',
+    'references/testing.md',
   ];
   for (const name of files) {
     const file = join(destination, name);
@@ -62,20 +91,23 @@ export async function copySkill(source, destination) {
 }
 
 export async function createBot(kit, target, example, skill = join(kit, 'skills/ra3-bot')) {
-  if (!templates.includes(example)) throw new Error('未知的 Bot 模板');
+  const artifacts = await readArtifacts(kit);
+  if (!validExampleId(example) || !Object.hasOwn(artifacts.templates, example)) throw new Error('未知的 Bot 模板');
+  const files = sourceFiles(artifacts, example);
   // Reserve the name exclusively. Never merge with or clean up a pre-existing directory.
-  try { await mkdir(target); }
-  catch (error) {
+  try {
+    await mkdir(target);
+  } catch (error) {
     if (error.code === 'EEXIST') throw new Error('目标目录已存在，请换一个新目录名。');
     throw error;
   }
-  const artifacts = await readArtifacts(kit);
   const vendor = join(target, 'vendor');
   const dependencies = await copyPackages(kit, vendor, artifacts, packages);
   const devDependencies = await copyPackages(kit, vendor, artifacts, buildPackages);
   await copySkill(skill, join(target, '.agents/skills/ra3-bot'));
   await mkdir(join(target, 'src'));
-  for (const [source, packed] of templateFiles(example)) {
+  for (const [source, packed] of files) {
+    await mkdir(dirname(join(target, 'src', source)), { recursive: true });
     await copyFile(join(kit, packed), join(target, 'src', source), constants.COPYFILE_EXCL);
   }
   for (const file of buildScripts) {
@@ -86,25 +118,39 @@ export async function createBot(kit, target, example, skill = join(kit, 'skills/
   const metadata = {
     $schema: './bot.schema.json',
     id: randomUUID(),
-    name: Array.from(basename(target).replace(/[\u0000-\u001f]/g, ' ').trim()).slice(0, 100).join('') || name,
+    name:
+      Array.from(
+        basename(target)
+          .replace(/[\u0000-\u001f]/g, ' ')
+          .trim(),
+      )
+        .slice(0, 100)
+        .join('') || name,
     version: '0.1.0',
     ...defaults,
   };
   const manifest = {
-    name: 'my-ra3-bot', private: true, ra3Bot: { entry: 'dist/bot.js' },
+    name: 'my-ra3-bot',
+    private: true,
+    ra3Bot: { entry: 'dist/bot.js' },
     scripts: {
       build: 'tsc && node vendor/bot-kit-build.mjs',
       bundle: 'tsc --noEmit && node vendor/bot-kit-build.mjs --bundle',
       dev: 'npm run build && ra3-bot dist/bot.js',
       start: 'ra3-bot dist/bot.js',
     },
-    dependencies, devDependencies,
+    dependencies,
+    devDependencies,
   };
   const config = {
     compilerOptions: { strict: true, module: 'Node16', target: 'ES2023', rootDir: 'src', outDir: 'dist' },
     include: ['src'],
   };
-  for (const [file, content] of [['bot.json', metadata], ['package.json', manifest], ['tsconfig.json', config]]) {
+  for (const [file, content] of [
+    ['bot.json', metadata],
+    ['package.json', manifest],
+    ['tsconfig.json', config],
+  ]) {
     await writeFile(join(target, file), JSON.stringify(content, null, 2) + '\n', { flag: 'wx' });
   }
   await writeFile(join(target, '.gitignore'), 'node_modules/\ndist/\n*.jsonl\n', { flag: 'wx' });

@@ -1,6 +1,6 @@
 import { benchmark } from '@runtime/bot/benchmark';
 import type { BenchmarkProgress, BenchmarkPreset } from '../bot-api';
-import { createBot, templates } from '../../../../framework/scripts/bot-kit.mjs';
+import { createBot, listExamples } from '../../../../framework/scripts/bot-kit.mjs';
 import { readScriptMetadata } from '../../../../framework/scripts/bot-metadata.mjs';
 import { apiVersion } from '../../../../framework/sdk/src';
 import { botLabel } from '../bot-label';
@@ -9,16 +9,15 @@ import { MatchRecorder, review } from './bot-recording';
 import { BenchmarkDraft } from './benchmark-report';
 import { randomUUID } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
-import { readFile, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { BotLibrary, BotReply, BotRequest, BotWork, LocalBot } from '../bot-api';
 import { ConfigFile } from './config-file';
 import { describeProject, isBotScript, isFile, projectEntry, runNpm, stopBuild } from './bot-project';
 
-const examples = ['allied-baseline', 'allied-infantry-rush', 'allied-air-rush', 'allied-armored-push', 'hello-bot'];
 const ok = { ok: true } as const;
 const failed = (reason: string) => ({ ok: false, reason }) as const;
-const exampleBots = (): LocalBot[] =>
+const exampleBots = (examples: readonly string[]): LocalBot[] =>
   examples.map(id => ({ id, name: id, kind: 'example', path: '', autoReload: false }));
 
 function checkApi(declared: unknown) {
@@ -27,8 +26,10 @@ function checkApi(declared: unknown) {
 
 export class LocalBotLibrary {
   private readonly file: ConfigFile;
-  private items = exampleBots();
-  private selectedId = examples[0];
+  private items: LocalBot[];
+  private readonly templates: string[];
+  private readonly examples: string[];
+  private selectedId: string;
   private activeId: string | null = null;
   private autoControl?: BotLibrary['autoControl'];
   private entry?: string;
@@ -41,7 +42,7 @@ export class LocalBotLibrary {
   private operation?: { type: BotRequest['type']; controller: AbortController };
   readonly recorder = new MatchRecorder(() => this.publish());
   private readonly kit = join(__dirname, '../kit');
-  private templateNames?: Record<string, string>;
+  private readonly templateNames: Record<string, string>;
   offline = false;
   private progress?: BenchmarkProgress;
   private draft?: BenchmarkDraft;
@@ -56,11 +57,18 @@ export class LocalBotLibrary {
     private readonly enterOffline: () => void = pause,
   ) {
     this.file = new ConfigFile(path);
+    const { templates, builtins } = listExamples(this.kit);
+    if (!builtins.length) throw new Error('缺少内置机器人');
+    this.templates = Object.keys(templates);
+    this.templateNames = Object.fromEntries(this.templates.map(id => [id, templates[id].name]));
+    this.examples = builtins;
+    this.items = exampleBots(builtins);
+    this.selectedId = builtins[0];
   }
 
   get state(): BotLibrary {
     return {
-      templates,
+      templates: this.templates,
       templateNames: this.templateNames,
       benchmark: this.progress,
       nativeAvailable: process.platform === 'win32',
@@ -77,21 +85,10 @@ export class LocalBotLibrary {
   }
 
   async load(commandLineEntry?: string) {
-    try {
-      const kit = JSON.parse(await readFile(join(this.kit, 'artifacts.json'), 'utf8'));
-      this.templateNames = Object.fromEntries(
-        templates.map(id => {
-          const name = kit.templates?.[id]?.name;
-          return [id, typeof name === 'string' && name.trim() ? name : id];
-        }),
-      );
-    } catch {
-      // Older kits can still be identified by their template IDs.
-      this.templateNames = undefined;
-    }
-    const saved = await this.file.read(parseLibrary);
-    this.items = saved?.items ?? exampleBots();
-    this.selectedId = saved?.selectedId ?? examples[0];
+    const builtins = this.examples;
+    const saved = await this.file.read(text => parseLibrary(text, builtins));
+    this.items = saved?.items ?? exampleBots(builtins);
+    this.selectedId = saved?.selectedId ?? builtins[0];
     this.items = await Promise.all(this.items.map(item => this.refresh(item)));
     if (commandLineEntry) {
       const bot = await this.add('script', commandLineEntry);
@@ -284,7 +281,7 @@ export class LocalBotLibrary {
           if (bot.kind === 'example') return failed('内置示例可以随时使用。');
           await this.save(
             this.items.filter(item => item.id !== bot.id),
-            this.selectedId === bot.id ? examples[0] : this.selectedId,
+            this.selectedId === bot.id ? this.examples[0] : this.selectedId,
           );
           if (bot.id === this.activeId) this.stop();
           this.work = Object.fromEntries(Object.entries(this.work).filter(([id]) => id !== bot.id));
@@ -524,15 +521,16 @@ function isActivation(type: BotRequest['type']) {
   return type === 'prepare' || type === 'start' || type === 'reload';
 }
 
-function parseLibrary(text: string) {
+function parseLibrary(text: string, examples: string[]) {
   const saved: { items?: unknown; selectedId?: unknown } = JSON.parse(text);
   if (!Array.isArray(saved?.items) || !saved.items.every(validSavedBot)) throw new Error('Invalid robot list');
-  const items = [...exampleBots(), ...saved.items];
+  const items = [...exampleBots(examples), ...saved.items];
   const ids = new Set(items.map(item => item.id));
-  if (ids.size !== items.length || typeof saved.selectedId !== 'string' || !ids.has(saved.selectedId)) {
+  if (ids.size !== items.length || typeof saved.selectedId !== 'string') {
     throw new Error('Invalid robot selection or duplicate ID');
   }
-  return { items, selectedId: saved.selectedId };
+  // A bundled template may have been retired between releases. Keep imported projects.
+  return { items, selectedId: ids.has(saved.selectedId) ? saved.selectedId : examples[0] };
 }
 
 function validSavedBot(value: unknown): value is LocalBot {

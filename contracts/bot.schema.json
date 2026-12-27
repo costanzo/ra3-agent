@@ -22,6 +22,16 @@
       "maxItems": 16,
       "uniqueItems": true
     },
+    "distribution": {
+      "type": "object",
+      "description": "仅用于平台示例构建。普通导入项目无需配置。",
+      "properties": {
+        "builtin": { "type": "boolean", "default": true },
+        "standalone": { "type": "boolean" },
+        "order": { "type": "integer", "default": 100 }
+      },
+      "additionalProperties": false
+    },
     "apiVersion": { "type": "integer", "minimum": 1, "description": "Bot API 版本，当前宿主支持 1" },
     "homepage": { "type": "string", "format": "uri", "pattern": "^https?://", "maxLength": 512 }
   },

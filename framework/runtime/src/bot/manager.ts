@@ -3,6 +3,7 @@ import { unitActionReason, type Action, type CommandResult, type Snapshot } from
 import type { CommandUpdate } from '../command-history';
 import {
   controllableUnit,
+  hasBotControls,
   type AgentManager,
   type BotStatus,
   type FrameContext,
@@ -13,6 +14,7 @@ import {
 } from '../core/contracts';
 import { describe, snapshotForBot, toIntent, validAction } from './actions';
 import { BotProcess } from './process';
+import { evacuationIds } from '../core/evacuation';
 import { Scheduler, unitLaneBusy } from './scheduler';
 import type { Decision, Recording, Step } from './protocol';
 
@@ -74,14 +76,7 @@ export class BotManager implements AgentManager {
   }
 
   canControl(frame: ReadyFrame) {
-    return (
-      !this.status.error &&
-      (frame.canControl ||
-        frame.canTrain ||
-        frame.canBuild ||
-        !!frame.world.deployment?.size ||
-        !!frame.world.selectableProtocols?.length)
-    );
+    return !this.status.error && hasBotControls(frame);
   }
 
   onInvalidate(reason = '对局或快照失效') {
@@ -258,6 +253,17 @@ export class BotManager implements AgentManager {
     const blocked = decision.actions.map((action, i) => {
       const intent = intents[i];
       if (world.capturedAt - source.capturedAt > 1000) return '决策已过期';
+      if (intent?.action.type === 'evacuate') {
+        const group = intent.action;
+        const ids = evacuationIds(group);
+        if (this.manual.has(group.containerId) || ids.some(id => reserved.has(id) || context.manualUnits?.has(id)))
+          return '已被接管';
+        if (
+          context.blockedTargets?.has('evacuation:' + group.containerId) ||
+          ids.some(id => context.blockedTargets?.has('unit:' + id))
+        )
+          return '通道待确认或已停用';
+      }
       if (
         'unitId' in action ? reserved.has(action.unitId) : 'buildingId' in action && this.manual.has(action.buildingId)
       )
@@ -269,6 +275,14 @@ export class BotManager implements AgentManager {
         if (before) return before;
         if (action.type === 'attack')
           return context.frame.directAttack ? 'target_unavailable' : 'direct_attack_unsupported';
+      }
+      if (!intent && action.type === 'train') {
+        const reason = world.production?.producers.get(action.buildingId)?.disabled?.get(action.kind);
+        if (reason) return reason;
+      }
+      if (!intent && action.type === 'build') {
+        const reason = world.construction?.yards.get(action.buildingId)?.disabledReasons?.get(action.kind);
+        if (reason) return reason;
       }
       if (!intent) return '快照、对象或预算不满足条件';
       if (!context.canSubmit(intent)) return 'unitId' in intent ? unitLaneBusy : '通道不可用';

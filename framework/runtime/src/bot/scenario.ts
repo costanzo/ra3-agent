@@ -1,5 +1,14 @@
-import type { Action, CommandResult, Point, Snapshot, Structure, Unit, UnitKind } from '../../../sdk/src';
-import { inspectSite, unitActionReason } from '../../../sdk/src';
+import type {
+  Action,
+  CommandResult,
+  Point,
+  ProductionItem,
+  Snapshot,
+  Structure,
+  Unit,
+  UnitKind,
+} from '../../../sdk/src';
+import { canAfford, inspectSite, trainingCost, unitActionReason } from '../../../sdk/src';
 import { validAction } from './actions';
 import { BotProcess } from './process';
 import type { Recording } from './protocol';
@@ -27,7 +36,13 @@ const terrain = {
     ],
   },
 };
-const costs = { power_plant: 800, barracks: 500, refinery: 2000, war_factory: 2000, airfield: 1000 };
+const costs: Partial<Record<Structure, number>> = {
+  power_plant: 800,
+  barracks: 500,
+  refinery: 2000,
+  war_factory: 2000,
+  airfield: 1000,
+};
 const tuition = { peacekeeper: 200, javelin: 300, attack_dog: 200 };
 const unitTypes = { peacekeeper: 'Peacekeeper', javelin: 'JavelinSoldier', attack_dog: 'AttackDog' };
 
@@ -63,8 +78,23 @@ class Scenario {
   structures: Snapshot['structures'][number][] = [];
   units: Unit[] = [];
   build?: { kind: Structure; finish: number };
-  private readonly training = new Map<string, { kind: UnitKind; finish: number }>();
+  private readonly training = new Map<
+    string,
+    { kind: UnitKind; finish: number; duration: number; remaining: number }
+  >();
   private nextId = 1;
+
+  private queue(id: string, sequence: number): ProductionItem[] {
+    const job = this.training.get(id);
+    if (!job) return [];
+    return Array.from({ length: job.remaining }, (_, index) => ({
+      kind: job.kind,
+      typeId: unitTypes[job.kind],
+      name: null,
+      state: index === 0 ? 'producing' : 'queued',
+      progress: index === 0 ? 100 * (1 - (job.finish - sequence) / job.duration) : 0,
+    }));
+  }
 
   count(kind: Structure) {
     return this.structures.filter(b => b.kind === kind).length;
@@ -155,7 +185,8 @@ class Scenario {
         position: origin,
         stance: 'guard',
       });
-      this.training.delete(id);
+      if (--job.remaining === 0) this.training.delete(id);
+      else job.finish += job.duration;
     }
     this.credits += this.count('refinery') * (this.config?.income ?? 125);
     const event = this.config?.events.find(e => e.at === sequence);
@@ -166,9 +197,10 @@ class Scenario {
       .map(b => {
         const id = this.buildingIds.get(b)!;
         const job = this.training.get(id);
-        return { id, available: true, costs: tuition, queue: job ? [job.kind] : [] };
+        return { id, available: true, costs: tuition, queue: job ? Array<UnitKind>(job.remaining).fill(job.kind) : [] };
       });
-    const queued = (kind: UnitKind) => producers.filter(p => p.queue[0] === kind).length;
+    const queued = (kind: UnitKind) =>
+      producers.reduce((sum, p) => sum + p.queue.filter(unit => unit === kind).length, 0);
     const base = this.enemyBase;
     return {
       source: 'demo',
@@ -193,7 +225,24 @@ class Scenario {
       })),
       enemies: [],
       buildings: [
-        { id: 'yard', ownership: 'local', constructionYard: true, typeId: '0x61A093F6', position: origin },
+        {
+          id: 'yard',
+          ownership: 'local',
+          constructionYard: true,
+          typeId: '0x61A093F6',
+          position: origin,
+          productionQueue: this.build
+            ? [
+                {
+                  kind: this.build.kind,
+                  typeId: this.build.kind,
+                  name: null,
+                  progress: this.build.finish <= sequence ? 100 : null,
+                  state: this.build.finish <= sequence ? 'ready_to_place' : 'producing',
+                },
+              ]
+            : [],
+        },
         ...(base && this.units.some(u => this.nearBase(u, 400))
           ? [
               {
@@ -208,6 +257,7 @@ class Scenario {
           : []),
         ...this.structures.map(b => ({
           id: this.buildingIds.get(b),
+          ...(b.kind === 'barracks' && { productionQueue: this.queue(this.buildingIds.get(b)!, sequence) }),
           typeId: b.kind,
           position: b.position,
           constructionYard: false,
@@ -242,20 +292,30 @@ class Scenario {
     if (action.type === 'build' || action.type === 'place') {
       if (action.buildingId !== 'yard') return 'unknown_yard';
       if (action.type === 'build') {
-        if (this.build || costs[action.kind] > this.credits) return 'busy_or_insufficient_funds';
+        if (!Object.hasOwn(costs, action.kind)) return 'unsupported';
+        if (this.build || costs[action.kind]! > this.credits) return 'busy_or_insufficient_funds';
       } else if (this.build?.kind !== action.kind || this.build.finish > snapshot.sequence) return 'not_ready';
       return inspectSite(snapshot, this.map.origin, action.kind, action.position);
     }
     if (action.type === 'train') {
       const price = snapshot.producers.find(p => p.id === action.buildingId)?.costs[action.kind];
-      if (!price || this.training.has(action.buildingId) || price > this.credits) return 'training_unavailable';
+      const total = trainingCost(price, action.count);
+      if (
+        total === undefined ||
+        this.training.has(action.buildingId) ||
+        !canAfford(snapshot.economy, total, action.task?.reserveCredits)
+      )
+        return 'training_unavailable';
       return;
     }
     if (
       !('unitId' in action) ||
       !this.units.some(u => u.id === action.unitId) ||
       action.type === 'attack' ||
+      action.type === 'use_ability' ||
       action.type === 'return_to_base' ||
+      action.type === 'evacuate' ||
+      action.type === 'deploy_core' ||
       action.type === 'deploy'
     )
       return 'unsupported';
@@ -266,7 +326,7 @@ class Scenario {
   apply(action: Action, sequence: number) {
     switch (action.type) {
       case 'build':
-        this.credits -= costs[action.kind];
+        this.credits -= costs[action.kind]!;
         this.build = { kind: action.kind, finish: sequence + (this.enemyBase ? 40 : 3) };
         break;
       case 'place': {
@@ -278,9 +338,10 @@ class Scenario {
       }
       case 'train': {
         const kind = action.kind as UnitKind;
-        this.credits -= tuition[kind];
+        const remaining = action.count ?? 1;
+        this.credits -= tuition[kind] * remaining;
         const duration = this.enemyBase ? (kind === 'attack_dog' ? 11 : 23) : 2;
-        this.training.set(action.buildingId, { kind, finish: sequence + duration });
+        this.training.set(action.buildingId, { kind, finish: sequence + duration, duration, remaining });
         break;
       }
       case 'move':

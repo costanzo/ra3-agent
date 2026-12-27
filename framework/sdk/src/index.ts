@@ -1,18 +1,46 @@
 import { measure } from './debug';
+import type { Structure, TrainableKind } from './generated/catalog';
 import type { ProtocolView } from './protocols';
-export * from './protocols';
+export {
+  alliedProtocols,
+  protocolName,
+  protocolDetails,
+  canSelectProtocol,
+  selectProtocol,
+  canActivateProtocol,
+  activateProtocol,
+  type ProtocolView,
+  type SelectedProtocol,
+} from './protocols';
 export { draw, measure, type Drawing, type Timing } from './debug';
 import type { WorldEvent, GameEnd } from './events';
 import type { Task } from './action-manager';
+import type { TrainingCount } from './economy';
+import type { ProductionItem, QueueOrder } from './production-queue';
+import type { ProductionOption } from './technology';
+export type { ProductionOption, ProductionRequirements } from './technology';
+export type { ProductionItem, QueueOrder } from './production-queue';
 import type { ManagerRegistry } from './managers';
 import type { World } from './world';
+import type { Evacuation } from './evacuation';
+export { coreFor, deployCore } from './deployment';
+export { evacuate, type Evacuation } from './evacuation';
 
 export const apiVersion = 1;
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type UnitKind = 'peacekeeper' | 'javelin' | 'attack_dog';
 export type VehicleKind = 'riptide' | 'ifv' | 'guardian';
-export type TrainableKind = UnitKind | VehicleKind | 'engineer' | 'vindicator';
-export type Structure = 'power_plant' | 'barracks' | 'refinery' | 'war_factory' | 'airfield';
+export type { Structure, TrainableKind } from './generated/catalog';
+export {
+  gameCatalog,
+  gameObject,
+  isTrainableKind,
+  isStructure,
+  type GameObjectDefinition,
+  type ProtocolDefinition,
+  type AbilityDefinition,
+  type AbilityTargetKind,
+} from './catalog';
 export type Point = Readonly<{ x: number; y: number }>;
 export type MoveOrder =
   | { type: 'move'; target: Point; direction?: never }
@@ -58,6 +86,38 @@ export interface Aircraft {
   readonly canReturn: boolean;
 }
 
+/** Native commands advertised on a live, local, uncontained actor. */
+export interface Actor {
+  readonly id: string;
+  readonly typeId: string;
+  readonly directAttack?: boolean;
+  readonly position: Location;
+  readonly health: Health;
+  readonly stance?: Stance;
+  readonly alternateMode?: boolean;
+  readonly deploying?: boolean;
+  readonly abilities: readonly import('./catalog').AbilityDefinition[];
+  readonly available: boolean;
+  readonly movement?: Movement;
+}
+export type AbilityTarget =
+  | { type: 'none' }
+  | ({ type: 'position' } & Location)
+  | { type: 'unit'; playerId: number; targetId: string };
+export interface AbilityOrder {
+  type: 'use_ability';
+  abilityId: string;
+  target: AbilityTarget;
+}
+export type MaintenanceOrder = { type: 'repair'; enabled: boolean } | { type: 'sell' };
+export interface BuildingControl {
+  readonly id: string;
+  readonly typeId: string;
+  readonly canSell: boolean;
+  readonly repairing?: boolean;
+  readonly available: boolean;
+}
+
 export interface Contact {
   readonly id?: string;
   readonly playerId?: number;
@@ -66,12 +126,22 @@ export interface Contact {
   readonly health?: Health;
 }
 
+/** A classification never implies the observing unit can attack this contact. */
+export interface UnitContact extends Contact {
+  readonly targetKind?: 'infantry' | 'vehicle' | 'aircraft';
+  readonly targetable?: boolean;
+  /** Confirmed aircraft, airborne form or Burst Drone. */
+  readonly airborne?: boolean;
+}
+
 /** Totals refer to captured objects, not necessarily the number of detail rows. */
 export interface PlayerInfo {
   readonly id: number;
   readonly unitCount?: number;
   readonly buildingCount?: number;
   readonly unitsComplete?: boolean;
+  /** Complete local identity list when the native detail rows were truncated. Does not confer control. */
+  readonly unitIdentities?: readonly { readonly id: string; readonly typeId: string }[];
   readonly buildingsComplete?: boolean;
 }
 
@@ -87,6 +157,7 @@ export interface Roster {
 export interface Producer {
   readonly id: string;
   readonly available: boolean;
+  readonly disabledReasons?: Readonly<Partial<Record<TrainableKind, string>>>;
   readonly costs: Readonly<Partial<Record<TrainableKind, number>>>;
   readonly queue: readonly (TrainableKind | null)[] | null;
 }
@@ -96,6 +167,7 @@ export interface Yard {
   readonly clearance?: 'available' | 'researching' | 'unlocked';
   readonly position?: Location;
   readonly disabled?: readonly Structure[];
+  readonly disabledReasons?: Readonly<Partial<Record<Structure, string>>>;
   readonly available: boolean;
   readonly costs: Readonly<Partial<Record<Structure, number>>>;
   readonly queue: readonly { readonly kind: Structure | null; readonly ready: boolean }[];
@@ -117,30 +189,35 @@ export interface Snapshot extends ProtocolView {
     directBuildingAttack?: boolean;
     moveTo?: boolean;
   }>;
-  /** Local Allied MCVs advertising the deploy ability in this snapshot. */
+  /** Local MCVs advertising the deploy ability in this snapshot. */
   readonly deployment?: readonly { readonly id: string; readonly position: Location; readonly available: boolean }[];
   /** Explicit manual takeovers, separate from temporarily unavailable units. */
   readonly manualUnits?: readonly string[];
+  /** Native unload groups, including passengers with no ordinary control handle. */
+  readonly evacuations?: readonly Evacuation[];
   /** Recognized local infantry and dogs with action handles. */
   readonly units: readonly Unit[];
+  readonly actors?: readonly Actor[];
+  readonly maintenance?: readonly BuildingControl[];
   readonly vehicles?: readonly Vehicle[];
   readonly aircraft?: readonly Aircraft[];
-  readonly observedUnits: readonly (Contact & {
+  readonly observedUnits: readonly (UnitContact & {
     ownership: 'local' | 'ally' | 'enemy';
     contained: boolean;
     /** Explicit link to a local Unit. Observation IDs can differ from action handles. */
     readonly controlId?: string;
     /** Set only when the source identifies this object as a completed training job. */
     readonly produced?: true;
+    /** Local unit is already unpacking. It may no longer have an action handle. */
+    readonly deploying?: boolean;
   })[];
-  readonly enemies: readonly (Contact & {
-    readonly targetKind?: 'infantry' | 'vehicle';
-    readonly targetable?: boolean;
-    /** Confirmed airborne form of a transforming vehicle. */
-    readonly airborne?: boolean;
-  })[];
+  readonly enemies: readonly UnitContact[];
   readonly buildings: readonly (Contact & {
     ownership: 'local' | 'ally' | 'enemy' | 'neutral';
+    /** Local queue in production order. [] is idle, null is unreadable, omitted means unavailable. */
+    readonly productionQueue?: readonly ProductionItem[] | null;
+    /** Products advertised by this local building, including currently locked ones. */
+    readonly productionOptions?: readonly ProductionOption[];
     constructionYard: boolean;
   })[];
   readonly producers: readonly Producer[];
@@ -158,15 +235,21 @@ export interface Snapshot extends ProtocolView {
 export type AttackOrder = { type: 'attack'; playerId: number; targetId: string; targetType?: 'unit' | 'building' };
 
 export type Action = { readonly task?: Task } & (
+  | (QueueOrder & { buildingId: string })
+  | (MaintenanceOrder & { buildingId: string })
+  | (AbilityOrder & { unitId: string })
   | (MoveOrder & { unitId: string })
   | { type: 'hold_ground'; unitId: string }
+  | { type: 'evacuate'; unitId: string }
   | { type: 'set_stance'; unitId: string; stance: Stance }
   | { type: 'set_mode'; unitId: string; alternate: boolean }
   | (AttackOrder & { unitId: string })
+  | { type: 'deploy_core'; unitId: string }
   | { type: 'deploy'; unitId: string }
   | { type: 'select_protocol'; protocolId: number }
+  | { type: 'activate_protocol'; protocolId: number }
   | { type: 'return_to_base'; unitId: string }
-  | { type: 'train'; buildingId: string; kind: TrainableKind }
+  | { type: 'train'; buildingId: string; kind: TrainableKind; count?: TrainingCount }
   | { type: 'upgrade_clearance'; buildingId: string }
   | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean }
 );

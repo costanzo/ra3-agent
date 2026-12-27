@@ -15,10 +15,10 @@ pub use catalogs::buildings::ALLIED_REFINERY;
 pub use model::{
     ATTACK_DOG, AbilityTarget, Building, BuildingControl, Clearance, Containment, EnemyUnits,
     Faction, Health, InputError, LocalMatch, MapLandmarks, MapTerrain, MatchUnits,
-    NativeCapabilities, Observation, Power, ProductionItem, ProductionOption, ProductionOrder,
-    Protocol, ProtocolState, SoundOutput, SoundStatus, Stance, StructuresSnapshot, TargetKind,
-    TargetUnitKind, Unit, UnitOrder, UnitSnapshot, Visibility, WorldObject, attack_limit,
-    attack_range,
+    NativeCapabilities, Observation, Power, ProductionItem, ProductionOffer, ProductionOption,
+    ProductionOrder, Protocol, ProtocolState, SoundOutput, SoundStatus, Stance, StructuresSnapshot,
+    TargetKind, TargetUnitKind, Unit, UnitOrder, UnitSnapshot, UpgradeRequirement, Visibility,
+    WorldObject, attack_limit, attack_range, attack_target_limit,
 };
 #[cfg(windows)]
 pub use platform::windows::{

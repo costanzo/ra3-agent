@@ -15,19 +15,19 @@ type ProductionView = Pick<Snapshot, 'economy' | 'producers' | 'observedUnits' |
 export function productionCount(snapshot: ProductionView, kind: TrainableKind) {
   const { economy, producers, observedUnits, units, aircraft, vehicles } = snapshot;
   const infantry = kind === 'peacekeeper' || kind === 'javelin';
-  const handles =
-    kind === 'vindicator' ? aircraft : kind === 'guardian' || kind === 'ifv' || kind === 'riptide' ? vehicles : units;
+  const handles = [...units, ...(aircraft ?? []), ...(vehicles ?? [])];
   const owned = infantry
     ? economy.owned[kind]
     : observedUnits.some(u => u.ownership === 'local')
       ? observedUnits.filter(
           u => u.ownership === 'local' && queryType(u.typeId) === kind && (u.health?.current ?? 1) > 0,
         ).length
-      : (handles ?? []).filter(u => u.kind === kind && (u.health?.current ?? 1) > 0).length;
+      : handles.filter(u => u.kind === kind && (u.health?.current ?? 1) > 0).length;
   const queued = infantry
     ? economy.queued[kind]
     : producers.reduce((sum, p) => sum + (p.queue?.filter(item => item === kind).length ?? 0), 0);
-  const submitted = economy.inFlight?.type === 'train' && economy.inFlight.kind === kind ? 1 : 0;
+  const submitted =
+    economy.inFlight?.type === 'train' && economy.inFlight.kind === kind ? (economy.inFlight.count ?? 1) : 0;
   const complete = economy.complete && producers.every(p => p.queue !== null);
   return { owned, queued, submitted, complete, total: owned + queued + submitted };
 }
@@ -80,6 +80,7 @@ export class ProductionPlan implements Behavior {
     if (
       !proposal ||
       action.type !== 'train' ||
+      action.count === 5 ||
       action.kind !== proposal.kind ||
       action.buildingId !== proposal.buildingId ||
       (sequence !== undefined && sequence !== proposal.sequence) ||
@@ -136,7 +137,7 @@ export class ProductionPlan implements Behavior {
         return;
       }
       const enabled = input.producers.filter(p => p.costs[kind] !== undefined);
-      const idle = enabled.filter(p => p.available && !p.queue?.length);
+      const idle = enabled.filter(p => p.available && p.queue?.length === 0);
       const producer = idle
         .filter(p => !this.rejected.get(kind)?.has(p.id))
         .sort((a, b) => a.costs[kind]! - b.costs[kind]!)[0];

@@ -24,6 +24,12 @@ description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编
 | 可见敌军筛选、替换查询模块 | `custom-manager` |
 | 从基地车或建造场开始运营、扩张、调度 | `allied-baseline` |
 | 双兵营、累计订单、侦察和分波进攻 | `allied-infantry-rush`，保留多文件结构 |
+| 机场、轰炸机与协议选择 | `allied-air-rush` |
+| 重工、许可和装甲编队 | `allied-armored-push` |
+
+新版本按模板清单发现示例。脚本作者只需在自己项目的 `src/` 下开发，可拆分多个模块。用 `gameObject` 和 `gameCatalog` 查静态目录，使用当帧的 `createWorld(frame)` 对象构造动作。遇到未开放的能力时先核对 SDK 版本、当前控制权、科技前置和队列，根据观测降级。新增原生操作属于平台开发，单独说明缺失的接口。
+
+阿波罗从 `world.self.units.ofType('AlliedFighterAircraft').available` 取，用 `canAttack` 和 `attack` 选择当前可见的空中目标。旧 `frame.aircraft` 仅含维和轰炸机。三阵营海陆基地车展开用 `unit.deploy()`。升阳核心先用 `coreFor(buildingType)` 反查，再用建造场训练，到位后 `unit.deployCore()`。按 `building.productionOption(type)?.requirements` 查前置，按 `building.productionQueue` 查进度。队列控制和主动协议激活仅在演示模式可用。驻军和乘员从 `world.self.units.filter(u => u.contained)` 中取，`passenger.evacuate()` 会撤出整组，需检查同车或同建筑所有成员的后续状态。
 
 ## 维护机器人信息
 
@@ -38,7 +44,7 @@ description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编
 1. 只从 `@ra3-agent/sdk` 公共入口及项目自身模块导入。对照本项目 `node_modules/@ra3-agent/sdk/dist/index.d.ts` 和它导出的声明。相同的 `0.1.0` 也有不同构建，旧包可能没有武器切换或原生指定攻击。不要用类型断言伪造能力。
 2. 默认导出 `extends Bot` 的类。每局新实例，跨帧计划放在实例字段。`onStep(frame: Snapshot)` 返回 `Action`、候选数组或不返回。每轮最多 128 个候选，每份快照最多提交一条。避免在帧内做网络请求，用 `frame.capturedAt` 和 `sequence` 保持可回放。
 3. `frame.units` 用可用单位的 `id`。`createWorld(frame).self.units.available` 用 `control.id`。尊重手动接管，仅用当前可见目标。缺失值保留未知。按需求读[移动、防守与编队](references/tactics.md)或[开局、经济与调度](references/production.md)。
-4. `observe` 和 `control` 共用实例。观察时照常给预览，执行进度只凭回执或新观测更新。把 `onCommandResult` 转交原计划。`submitted` 等待，`unknown` 防止重复，`rejected` 重评，`skipped` 查原因。`confirmed` 可能仅指入队、起步或接令。
+4. `observe` 和 `control` 共用实例。观察时照常给预览，执行进度只凭回执或新观测更新。把 `onCommandResult` 转交原计划。训练等命令的 `submitted` 等待后续证据，原生攻击、技能、出售仅报告提交，`unknown` 防止重复，`rejected` 重评，`skipped` 查原因。`confirmed` 可能仅指入队、起步或接令。
 
 ## 验证并交付
 

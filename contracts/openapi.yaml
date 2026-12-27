@@ -650,7 +650,7 @@ components:
       properties:
         directAttack:
           type: boolean
-          description: True enables direct attack orders. Maximum distances in world units are 125 for Peacekeepers, 195 for Javelin Soldiers, 90 for Attack Dogs, and 16384 for Vindicator sorties from an airfield. These are order limits, not weapon ranges. Dogs can target infantry only.
+          description: True enables direct attack orders. Order limits in world units include 125 for Peacekeepers, 195 for Javelin Soldiers, 90 for Attack Dogs and 16384 for Vindicator and Apollo sorties. Actual weapon ranges may differ. Dogs can target infantry only. Apollos can target aircraft, Burst Drones and units confirmed in an airborne form only. Vindicators can target ground units and buildings only.
         stance:
           $ref: '#/components/schemas/UnitStance'
         mode:
@@ -1196,8 +1196,8 @@ components:
           description: Identifier for an ability or direct attack target. Enemy targets require confirmed local visibility.
         targetKind:
           type: string
-          enum: [infantry, vehicle]
-          description: The type of unit for an ability's object target picker.
+          enum: [infantry, vehicle, aircraft]
+          description: Unit classification for abilities and direct attacks. Only Apollos can directly target the aircraft class. Transforming vehicles retain their vehicle classification and use their current weaponMode to determine whether they are airborne.
         control:
           $ref: '#/components/schemas/UnitControl'
         typeId:
@@ -1326,6 +1326,23 @@ components:
         structure:
           type: boolean
           description: True for a structure that must be placed once its queue item is ready.
+        requirements:
+          type: object
+          additionalProperties: false
+          required: [producerReady, missingStructures, upgrade]
+          description: Per-option observations from the local native producer. Omitted in Demo and older snapshots. Queue status, control and funds must be checked separately.
+          properties:
+            producerReady:
+              type: [boolean, 'null']
+              description: Null when the producer readiness check is unreadable.
+            missingStructures:
+              type: array
+              items: { type: string }
+              description: All unmet building prerequisites as canonical catalog IDs, in catalog order.
+            upgrade:
+              type: string
+              enum: [not_required, met, missing, unknown]
+              description: Whether this producer has any of the upgrades required by this product. Unknown when unreadable or not checked.
         disabledReason:
           type: string
           description: Unmet production requirement or unavailable producer state. Omitted when there is no known restriction.

@@ -1,15 +1,16 @@
 import type { Location, Point, Snapshot, Structure } from './index';
-import { queryType } from './catalog';
+import { queryType, gameObject } from './catalog';
 import { distance, pairedOreNode, refinerySite, resourceView, type ResourceInput } from './resources';
 import { terrainAt } from './terrain';
 
 // Conservative planning margins for the Allied opening, not engine collision shapes.
-const radii: Record<Structure, number> = {
+const radii: Partial<Record<Structure, number>> = {
   power_plant: 70,
   barracks: 75,
   refinery: 85,
   war_factory: 110,
   airfield: 120,
+  AlliedNavalYard: 120,
 };
 const range = 450;
 export type Plot = { readonly kind: Structure; readonly position: Point };
@@ -24,6 +25,7 @@ export type SiteFailure =
   | 'unknown'
   | 'blocked'
   | 'water'
+  | 'land'
   | 'slope'
   | 'rejected';
 export interface SiteCandidate {
@@ -42,7 +44,7 @@ export interface SiteOptions {
 function footprint(type?: string) {
   const kind = queryType(type);
   if (kind === 'construction_yard') return 90;
-  return kind && Object.hasOwn(radii, kind) ? radii[kind as Structure] : 65;
+  return kind && Object.hasOwn(radii, kind) ? radii[kind as Structure]! : gameObject(type)?.cost ? 90 : 65;
 }
 
 export function inspectSite(
@@ -52,7 +54,8 @@ export function inspectSite(
   position: Location,
   options: SiteOptions = {},
 ): SiteFailure | undefined {
-  const radius = radii[kind];
+  const radius = footprint(kind);
+  const water = gameObject(kind)?.water === true;
   if (![position.x, position.y, position.z, yard.x, yard.y].every(Number.isFinite)) return 'invalid';
   // A deployed yard can sit a fraction of a cell away from the map start.
   if (distance(yard, position) > range + (kind === 'refinery' ? 15 : 0)) return 'range';
@@ -61,17 +64,17 @@ export function inspectSite(
     distance(yard, position) < radius + 90 ||
     options.unitPositions?.some(p => distance(p, position) <= radius) ||
     input.buildings.some(b => distance(b.position, position) < radius + footprint(b.typeId)) ||
-    input.structures.some(b => distance(b.position, position) < radius + radii[b.kind])
+    input.structures.some(b => distance(b.position, position) < radius + footprint(b.kind))
   )
     return 'occupied';
-  if (options.reserved?.some(b => distance(b.position, position) < radius + radii[b.kind])) return 'reserved';
+  if (options.reserved?.some(b => distance(b.position, position) < radius + footprint(b.kind))) return 'reserved';
   const nodes = input.terrain?.landmarks?.oreNodes;
   if (kind === 'refinery' && !pairedOreNode(nodes, position)) return 'no_ore';
   if (
     nodes?.some(
       n =>
         distance(n, position) < radius + 65 ||
-        (kind !== 'refinery' && distance(refinerySite(n), position) < radius + radii.refinery + 50),
+        (kind !== 'refinery' && distance(refinerySite(n), position) < radius + radii.refinery! + 50),
     )
   )
     return 'ore_conflict';
@@ -83,9 +86,10 @@ export function inspectSite(
       const sample = terrainAt(input, { x: position.x + (i * radius) / steps, y: position.y + (j * radius) / steps });
       if (sample.z === undefined) return 'outside';
       if (sample.passability === 'blocked') return 'blocked';
-      if (sample.surface === 'water') return 'water';
+      if (sample.surface === 'water' && !water) return 'water';
+      if (water && sample.surface === 'land') return 'land';
       if (sample.surface === 'unknown') return 'unknown';
-      if (Math.abs(sample.z - position.z) > 12) return 'slope';
+      if (!water && Math.abs(sample.z - position.z) > 12) return 'slope';
     }
   }
 }

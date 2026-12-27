@@ -24,17 +24,22 @@ foreach ($Entry in 'icon.png', 'icon.ico', 'preload.cjs', 'renderer', 'kit', 'be
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/$Entry") -Destination $Dist.FullName -Recurse
 }
 $Main = New-Item -ItemType Directory -Path (Join-Path $Dist.FullName 'main')
-foreach ($Entry in 'index.cjs', 'bot-worker.cjs', 'advisor-worker.cjs', 'allied-baseline.cjs', 'allied-infantry-rush.cjs', 'allied-air-rush.cjs', 'allied-armored-push.cjs', 'hello-bot.cjs') {
+$Kit = Get-Content -Raw -LiteralPath (Join-Path $Desktop 'dist/kit/artifacts.json') | ConvertFrom-Json
+$Entries = @('index.cjs', 'bot-worker.cjs', 'advisor-worker.cjs')
+foreach ($Bot in $Kit.builtins) {
+    if ($Bot -cnotmatch '^[a-z0-9][a-z0-9_-]*$' -or $Entries -contains "$Bot.cjs") { throw "Invalid bot ID $Bot" }
+    $Entries += "$Bot.cjs"
+    if ($Kit.standalone -contains $Bot) {
+        Copy-Item -LiteralPath (Join-Path $Desktop "dist/main/$Bot.cjs") -Destination $Stage
+    }
+}
+foreach ($Entry in $Entries) {
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/main/$Entry") -Destination $Main.FullName
 }
 '{"name":"ra3-agent-desktop","productName":"RA3 Agent","main":"dist/main/index.cjs"}' |
     Set-Content -LiteralPath (Join-Path $ResourceApp 'package.json') -Encoding utf8
 Copy-Item -LiteralPath (Join-Path $Launcher 'ra3-agent-launcher.exe') -Destination $ResourceLauncher
 Copy-Item -LiteralPath (Join-Path $Project 'LICENSE') -Destination (Join-Path $Stage 'RA3-Agent-LICENSE.txt')
-Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-baseline.cjs') -Destination $Stage
-Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-infantry-rush.cjs') -Destination $Stage
-Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-air-rush.cjs') -Destination $Stage
-Copy-Item -LiteralPath (Join-Path $Desktop 'dist/main/allied-armored-push.cjs') -Destination $Stage
 node (Join-Path $PSScriptRoot 'distribution-docs.mjs') --windows $Stage
 if ($LASTEXITCODE -ne 0) { throw 'Invalid package documentation.' }
 @'

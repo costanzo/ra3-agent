@@ -1,10 +1,7 @@
 import type { Snapshot } from './index';
 
-export const alliedProtocols = {
-  advancedAeronautics: 0xdd6c4c5b,
-  highTechnology: 0x3911b2a0,
-  surveillanceSweep: 0x0a255943,
-} as const;
+import { opening, protocols } from './generated/catalog';
+export const alliedProtocols = Object.freeze(opening);
 
 export interface SelectedProtocol {
   readonly id: number;
@@ -19,24 +16,19 @@ export interface ProtocolView {
   readonly protocols?: readonly SelectedProtocol[];
   /** One-point purchases currently offered by the launcher. */
   readonly selectableProtocols?: readonly number[];
+  /** Ready, untargeted Demo activations. Absent when unsupported or unreadable. */
+  readonly activatableProtocols?: readonly number[];
 }
 
 const supported = new Set<number>(Object.values(alliedProtocols));
+const byId = new Map(protocols.map(protocol => [Number(protocol.id), protocol]));
+type ProtocolInput = ProtocolView & Pick<Snapshot, 'source'>;
 
 export function protocolName(id: number) {
-  switch (id) {
-    case alliedProtocols.advancedAeronautics:
-      return '先进航空学';
-    case alliedProtocols.highTechnology:
-      return '高科技';
-    case alliedProtocols.surveillanceSweep:
-      return '侦察扫描';
-    default:
-      return String(id);
-  }
+  return byId.get(id)?.name ?? String(id);
 }
 
-export function canSelectProtocol(input: ProtocolView & Pick<Snapshot, 'source'>, id: number) {
+export function canSelectProtocol(input: ProtocolInput, id: number) {
   return (
     input.source === 'native' &&
     supported.has(id) &&
@@ -50,4 +42,37 @@ export function canSelectProtocol(input: ProtocolView & Pick<Snapshot, 'source'>
 /** Purchase one supported protocol. Active powers are not cast by this action. */
 export function selectProtocol(input: Snapshot, protocolId: number) {
   if (canSelectProtocol(input, protocolId)) return { type: 'select_protocol', protocolId } as const;
+}
+
+export function demoProtocolReady(owned: ProtocolView['protocols'], id: number) {
+  const rows = owned?.filter(p => p.id === id);
+  return (
+    byId.get(id)?.active === true &&
+    rows?.length === 1 &&
+    rows[0].state === 'active' &&
+    (rows[0].cooldownSeconds === undefined || rows[0].cooldownSeconds === 0)
+  );
+}
+
+export function canActivateProtocol(input: ProtocolInput, id: number) {
+  return (
+    input.source === 'demo' &&
+    input.activatableProtocols?.includes(id) === true &&
+    demoProtocolReady(input.protocols, id)
+  );
+}
+
+/** Demo only. The Bridge simulates cooldown, without a target or a battlefield effect. */
+export function activateProtocol(input: Snapshot, protocolId: number) {
+  if (canActivateProtocol(input, protocolId)) return { type: 'activate_protocol', protocolId } as const;
+}
+
+/** Static metadata and selected state may be known even when no order can be issued. */
+export function protocolDetails(input: ProtocolInput, id: number) {
+  return {
+    definition: byId.get(id),
+    selected: input.protocols?.find(p => p.id === id),
+    canSelect: canSelectProtocol(input, id),
+    canActivate: canActivateProtocol(input, id),
+  } as const;
 }

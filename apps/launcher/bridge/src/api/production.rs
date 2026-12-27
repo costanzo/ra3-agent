@@ -58,4 +58,14 @@ pub struct TrainingOption {
     pub structure: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requirements: Option<ProductionRequirements>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionRequirements {
+    pub producer_ready: Option<bool>,
+    pub missing_structures: Vec<String>,
+    pub upgrade: &'static str,
 }

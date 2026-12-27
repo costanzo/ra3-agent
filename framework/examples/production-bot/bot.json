@@ -10,5 +10,6 @@
     "生产",
     "步兵"
   ],
+  "distribution": {"builtin": false},
   "apiVersion": 1
 }

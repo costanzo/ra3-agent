@@ -31,6 +31,23 @@
 
 从独立项目开始时，按解压目录的 README 完成离线安装、构建、快速测试和回放。可在桌面端「导入项目」选择含 `package.json` 的项目根目录。
 
+## 只改脚本开发新战术
+
+日常开发只需改项目的 `src/bot.ts` 和自己拆出的模块。文件间使用相对导入，平台功能从 `@ra3-agent/sdk` 导入。保存后在桌面重新构建或执行 `npm run build`。无需把项目放进平台源码目录。完整的两文件示例见 SDK 参考的「独立项目示例 · 补充两架阿波罗」。
+
+1. 用 `gameCatalog.objects` 查找对象，用 `gameObject('AlliedFighterAircraft')` 查询阿波罗定义。目录记录名称、模板 ID、所属阵营、生产关系和静态前置。
+2. 在 `onStep(frame)` 用 `createWorld(frame).self.buildings.ofType('airfield')` 查询本局机场。用 `building.canTrain(type)` 预检，返回 `building.train(type)` 提案。没有候选时检查手动接管、余额、队列和 `building.producer?.disabledReasons`。
+3. 出厂后另查该单位的实际控制权、技能和攻击能力。阿波罗通过 `world.self.units.ofType('AlliedFighterAircraft').available` 查询。用 `fighter.canAttack(enemy)` 筛选可见且可指定的空中目标，再返回 `fighter.attack(enemy)`。返航另用 `fighter.useAbility('return')`。攻击和返航的 `submitted` 仅代表命令已提交。
+4. 用观察模式或 `npx --offline ra3-bot dist/bot.js --replay cases.jsonl` 检查决策。需要包含目标建筑和单位的输入。常规离线模拟没有机场，不能替代这项检查。
+
+脚本还可以用 `building.train(kind, 5)` 一次申请最多五个单位，或用 `passenger.evacuate()` 撤出整车或整栋建筑的乘员。三阵营陆地与海上基地车用 `unit.deploy()` 展开。需要新接口时，使用配套版本创建或更新项目依赖，再重新构建单文件。
+
+升阳脚本可以从目标建筑反查核心。以电厂为例，用 `coreFor('JapanPowerPlant')` 找到核心，检查 `productionCount(frame, core.kind)` 和建造场的 `productionOption(core.id)`，再用 `train(core.id)` 训练。核心到达目标位置后用 `unit.deployCore()` 原地展开。完整示例见 SDK 参考的「升阳核心示例」。验证时先关闭开局自动指挥。看到新建筑后另查是否就绪。
+
+本地建筑的 `productionOptions` 提供逐项前置，`productionQueue` 显示当前队列。`requirements` 中的 `producerReady`、`missingStructures` 和 `upgrade` 分别描述生产者、缺少的建筑和科技状态。`upgradeClearance()` 支持盟军二级许可。协议用 `protocolDetails(frame, id)` 查询。只有演示模式可按队首 ID 暂停、继续、取消或激活已选的侦察扫描。演示只模拟协议冷却。
+
+平台已覆盖三阵营目录和当前生产选项。更多科技研发、其他阵营指定攻击、原生队列控制和主动协议仍有缺口。脚本遇到缺失能力时可以改选战术或等待新观测。需要游戏新增读数或命令时，由平台维护者统一接入。
+
 ## 命名和分享机器人
 
 在项目根目录编辑 `bot.json`。填写 `name`、`description` 和 `version`，保留自动生成的 `id`。可添加作者、阵营和标签。当前宿主支持 `apiVersion: 1`。桌面端按脚本声明的版本显示，例如「基地卫队 v1.2.0」。需要区分同版实验时，在「版本」填写本地标签。
@@ -104,6 +121,8 @@ Rust 启动器内置 Bridge，在本机 38133 端口提供对局观测与指令�
 要回退，在新目录解压已校验摘要的旧包，恢复匹配的项目、锁文件和 vendor，再离线安装、构建和回放。验证成功后切换工作台项目，避免覆盖原目录。
 
 ## 本轮变更
+
+- SDK 增加游戏目录、动态训练和建造、单位技能与建筑维护。旧脚本和旧录制沿用 API v1。升级后，穷举动作的代码需处理 `use_ability`、`repair`、`sell`、`evacuate`、`deploy_core`、`pause`、`resume`、`cancel` 和 `activate_protocol`。按种类建立局部费用表时可用 `Partial<Record<TrainableKind, number>>` 或 `Partial<Record<Structure, number>>`。原步兵专用逻辑请用 `frame.units` 或先筛选兵种，World 的可控对象已包含更多单位。
 
 - Bot 可以读取本方协议点和已选协议，用 `selectProtocol` 购买启动器列出的盟军起始协议。自定义脚本若按 `Action` 类型穷举处理，请单独处理无单位和建筑 ID 的 `select_protocol`。
 

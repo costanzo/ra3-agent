@@ -99,6 +99,29 @@ mod tests {
         cannot_target(published(601, Some(Visibility::Hidden)));
     }
 
+    #[tokio::test]
+    async fn enemy_aircraft_targets_are_serialized_only_when_visible() {
+        use axum::{Json, body::to_bytes, response::IntoResponse};
+        for sighting in [Some(Visibility::Visible), Some(Visibility::Hidden), None] {
+            let mut plane = enemy(4, sighting).units.pop().unwrap();
+            plane.object.template_hash = 0x7F54_CED1;
+            plane.object.name = "米格战斗机";
+            plane.target_kind = Some(TargetUnitKind::Aircraft);
+            let body = Json(enemy_unit_telemetry(plane))
+                .into_response()
+                .into_body();
+            let bytes = to_bytes(body, 4096).await.unwrap();
+            let json = std::str::from_utf8(&bytes).unwrap();
+            if sighting == Some(Visibility::Visible) {
+                assert!(json.contains(r#""targetKind":"aircraft""#));
+                assert!(json.contains(r#""targetId":23"#));
+            } else {
+                assert!(!json.contains("targetKind"));
+                assert!(!json.contains("targetId"));
+            }
+        }
+    }
+
     #[test]
     fn preserves_last_confirmed_visibility_only_within_grace() {
         let mut visibility = EnemyVisibility::default();

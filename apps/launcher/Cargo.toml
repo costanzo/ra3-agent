@@ -13,6 +13,7 @@ ra3-agent-game = { path = "game" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 ctrlc = "3.5"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.10"
 time = { version = "0.3", features = ["serde-well-known"] }
 tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }

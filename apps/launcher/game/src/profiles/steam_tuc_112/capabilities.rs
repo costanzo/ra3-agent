@@ -8,7 +8,7 @@ use super::{
 use crate::{
     catalogs::allied_abilities,
     memory::{read_value, valid_pointer, word},
-    model::{NativeCapabilities, NativeMode, Stance},
+    model::{Ability, NativeCapabilities, NativeMode, Stance},
 };
 
 pub(super) const GAME_MODE: usize = 0x148;
@@ -67,7 +67,7 @@ pub(super) fn read_capabilities(
             },
         })
     });
-    let abilities = allied_abilities::for_unit(hash);
+    let abilities = available_abilities(hash, thing);
     let direct_attack = can_attack(read, base, address, thing, hash);
     (stance.is_some() || mode.is_some() || !abilities.is_empty() || direct_attack).then_some(
         NativeCapabilities {
@@ -77,6 +77,15 @@ pub(super) fn read_capabilities(
             abilities,
         },
     )
+}
+
+// Both observation and final order validation use the current unit state.
+pub(super) fn available_abilities(hash: u32, thing: &[u8]) -> &'static [Ability] {
+    let abilities = allied_abilities::for_unit(hash);
+    if unit_modes::unpacking(thing) && abilities.iter().any(|ability| ability.id == "deploy") {
+        return &[];
+    }
+    abilities
 }
 
 pub(super) fn can_attack(

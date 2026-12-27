@@ -9,6 +9,16 @@
 | 只训练 N 名，阵亡不补 | 像快攻模板那样按已确认入队的订单计数，按回执 `id` 去重，另管在途订单。维持存量的计划会补战损 |
 | 自动扩张、补电和补员 | 在 `allied-baseline` 保留 `opening`、`AlliedEconomy` 和回执分流。优先调整策略参数 |
 
+## 从目录选取其他单位
+
+新版 SDK 的 `gameObject(type)` 接受模板名、ID 和旧短名。例如阿波罗为 `AlliedFighterAircraft`，可作为 `ProductionPlan` 目标。若需按特定建筑下单，用 `createWorld(frame).self.buildings.ofType('airfield').filter(b => b.canTrain('AlliedFighterAircraft')).first?.train('AlliedFighterAircraft')`。用 `productionCount` 限制数量。先看 `building.producer?.disabledReasons`、队列、预算和当前接管状态。训练已入队和单位已出厂分别检查。
+
+批量训练用 `building.canTrain(kind, 5)` 和 `building.train(kind, 5)`。只接受 1 或 5，省略按单训处理。要求空队列，预留五份费用。一次请求最多接收五个，`confirmed` 表示看到同类产品入队，实际数量以在训和出厂情况为准。
+
+建筑用 `building.construct(type, position)` 提出建造或放置，科技限制见 `building.yard?.disabledReasons`。查 `building.productionOption(type)?.requirements`，分开处理生产者就绪状态、缺失前置建筑列表和升级状态。字段缺失表示未提供。`building.upgradeClearance()` 仅能申请空闲盟军建造场的二级许可。用 `building.productionQueue` 看进度，原生项目没有可靠的作业 ID。仅演示队首可用 `pauseProduction(id)`、`resumeProduction(id)` 和 `cancelProduction(id)`，取消只确认提交。`activateProtocol` 仅支持演示中已选且可用的主动协议，侦察扫描只模拟冷却。
+
+升阳十种核心按单位训练。可用 `coreFor('JapanPowerPlant')` 反查，再用 `productionCount(frame, core.kind)` 防止重复，已有 `core.deploysInto` 建筑时跳过。核心不在基地车列表中。抵达后用 `unit.deployCore()` 原地展开，需完整的本地名单和位置技能。部署中、接管或确认超时后等待核实。确认仅说明原核心消失且附近出现对应新建筑，完工与解锁另查。可训练单位的移动、姿态、模式、技能和指定攻击分别检查，已知模板不保证支持每种指令。
+
 ## 已有兵营时的补员示例
 
 维持 4 名维和和 2 名标枪，标枪优先，至少保留 500。此 Bot 需要已有生产者。用[合成帧](testing.md)验证。

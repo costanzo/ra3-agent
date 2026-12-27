@@ -1,72 +1,111 @@
-import type { Structure, TrainableKind, UnitKind, VehicleKind } from './index';
+import type { UnitKind, VehicleKind } from './index';
+import { objects, protocols, type Structure, type TrainableKind } from './generated/catalog';
 
-// Keep the adapter's exact recognition rules separate from query-only aliases.
-export const UNIT_KINDS: ReadonlyMap<string, UnitKind> = new Map([
-  ['Peacekeeper', 'peacekeeper'],
-  ['0x139CBC97', 'peacekeeper'],
-  ['JavelinSoldier', 'javelin'],
-  ['0x9C5D3BB8', 'javelin'],
-  ['AttackDog', 'attack_dog'],
-  ['0xDDFC28DE', 'attack_dog'],
-]);
+export type AbilityTargetKind = 'none' | 'position' | 'enemy_vehicle' | 'infantry';
+export interface AbilityDefinition {
+  readonly id: string;
+  readonly label: string;
+  readonly target: AbilityTargetKind;
+}
 
-export const VEHICLES: ReadonlyMap<string, VehicleKind> = new Map([
-  ['0x1C331EB6', 'riptide'],
-  ['0x4068B3D7', 'riptide'],
-  ['0xBB06395A', 'ifv'],
-  ['0x07B91527', 'guardian'],
-]);
+export interface GameObjectDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly template: string;
+  readonly kind: string;
+  readonly faction: 'allies' | 'soviet' | 'japan' | 'neutral';
+  readonly category: 'unit' | 'building';
+  readonly variants?: readonly string[];
+  readonly demo?: string;
+  readonly yard?: boolean;
+  readonly deploysYard?: boolean;
+  /** Canonical building ID produced by deploying a mobile core. */
+  readonly deploysInto?: string;
+  readonly water?: boolean;
+  readonly control?: 'infantry' | 'vehicle' | 'aircraft';
+  readonly attack?: Readonly<{ range: number; air: number | null; airOnly?: boolean }>;
+  readonly abilities?: readonly AbilityDefinition[];
+  readonly mode?: Readonly<{ normal: string; alternate: string }>;
+  readonly cost?: number;
+  readonly products?: readonly string[];
+  readonly requires?: readonly string[];
+  readonly upgrade?: Readonly<{ anyOf: readonly string[]; label: string }>;
+}
 
-// Production-only aliases must not implicitly enlist engineers or vehicles as infantry.
-export const PRODUCTS: ReadonlyMap<string, TrainableKind> = new Map<string, TrainableKind>([
-  ...UNIT_KINDS,
-  ...VEHICLES,
-  ['0xE1E9179B', 'engineer'],
-  ['0xB74F8348', 'vindicator'],
-]);
+export interface ProtocolDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly faction: Exclude<GameObjectDefinition['faction'], 'neutral'>;
+  readonly active: boolean;
+  readonly family: number;
+  readonly rank: number;
+  readonly opening?: string;
+}
 
-export const ALLIED_YARDS = new Set(['0x61A093F6', '0x3C2F364B', '0xECFE8555']);
-export const CONSTRUCTION_YARDS = new Set([
-  ...ALLIED_YARDS,
-  'AlliedConstructionYard',
-  'SovietConstructionYard',
-  'JapanConstructionYard',
-  '0xC16FF13F',
-  '0x95D63EC0',
-  '0x8B74D99F',
-  '0x356FA3A9',
-  '0x4580C4BD',
-]);
-export const STRUCTURES: ReadonlyMap<string, Structure> = new Map([
-  ['0x89B86E3D', 'power_plant'],
-  ['0x15FB0A56', 'power_plant'],
-  ['0x261BE7D9', 'power_plant'],
-  ['0x509BD329', 'barracks'],
-  ['0x9841C73C', 'barracks'],
-  ['0xD2F9ED39', 'barracks'],
-  ['0x8ECE261C', 'refinery'],
-  ['0xB8C56CA3', 'refinery'],
-  ['0xD28A8AB1', 'refinery'],
-  ['0x301A7EAE', 'refinery'],
-  ['0x8209C058', 'war_factory'],
-  ['0x3DC8001A', 'war_factory'],
-  ['0x5B66BA3F', 'war_factory'],
-  ['0x3C9FFD45', 'war_factory'],
-  ['0x5B3008B7', 'airfield'],
-  ['0x9D00C8D4', 'airfield'],
-  ['0x02463532', 'airfield'],
-  ['0xE4826FE8', 'airfield'],
-]);
+function freeze<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
 
-const aliases = new Map<string, string>([
-  ...PRODUCTS,
-  ...STRUCTURES,
-  ['AlliedPowerPlant', 'power_plant'],
-  ['AlliedBarracks', 'barracks'],
-  ['AlliedRefinery', 'refinery'],
-  ...Array.from(CONSTRUCTION_YARDS, id => [id, 'construction_yard'] as const),
-]);
+/** Static metadata only. Availability always comes from the current frame. */
+export const gameCatalog = freeze({ objects, protocols });
+const byKey = new Map<string, GameObjectDefinition>();
+const trained = new Set<string>();
+const built = new Set<string>();
+const productIds = new Set(objects.flatMap(item => item.products ?? []));
+export const UNIT_KINDS = new Map<string, UnitKind>();
+export const VEHICLES = new Map<string, VehicleKind>();
+export const PRODUCTS = new Map<string, TrainableKind>();
+export const STRUCTURES = new Map<string, Structure>();
+export const CONSTRUCTION_YARDS = new Set<string>();
+export const BUILDERS = new Set<string>();
+
+for (const entry of objects) {
+  const { id, template, kind, demo, variants = [] } = entry;
+  const ids = [id, ...variants];
+  for (const key of [...ids, template, kind, demo]) if (key && !byKey.has(key)) byKey.set(key, entry);
+  if (entry.yard) for (const key of [...ids, template, demo]) if (key) CONSTRUCTION_YARDS.add(key);
+  if (entry.control === 'infantry') {
+    UNIT_KINDS.set(id, kind as UnitKind);
+    if (demo) UNIT_KINDS.set(demo, kind as UnitKind);
+  }
+  if (entry.control === 'vehicle') VEHICLES.set(id, kind as VehicleKind);
+  if (!productIds.has(id)) continue;
+  if (entry.category === 'unit') {
+    trained.add(kind);
+    PRODUCTS.set(id, kind as TrainableKind);
+    if (demo) PRODUCTS.set(demo, kind as TrainableKind);
+  } else {
+    built.add(kind);
+    for (const key of ids) STRUCTURES.set(key, kind as Structure);
+  }
+}
+for (const o of objects) {
+  if (o.products?.some(id => STRUCTURES.has(id))) {
+    for (const id of [o.id, ...(o.variants ?? [])]) BUILDERS.add(id);
+  }
+}
+
+export function isTrainableKind(value: unknown): value is TrainableKind {
+  return typeof value === 'string' && trained.has(value);
+}
+
+export function isStructure(value: unknown): value is Structure {
+  return typeof value === 'string' && built.has(value);
+}
+
+export function gameObject(type: string | undefined) {
+  return type === undefined ? undefined : byKey.get(type);
+}
+
+export function productName(type: string): string {
+  return gameObject(type)?.name ?? type;
+}
 
 export function queryType(typeId: string | undefined): string | undefined {
-  return typeId === undefined ? undefined : (aliases.get(typeId) ?? typeId);
+  if (typeId && CONSTRUCTION_YARDS.has(typeId)) return 'construction_yard';
+  return gameObject(typeId)?.kind ?? typeId;
 }

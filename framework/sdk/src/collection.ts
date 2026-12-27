@@ -1,4 +1,4 @@
-import { queryType } from './catalog';
+import { gameObject, queryType } from './catalog';
 import type { Point } from './index';
 
 interface Item {
@@ -9,6 +9,13 @@ interface Item {
 }
 
 type Target = Point | { readonly position: Point };
+
+// The generic construction_yard selector spans factions. A specific template does not.
+function matchesType(requested: string) {
+  const definition = gameObject(requested);
+  const key = queryType(requested);
+  return (id: string | undefined) => (definition?.yard ? gameObject(id) === definition : queryType(id) === key);
+}
 
 function valid(point: Point) {
   return Number.isFinite(point.x) && Number.isFinite(point.y);
@@ -52,12 +59,12 @@ export class Collection<T extends Item> implements Iterable<T> {
     return new Collection(this.items.slice(0, Math.max(0, Math.trunc(n))));
   }
   ofType(type: string) {
-    const key = queryType(type);
-    return this.filter(item => queryType(item.typeId) === key);
+    const matches = matchesType(type);
+    return this.filter(item => matches(item.typeId));
   }
   excludeType(type: string) {
-    const key = queryType(type);
-    return this.filter(item => queryType(item.typeId) !== key);
+    const matches = matchesType(type);
+    return this.filter(item => !matches(item.typeId));
   }
 
   get center(): Point | undefined {

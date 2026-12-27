@@ -820,7 +820,12 @@ try {
   })()`));
   await click('战场播报');
   await click('上一帧');
+  await until('seek to the first frame', () => evaluate(`
+    document.querySelector('.review-progress input').valueAsNumber === 0 &&
+    document.querySelector('.review-transport [aria-label=上一帧]').disabled`));
   await click('播放');
+  await until('replay enters playback', () => evaluate(
+    "document.querySelector('.review-transport [data-tone=primary]').innerText.trim() === '暂停'"));
   await until('playback advances', () => evaluate("document.querySelector('.review-progress input').valueAsNumber > 0"));
   await click('暂停');
   await evaluate("document.querySelector('.review-intel .broadcasts li:last-child button').click()");

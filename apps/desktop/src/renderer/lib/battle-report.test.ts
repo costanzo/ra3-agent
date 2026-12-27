@@ -199,6 +199,8 @@ test('只展示全组一致的姿态，忽略其他对局或已过期的机器�
   };
   const agent = { matchId: 'match', mode: 'control', canObserve: true, bot: { trace } } as AgentStatus;
   assert.equal(battleGroups(snap, undefined, agent)[0].task, '计划移动');
+  trace.candidates[0].action.type = 'evacuate';
+  assert.equal(battleGroups(snap, undefined, agent)[0].task, '计划全员撤出');
   trace.matchId = 'other';
   assert.equal(battleGroups(snap, undefined, agent)[0].task, '坚守阵地');
   trace.matchId = 'match';

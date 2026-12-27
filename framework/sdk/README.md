@@ -128,10 +128,10 @@ export default class WatchBot extends Bot {
 
 ### 单位和建筑集合
 
-- 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。已识别的三类步兵和三类开局建筑统一接受 SDK 种类、演示名称和已知模板 ID。工程师、激流 ACV、多功能步兵战车、守护者坦克、装甲工厂、维和轰炸机和空军基地可用 SDK 种类或已知模板 ID 查询。使用 `construction_yard` 查询各阵营建造场，其他类型按原始 ID 匹配。
+- 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。可按目录中的模板名、ID、旧短名或演示名称查询。使用 `construction_yard` 匹配三阵营建造场，使用具体模板限定阵营。未知对象按原始 ID 匹配。
 - 用 `count`、`exists`、`first`、`items`、`map(fn)` 或 `for...of` 读取结果。`damaged` 只包含已知受损对象，`healthPercentage` 范围 0 到 1，未知为 `undefined`。
 - `closestTo(target)`、`furthestFrom(target)`、`withinDistance(target, radius)` 和 `sortedByDistance(target)` 接受 XY 点或有 `position` 的对象。按世界坐标平面距离计算，半径含边界，同距保持输入顺序。无效坐标不参加空间计算，负数或非有限半径返回空集合。空集合的极值、`first` 和 `center` 返回 `undefined`。
-- `world.self.units` 包含只能观测的对象。`available` 筛选可提交候选的对象，不表示空闲。用筛选后单位的 **`control.id`** 发令，`id` 是可能缺失的观测标识。建筑的 `available` 表示关联了当前可用的本地生产者或建造场，仍需检查队列、成本和余额。
+- `world.self.units` 包含只能观测的对象。`available` 筛选可提交候选的对象，不表示空闲。用筛选后单位的 **`control.id`** 发令，`id` 是可能缺失的观测标识。建筑的 `available` 表示关联了可用的本地生产、建造或维护能力。各项操作分别检查队列、成本、状态和余额。
 
 ### 不完整观测
 
@@ -216,6 +216,67 @@ export default class MonitorBot extends Bot {
 
 第三方模块实现 `Manager`，注册时给出唯一 `id` 和可选 `requires`。依赖先启动、先更新，最后清理。重复 ID、找不到依赖和循环依赖会使启动失败。模块启动或更新抛错时，当前局停用该模块及其依赖方，其他模块继续执行。访问已停用模块会抛错，避免使用旧数据。Bot 回调直接抛错或整轮超时会使宿主暂停。Manager 不持有宿主的指令通道，候选动作仍需通过宿主校验。
 
+## 游戏目录和逐帧能力
+
+`gameCatalog.objects` 列出已知单位和建筑，`gameCatalog.protocols` 列出已识别协议。用 `gameObject('AlliedFighterAircraft')`、`gameObject('0x3C82B910')` 或旧短名查询定义。未知类型返回 `undefined`。对象的 `products`、`requires`、`variants` 为模板 ID，`kind` 是动作与费用表的键。海陆激流共用 `riptide`，具体模板由生产建筑决定。协议定义的 ID 为十六进制字符串，选取动作接收数值 ID。
+
+| 要做什么 | 在当前帧检查什么 |
+| --- | --- |
+| 训练 | 用 `building.canTrain(type, count)` 筛选，再返回 `building.train(type, count)`。省略数量或传 1 表示单训，传 5 表示请求最多五个。传模板名、ID 或短名。`building.producer?.costs` 仅含已解锁单位，`building.producer?.disabledReasons?.[kind]` 可给出未解锁原因 |
+| 建造和放置 | 每帧调用 `building.construct(type, { x, y, z })`。空闲时提出建造，同类项目就绪后提出放置。该方法使用指定位置，自动选址另用 `BuildOrder`。可用 `building.canConstruct(type, position)` 预检队列及预算。建筑锁定状态见 `building.yard?.disabled` 和 `building.yard?.disabledReasons` |
+| 指挥 | 用 `world.self.units.available` 找到本地对象，按需调用 `moveTo(point)`、`setStance(stance)`、`setMode(alternate)`、`canAttack(target)` 或 `attack(target)`。移动终点由宿主复核，指定攻击仍要求单位与目标都符合限制 |
+| 技能 | 在 `unit.abilities` 查找当前可用的技能，例如 `unit.useAbility('return')`。位置目标传 `{ type: 'position', x, y, z }`。单位目标传 `{ type: 'unit', playerId, targetId }`。缩小光线限可见敌方载具。间谍的 `disguise` 接受可指定的可见敌方步兵，也接受身份明确的己方或盟友步兵，排除自身、死亡和驻留对象 |
+| 展开和撤出 | 三阵营海陆基地车用 `unit.deploy()`，升阳核心用 `unit.deployCore()`。乘员或驻军用 `passenger.evacuate()`，影响整车或整栋建筑。两者均有专项检查 |
+| 维护 | 按 `building.maintenance` 的读数使用 `building.repair(true)`、`building.repair(false)` 或 `building.sell()`。出售会影响实际对局，建议先在观察模式检查决策 |
+
+这些方法返回动作提案，脚本需要在 `onStep` 返回提案。条件不足时方法可返回 `undefined`。目录包含三阵营的静态数据。脚本应以本帧的选项、能力、队列和回执为准，尤其是旧录制缺少 `actors` 或 `maintenance` 时。协议购买、科技升级、核心展开和指定攻击各有独立的支持范围。
+
+### 独立项目示例 · 补充两架阿波罗
+
+在新项目里只编辑 `src/`。下面的两个文件只使用公开 SDK。机场已建成、队列空闲且资金充足时，每帧最多提出一架。已有、在训及已提交的飞机合计达到两架后停产。最多选两架可用的阿波罗，优先拦截各自 900 范围内最近的可攻击目标。900 是这个脚本的拦截半径，可以自行调整。
+
+`src/air/plan.ts`
+
+```ts
+import { createWorld, productionCount, type Action, type Snapshot } from '@ra3-agent/sdk';
+
+export function patrol(snapshot: Snapshot) {
+  const kind = 'AlliedFighterAircraft';
+  const world = createWorld(snapshot);
+  const orders: Action[] = [];
+  for (const fighter of world.self.units.ofType(kind).available.take(2)) {
+    const target = world.enemies.units
+      .withinDistance(fighter, 900)
+      .filter(enemy => fighter.canAttack(enemy))
+      .closestTo(fighter);
+    const shot = target && fighter.attack(target);
+    if (shot) orders.push(shot);
+  }
+  const count = productionCount(snapshot, kind);
+  if (count.complete && count.total < 2) {
+    const bases = world.self.buildings.ofType('airfield');
+    const train = bases.filter(base => base.canTrain(kind)).first?.train(kind);
+    if (train) orders.push(train);
+  }
+  return orders;
+}
+```
+
+`src/bot.ts`
+
+```ts
+import { Bot, type Snapshot } from '@ra3-agent/sdk';
+import { patrol } from './air/plan';
+
+export default class AirPatrol extends Bot {
+  onStep(snapshot: Snapshot) {
+    return patrol(snapshot);
+  }
+}
+```
+
+运行 `npm run build` 后导入项目，或用 `npm run bundle` 导出 `dist/bot.cjs`。离线模拟没有机场，空决策符合预期。用含空闲机场的录制检查训练提案，用同时有可控阿波罗和可见敌机的录制检查拦截提案。脚本没有建机场、补弹或返航逻辑。
+
 ## 观测与动作
 
 | 字段 | 说明 |
@@ -223,12 +284,15 @@ export default class MonitorBot extends Bot {
 | `matchId`、`sequence`、`capturedAt` | 当前对局、快照序号和 Unix 毫秒时间 |
 | `units` | 已识别且具有控制句柄的盟军维和步兵、标枪导弹兵与警犬。检查 `available` 后提出动作 |
 | `vehicles`、`aircraft` | 可选的本地车辆与维和轰炸机控制句柄。两者都独立于 `units`，旧录制可能缺失 |
-| `observedUnits`、`enemies`、`buildings` | 观测对象、可见敌军和建筑。敌方对象经过本地可见性过滤 |
+| `actors`、`maintenance` | 可选的原生单位控制和建筑维护读数，按对象 ID 关联。旧录制可缺失 |
+| `observedUnits`、`enemies`、`buildings` | 观测对象、可见敌军和建筑。单位可含 `targetKind`、`targetable` 和 `airborne`。敌方对象经过本地可见性过滤 |
+| `evacuations` | 按容器分组的可撤出乘员。用 `containerId`、`containment`、`passengers` 与 `available` 判断整组是否可操作 |
 | `economy` | 资金、电力、现存与在训步兵、排队费用。资金未知为 `null`，生产决策应检查 `complete` |
 | `protocolPoints`、`protocols`、`selectableProtocols` | 可选的本方剩余点数、已选协议及本帧可购买的协议 ID。`createWorld(frame).self` 也提供这三个字段 |
-| `producers`、`yards`、`structures` | 生产者、建造场和已识别的盟军建筑。生产队列为 `null` 表示未知 |
-| `capabilities` | `canControl`、`canTrain`、`canBuild` 和可选 `moveTo`、`directAttack`、`directBuildingAttack` 表示本帧能力。原生指定攻击还需检查 `unit.directAttack`。展开另查 `deployment` |
-| `deployment`、`manualUnits` | 可选的盟军基地车及其位置、可用性，以及宿主已接管的单位 ID。基地车与普通步兵控制集合分开 |
+| `activatableProtocols` | 本帧可激活的协议 ID，当前仅演示支持 |
+| `producers`、`yards`、`structures` | 训练单位的建筑、建造建筑的生产者和已识别的可建建筑。同一建筑可能出现在两组生产者中。生产队列为 `null` 表示未知 |
+| `capabilities` | `canControl`、`canTrain`、`canBuild` 和可选 `moveTo`、`directAttack`、`directBuildingAttack` 表示本帧能力。原生指定攻击还需检查 `unit.directAttack`。基地车展开另查 `deployment`，核心展开查 `actors` |
+| `deployment`、`manualUnits` | 可选的三阵营基地车及其位置、可用性，以及宿主已接管的单位 ID。基地车与普通步兵控制集合分开 |
 | `navigationGrid` | 可选的地面通行网格。缺失时 `nextStep` 使用直接方向。地面单位可用 `nextGroundStep` 根据地形估算路线 |
 
 按优先级从高到低返回最多 128 个候选。每份快照最多提交一条自动命令，其余动作在下次决策重新评估。宿主会核对单位归属、手动接管、当前队列、余额、在途命令和快照有效性。动作示例如下。
@@ -239,7 +303,12 @@ export default class MonitorBot extends Bot {
 { type: 'train', buildingId: producer.id, kind: 'peacekeeper' }
 ```
 
-训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`、`ifv`、`guardian`、`vindicator`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已确认 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。训练确认表示对应项目已入队。各类动作的确认证据见下表。
+训练种类由目录生成。原有短名包括 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`、`ifv`、`guardian`、`vindicator`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已确认 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。训练确认表示对应项目已入队。各类动作的确认证据见下表。
+
+### 批量训练和整组撤出
+
+- 用 `barracks.train('peacekeeper', 5)` 提交一次批量请求。当前要求队列为空，预算按五份单价和任务预留款复核。原生和演示的 `confirmed` 只表示看到同类产品入队，实际接收数量可能少于五。用 `productionCount(frame, kind)` 查询已有、排队及在途数量。内置 `ProductionPlan` 仍按单个下单。离线兵营一次扣除五份费用，随后逐个出兵。
+- 乘员没有普通控制句柄，从 `world.self.units.filter(u => u.contained)` 查询。用 `passenger.evacuate()` 或 `evacuate(frame, passengerId)` 提出全员撤出。传乘员 ID，宿主复核容器和全组成员。任一成员或容器被手动接管时跳过，禁止用 `useAbility('unload')` 绕开。超时未知后禁止本局对该容器重复撤出。
 
 ### 坐标移动
 
@@ -277,16 +346,78 @@ export default class RallyBot extends Bot {
 | `set_mode` | 不支持 | 有 `alternateMode` 读数的单位 | 后续快照中同一单位的模式与 `alternate` 一致 |
 | `attack` | 仅可见、存活、在范围内的单位 | 支持在范围内指定可见敌军或敌方建筑，待实机验证 | 演示观察同玩家同 ID 目标生命降低。原生成功提交后以 `submitted` 结束，无法据此判断命中 |
 | `return_to_base` | 不支持 | 仅支持带 `canReturn` 的维和轰炸机 | 成功提交后以 `submitted` 结束，降落和补弹需要另行观察 |
-| `deploy` | 不支持 | 仅有 `deploy/position` 能力的盟军陆地基地车，己方建筑明细完整且没有建造场 | 完整快照中，原位置 100 范围内出现建造场 |
-| `train` | 按生产目录 | 按生产目录 | 对应生产者队列出现该项 |
+| `deploy` | 不支持 | 有 `deploy/position` 能力的三阵营海陆基地车，己方建筑明细完整且没有建造场 | 完整快照中原车消失，原位置 100 范围内出现己方同阵营的新建造场 |
+| `deploy_core` | 不支持 | 十种升阳核心，当前可原地展开 | 核心消失且附近出现对应新建筑 |
+| `pause`、`resume`、`cancel` | 有可靠身份的队首 | 不支持 | 暂停和继续看同一项状态改变，取消只到 `submitted` |
+| `activate_protocol` | 侦察扫描 | 不支持 | 收到本次回执并观察到冷却 |
+| `evacuate` | 不支持 | 本地载具乘员与建筑驻军 | 同组原有乘员在后续快照中全部存活、身份一致且已离开容器 |
+| `use_ability` | 不支持 | 本帧存在且目标匹配的技能 | 仅确认提交 |
+| `repair` | 不支持 | 建筑可读维修状态 | 后续维修状态与请求一致 |
+| `sell` | 不支持 | 本帧允许出售的建筑 | 仅确认提交，建筑消失也可能是被摧毁 |
+| `train` | 单个或五个 | 按生产目录申请单个或五个 | 对应生产者的队列中出现该项。批次实际数量另查 |
 | `upgrade_clearance` | 不支持 | 空闲盟军建造场升级二级许可 | 同一建造场后续显示 `researching` 或 `unlocked`，训练仍以重工的 `costs` 为准 |
 | `build`、`place` | 不支持 | 有建造场和对应选项时支持 | 分别确认入队与目标位置建筑落地 |
 
-`set_stance` 接受 `guard`、`aggressive`、`hold_ground`、`hold_fire`。`deploy` 只传 `unitId`，位置由宿主绑定。SDK 没有任意技能、出售或通用目标点击接口。
+`set_stance` 接受 `guard`、`aggressive`、`hold_ground`、`hold_fire`。`deploy` 和 `deploy_core` 只传 `unitId`，位置由宿主绑定。只开放已登记且当前快照声明的技能。
 
 原生快照中，`unit.alternateMode === false` 表示主模式，`true` 表示副模式，缺省表示无法切换。用 `{ type: 'set_mode', unitId: unit.id, alternate: true }` 让维和举盾或让标枪切到激光锁定，传 `false` 恢复常规武器。模式确认仅表示武器切换成功。实际锁定与开火仍由游戏执行。
 
+### 升阳核心示例
+
+将以下代码放入新项目的 `src/bot.ts`。使用配套版本，先关闭开局自动指挥，在观察模式检查提案。示例从已有的升阳建造场申请一枚电厂核心，或使用场上第一枚己方电厂核心。检测到瞬息发电机时停止。每局最多提交一次训练和一次展开，结果未知或核心损失后由玩家检查。
+
+```ts
+import { Bot, coreFor, createWorld, productionCount, type CommandResult, type Snapshot } from '@ra3-agent/sdk';
+
+export default class CoreBuilder extends Bot {
+  private ordered = false;
+  private unpacking = false;
+
+  onCommandResult({ action, status }: CommandResult) {
+    if (status !== 'submitted' && status !== 'confirmed' && status !== 'unknown') return;
+    if (action.type === 'train') this.ordered = true;
+    if (action.type === 'deploy_core') this.unpacking = true;
+  }
+
+  onStep(frame: Snapshot) {
+    if (this.unpacking || frame.source !== 'native' || !frame.constructionComplete) return;
+    if (!frame.roster?.self.buildingsComplete) return;
+    const core = coreFor('JapanPowerPlant');
+    const { buildings, units } = createWorld(frame).self;
+    if (!core || buildings.ofType(core.deploysInto).exists) return;
+
+    const mobile = units.ofType(core.id).first;
+    if (mobile) return mobile.deployCore();
+
+    const count = productionCount(frame, core.kind);
+    if (this.ordered || !frame.roster.self.unitsComplete || !count.complete || count.total > 0) return;
+    const yards = buildings.ofType('JapanConstructionYard');
+    return yards.filter(yard => yard.canTrain(core.id)).first?.train(core.id);
+  }
+}
+```
+
+- `coreFor(buildingType)` 按建筑模板名、ID 或变体查找可生产的核心。核心的 `deploysInto` 指向规范建筑 ID。墙段仍用 `construct`。建造场的训练与建造共用队列。
+- `unit.deployCore()` 和 `deployCore(frame, unitId)` 只在原生可控且己方单位身份和建筑明细完整时提案。原生单位明细最多 100 行。超出后若有完整身份名单 `frame.roster.self.unitIdentities`，仍能核对已显示的核心是否在场。仅有身份的单位不能下令，`unitsComplete` 仍为假。宿主绑定当前坐标，已在部署中、手动接管、失去技能或横向位移超过 10 时跳过。有地图时排除越界和明确在陆地上的船坞。需要选址时先用 `moveTo`，等后续快照到达再展开。明确拒绝后同一任务会停止重试，重新选址后给新任务分配独立的 `task.id`。示例只演示原地展开，地块、障碍、矿点和最终放置由游戏判定。
+- 原核心离开完整名单，且原位置 100 范围内出现己方新 ID、匹配目标类型且存活的建筑才算确认。超时 12 秒返回 `unknown`。建筑出现后还要检查生产条件。盟军采矿车和苏联史普尼克勘探车的前哨站沿用位置技能 `useAbility('deploy', { type: 'position', x, y, z })`，仅确认提交。
+
+### 生产条件和队列
+
+`building.productionOption(type)` 查询当前生产者上指定产品的 `typeId`、`name`、`cost`、`structure`、`disabledReason` 和可选 `requirements`。遍历全部选项用 `building.productionOptions`，仅己方提供。缺少选项或旧录制缺少字段时保留未知状态。
+
+| 条件 | 解释 |
+| --- | --- |
+| `producerReady` | `true` 已就绪，`false` 尚未就绪，`null` 读数未知 |
+| `missingStructures` | 本帧未满足的全部前置建筑 ID。用 `gameObject(id)?.name` 查名 |
+| `upgrade` | `not_required` 无需升级，`met` 已满足，`missing` 尚未满足，`unknown` 无法确定。多种许可任选其一时，任一满足即可 |
+
+生产条件满足后仍需检查预算、队列和接管。可以用 `building.upgradeClearance()` 申请已有的盟军二级许可，费用为 1500。其他科技研究暂不支持。
+
+`building.productionQueue` 按顺序列出本地项目，字段包括可选 `id`、`typeId`、可选 `kind`、`name`、`progress`（0–100 或 `null`）及可选 `state`。空数组表示空闲，`null` 表示无法读取，字段缺失表示该来源未提供。原生模式只读。演示模式可对有可靠 UUID 的队首返回 `building.pauseProduction(id)`、`resumeProduction(id)` 或 `cancelProduction(id)`。每帧重新取队首，避免误操作同名项目。
+
 ### 指定目标攻击
+
+通过 `world.self.units.ofType('AlliedFighterAircraft')` 获取阿波罗。它只指定 `targetKind === 'aircraft'` 的飞机、确认飞行形态的变形单位和爆裂无人机。飞机分类根据模板识别，无法证明是否已经离开机场。变形载具保留 `vehicle` 分类，按当前形态复核。16384 是下令距离上限，武器射程与实际开火需单独观察。旧的 `frame.aircraft` 仍只含维和轰炸机。
 
 `attack` 指定一名己方单位和一个目标。`unitId` 使用己方控制 ID，`playerId` 为敌方玩家编号，`targetId` 为当帧目标的字符串 ID。`targetType` 默认为 `unit`，从 `enemies` 取目标，跳过 `targetable === false` 的对象。指定建筑时传 `building`，从 `buildings` 中选择 `ownership === 'enemy'` 的对象，并检查 `directBuildingAttack`。
 
@@ -324,6 +455,8 @@ export default class AirSupport extends Bot {
 - `protocols` 中每项有 `id`、`name` 和 `state`。`selectableProtocols` 缺失表示本帧无法提供购买能力，空数组表示当前没有可选项或上一条申请还在等待确认。演示、离线模拟、旧录制和旧版启动器可能没有这些数据。
 - 观察模式只预览。自动指挥时，宿主在提交前复核本局资格，`submitted` 后仅在本局后续快照读到目标协议才报告 `confirmed`。点数减少可能来自玩家另一次选择。等待期间仍可生产和指挥单位。结果未知时避免重复购买。
 
+用 `protocolDetails(frame, id)` 查询目录、已选状态和能否购买或激活。演示中可用 `canActivateProtocol` 预检并返回 `activateProtocol(frame, alliedProtocols.surveillanceSweep)`。侦察扫描只模拟 12 秒冷却，不接受目标参数，不会揭开视野。原生激活暂未开放。
+
 ### 装甲工厂与二级盟军许可
 
 使用配套的 Steam TUC 1.12 启动器和宿主。在 `frame.yards` 中找 `available` 且队列为空的建造场。它的 `clearance` 是可选字段，值为 `available` 时才可申请二级许可。缺失表示当前没有可用读数或申请入口。高科技协议消耗协议点，二级许可另从资金中支付 `clearanceCost`（1500）。
@@ -339,7 +472,7 @@ if (yard && frame.constructionComplete && canAfford(frame.economy, clearanceCost
 - 升级申请与建造、训练共用生产通道。收到 `confirmed` 时升级可能仍在进行。`researching` 期间，建造场有一项未知产品的占位队列，经济视图保守预留全部 1500。结果未知时宿主暂停本局后续升级申请，其他生产仍可继续。
 - 即使建造场已显示 `unlocked`，也要等生产者的 `costs.guardian` 出现再下单。`productionCount` 统计本方拥有的车辆数、排队数和在途订单，拥有数可能包含被玩家接管的车。
 - 用 `frame.vehicles ?? []` 获取激流 ACV 的两种形态（`riptide`）、导弹模式的多功能步兵战车（`ifv`）和守护者坦克（`guardian`）。检查 `available`、`manualUnits` 和 `unitActionReason`。车辆支持移动与已开放的姿态，驻兵改变武器的步兵战车和矿车不进入这个集合。
-- `directAttack` 开放时，三种车的地面指定攻击距离上限均为 150。对已识别的空中目标，仅步兵战车可在 290 内指定攻击。对有 `alternateMode` 的守护者发 `set_mode`，传 `alternate: true` 切换目标指示器，传 `false` 恢复主炮。切换成功后还需单独指定攻击目标，效果待实机观察。
+- `directAttack` 开放时，三种车的地面指定攻击距离上限均为 150。对空中形态载具和爆裂无人机，三种车中仅步兵战车可在 290 内指定攻击。纯飞机分类目前仅向阿波罗开放。对有 `alternateMode` 的守护者发 `set_mode`，传 `alternate: true` 切换目标指示器，传 `false` 恢复主炮。切换成功后还需单独指定攻击目标，效果待实机观察。
 
 ### 空军基地和维和轰炸机
 
@@ -491,10 +624,10 @@ export default class PatrolBot extends Bot {
 | 回执 | 处理 |
 | --- | --- |
 | `skipped` | 通过 `reason` 区分未获选、重复、过期、不可用和发送失败。明确未发送且原因暂时可恢复、仍有重试次数时，`retryable` 为 true |
-| `submitted` | 原生攻击和返航在提交后释放通道，其他动作等待后续观测确认，避免重复提交 |
+| `submitted` | 原生攻击、返航、通用技能、出售和演示取消队列项在提交后释放通道，脚本应自行控制重复频率。其余动作等待后续观测确认 |
 | `confirmed` | 确认效果，解除占用并清除该动作的失败计数 |
 | `rejected` | 默认停止该任务相同参数的重试。仅当 `retryable` 为 true 时可重新评估后再提案 |
-| `unknown` | 等待迟到确认。展开窗口为 12000 毫秒，坐标移动为 5000 毫秒，其余为 3500 毫秒。超时原因是 `observation_timeout`。发送结果不明时保护该单位或共享生产通道直到切局。已收到提交回执的坐标移动按上文受阻规则处理 |
+| `unknown` | 对仅报告提交的动作，结果不明时先核对状态，避免重复下单。可确认的动作等待迟到确认。展开窗口为 12000 毫秒，坐标移动为 5000 毫秒，其余为 3500 毫秒。超时原因是 `observation_timeout`。发送结果不明时保护该单位或共享生产通道直到切局。已收到提交回执的坐标移动按上文受阻规则处理 |
 
 通道忙、队列变化或已满、快照变化或暂不可用等可确认未发送的临时失败允许最多两次重试。最后一次重试仍失败时，Bot 和录制都会收到 `retryable: false`，可改选其他生产者或调整方案。这与已提交移动的受阻重试分开计数。每次都必须由 Bot 重新提出并通过最新帧校验。同一任务相同动作参数共用次数。宿主只允许每份快照提交一条自动命令，待确认请求和结果未知的保护跨 Bot 重载保留。
 

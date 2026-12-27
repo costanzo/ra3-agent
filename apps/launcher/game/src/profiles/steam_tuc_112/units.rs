@@ -10,7 +10,7 @@ use crate::{
         Building, Containment, StructuresSnapshot, Unit, UnitIdentity, UnitSnapshot, WorldObject,
     },
 };
-use std::{collections::HashMap, io};
+use std::io;
 
 use super::{capabilities as unit_orders, object_details, unit_modes};
 
@@ -121,7 +121,7 @@ pub(super) fn read_snapshots(
                                 let template = word(thing, TEMPLATE) as usize;
                                 let kind_low = read_value(read, template, 0xc0).ok()?;
                                 let kind_vehicle = read_value(read, template, 0xd8).ok()?;
-                                target_unit_kind(kind_low, kind_vehicle)
+                                target_unit_kind(template_hash, kind_low, kind_vehicle)
                             })
                             .flatten(),
                         native_control: (orders_available && player == Some(0))
@@ -172,8 +172,14 @@ pub(super) fn read_snapshots(
                             )
                         }),
                         production: production.map(|queue| queue.items),
-                        options,
-                        unavailable_options: unavailable_upgrades(read, address, thing, options),
+                        options: if options.is_empty() {
+                            Vec::new()
+                        } else {
+                            let ready = object_details::producer_ready(read, address, thing);
+                            production_catalog::offers(options, ready, |id| {
+                                object_details::has_upgrade(read, thing, id)
+                            })
+                        },
                         control,
                     });
                 }
@@ -188,8 +194,7 @@ pub(super) fn read_snapshots(
                     object,
                     local_visibility: None,
                     production: None,
-                    options: &[],
-                    unavailable_options: Vec::new(),
+                    options: Vec::new(),
                     control: None,
                 });
             }
@@ -198,13 +203,9 @@ pub(super) fn read_snapshots(
     })?;
     if let Some(local) = players.first_mut() {
         for building in &mut local.structures.buildings {
-            for option in building.options {
-                if let Some(id) = completed_structures.missing_for(option.template_hash) {
-                    let name = building_catalog::name(id).unwrap_or("前置建筑");
-                    building
-                        .unavailable_options
-                        .push((option.template_hash, format!("需要{name}")));
-                }
+            for offer in &mut building.options {
+                offer.missing_structures =
+                    completed_structures.missing_for(offer.option.template_hash);
             }
         }
     }
@@ -213,49 +214,6 @@ pub(super) fn read_snapshots(
         enemies: enemies_readable.then_some(enemies),
         map_structures,
     })
-}
-
-fn unavailable_upgrades(
-    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
-    address: u32,
-    thing: &[u8],
-    options: &[crate::model::ProductionOption],
-) -> Vec<(u32, String)> {
-    if options.is_empty() {
-        return Vec::new();
-    }
-    let ready = object_details::producer_ready(read, address, thing);
-    let mut upgrades = HashMap::new();
-    options
-        .iter()
-        .filter_map(|option| {
-            let reason = match ready {
-                Some(true) => {
-                    let (needed, waiting) =
-                        production_catalog::required_upgrade(option.template_hash)?;
-                    let mut unreadable = false;
-                    for hash in needed {
-                        match upgrades
-                            .entry(*hash)
-                            .or_insert_with(|| object_details::has_upgrade(read, thing, *hash))
-                        {
-                            Some(true) => return None,
-                            Some(false) => {}
-                            None => unreadable = true,
-                        }
-                    }
-                    if unreadable {
-                        "科技状态暂不可读"
-                    } else {
-                        waiting
-                    }
-                }
-                Some(false) => "生产建筑尚未就绪",
-                None => "生产建筑状态暂不可读",
-            };
-            Some((option.template_hash, reason.into()))
-        })
-        .collect()
 }
 
 pub(super) fn visit_things<R>(

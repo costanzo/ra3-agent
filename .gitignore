@@ -5,6 +5,7 @@
 /contracts/generated/
 /framework/**/node_modules/
 /framework/**/dist/
+/framework/sdk/src/generated/
 /artifacts/
 
 # Rust build output
