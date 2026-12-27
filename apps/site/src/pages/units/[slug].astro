@@ -2,8 +2,9 @@
 import Layout from '../../layouts/SiteLayout.astro';
 import {
   categories, conditions, damageTypes, factions, formName, number, producerName,
-  requirementLabel, route, sourceUrl, targetLabels, unitRoute, units,
+  requirementLabel, sourceUrl, targetLabels, unitRoute, units,
 } from '../../data/catalog';
+import { route } from '../../data/project';
 import type { Unit } from '../../data/catalog';
 
 export function getStaticPaths() {

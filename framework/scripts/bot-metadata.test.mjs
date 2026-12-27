@@ -140,6 +140,25 @@ test('a new nested example and its shared files need no changes to the kit or ho
   await assert.rejects(discoverExamples(examples), /重复/);
 });
 
+test('production templates and base prices agree with the EA snapshot used by the site', async () => {
+  const { objects } = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
+  const { units } = JSON.parse(await readFile('../apps/site/src/data/units.json', 'utf8'));
+  const products = new Set(objects.flatMap(object => object.products ?? []));
+  const prices = new Map(
+    objects.filter(o => o.category === 'unit' && products.has(o.id)).map(o => [o.template, o.cost]),
+  );
+  // A single unit page may cover distinct land and naval production templates.
+  const expected = new Map();
+  for (const unit of units) {
+    for (const { form } of unit.production) {
+      const entry = unit.forms.find(item => item.id === form);
+      assert.ok(entry && Number.isInteger(entry.price), form);
+      expected.set(form, entry.price);
+    }
+  }
+  assert.deepEqual(prices, expected);
+});
+
 test('catalog generation rejects duplicate IDs and missing products', async () => {
   const { generate } = await import('./generate-catalog.mjs');
   const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));

@@ -2443,3 +2443,15 @@ Windows 预览包 `artifacts/air-03/preview/RA3-Agent.zip` 基于 `4507bac` 及�
 Windows 预览包 `artifacts/armor-01/preview/RA3-Agent.zip` 基于 `9493d01` 和本次工作区改动，SHA-256 为 `8e702c3f120881b459a1e510a663a92322686b4c41aeb9bd369f071cc4f0d379`。核对归档全部 369 个文件的内容摘要和包内 13 个链接，三套根目录脚本与桌面内置脚本一致。证据在 `artifacts/armor-01/` 的构建与测试日志、`map-check.cjs`、`terrain-simulation.json`、`demo.json` 和 `package.json`。
 
 **待实机。** 下一局使用同一预览包、无限岛、盟军对升阳、初始资金 10000 并启用自动录制。核对双矿收入、高科技扣点、许可实际扣款和解锁、守护者的主炮与指示效果、防空、回血归队和战损补员。保留游戏录像，检查海上收尾、自然结算与重播同步。当前没有本版原生对战或胜率证据。
+
+<a id="site01"></a>
+## 2026-12-27 · SITE01 · 官网、图鉴与生产造价
+
+基于 `8ecdfb3`。更新 [Astro 项目站](../../apps/site/README.md)的首页、下载安装、开发者指南与图鉴，区分 [v0.1.1 内测版](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.1)和当前源码。首页使用 Electron 隔离演示的指挥中心、战局复盘和对战中心截图。建筑名称来自共享目录，示例与内置数量来自各项目的分发配置。
+
+- **造价。** [EA 步兵战车模板](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/Allied/Units/AlliedAntiAirVehicleTech1.xml#L53)、[突击驱逐舰模板](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/Allied/Units/AlliedAntiNavyShipTech1.xml#L58)与 [1.12 累积补丁中的 1.08 调价](https://www.cnclabs.com/downloads/details/962/)相符。新增[回归测试](../../framework/scripts/bot-metadata.test.mjs)先复现两处偏差，修正[共享目录](../../contracts/game-catalog.json)至 800 和 1500 后，71 种可生产单位与核心的全部 81 个出厂模板价格一致。[装甲推进预算](../strategies/allied-armored-push.md#开局与资金)调整至 15800。
+- **浏览器。** Node 22.23.5，按默认根路径和 `RA3_PAGES_BASE=/ra3-agent` 分别构建，均生成 82 页，无诊断。检查站内链接、锚点、资源和 77 个图鉴详情页。Chrome 在 320–1440 px 检查主要页面宽度、导航、截图切换、阵营筛选、旧译名搜索与清空筛选。Impeccable 桌面和手机首屏检查通过。
+- **下载与离线运行。** Windows ZIP、独立开发包和校验文件链接均返回 200。下载 v0.1.1 的独立开发包，核对清单中的 SHA-256，通过指南中的离线安装、构建、3 个场景及 recovery 录制回放。当前源码重新打包检查了 13 个文档链接。
+- **本地回归。** macOS arm64 上 Rust 格式、工作区检查、86 项测试与 Windows x64 MSVC 目标编译检查通过。框架格式及 313 项测试、桌面构建、Agent 57、对战 37、工作台 65 项通过。工作台初跑遇到 macOS 的 /var 与 /private/var 路径差异，使用解析后的 TMPDIR 重跑通过。独立控制演示验证了接管和恢复。Electron 用临时用户目录和关闭后台限速的启动参数，核对菜单、加载、入局、过期、退局、下一局与回放。
+
+**待验收。** 未发布站点，未运行 Windows 便携包或真实游戏。SITE02 在部署后检查下载和导航，使用重建的启动器和桌面端复核两项实际扣款。原有 GEN10、ARM01 验收继续保留。

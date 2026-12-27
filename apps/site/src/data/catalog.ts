@@ -1,4 +1,6 @@
 import snapshot from './units.json';
+import game from '../../../../contracts/game-catalog.json';
+import { route } from './project';
 
 export const factions = {
   allies: { name: '盟军', english: 'Allies', count: snapshot.productionCounts.allies },
@@ -32,13 +34,6 @@ export function sourceUrl(path: string) {
   return `${repository}/blob/${snapshot.sourceRevision}/Red%20Alert%203/Xml/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-export const github = 'https://github.com/costanzo/ra3-agent';
-export const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-
-export function route(path = '') {
-  return `${base}/${path}`;
-}
-
 export function unitRoute(slug: string) {
   return route(`units/${slug}/`);
 }
@@ -48,16 +43,11 @@ export function number(value: number | null | undefined) {
   return value == null ? '—' : numberFormat.format(value);
 }
 
-export const producerNames = {
-  Barracks: { allies: '兵营', soviets: '兵营', empire: '瞬息道场' },
-  WarFactory: { allies: '装甲工厂', soviets: '战争工厂', empire: '机甲工厂' },
-  NavalYard: { allies: '船坞', soviets: '船坞', empire: '帝国船坞' },
-  Airfield: { allies: '机场', soviets: '机场', empire: '机场' },
-  ConstructionYard: { allies: '建造场', soviets: '建造场', empire: '帝国建造场' },
-} as const;
+const buildingNames = new Map(game.objects.filter(o => o.category === 'building').map(o => [o.template, o.name]));
+const prefix = { allies: 'Allied', soviets: 'Soviet', empire: 'Japan' };
 
 export function producerName(building: string, faction: Faction) {
-  return producerNames[building as keyof typeof producerNames]?.[faction] ?? building;
+  return buildingNames.get(prefix[faction] + building) ?? building;
 }
 
 export const conditions: Record<string, string> = {
@@ -117,21 +107,8 @@ export function targetLabels(targets: string[]) {
 }
 
 const requirementNames: Record<string, string> = {
-  Upgrade_AlliedTech2: '盟军高级许可',
-  Upgrade_AlliedTech3: '盟军最高许可',
-  AlliedTechStructure: '防卫局',
-  SovietSuperPowerPlant: '超级反应堆',
-  SovietTechStructure: '作战实验室',
-  SovietPowerPlantAdvanced: '超级反应堆',
-  SovietNavalYard: '苏联船坞',
-  SovietWarFactory: '战争工厂',
-  JapanPowerPlant: '瞬息发电机',
-  JapanTechStructure: '纳米科技主机',
-  JapanConstructionYard: '帝国建造场',
-  JapanBarracks: '瞬息道场',
-  JapanRefinery: '矿石精炼厂',
-  JapanWarFactory: '机甲工厂',
-  JapanNavalYard: '帝国船坞',
+  Upgrade_AlliedTech2: '二级盟军许可',
+  Upgrade_AlliedTech3: '三级盟军许可',
   Upgrade_JapanWarFactoryTech2: '机甲工厂二级',
   Upgrade_JapanWarFactoryTech3: '机甲工厂三级',
   Upgrade_JapanNavalYardTech2: '帝国船坞二级',
@@ -141,8 +118,38 @@ const requirementNames: Record<string, string> = {
 };
 
 export function requirementLabel(requirement: { id: string; kind: string }) {
-  const name = requirementNames[requirement.id] ?? requirement.id;
+  const name = buildingNames.get(requirement.id) ?? requirementNames[requirement.id] ?? requirement.id;
   return requirement.kind === 'ForbiddenObject' ? `限造条件 · ${name}` : name;
+}
+
+// Keep the original site terminology searchable after adopting the desktop labels.
+const aliases: Record<string, string> = {
+  AlliedBarracks: '兵营',
+  AlliedAirfield: '机场',
+  AlliedTechStructure: '防卫局',
+  Upgrade_AlliedTech2: '盟军高级许可',
+  Upgrade_AlliedTech3: '盟军最高许可',
+  SovietPowerPlantAdvanced: '超级反应堆',
+  SovietNavalYard: '苏联船坞',
+};
+
+export function searchTerms(unit: Unit) {
+  return [
+    unit.name,
+    unit.english,
+    unit.ability,
+    unit.description,
+    unit.template,
+    factions[unit.faction].name,
+    ...unit.production.flatMap(({ building }) => [
+      producerName(building, unit.faction),
+      aliases[prefix[unit.faction] + building],
+    ]),
+    ...unit.forms.flatMap(form => form.requirements.flatMap(req => [requirementLabel(req), aliases[req.id]])),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLocaleLowerCase();
 }
 
 export function formName(unit: Unit, id: string) {

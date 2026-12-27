@@ -143,7 +143,7 @@ pub(super) fn read_mode(
 }
 
 pub(super) fn airborne_form(template: u32, thing: &[u8]) -> bool {
-    crate::catalogs::allied_abilities::has_airborne_form(template)
+    crate::catalogs::abilities::has_airborne_form(template)
         && has_status(thing, TRANSFORMATION_TOGGLE_STATE)
 }
 

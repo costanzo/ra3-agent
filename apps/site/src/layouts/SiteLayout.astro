@@ -1,18 +1,20 @@
 ---
-import { github, route } from '../data/catalog';
+import mark from '../../../../design/public/r3.svg?url&no-inline';
+import { github, route, tagline } from '../data/project';
 import '../styles/site.css';
 
 interface Props {
   title?: string;
   description: string;
-  active?: 'home' | 'units' | 'guide';
+  active?: 'home' | 'units' | 'guide' | 'developer';
 }
 const { title, description, active } = Astro.props;
-const fullTitle = title ? `${title} · RA3 Agent` : 'RA3 Agent · 红色警戒 3 战况查看器';
+const fullTitle = title ? `${title} · RA3 Agent` : `RA3 Agent · ${tagline}`;
 const navigation = [
   { id: 'home', label: '项目介绍', path: '' },
+  { id: 'guide', label: '下载安装', path: 'guide/' },
+  { id: 'developer', label: '开发者指南', path: 'developer/' },
   { id: 'units', label: '单位图鉴', path: 'units/' },
-  { id: 'guide', label: '安装指南', path: 'guide/' },
 ] as const;
 ---
 <!doctype html>
@@ -23,7 +25,7 @@ const navigation = [
     <meta name="description" content={description} />
     <meta name="theme-color" content="#111410" />
     <title>{fullTitle}</title>
-    <link rel="icon" href={route('ra3-agent.webp')} type="image/webp" />
+    <link rel="icon" href={mark} type="image/svg+xml" />
     <link rel="canonical" href={Astro.url.href} />
   </head>
   <body>
@@ -31,7 +33,7 @@ const navigation = [
     <header class="topbar">
       <div class="shell topbar-inner flex items-center">
         <a href={route()} class="brand inline-flex items-center gap-2.5 font-bold whitespace-nowrap no-underline">
-          <img src={route('ra3-agent.webp')} width="34" height="34" alt="" />
+          <img src={mark} width="32" height="32" alt="" />
           <span>RA3 Agent</span>
         </a>
         <nav class="flex items-center" aria-label="主导航">

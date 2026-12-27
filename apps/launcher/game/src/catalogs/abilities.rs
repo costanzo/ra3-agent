@@ -1,4 +1,4 @@
-//! Playable Allied unit commands from the RA3 Mod SDK command sets.
+//! Unit abilities for all factions from the shared game catalog.
 //! IDs of special powers are the SAGE hashes of their lowercase asset names.
 
 use crate::model::{Ability, AbilityDispatch as Dispatch, TargetKind, TargetUnitKind};

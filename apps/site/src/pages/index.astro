@@ -1,36 +1,79 @@
 ---
 import Layout from '../layouts/SiteLayout.astro';
-import { factions, github, regularCount, route } from '../data/catalog';
+import { factions, regularCount, units } from '../data/catalog';
+import { builtinCount, route, source, tagline } from '../data/project';
+
+const screens = [
+  { name: '指挥中心', file: 'desktop-demo.webp', alt: '指挥中心的战场地图、编组、战场播报与自动指挥控制栏' },
+  { name: '战局复盘', file: 'desktop-replay.webp', alt: '战局复盘中的时间轴、部队位置和资金走势' },
+  { name: '对战中心', file: 'desktop-setup.webp', alt: '对战中心选择盟军自动对战，开局自动指挥已勾选，自动录制未勾选' },
+];
 ---
-<Layout active="home" description="RA3 Agent 是红色警戒 3 的桌面战况查看器。这里也可以查询盟军、苏联与升阳帝国的单位数据。">
+<Layout active="home" description="RA3 Agent 是红色警戒 3 单机遭遇战的 AI 对战与开发平台。运行内置机器人，查看战场地图，逐帧复盘，或用 TypeScript SDK 开发自己的 Bot。">
   <section class="hero">
     <div class="shell hero-inner grid items-center">
       <div class="hero-content">
         <h1>RA3 Agent</h1>
-        <p class="hero-subtitle">红色警戒 3 战况查看器</p>
-        <p class="hero-copy mt-4 text-muted">在桌面查看对局资金、单位位置和生产队列。想确认一辆坦克的造价或一种武器的射程，也可以直接查三阵营单位图鉴。</p>
+        <p class="hero-subtitle">{tagline}</p>
+        <p class="hero-copy mt-4 text-muted">运行内置机器人，实时观察战场，赛后逐帧复盘。也可以用 TypeScript 编写自己的 AI 指挥官。</p>
         <div class="actions flex flex-wrap gap-3">
-          <a class="button button-primary" href={route('units/')}>浏览单位图鉴</a>
-          <a class="button button-secondary" href={route('guide/')}>安装指南</a>
+          <a class="button button-primary" href={route('guide/')}>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+            </svg>
+            下载安装
+          </a>
+          <a class="button button-secondary" href={route('developer/')}>开发者指南</a>
         </div>
+        <p class="hero-platform text-muted">Windows x64 · Steam TUC 1.12 单机遭遇战</p>
       </div>
-      <figure class="hero-figure">
-        <img
-          src={route('desktop-demo.webp')}
-          width="1060"
-          height="760"
-          alt="RA3 Agent 桌面端显示演示对局的资金、玩家和单位列表"
-          fetchpriority="high"
-        />
-        <figcaption class="text-end text-muted">桌面端 · 演示对局</figcaption>
-      </figure>
+      <fieldset class="preview">
+        <legend class="sr-only">切换源码版演示截图</legend>
+        {screens.map(({ name, file, alt }, index) => (
+          <div class="preview-option">
+            <input class="sr-only" type="radio" name="screen" id={`screen-${index}`} checked={index === 0} />
+            <label for={`screen-${index}`}>{name}</label>
+            <a class="preview-link" href={route(file)} aria-label={`查看${name}原图`}>
+              <img src={route(file)} width="2120" height="1456" alt={alt} fetchpriority={index === 0 ? 'high' : 'low'} />
+            </a>
+          </div>
+        ))}
+        <span class="preview-caption text-muted">源码版演示</span>
+      </fieldset>
     </div>
   </section>
-  <section class="shell home-catalog" aria-labelledby="factions-heading">
+
+  <section class="shell workbench grid" aria-labelledby="workbench-heading">
+    <div>
+      <h2 id="workbench-heading">从开局到复盘</h2>
+      <p class="text-muted">没有游戏也能在演示对局中试用。</p>
+      <a class="text-link" href={route('guide/#from-source')}>运行当前源码版</a>
+    </div>
+    <dl>
+      <div>
+        <dt>选择机器人</dt>
+        <dd>源码版内置 {builtinCount} 个机器人。可以从单兵移动学起，也可以在盟军遭遇战中尝试自动运营、双兵营快攻、空地快攻或装甲推进。</dd>
+      </div>
+      <div>
+        <dt>指挥对战</dt>
+        <dd>在地图上跟踪编组，查看资金、电力和生产队列。随时暂停机器人，手动接管部队。Windows 实机可将游戏窗口与指挥中心并排显示。</dd>
+      </div>
+      <div>
+        <dt>战局参谋</dt>
+        <dd>可选接入 OpenAI、DeepSeek、Claude 或自定义模型，询问敌军动向和经济状况。<a class="text-link" href={`${source}/docs/v1/advisor.md`}>了解发送的数据</a></dd>
+      </div>
+      <div>
+        <dt>录制与复盘</dt>
+        <dd>开启录制后，从对战记录回看地图和资金曲线。点击战场播报跳到对应时刻，逐帧核对机器人的决策和指令回执。</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="shell home-catalog border-t border-line" aria-labelledby="factions-heading">
     <div class="section-heading flex items-end justify-between gap-4">
       <div>
         <h2 id="factions-heading">三阵营单位图鉴</h2>
-        <p class="text-muted">原版 1.12 遭遇战与多人对局 · {regularCount} 种可生产单位与纳米核心</p>
+        <p class="text-muted">原版 1.12 遭遇战与多人规则 · {regularCount} 种可生产单位与纳米核心，另收录 {units.length - regularCount} 种战役与伴生单位</p>
       </div>
       <a class="text-link" href={route('units/')}>查看全部单位</a>
     </div>
@@ -43,12 +86,5 @@ import { factions, github, regularCount, route } from '../data/catalog';
         </a>
       ))}
     </div>
-  </section>
-  <section class="shell project-info flex items-center justify-between gap-4 border-t border-line" aria-labelledby="project-heading">
-    <div>
-      <h2 id="project-heading">在自己的电脑上运行</h2>
-      <p class="text-muted">Windows 原生模式支持项目已验证的 Steam TUC 1.12 构建。演示模式可以在未启动游戏时浏览模拟对局。</p>
-    </div>
-    <a class="text-link" href={github}>查看项目源码</a>
   </section>
 </Layout>

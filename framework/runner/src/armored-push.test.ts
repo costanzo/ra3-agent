@@ -31,7 +31,8 @@ const { origin, terrain } = layout(
 const hp = { current: 100, max: 100 };
 const costs = { barracks: 500, power_plant: 800, refinery: 2000, war_factory: 2000, airfield: 1000 };
 const infantry = { peacekeeper: 200, javelin: 300, attack_dog: 200 };
-const vehicles = { riptide: 750, ifv: 900, guardian: 950 };
+const basicVehicles = { riptide: 750, ifv: 800 };
+const vehicles = { ...basicVehicles, guardian: 950 };
 const hasKind = <T extends object>(items: T, key: string): key is keyof T & string => Object.hasOwn(items, key);
 const order: Structure[] = ['barracks', 'power_plant', 'refinery', 'war_factory', 'power_plant', 'refinery'];
 const yard = { id: '10', position: origin, available: true, costs, queue: [], clearance: 'available' as const };
@@ -175,7 +176,7 @@ test('bundled bot builds on 10000, upgrades once, fields the column and marches 
       producers: [
         ...(count('barracks') ? [{ ...camp, queue: queue('20') }] : []),
         ...(count('war_factory')
-          ? [{ ...factory, queue: queue('30'), costs: unlocked ? vehicles : { riptide: 750, ifv: 900 } }]
+          ? [{ ...factory, queue: queue('30'), costs: unlocked ? vehicles : basicVehicles }]
           : []),
       ],
       economy: {
@@ -329,7 +330,7 @@ test('low-health tanks leave the line until recovery and never count towards the
 
 test('tactical production protects the license, handles power loss, air raids, infantry and armor', () => {
   const choose = (s: Snapshot) => new Economy(() => {}).step(s);
-  const locked = { ...factory, costs: { ifv: 900, riptide: 750 } };
+  const locked = { ...factory, costs: basicVehicles };
   const s = frame(1, { vehicles: [tank('35', 'riptide')], producers: [camp, locked] });
   assert.equal(choose({ ...s, economy: { ...funds, credits: 1599, remainingQueueCost: 100 } }).length, 0);
   assert.equal(
@@ -363,7 +364,7 @@ test('unconfirmed upgrade cannot be charged twice or trap the army waiting for t
   const base = new Economy(() => {});
   const s = frame(1, {
     vehicles: [tank('34', 'riptide')],
-    producers: [camp, { ...factory, costs: { riptide: 750, ifv: 900 } }],
+    producers: [camp, { ...factory, costs: basicVehicles }],
   });
   const buy = base.step(s).find(a => a.type === 'upgrade_clearance')!;
   assert.ok(buy);
@@ -401,7 +402,7 @@ test('an unusable second ore site allows a single-mine upgrade, and lost factori
     terrain: { ...terrain, landmarks: { ...terrain.landmarks!, oreNodes: [] } },
     vehicles: [tank('34', 'riptide')],
     structures: frame().structures.slice(0, -1),
-    producers: [camp, { ...factory, costs: { ifv: 900, riptide: 750 } }],
+    producers: [camp, { ...factory, costs: basicVehicles }],
   });
   assert.ok(!base.step(s).some(a => a.type === 'upgrade_clearance'));
   assert.ok(
@@ -524,7 +525,7 @@ function native(): Native {
           health: hp,
           trainable: [
             { typeId: '0x4068B3D7', name: 'ACV', cost: 750 },
-            { typeId: '0xBB06395A', name: 'IFV', cost: 900 },
+            { typeId: '0xBB06395A', name: 'IFV', cost: basicVehicles.ifv },
             { typeId: '0x07B91527', name: 'Guardian', cost: 950, disabledReason: '需要二级盟军许可' },
           ],
         },
@@ -571,7 +572,7 @@ test('native vehicles use dedicated handles and current production unlocks at ev
     ['guardian', 'riptide', 'riptide', 'ifv'],
   );
   assert.equal(productionCount(s, 'riptide').owned, 2);
-  assert.deepEqual(s.producers[0].costs, { riptide: 750, ifv: 900 });
+  assert.deepEqual(s.producers[0].costs, basicVehicles);
   assert.equal(s.yards[0].clearance, 'available');
   const train = { type: 'train', buildingId: '30', kind: 'guardian' } as const;
   assert.equal(toIntent(train, s, ready, 'test'), undefined);

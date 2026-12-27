@@ -2,7 +2,7 @@
 
 use crate::{
     catalogs::{
-        allied_abilities::target_unit_kind, buildings as building_catalog,
+        abilities::target_unit_kind, buildings as building_catalog,
         production as production_catalog, units as unit_catalog,
     },
     memory::{read_value, word},

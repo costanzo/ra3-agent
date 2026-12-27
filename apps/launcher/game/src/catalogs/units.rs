@@ -22,11 +22,11 @@ include!(concat!(env!("OUT_DIR"), "/units.rs"));
 #[cfg(test)]
 #[test]
 fn unit_ability_targets_agree_with_their_catalog_metadata() {
-    use super::allied_abilities;
+    use super::abilities;
     use crate::model::{AbilityDispatch, TargetKind};
 
     for &(template, _, _) in TEMPLATES {
-        for ability in allied_abilities::for_unit(template) {
+        for ability in abilities::for_unit(template) {
             match ability.dispatch {
                 AbilityDispatch::Unload => assert_eq!(ability.target, TargetKind::None),
                 AbilityDispatch::Power { hash, target_type } => {
@@ -50,7 +50,7 @@ fn unit_ability_targets_agree_with_their_catalog_metadata() {
 #[cfg(test)]
 #[test]
 fn mobile_cores_and_deployment_vehicles_share_the_existing_position_power() {
-    use super::{allied_abilities, production};
+    use super::{abilities, production};
     use crate::model::{AbilityDispatch, TargetKind};
 
     let cores = production::options(0x356F_A3A9)
@@ -66,7 +66,7 @@ fn mobile_cores_and_deployment_vehicles_share_the_existing_position_power() {
         [0xBB68_6AE1, 0x9271_8B35], // Sputnik
     ];
     for id in cores.chain(land_and_naval.into_iter().flatten()) {
-        let deploy = allied_abilities::for_unit(id)
+        let deploy = abilities::for_unit(id)
             .iter()
             .find(|ability| ability.id == "deploy")
             .unwrap_or_else(|| panic!("missing deploy at {id:#x}"));

@@ -6,7 +6,7 @@ use super::{
     unit_modes::{self, ToggleMode},
 };
 use crate::{
-    catalogs::allied_abilities,
+    catalogs::abilities,
     memory::{read_value, valid_pointer, word},
     model::{Ability, NativeCapabilities, NativeMode, Stance},
 };
@@ -81,7 +81,7 @@ pub(super) fn read_capabilities(
 
 // Both observation and final order validation use the current unit state.
 pub(super) fn available_abilities(hash: u32, thing: &[u8]) -> &'static [Ability] {
-    let abilities = allied_abilities::for_unit(hash);
+    let abilities = abilities::for_unit(hash);
     if unit_modes::unpacking(thing) && abilities.iter().any(|ability| ability.id == "deploy") {
         return &[];
     }

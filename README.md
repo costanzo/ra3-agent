@@ -1,6 +1,6 @@
 # RA3 Agent
 
-[v0.1.0 内测说明](docs/v1/v0.1.0.md) · [开发者指南](docs/v1/developer.md) · [SDK 参考](framework/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
+[项目官网](https://costanzo.github.io/ra3-agent/) · [v0.1.1 内测下载](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.1) · [开发者指南](docs/v1/developer.md) · [SDK 参考](framework/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
 
 红色警戒 3 单机遭遇战的 TypeScript Bot 开发框架。Rust Bridge 提供战场观测和游戏操作，Bot 可以通过命令行独立运行，也可以在 Electron 桌面端预览决策、启停指挥和查看指令记录。
 
@@ -24,11 +24,11 @@ npm --prefix apps/desktop start
 
 「开局自动指挥」默认勾选，应用会记住选择。想先看机器人决策，可以在准备前取消勾选，入局后按需点「启用自动指挥」。在「指挥中心」选组并拟定手动指令，确认前请核对接管范围。可在「战场数据」查看双方单位和建筑，在「运行日志」核对指令回执。在 Windows 上点底栏「结束演示」即可切回实机。切换模式会停止机器人和录制。自定义机器人仅运行可信项目，已保存的选择不会在打开应用时自行启动。
 
-以上是当前源码版的入口。早期 [v0.1.0 便携包](docs/v1/v0.1.0.md) 仍按内测说明启动。演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 Steam TUC 1.12 构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
+以上是当前源码版的入口。[v0.1.1 便携包](docs/v1/v0.1.1.md)准备后先观察，需手动启用指挥。更早的 [v0.1.0 便携包](docs/v1/v0.1.0.md) 仍按对应内测说明启动。演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 Steam TUC 1.12 构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
 
 ## 在 macOS 离线开发
 
-只做离线模拟和回放时可跳过 Rust 构建及 Launcher 启动。按上面的 Electron 步骤启动桌面端，在「机器人 → 新建项目」选择 `allied-baseline`，指定一个新目录。安装依赖后进入「录制与回放 → 离线模拟两局」，保存新 JSONL 文件并逐帧检查结果。详见[工作台指南](apps/README.md#workbench)。
+只做离线模拟和回放时可跳过 Rust 构建及 Launcher 启动。按上面的 Electron 步骤启动桌面端，在「机器人 → 新建项目」选择「盟军自动对战」(`allied-baseline`)，指定一个新目录。安装依赖后进入「批量测试 → 离线模拟两局」，保存新 JSONL 文件并逐帧检查结果。详见[工作台指南](apps/README.md#workbench)。
 
 ### 批量测试
 
@@ -48,7 +48,7 @@ npm --prefix framework run pack:offline -- ../artifacts/allied-baseline.tar.gz
 
 > 使用 ra3-bot。改造这个盟军 Bot，有兵营后优先补齐 3 名标枪和 5 名维和，保留 600 资金。敌人进入基地 280 范围时优先召回最近的维和。离线验证资金不足和玩家接管的情况。
 
-要在空目录从零建项，在本仓库装好依赖后运行 `npm --prefix framework run pack:skill`。将生成的 `artifacts/skills/ra3-bot/` 整个目录[安装到 Codex、Claude Code 或其他 Harness](docs/v1/developer.md#bot-skill)。完整版包含六套模板、SDK、Runner、TypeScript 和离线测试材料。接收方只需 Node.js 22.12+ 与 npm，开发时无需游戏或源码仓库。再次打包请指定新的输出父目录，例如 `npm --prefix framework run pack:skill -- ../artifacts/next`。
+要在空目录从零建项，在本仓库装好依赖后运行 `npm --prefix framework run pack:skill`。将生成的 `artifacts/skills/ra3-bot/` 整个目录[安装到 Codex、Claude Code 或其他 Harness](docs/v1/developer.md#bot-skill)。完整版包含八套模板、SDK、Runner、TypeScript 和离线测试材料。接收方只需 Node.js 22.12+ 与 npm，开发时无需游戏或源码仓库。再次打包请指定新的输出父目录，例如 `npm --prefix framework run pack:skill -- ../artifacts/next`。
 
 ## 编写第一个 Bot
 
@@ -103,7 +103,7 @@ npm.cmd run dev
 | `framework/runtime/` | Node.js 和 Electron 共用的 Bridge 客户端、对局调度、命令仲裁与执行确认 |
 | `framework/sdk/` | Bot 公共类型、行为和路径查询 |
 | `framework/llm/`、`framework/advisor/` | 模型客户端和战局参谋 |
-| `framework/examples/` | 六个可单独运行的 TypeScript Bot |
+| `framework/examples/` | 八个 TypeScript 项目模板，其中五个机器人内置于源码版桌面端 |
 | `framework/scripts/` | 框架构建、Bot 项目创建和离线打包 |
 | `scripts/` | 跨项目演示验证、Windows 打包和发布工具 |
 | `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义状态、快照、指挥和生产接口 |

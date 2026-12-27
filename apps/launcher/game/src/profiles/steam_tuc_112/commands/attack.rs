@@ -2,7 +2,7 @@ use super::super::{capabilities, layout::*, object_details, players, units};
 use super::encoding::Actor;
 use crate::{
     attack_range, attack_target_limit,
-    catalogs::{allied_abilities::target_unit_kind, buildings, units as catalog},
+    catalogs::{abilities::target_unit_kind, buildings, units as catalog},
     memory::{read_value, word},
     model::{InputError, Visibility},
 };

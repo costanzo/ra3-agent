@@ -6,5 +6,8 @@ export default defineConfig({
   base: process.env.RA3_PAGES_BASE || '/',
   trailingSlash: 'always',
   devToolbar: { enabled: false },
-  vite: { plugins: [tailwindcss()] },
+  vite: {
+    plugins: [tailwindcss()],
+    server: { fs: { allow: ['.', '../../design/public/r3.svg'] } },
+  },
 });

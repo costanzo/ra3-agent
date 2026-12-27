@@ -55,7 +55,7 @@ npm.cmd run dev
 
 在「机器人」点「导入项目」选择含 `package.json` 的目录。项目需要提供 `scripts.build`，默认入口为 `dist/bot.js`、`dist/bot.cjs` 或 `dist/bot.mjs`，也可以通过 `package.json` 的 `ra3Bot.entry` 或 `main` 指定项目内的 JavaScript 文件。若已有编译产物，点「导入脚本」直接导入。
 
-初次运行项目时可点击「安装依赖」，再点「构建并观察」。编译日志和 Bot 的 `context.log()` 输出在「运行日志」中。点击「重新加载」可应用代码改动，也可勾选「文件变更时重新加载」。每次加载都会回到观察模式，自动指挥由玩家在当前对局中开启。应用会保存最近选择的项目和重载设置。
+初次运行项目时先点「安装依赖」。当前源码版首次默认勾选「开局自动指挥」。想先看决策，在「对战中心」选择项目，取消勾选后点「准备对战」，对局中则点「启动观察」。桌面端会先构建项目。在「运行日志」查看 Bot 的输出和指令回执。点击「重新加载」可应用代码改动，也可勾选「文件变更时重新加载」。应用会保存最近选择的项目和重载设置。
 
 ## 编写决策
 
@@ -513,7 +513,7 @@ export default class TeamsBot extends Bot {
 
 ## 地图与自动建造
 
-在 Windows Steam TUC 1.12 盟军单机遭遇战中，用新版 Launcher 与 Bridge，展开建造场并保持队列空闲。在 Electron「机器人管理」用「选择脚本」打开已编译的 `framework/examples/allied-baseline/dist/bot.cjs`，或导入用 [allied-baseline](../examples/allied-baseline/src/bot.ts) 模板创建的独立项目并构建，核对开局候选后再启用自动指挥。官方示例开局后会继续扩张和训练。若只想建三座建筑，可用以下独立 Bot。每次回执交给同一个建造计划，按当前对局的价格扣费。
+在 Windows Steam TUC 1.12 盟军单机遭遇战中，用配套的桌面端和启动器，展开建造场并保持队列空闲。在「机器人 → 导入脚本」打开已编译的 `framework/examples/allied-baseline/dist/bot.cjs`，或导入用 [allied-baseline](../examples/allied-baseline/src/bot.ts) 模板创建的独立项目。在「对战中心」取消勾选自动指挥，核对开局候选后再启用。官方示例开局后会继续扩张和训练。若只想建三座建筑，可用以下独立 Bot。每次回执交给同一个建造计划，按当前对局的价格扣费。
 
 ```ts
 import { Bot, opening, type CommandResult, type Snapshot } from '@ra3-agent/sdk';

@@ -1,5 +1,5 @@
 #[cfg(any(windows, test))]
-pub(crate) mod allied_abilities;
+pub(crate) mod abilities;
 pub(crate) mod buildings;
 #[cfg(any(windows, test))]
 pub(crate) mod production;

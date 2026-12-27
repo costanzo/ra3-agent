@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - apps/site/**
+      - contracts/game-catalog.json
+      - design/public/r3.svg
+      - docs/v1/v0.1.1.json
+      - framework/examples/*/bot.json
       - .github/workflows/site-pages.yml
   workflow_dispatch:
 
