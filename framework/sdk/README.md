@@ -415,6 +415,39 @@ export default class CoreBuilder extends Bot {
 
 `building.productionQueue` 按顺序列出本地项目，字段包括可选 `id`、`typeId`、可选 `kind`、`name`、`progress`（0–100 或 `null`）及可选 `state`。空数组表示空闲，`null` 表示无法读取，字段缺失表示该来源未提供。原生模式只读。演示模式可对有可靠 UUID 的队首返回 `building.pauseProduction(id)`、`resumeProduction(id)` 或 `cancelProduction(id)`。每帧重新取队首，避免误操作同名项目。
 
+### 三阵营武器查询
+
+脚本可查询三阵营单位、建筑和可见敌军。传入本帧的 `WorldUnit`、建筑、`frame.observedUnits` 中的观察项或可控单位。也可以用十六进制 ID、目录短名或 EA 模板名模拟条件。
+
+```ts
+import { attackProfile, gameCatalog, weaponLoadout, weaponProfiles } from '@ra3-agent/sdk';
+
+const mirage = attackProfile({ typeId: 'AlliedAntiVehicleVehicleTech3', veterancy: 3 });
+// 三星换用基础射程 150 的光谱炮，再应用 1.25 倍加成。range 为 187.5。
+const hammer = weaponProfiles(
+  { typeId: 'SovietAntiVehicleVehicleTech1', weaponMode: '主炮', upgrades: ['Leech_V4RocketUpgrade'] },
+  { targetKind: 'vehicle' },
+);
+// 主炮与缴获的 V4 分别为 0–150 和 200–500。
+const turret = weaponProfiles({ typeId: 'JapanBaseDefense', weaponMode: '防空' }, { domain: 'air' });
+// turret[0].range 为 300。
+const slots = weaponLoadout('AlliedBaseDefense')?.slots ?? [];
+const weapons = slots.map(slot => gameCatalog.weaponCatalog.weapons[slot.weapon]);
+```
+
+| 接口 | 用法 |
+| --- | --- |
+| `weaponLoadout(type)` | 查所有挂点、升级条件、星级上限和来源文件。`slots` 区分作战、支援和占位武器。`effects` 单列技能、死亡、碰撞等触发的武器。未知模板返回 `undefined`，已解析但无挂点返回空数组 |
+| `weaponProfiles(unit, target?)` | 逐挂点返回满足已知条件的作战武器。不传目标时同时列出对地、对空等武器。可传目标对象，也可指定 `targetKind` 和 `domain`（`ground`、`air`、`water`、`submerged`）。仅传领域时，步兵、载具等细分限制仍需具体目标确认 |
+| `attackProfile(unit, target?)` | 默认查询地面目标。射程上下限一致时返回共用范围和 `weapons` 明细。多种武器的伤害不合并。无适用武器或射程上下限不一致时返回 `undefined`，这时可逐项查 `weaponProfiles` |
+| `gameCatalog.weaponCatalog` | 提供只读的 `loadouts`、`weapons`、`modifiers`、`sourceRevision` 和 `unmapped`。构建与运行均使用随附的 EA 数据快照 |
+
+每个挂点的 `weapon` 保存基础参数。`clip` 为弹夹容量，0 表示无限。`timings` 按秒记录预热、发射、间隔和装填的最小与最大值。`rateOfFireMultiplier` 是射速倍率。计算每秒伤害还需要考虑装填方式、连射和命中。`damageParts` 分列爆炸半径、持续伤害、百分比扣血、次级伤害和 AI 估值（`estimate`）。`appliedModifiers` 列出命中效果，例如守护者指示器的普通或高科技增伤。
+
+快照有读数时提供 `veterancy`、`shrunk`、`weaponMode`、`noAttack`。被禁止攻击时不返回作战武器。已确认可开火的驻军使用驻军修正，标枪与苏联防空步兵的普通防空槽按 XML 不兼容条件排除。步兵战车和多功能炮塔靠乘员更换武器，未知载员模式不会回退为空载导弹。
+
+没有读数时按基础形态估算。可用 `garrisoned`、`statuses`、`upgrades`、`modifiers` 显式预演 XML 条件。缴获武器、部分协议、即时弹药量、视野与几何等无法完整从快照获知。带 `scaleRangeByAmmo` 的武器返回标称射程。查询结果不能保证命中。
+
 ### 指定目标攻击
 
 通过 `world.self.units.ofType('AlliedFighterAircraft')` 获取阿波罗。它只指定 `targetKind === 'aircraft'` 的飞机、确认飞行形态的变形单位和爆裂无人机。飞机分类根据模板识别，无法证明是否已经离开机场。变形载具保留 `vehicle` 分类，按当前形态复核。16384 是下令距离上限，武器射程与实际开火需单独观察。旧的 `frame.aircraft` 仍只含维和轰炸机。
@@ -433,7 +466,36 @@ if (unit && frame.capabilities.directAttack) {
 }
 ```
 
-维和、标枪、警犬的原生下令距离上限分别为 125、195、90，演示为 160、225、90。警犬只能攻击步兵。原生模式还需要该单位的 `directAttack` 为真。缺少能力时可使用移动和姿态让游戏自动选敌。原生攻击进入玩家命令流后只报告 `submitted`，随即释放通道。快照无法归因伤害，策略不应等待 `confirmed`。对同一单位和目标的重复攻击限频 1.5 秒，允许期间撤离或改换目标。
+用 [`attackProfile(unit, target)`](#三阵营武器查询) 查询当前武器。下表列出已接入原生指定攻击的 8 种盟军单位。其余单位和建筑即使有武器也会返回 `orderRange: 0`。正数表示该模板的下令距离上限。能否实际下令还要用 `unitActionReason` 或 `canAttack` 核对目标类别、可见性、控制权与距离。
+
+```ts
+import { attackProfile } from '@ra3-agent/sdk';
+
+// 模拟切换仅用于站位决策。发出 set_mode 后等下一帧确认，再指定目标。
+const gun = attackProfile({ kind: 'guardian', veterancy: 3 });
+const beam = attackProfile({ kind: 'guardian', veterancy: 3, alternateMode: true });
+// gun?.range 为 187.5，gun?.damage 为 75。beam?.range 为 375，beam?.damage 为 0。
+```
+
+| 武器 | 普通至二星名义射程 | 三星名义射程 | 普通至二星下令距离 |
+| --- | ---: | ---: | ---: |
+| 守护者主炮 | 150 | 187.5 | 150 |
+| 守护者目标指示器 | 300 | 375 | 300 |
+| 标枪常规对地 / 对空 | 175 / 300 | 218.75 / 375 | 195 / 300 |
+| 标枪激光锁定，地空共用 | 50–250 | 50–312.5 | 50–250 |
+| 维和霰弹枪，举盾时停火 | 150 | 187.5 | 125 |
+| 警犬撕咬 | 30 | 37.5 | 90 |
+| 激流 ACV 机炮和水上鱼雷 | 150 | 187.5 | 150 |
+| 空载步兵战车对地 / 对空 | 150 / 300 | 187.5 / 375 | 150 / 290 |
+| 维和轰炸机 | 100 | 125 | 16384 |
+| 阿波罗对空 | 10–200 | 10–250 | 16384 |
+
+- `veterancy` 表示星级（0–3）。旧录制或读取失败时缺省，按无加成估算。可晋升单位一星起伤害 ×1.25，二星增加生命，三星最大射程 ×1.25，`rateOfFireMultiplier` 为 1.2。`damage` 是单一普通弹头的名义伤害，未计护甲、指示增伤、弹数或命中率。复杂武器请查各挂点的 `damageParts`。守护者的激光只标记目标。
+- 载具受到缩小光线影响时 `shrunk` 为真，射程和下令上限减半，伤害降至四分之一，射速加成增加 100 个百分点。例如三星守护者被缩小时，主炮射程 93.75，目标指示器射程 187.5。效果以当前帧为准。
+- `minimumRange` 和 `range` 来自 EA XML。实际开火还受视野、目标尺寸、锁定时间等影响。`minimumOrderRange` 和 `orderRange` 用于下令。三星取基础下令上限与加成后射程中的较大值，警犬追击仍为 90，飞机出击仍为 16384。`nativeAttackRange` 保留基础主武器下令上限。演示维和、标枪、警犬仍为 160、225、90。
+- 可切换时以 `alternateMode` 为准。只有 `weaponMode` 读数时也能判断当前武器，不能据此发出 `set_mode`。激光锁定最小距离内应恢复普通导弹。警犬只能攻击步兵。
+
+原生模式还需要该单位的 `directAttack` 为真。缺少能力时可使用移动和姿态让游戏自动选敌。原生攻击进入玩家命令流后只报告 `submitted`，随即释放通道。快照无法归因伤害，策略不应等待 `confirmed`。对同一单位和目标的重复攻击限频 1.5 秒，允许期间撤离或改换目标。
 
 提案前可调用 `unitActionReason(snapshot, action)`。返回 `undefined` 表示通过本帧预检。常见原因有 `stance_already_set`、`direct_attack_unsupported`、`target_unavailable`、`target_incompatible`、`target_out_of_range`、`return_unavailable`、`deployment_unavailable` 和 `yard_exists`。宿主仍会在最新帧复核，历史观测不能授权攻击。
 
@@ -472,7 +534,7 @@ if (yard && frame.constructionComplete && canAfford(frame.economy, clearanceCost
 - 升级申请与建造、训练共用生产通道。收到 `confirmed` 时升级可能仍在进行。`researching` 期间，建造场有一项未知产品的占位队列，经济视图保守预留全部 1500。结果未知时宿主暂停本局后续升级申请，其他生产仍可继续。
 - 即使建造场已显示 `unlocked`，也要等生产者的 `costs.guardian` 出现再下单。`productionCount` 统计本方拥有的车辆数、排队数和在途订单，拥有数可能包含被玩家接管的车。
 - 用 `frame.vehicles ?? []` 获取激流 ACV 的两种形态（`riptide`）、导弹模式的多功能步兵战车（`ifv`）和守护者坦克（`guardian`）。检查 `available`、`manualUnits` 和 `unitActionReason`。车辆支持移动与已开放的姿态，驻兵改变武器的步兵战车和矿车不进入这个集合。
-- `directAttack` 开放时，三种车的地面指定攻击距离上限均为 150。对空中形态载具和爆裂无人机，三种车中仅步兵战车可在 290 内指定攻击。纯飞机分类目前仅向阿波罗开放。对有 `alternateMode` 的守护者发 `set_mode`，传 `alternate: true` 切换目标指示器，传 `false` 恢复主炮。切换成功后还需单独指定攻击目标，效果待实机观察。
+- 开放 `directAttack` 的三种车，普通主武器地面下令上限均为 150。仅步兵战车可指定空中形态载具和爆裂无人机。纯飞机分类目前仅向阿波罗开放。对有 `alternateMode` 的守护者发 `set_mode`，传 `alternate: true` 切换目标指示器，传 `false` 恢复主炮。按[当前武器与星级](#指定目标攻击)重新核对距离后单独指定目标，效果待实机观察。
 
 ### 空军基地和维和轰炸机
 

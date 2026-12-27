@@ -346,6 +346,8 @@ pub struct Building {
     #[serde(flatten)]
     pub object: WorldObject,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub weapon_mode: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub local_visibility: Option<Visibility>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instance_id: Option<String>,
@@ -385,6 +387,12 @@ pub struct WorldObject {
     pub name: String,
     pub position: Position,
     pub health: Option<Health>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub veterancy: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shrunk: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_attack: Option<bool>,
 }
 
 #[derive(Clone, Serialize)]

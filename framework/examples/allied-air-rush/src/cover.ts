@@ -1,5 +1,5 @@
 import {
-  nativeAttackRange,
+  attackProfile,
   propose,
   type Action,
   type PathManager,
@@ -9,7 +9,7 @@ import {
 } from '@ra3-agent/sdk';
 import { distance } from '../../allied-infantry-rush/src/config';
 import { clearRetreat, maneuver, polar, underway } from '../../allied-infantry-rush/src/movement';
-import type { Weapons } from '../../allied-infantry-rush/src/weapons';
+import { primaryRange, type Weapons } from '../../allied-infantry-rush/src/weapons';
 import { alive, armor, warrior } from './threats';
 
 type Enemy = Snapshot['enemies'][number];
@@ -97,7 +97,7 @@ export class Cover {
             p.kind === 'peacekeeper' &&
             alive(p) &&
             !frame.manualUnits?.includes(p.id) &&
-            distance(p.position, nearest.position) < Math.min(nativeAttackRange.peacekeeper, gap - 55),
+            distance(p.position, nearest.position) < Math.min(attackProfile(p, nearest)?.orderRange ?? 0, gap - 55),
         ).length >= 2;
       if (screened && !underway(u) && (plan?.type === 'attack' || plan?.type === 'set_mode')) {
         this.hold.delete(u.id);
@@ -147,7 +147,8 @@ export class Cover {
       const shot = weapons.attack(frame, u, e);
       if (shot) return propose(frame, 'intercept', shot, { priority: 99 });
     }
-    if (gap <= 125) return;
+    const reach = primaryRange(u, nearest);
+    if (gap <= reach) return;
     const old = underway(u);
     if (covering && gap > 160 && distance(covering, nearest.position) < 240) {
       if (old) {
@@ -157,7 +158,7 @@ export class Cover {
       return;
     }
     const center = nearest.position;
-    if (old && distance(old, center) <= 125 && distance(old, u.position) < gap) return;
+    if (old && distance(old, center) <= reach && distance(old, u.position) < gap) return;
     const angle = Math.atan2(u.position.y - center.y, u.position.x - center.x);
     const move = maneuver(frame, path, u, polar(center, angle, 105), p => distance(p, center) < gap);
     if (move) return propose(frame, 'intercept', move, { priority: 90 });

@@ -18,7 +18,8 @@ pub use model::{
     NativeCapabilities, Observation, Power, ProductionItem, ProductionOffer, ProductionOption,
     ProductionOrder, Protocol, ProtocolState, SoundOutput, SoundStatus, Stance, StructuresSnapshot,
     TargetKind, TargetUnitKind, Unit, UnitOrder, UnitSnapshot, UpgradeRequirement, Visibility,
-    WorldObject, attack_limit, attack_range, attack_target_limit,
+    WeaponState, WorldObject, alternate_weapon_label, attack_limit, attack_range,
+    attack_target_limit, attack_target_range,
 };
 #[cfg(windows)]
 pub use platform::windows::{

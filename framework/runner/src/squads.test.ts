@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import {
   AlliedSquads,
+  attackProfile,
+  attackReason,
   ContactMemory,
   createWorld,
   moveTo,
@@ -292,6 +294,114 @@ const duel = { units: [shooter], enemies: [opponent] };
 const shot = { ...attack, unitId: '42', targetId: '51' };
 const siege = { ...shot, targetType: 'building' as const, targetId: '52' };
 
+test('Guardian promotions affect the current weapon, with no second damage bonus at heroic rank', () => {
+  for (const veterancy of [undefined, 0, 1, 2, 3] as const) {
+    const tank = { kind: 'guardian' as const, veterancy, position, directAttack: true };
+    const cannon = attackProfile(tank)!;
+    assert.equal(cannon.damage, veterancy ? 75 : 60);
+    assert.equal(cannon.rateOfFireMultiplier, veterancy === 3 ? 1.2 : 1);
+    assert.equal(attackProfile({ ...tank, alternateMode: true })?.damage, 0);
+    for (const alternateMode of [false, true]) {
+      const unit = { ...tank, alternateMode };
+      const range = (alternateMode ? 300 : 150) * (veterancy === 3 ? 1.25 : 1);
+      assert.equal(attackProfile(unit)?.range, range);
+      assert.equal(attackProfile(unit)?.orderRange, range);
+      const at = (d: number) => attackReason(unit, { ...miner, position: { ...position, x: position.x + d } });
+      assert.equal(at(range), undefined);
+      assert.equal(at(range + 0.01), 'target_out_of_range');
+      assert.equal(attackReason(unit, { ...miner, airborne: true }), 'target_incompatible');
+    }
+  }
+});
+
+test('shrink ray reduces the promoted weapon and wears off with the observed state', () => {
+  const tank = { kind: 'guardian', veterancy: 3, shrunk: true } as const;
+  const gun = attackProfile(tank)!;
+  assert.equal(gun.range, 93.75);
+  assert.equal(gun.orderRange, 93.75);
+  assert.equal(gun.damage, 18.75);
+  assert.equal(gun.rateOfFireMultiplier, 2.2);
+  assert.equal(attackProfile({ ...tank, alternateMode: true })?.range, 187.5);
+  const at = (shrunk: boolean) =>
+    capture(
+      {
+        units: [{ ...shooter, typeId: '0x07B91527', veterancy: 3, shrunk, nativeControl: { directAttack: true } }],
+        enemies: opponents([{ ...miner, position: { ...position, x: position.x + 100 } }]),
+      },
+      true,
+    );
+  const small = at(true),
+    normal = at(false);
+  assert.equal(unitActionReason(small.snapshot, shot), 'target_out_of_range');
+  assert.equal(toIntent(shot, normal.snapshot, small.frame, 'test'), undefined);
+  assert.equal(unitActionReason(normal.snapshot, shot), undefined);
+});
+
+test('weapon reach, minimum lock distance and approach limits are separate', () => {
+  const soldier = { kind: 'javelin' as const, directAttack: true, position };
+  const air = { ...miner, airborne: true };
+  assert.equal(attackProfile(soldier)?.range, 175);
+  assert.equal(attackProfile(soldier)?.orderRange, 195);
+  assert.equal(attackProfile(soldier, air)?.range, 300);
+  assert.equal(attackProfile({ ...soldier, veterancy: 3 })?.orderRange, 218.75);
+  assert.equal(attackProfile({ ...soldier, veterancy: 3 }, air)?.orderRange, 375);
+  for (const target of [miner, air]) {
+    const locked = { ...soldier, alternateMode: true };
+    assert.equal(attackProfile(locked, target)?.damage, 40);
+    for (const veterancy of [0, 3] as const) {
+      const max = veterancy === 3 ? 312.5 : 250;
+      const at = (d: number) =>
+        attackReason({ ...locked, veterancy }, { ...target, position: { ...position, x: position.x + d } });
+      assert.equal(at(49.99), 'target_out_of_range');
+      assert.equal(at(50), undefined);
+      assert.equal(at(max), undefined);
+      assert.equal(at(max + 0.01), 'target_out_of_range');
+    }
+  }
+  assert.equal(attackProfile({ kind: 'peacekeeper', alternateMode: true }), undefined);
+  assert.equal(attackProfile({ kind: 'attack_dog', veterancy: 3 })?.orderRange, 90);
+  assert.equal(attackProfile({ kind: 'ifv', veterancy: 3 }, air)?.orderRange, 375);
+  assert.equal(attackProfile({ typeId: '0x3C82B910', veterancy: 3 }, air)?.orderRange, 16384);
+  assert.equal(attackProfile({ kind: 'vindicator', veterancy: 3 })?.orderRange, 16384);
+});
+
+test('host rechecks the observed weapon and rank without granting toggle permission from a label', () => {
+  const at = (distance: number, alternate?: boolean, veterancy?: 0 | 1 | 2 | 3, weaponMode = '目标指示器') =>
+    capture(
+      {
+        units: [
+          {
+            ...shooter,
+            typeId: '0x07B91527',
+            weaponMode,
+            veterancy,
+            nativeControl: {
+              directAttack: true,
+              mode: alternate === undefined ? undefined : { alternate, nextLabel: alternate ? '主炮' : '目标指示器' },
+            },
+          },
+        ],
+        enemies: opponents([{ ...miner, position: { ...position, x: position.x + distance } }]),
+      },
+      true,
+    );
+  const current = at(375, true, 3);
+  const { snapshot } = current;
+  assert.equal(snapshot.actors?.[0].veterancy, 3);
+  assert.equal(snapshot.vehicles?.[0].veterancy, 3);
+  const world = createWorld(snapshot);
+  assert.ok(world.self.units.first?.canAttack(snapshot.enemies[0]));
+  assert.ok(toIntent(shot, snapshot, current.frame, 'test'));
+  for (const changed of [at(375, false, 3), at(375, true, 2), at(375, true), at(375.1, true, 3)]) {
+    assert.equal(unitActionReason(changed.snapshot, shot), 'target_out_of_range');
+    assert.equal(toIntent(shot, snapshot, changed.frame, 'test'), undefined);
+  }
+  const observed = at(300).snapshot;
+  assert.equal(unitActionReason(observed, shot), undefined);
+  assert.equal(unitActionReason(observed, { type: 'set_mode', unitId: '42', alternate: false }), 'mode_unavailable');
+  assert.equal(toIntent(shot, at(100).snapshot, at(100, undefined, 0, '主炮').frame, 'test'), undefined);
+});
+
 test('native attacks require both actor and target handles and send a typed native order', async () => {
   const { frame, snapshot, feed } = capture(duel, true);
   assert.equal(snapshot.capabilities.directAttack, true);
@@ -396,7 +506,14 @@ test('native id parsing is strict and roles have separate order limits', () => {
         {
           ...snapshot,
           units: [{ ...snapshot.units[0], kind }],
-          enemies: [{ ...snapshot.enemies[0], targetKind: 'infantry', position: { ...position, x: position.x + d } }],
+          enemies: [
+            {
+              ...snapshot.enemies[0],
+              typeId: '0x19AB11AF',
+              targetKind: 'infantry',
+              position: { ...position, x: position.x + d },
+            },
+          ],
         },
         shot,
       );

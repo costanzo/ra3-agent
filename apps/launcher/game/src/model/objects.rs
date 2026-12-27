@@ -22,6 +22,10 @@ pub struct WorldObject {
     pub name: &'static str,
     pub position: [f32; 3],
     pub health: Option<Health>,
+    /// Promotions from zero through three, when the experience tracker was verified.
+    pub veterancy: Option<u8>,
+    pub shrunk: Option<bool>,
+    pub no_attack: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -49,6 +53,7 @@ pub struct Building {
     pub object_id: u32,
     pub object: WorldObject,
     pub local_visibility: Option<Visibility>,
+    pub weapon_mode: Option<&'static str>,
     pub production: Option<Vec<ProductionItem>>,
     pub options: Vec<ProductionOffer>,
     pub control: Option<BuildingControl>,

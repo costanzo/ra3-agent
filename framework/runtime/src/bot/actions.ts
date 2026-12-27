@@ -305,6 +305,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       if (
         source.source !== world.source ||
         unit.alternateMode !== before.alternateMode ||
+        unit.weaponMode !== before.weaponMode ||
         checkAttack(frame, unitId, action)
       )
         return;

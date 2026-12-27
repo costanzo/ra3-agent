@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  attackProfile,
   coreFor,
   deployCore,
   createWorld,
@@ -245,6 +246,102 @@ function airBattle() {
   ];
   return feed;
 }
+
+test('observed weapons follow visible objects without granting attack or toggle controls', () => {
+  const feed = native();
+  const sample = feed.snapshot!;
+  const hammer = {
+    typeId: '0x94B3590B',
+    name: '铁锤坦克',
+    position,
+    health,
+    weaponMode: '吸血光束',
+    veterancy: 3,
+    shrunk: true,
+  } as const;
+  sample.units = [{ ...hammer, nativeId: 40, nativeControl: { stance: 'guard' } }];
+  sample.unitCount = 1;
+  sample.allies = [
+    {
+      player: { id: 3, credits: null },
+      unitCount: 1,
+      units: [{ ...hammer, observationId: '50', veterancy: 0, shrunk: false, weaponMode: '主炮' }],
+    },
+  ];
+  const turret = {
+    typeId: '0x89AE48EA',
+    name: '防卫者 VX',
+    position,
+    health,
+    production: null,
+    weaponMode: '防空',
+    veterancy: 0,
+    shrunk: false,
+  } as const;
+  sample.enemies = [
+    {
+      playerId: 2,
+      unitCount: 3,
+      units: [
+        { ...hammer, observationId: '60', localVisibility: 'visible' },
+        { ...hammer, observationId: '61', localVisibility: 'hidden' },
+        { ...hammer, observationId: '62', localVisibility: 'visible', containment: 'transported' },
+      ],
+      buildings: [
+        { ...turret, instanceId: '70', localVisibility: 'visible' },
+        { ...turret, instanceId: '71', localVisibility: 'unknown' },
+      ],
+    },
+  ];
+  const { snapshot, world } = capture(feed);
+  const actor = snapshot.actors![0];
+  assert.equal(actor.directAttack, false);
+  assert.equal(actor.alternateMode, undefined);
+  assert.equal(snapshot.enemies.length, 1);
+  assert.equal(world.enemies.units.count, 1);
+  for (const unit of [actor, world.self.units.first!, snapshot.enemies[0], world.enemies.units.first!]) {
+    assert.equal(unit.veterancy, 3);
+    assert.equal(unit.weaponMode, '吸血光束');
+    assert.equal(unit.shrunk, true);
+  }
+  assert.equal(world.self.units.first!.canAttack(snapshot.enemies[0]), false);
+  assert.equal(world.allies.units.first!.veterancy, 0);
+  assert.equal(world.allies.units.first!.shrunk, false);
+  assert.equal(world.enemies.buildings.count, 1);
+  assert.equal(world.enemies.buildings.first!.weaponMode, '防空');
+  assert.equal(world.enemies.buildings.first!.veterancy, 0);
+  assert.equal(world.enemies.buildings.first!.available, false);
+  const old = createWorld({ ...snapshot, observedUnits: [] });
+  assert.equal(old.self.units.first!.weaponMode, '吸血光束');
+  assert.equal(old.self.units.first!.veterancy, 3);
+});
+
+test('observed weapons distinguish a firing garrison from passengers with NO_ATTACK', () => {
+  const feed = native();
+  const infantry = { typeId: '0x9C5D3BB8', name: '标枪导弹兵', position, health, weaponMode: '常规导弹' };
+  feed.snapshot!.units = [
+    { ...infantry, nativeId: 11, containment: 'garrisoned', noAttack: false },
+    { ...infantry, nativeId: 12, containment: 'garrisoned', noAttack: true },
+    { ...infantry, nativeId: 13, containment: 'transported', noAttack: true },
+    { ...infantry, nativeId: 14, noAttack: true, nativeControl: { directAttack: true } },
+  ];
+  feed.snapshot!.unitCount = 4;
+  const { world, snapshot } = capture(feed);
+  const [garrison, turret, ifv, disabled] = world.self.units.items;
+  assert.equal(garrison.containment, 'garrisoned');
+  assert.equal(garrison.noAttack, false);
+  assert.equal(attackProfile(garrison)?.range, 175 * 1.75);
+  assert.equal(attackProfile(garrison)?.orderRange, 0);
+  assert.equal(attackProfile(garrison, { domain: 'air' }), undefined);
+  assert.equal(turret.containment, 'garrisoned');
+  assert.equal(ifv.containment, 'transported');
+  for (const unit of [turret, ifv, disabled]) {
+    assert.equal(unit.noAttack, true);
+    assert.equal(attackProfile(unit), undefined);
+  }
+  assert.equal(snapshot.actors![0].directAttack, false);
+  assert.equal(snapshot.units[0].directAttack, false);
+});
 
 test('native abilities require a controlled actor, advertised skill and compatible live target', async () => {
   const feed = airBattle();

@@ -12,7 +12,7 @@ import { distance, rush } from './config';
 import { advance, ground, obstructed, occupied, underway } from './movement';
 import { nearTower, type Tower } from './towers';
 import { respond } from './response';
-import type { Weapons } from './weapons';
+import { primaryRange, type Weapons } from './weapons';
 
 type Enemy = Snapshot['enemies'][number];
 type Mission = 'defend' | 'rally' | 'attack';
@@ -20,9 +20,10 @@ type Mission = 'defend' | 'rally' | 'attack';
 function contact(frame: Snapshot, unit: Unit, enemies: readonly Enemy[], range: number, weapons: Weapons) {
   const preferred = unit.kind === 'peacekeeper' ? 'infantry' : 'vehicle';
   if (frame.capabilities.directAttack && (frame.source !== 'native' || unit.directAttack)) {
+    const mode = weapons.order(frame, unit, false);
     const target =
-      enemies.find(e => e.targetKind === preferred && weapons.attack(frame, unit, e)) ??
-      enemies.find(e => e.targetKind !== preferred && weapons.attack(frame, unit, e));
+      enemies.find(e => e.targetKind === preferred && weapons.attack(frame, unit, e, mode?.alternate)) ??
+      enemies.find(e => e.targetKind !== preferred && weapons.attack(frame, unit, e, mode?.alternate));
     if (target) return target;
   }
   // With no legal shot, keep the near firing arc instead of chasing a distant threat.
@@ -113,11 +114,11 @@ export function orders(
       }
       continue;
     }
-    const radius = rush.firingDistance[u.kind],
-      range = radius + 15;
+    const radius = rush.firingDistance[u.kind];
     const native = frame.source === 'native' && frame.capabilities.directAttack && u.directAttack;
     const demo = frame.source !== 'native' && frame.capabilities.directAttack;
-    const armor = enemies.some(e => e.targetKind === 'vehicle' && distance(e.position, u.position) <= range);
+    const reach = (e?: Enemy) => (native ? primaryRange(u, e) : radius + 15);
+    const armor = enemies.some(e => e.targetKind === 'vehicle' && distance(e.position, u.position) <= reach(e));
     const siege =
       !demo && u.kind === 'javelin' && visibleBuilding && !armor && distance(u.position, goal) <= rush.contactRadius;
     const target =
@@ -128,17 +129,18 @@ export function orders(
             u,
             enemies.filter(e => {
               const d = distance(e.position, u.position);
-              if (native && e.targetKind === 'vehicle') return d <= range;
+              if (native && e.targetKind === 'vehicle') return d <= reach(e);
               return (
                 mission === 'defend' ||
-                d <= (u.kind === 'peacekeeper' && e.targetKind === 'vehicle' ? range : rush.contactRadius)
+                d <= (u.kind === 'peacekeeper' && e.targetKind === 'vehicle' ? reach(e) : rush.contactRadius)
               );
             }),
-            range,
+            reach(),
             weapons,
           );
     const center = target?.position ?? (building ? goal : undefined);
-    const inRange = center && distance(u.position, center) <= range;
+    const lock = !!(siege && visibleBuilding && weapons.canLock(frame, u, visibleBuilding));
+    const inRange = lock || (center && distance(u.position, center) <= reach(target));
     const separated =
       !inRange &&
       !target &&
@@ -149,10 +151,11 @@ export function orders(
     const onCourse = moving && center && approachingArc(frame, u, center, radius);
     const screen = towers.some(t => nearTower(u.position, t)) && !(siege && inRange);
     const stance = (target && inRange) || screen ? 'hold_ground' : 'aggressive';
-    const shot = weapons.attack(frame, u, target ?? visibleBuilding);
-    const mode = weapons.order(frame, u, !!(siege && inRange && (!moving || u.alternateMode || shot)));
+    const aim = target ?? visibleBuilding;
+    const shot = weapons.attack(frame, u, aim);
+    const mode = weapons.order(frame, u, lock);
     let action: Action | undefined;
-    if (shot && mode) {
+    if (mode && (shot || weapons.attack(frame, u, aim, mode.alternate))) {
       action = mode;
     } else if (shot && (demo || !u.alternateMode || siege)) {
       action = shot;

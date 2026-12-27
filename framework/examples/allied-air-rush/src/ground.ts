@@ -215,8 +215,7 @@ export class Front {
     }
     const advancing = this.launched && !defense && !this.regroup;
     const mission = defense ? 'defend' : advancing ? 'attack' : 'rally';
-    // Formation places missiles another 70 units behind this point. Keep them
-    // inside the 195-unit order range even against a stationary vehicle.
+    // Formation places missiles another 70 units behind this point.
     const goal = defense
       ? home
       : (this.regroup ?? (advancing ? (urgent ? behind(frame, urgent.position, home, 80) : target) : home));
@@ -314,11 +313,11 @@ export class Front {
       // Assembly and attack use the same fire discipline. Never cancel a legal volley
       // to close a formation gap. A blade at point blank range or a mine run still wins.
       if (!closeBlade) {
+        const mode = this.weapons.order(frame, unit, false, true);
         for (const e of targets) {
           if (this.cooldown.has([unit.id, e.playerId, e.id].join('/'))) continue;
-          const shot = this.weapons.attack(frame, unit, e);
+          const shot = this.weapons.attack(frame, unit, e, mode?.alternate);
           if (!shot) continue;
-          const mode = this.weapons.order(frame, unit, false, true);
           plan = mode
             ? propose(frame, gunner ? 'break-lock' : 'lower-shield', mode, { priority: 99 })
             : propose(frame, gunner ? 'anti-armor' : 'intercept', shot, { priority: 99, retryOnRejection: true });

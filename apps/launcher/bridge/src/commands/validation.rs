@@ -395,9 +395,11 @@ fn validate_attack(
     if matches!(unit.native_id, None | Some(0 | u32::MAX)) || !alive(&unit.object) {
         return Err(Reason::UnitUnavailable);
     }
-    if unit.native_control.as_ref().and_then(|c| c.direct_attack) != Some(true) {
-        return Err(Reason::CommandUnavailable);
-    }
+    let control = unit
+        .native_control
+        .as_ref()
+        .filter(|c| c.direct_attack == Some(true) && unit.object.no_attack != Some(true))
+        .ok_or(Reason::CommandUnavailable)?;
     let hash = unit
         .object
         .type_id
@@ -449,11 +451,25 @@ fn validate_attack(
     }
     .filter(|(object, ..)| alive(object))
     .ok_or(Reason::TargetUnavailable)?;
-    let range = ra3_agent_game::attack_target_limit(hash, kind, airborne)
+    // A weapon can be observed even if the power to toggle it is unavailable.
+    let alternate = control
+        .mode
+        .as_ref()
+        .map(|m| m.alternate)
+        .unwrap_or_else(|| {
+            unit.weapon_mode
+                .is_some_and(|label| Some(label) == ra3_agent_game::alternate_weapon_label(hash))
+        });
+    let weapon = ra3_agent_game::WeaponState {
+        alternate,
+        veterancy: unit.object.veterancy,
+        shrunk: unit.object.shrunk == Some(true),
+    };
+    let range = ra3_agent_game::attack_target_range(hash, kind, airborne, weapon)
         .ok_or(Reason::TargetUnavailable)?;
     let from = &unit.object.position;
     let to = &target.position;
-    if (to.x - from.x).hypot(to.y - from.y) <= range {
+    if range.contains(&(to.x - from.x).hypot(to.y - from.y)) {
         Ok(())
     } else {
         Err(Reason::TargetUnavailable)

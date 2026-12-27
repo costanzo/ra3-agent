@@ -1,11 +1,30 @@
 import type { UnitKind, VehicleKind } from './index';
-import { objects, protocols, type Structure, type TrainableKind } from './generated/catalog';
+import {
+  objects,
+  protocols,
+  shrinkRay,
+  veterancy,
+  weaponCatalog,
+  type Structure,
+  type TrainableKind,
+} from './generated/catalog';
 
 export type AbilityTargetKind = 'none' | 'position' | 'enemy_vehicle' | 'infantry';
 export interface AbilityDefinition {
   readonly id: string;
   readonly label: string;
   readonly target: AbilityTargetKind;
+}
+
+/** Base order limits in world units. Weapon overrides describe the XML reach where it differs. */
+export interface WeaponDefinition {
+  readonly range: number;
+  readonly air: number | null;
+  readonly weaponRange?: number;
+  readonly weaponAir?: number;
+  readonly minimumRange?: number;
+  readonly damage?: number;
+  readonly airDamage?: number;
 }
 
 export interface GameObjectDefinition {
@@ -23,7 +42,11 @@ export interface GameObjectDefinition {
   readonly deploysInto?: string;
   readonly water?: boolean;
   readonly control?: 'infantry' | 'vehicle' | 'aircraft';
-  readonly attack?: Readonly<{ range: number; air: number | null; airOnly?: boolean }>;
+  readonly attack?: WeaponDefinition & {
+    readonly airOnly?: boolean;
+    /** Null means the alternate mode has no attack weapon. */
+    readonly alternate?: WeaponDefinition | null;
+  };
   readonly abilities?: readonly AbilityDefinition[];
   readonly mode?: Readonly<{ normal: string; alternate: string }>;
   readonly cost?: number;
@@ -51,7 +74,7 @@ function freeze<T>(value: T): T {
 }
 
 /** Static metadata only. Availability always comes from the current frame. */
-export const gameCatalog = freeze({ objects, protocols });
+export const gameCatalog = freeze({ objects, protocols, veterancy, shrinkRay, weaponCatalog });
 const byKey = new Map<string, GameObjectDefinition>();
 const trained = new Set<string>();
 const built = new Set<string>();
@@ -99,6 +122,12 @@ export function isStructure(value: unknown): value is Structure {
 
 export function gameObject(type: string | undefined) {
   return type === undefined ? undefined : byKey.get(type);
+}
+
+/** An empty slots array is distinct from an unknown or unmapped template. */
+export function weaponLoadout(type: string | undefined) {
+  const name = gameObject(type)?.template ?? type;
+  if (name && Object.hasOwn(weaponCatalog.loadouts, name)) return weaponCatalog.loadouts[name];
 }
 
 export function productName(type: string): string {

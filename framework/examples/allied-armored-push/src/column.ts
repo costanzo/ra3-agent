@@ -1,4 +1,6 @@
 import {
+  arrivalRadius,
+  attackProfile,
   moveTo,
   propose,
   unitActionReason,
@@ -97,36 +99,25 @@ export class Column {
     const active = frame.vehicles?.find(u => u.kind === 'guardian' && u.alternateMode);
     // A damaged, manually controlled or busy painter may still have its beam on.
     // Wait for the old mode to clear before assigning a different tank.
-    if (active && (!tanks.includes(active) || !active.available)) return active.id;
-    if (tanks.some(u => !u.available && u.id === this.painter)) return this.painter;
-    const groups = new Map<string, Fighter[]>();
+    if (active && (!tanks.includes(active) || !active.available)) return { id: active.id };
+    if (this.painter && tanks.some(u => !u.available && u.id === this.painter)) return { id: this.painter };
+    // A beam only helps when another tank can actually fire its cannon.
+    const guns = new Map<Fighter, Target>();
     for (const u of tanks) {
-      if (!u.available) continue;
-      const order = this.fire.choose(frame, u, targets);
-      if (
-        !order ||
-        (order.targetType !== 'building' &&
-          !targets.some(
-            t =>
-              t.id === order.targetId &&
-              t.playerId === order.playerId &&
-              !('ownership' in t) &&
-              t.targetKind === 'vehicle',
-          ))
-      )
-        continue;
-      const target = [order.playerId, order.targetType, order.targetId].join('/');
-      const group = groups.get(target) ?? [];
-      group.push(u);
-      groups.set(target, group);
+      if (!u.available || u.alternateMode) continue;
+      const shot = this.fire.choose(frame, u, targets);
+      if (shot) guns.set(u, shot.target);
     }
-    const shared = [...groups.values()].filter(group => group.length >= 2);
-    if (active) return shared.some(group => group.includes(active)) ? active.id : undefined;
-    for (const group of shared) {
-      const candidate =
-        group.find(u => u.id === this.painter && this.fire.switchable(u, true)) ??
-        group.find(u => this.fire.switchable(u, true));
-      if (candidate) return candidate.id;
+    const candidates = active ? [active] : tanks.filter(u => u.available && this.fire.switchable(u, true));
+    // Prefer a tank beyond cannon range, preserving as many guns as possible.
+    const priority = (u: Fighter) => (u.id === this.painter ? 0 : guns.has(u) ? 2 : 1);
+    for (const u of candidates.sort((a, b) => priority(a) - priority(b))) {
+      const own = guns.get(u);
+      const shared = [...guns].flatMap(([gun, t]) =>
+        gun !== u && (!own || own === t) && ('ownership' in t || t.targetKind === 'vehicle') ? [t] : [],
+      );
+      const shot = this.fire.choose(frame, u, shared, true);
+      if (shot) return { id: u.id, order: shot.order };
     }
   }
 
@@ -227,7 +218,9 @@ export class Column {
     const stage = this.waypoint;
     const advance = distance(stage, route) > 20;
     const activeTargets = targets.filter(t => !sea(frame, t));
-    this.painter = this.designate(frame, army, activeTargets);
+    const painter = this.designate(frame, army, activeTargets);
+    this.painter = painter?.id;
+    const buildings = activeTargets.filter(t => 'ownership' in t);
     const repairing = units.filter(u => !army.includes(u));
     for (const u of units) {
       if (!u.available) continue;
@@ -240,13 +233,17 @@ export class Column {
           send({ type: 'hold_ground', unitId: u.id }, 'service', 91, '留厂维修');
         continue;
       }
-      const shooting = this.fire.choose(frame, u, u.kind === 'riptide' ? targets : activeTargets);
+      const shooting =
+        u.id === painter?.id
+          ? painter.order
+          : this.fire.choose(frame, u, u.kind === 'riptide' ? targets : activeTargets)?.order;
       const toggle =
         u.kind === 'guardian'
           ? u.id === this.painter
           : u.kind === 'javelin' &&
-            shooting?.targetType === 'building' &&
-            !frame.enemies.some(e => alive(e) && !flying(e) && distance(e.position, u.position) < 360);
+            (!shooting || shooting.targetType === 'building') &&
+            !frame.enemies.some(e => alive(e) && !flying(e) && distance(e.position, u.position) < 360) &&
+            !!this.fire.choose(frame, u, buildings, true);
       if (
         (u.kind === 'guardian' || u.kind === 'javelin' || u.kind === 'peacekeeper') &&
         this.fire.switchable(u, toggle) &&
@@ -285,7 +282,9 @@ export class Column {
         point = around(tower.position, heading(home, tower.position), ahead - tower.radius - 110, side);
       } else if (amphibious || close || (this.marching && !advance && !beach) || defense) {
         // Approach in staggered arcs instead of aiming all vehicles at the target center.
-        const reach = u.kind === 'javelin' ? 172 : u.kind === 'peacekeeper' ? 95 : u.kind === 'ifv' ? 145 : 115;
+        const preferred = u.kind === 'javelin' ? 172 : u.kind === 'peacekeeper' ? 95 : u.kind === 'ifv' ? 145 : 115;
+        const limit = u.shrunk && attackProfile(u)?.orderRange;
+        const reach = limit ? Math.min(preferred, Math.max(0, limit - arrivalRadius)) : preferred;
         const arc = Math.atan2(side, 240);
         point = polar(aim, heading(aim, home) + arc, reach);
       } else if (

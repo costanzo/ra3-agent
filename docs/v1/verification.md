@@ -2455,3 +2455,68 @@ Windows 预览包 `artifacts/armor-01/preview/RA3-Agent.zip` 基于 `9493d01` �
 - **本地回归。** macOS arm64 上 Rust 格式、工作区检查、86 项测试与 Windows x64 MSVC 目标编译检查通过。框架格式及 313 项测试、桌面构建、Agent 57、对战 37、工作台 65 项通过。工作台初跑遇到 macOS 的 /var 与 /private/var 路径差异，使用解析后的 TMPDIR 重跑通过。独立控制演示验证了接管和恢复。Electron 用临时用户目录和关闭后台限速的启动参数，核对菜单、加载、入局、过期、退局、下一局与回放。
 
 **待验收。** 未发布站点，未运行 Windows 便携包或真实游戏。SITE02 在部署后检查下载和导航，使用重建的启动器和桌面端复核两项实际扣款。原有 GEN10、ARM01 验收继续保留。
+
+<a id="range01"></a>
+## 2026-12-27 · RANGE01 · 当前武器、升星与射程
+
+基于 `f81fa3e`。原[共享目录](../../contracts/game-catalog.json)只提供按模板划分的下令距离，守护者切换后仍按 150 校验。现由 [SDK](../../framework/sdk/README.md#指定目标攻击)、宿主、Bridge 和 Game 逐帧核对目标、武器和星级。仅使用有指定攻击能力的本地单位，不扩大可指挥单位或纯飞机目标的范围。
+
+**EA 原始数据。** 对照 `electronicarts/CnC_Modding_Support` 的 `3aad8e4` 与本机 Steam TUC 1.12。
+
+- [等级模板](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/GlobalData/ExperienceLevels.xml#L30-L73)的 Rank 1–4 对应 0–3 星。[属性修正](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/GlobalData/AttributeModifier.xml#L253-L273)依次增加伤害、生命、射程与射速等。一星起守护者主炮弹头名义伤害 60 → 75，三星射程 ×1.25、射速 ×1.2。
+- [守护者武器槽](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/Allied/Units/AlliedAntiVehicleVehicleTech1.xml#L287-L298)按 `GENERIC_TOGGLE_STATE` 切换。[主炮 150，目标指示器 300](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/GlobalData/Weapon.xml#L2357-L2465)，三星分别为 187.5、375。指示器不直接造成伤害，[目标承伤修正](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/GlobalData/AttributeModifier.xml#L210-L231)为 150%，高科技为 200%。单位 XML 中的 350 位于已注释的旧技能段。
+- [标枪武器槽](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/Allied/Units/AlliedAntiVehicleInfantry.xml#L912-L932)切换后停用两种普通发射器。[常规对地 175、对空 300，激光地空共用 50–250](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/GlobalData/Weapon.xml#L3106-L3244)，锁定需 3.5 秒。三星只放大最大射程。[维和举盾时禁用霰弹枪](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/Allied/Units/AlliedAntiInfantryInfantry.xml#L1264-L1270)。
+- [缩小光线](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/GlobalData/AttributeModifier.xml#L373-L410)两种版本均使载具射程减半、伤害降至四分之一、射速增加 100 个百分点。三星守护者缩小时主炮射程 93.75、名义弹头伤害 18.75、射速倍率 2.2。按状态位判断生效和解除，不推测计时。驻军有独立倍率，现有指定攻击排除驻军与载员。
+
+**实现边界。** 本机 Steam 构建 `014c-50185c01-00950000-000d3ccd` 静态核对经验对象构造、HUD 等级读数和状态名称表。[等级读数](../../apps/launcher/game/src/profiles/steam_tuc_112/unit_modes.rs)检查经验对象虚表、单位模板、单位回指和等级。异常与旧录制均保留未知，按无加成计算。状态表确认切换位 87、缩小位 101。原生端从当时的攻击者重新读取状态，提交前复核切换位、缩小位与距离上下限。玩家命令仍只传目标 ID。
+
+XML 给出名义射程。下令校验沿用平面中心距离和部分原有下令上限，例如普通标枪对地 195、飞机出击 16384。三星取基础上限和加成后武器射程的较大值，再应用缩小效果。游戏还会处理目标几何、视野、锁定、装甲等，接令不能证明实际开火或掉血。
+
+**自动验证。** Windows 本机 588 项通过，2 项默认忽略。记录位于本机 `artifacts/range-01/`。
+
+| 项目 | 结果 |
+| --- | --- |
+| 启动器 | Rust 格式、工作区锁定检查、构建通过。Bridge 52、Game 50、CLI 3 项通过。合成数据验证各等级、异常回退、切换、缩小、最小距离、非整数边界和提交时复核 |
+| 框架 | 格式与 324 项测试通过。校对图鉴的 12 组武器数据，覆盖 SDK 与宿主跨帧复核、装甲推进后车指示、近距离解除锁定、举盾后收盾反击。默认临时目录和 npm 缓存遇到 Windows 权限限制，最终验证使用工作区临时目录和缓存 |
+| 桌面 | 构建通过。Agent 57、对战 37、工作台 65 项通过，包含独立模板安装与打包 |
+| 演示与旧录制 | 调试版启动器 `--demo` 隔离检查菜单、加载、新鲜、过期、退局清空与下一局新 ID。新版双兵营快攻离线重算 RUSH03 的 2076 帧。旧数据无星级，17993 条标枪常规与 1885 条锁定观察分别读到 175 和 250 的名义对地上限。这里只验证旧录制兼容性 |
+
+**RANGE02 待实机。** 本次没有启动真实游戏或向游戏发令。使用同版组件在单机观察模式逐次对照星级、切换与缩小状态，再在获授权的对局中核对守护者 150/187.5 和 300/375 边界、标枪 50 以内及 250/312.5 附近的接令、接近、实际开火与伤害，检查指示增伤、缩小解除、手动接管和重播。已有预览包与公开附件未替换。
+
+<a id="range03"></a>
+## 2026-12-27 · RANGE03 · 三阵营武器目录
+
+接续 [RANGE01](#range01)。[离线导入脚本](../../scripts/import-weapons.py)和[武器解析器](../../scripts/ra3_weapons.py)使用 [EA 原版 XML 的固定提交](https://github.com/electronicarts/CnC_Modding_Support/tree/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml)。从仓库根目录运行以下命令，去掉 `--check` 可重建[武器快照](../../contracts/weapon-catalog.json)。正常构建和脚本运行不需要原始 XML。
+
+```powershell
+python -B scripts/import-weapons.py "<EA 仓库>/Red Alert 3/Xml" --check
+python -B -m unittest discover -s scripts -p test_ra3_weapons.py
+```
+
+**覆盖范围。** 导入三阵营 Units、Eggs、Structures、Units_Campaign、Units_SinglePlayerCampaign 和 Neutral/Structures 中的 218 个 GameObject，包含战役、伴生和辅助对象。提取 345 个武器模板（含弹头）、212 条挂点绑定。未合并资料片或地图覆盖。以下按[共享目录](../../contracts/game-catalog.json)的模板行计，建筑变体 ID 按主模板查询，海陆出厂模板分别计数。
+
+| 阵营 | 已匹配单位 | 有作战武器槽的单位 | 已匹配建筑 | 有作战武器槽的建筑 |
+| --- | ---: | ---: | ---: | ---: |
+| 盟军 | 24/24 | 18 | 14/15 | 2 |
+| 苏联 | 27/27 | 21 | 18/18 | 3 |
+| 升阳 | 33/33 | 19 | 12/12 | 2 |
+| 中立 | — | — | 7/8 | 0 |
+| 合计 | 84/84 | 58 | 51/53 | 7 |
+
+全部 81 个出厂模板及图鉴列出的形态均通过路径校对。旧目录的 `AlliedSciencelab` 和 `NeutralGarrisonableStructure` 未找到同名对象，保留在 `unmapped`。可驻军建筑靠内部单位开火。伪装、维修、友军联动、潜航占位、死亡武器和独立技能不充当普通攻击。
+
+**查询与权限。** [SDK](../../framework/sdk/README.md#三阵营武器查询)保留每个挂点的条件、目标掩码、最小距离、弹夹、时序和伤害分量。先选择武器，再叠加属性。三星幻影坦克从普通光谱炮 125 换为基础射程 150 的英雄炮，计算后为 187.5。天启三星更换弹头。激流水面机炮与鱼雷共享射程，铁锤缴获 V4 后分别查询主炮和导弹。旧录制缺失状态时按基础值估算。协议、缴获、剩余弹药和复杂效果无法从当前快照完整推断，AI 伤害估值单独标注。
+
+本地、盟友和当前可见的非驻载敌方可携带星级、武器模式、缩小和禁止攻击状态。敌方视野未确认时即使短暂沿用上次可见性也不补报当前状态。已知占用但乘员不明时保留未知载员模式。原生指定攻击仍限 8 种盟军单位（9 个模板），逐帧和分发前检查禁止攻击状态。其他模板的查询不开放直接攻击。
+
+**自动验证。** 本机 `artifacts/range-03/` 记录框架、启动器、桌面、隔离演示及旧录制结果。
+
+| 项目 | 结果 |
+| --- | --- |
+| 数据 | 二次生成 `--check` 一致。3 项 Python 测试通过，覆盖继承和覆盖、宏、时间单位、延迟弹头与过滤链、缺失引用和循环引用 |
+| 启动器 | Rust 格式、锁定检查和构建通过。Bridge 52、Game 51、CLI 3 项通过。默认忽略的两项中，单独指定 `RA3_GAME_IMAGE` 后 Steam TUC 1.12 原版文件离线校验通过。交互式窗口测试未运行 |
+| 框架 | 格式和 341 项测试通过。含全量模板与挂点引用、所有原生武器模式的距离与伤害对照、目标过滤、星级、状态和权限回归。独立离线安装 SDK 包，编译运行公开示例得到幻影 187.5、铁锤 0–150 和 200–500、防卫者 300、多功能炮塔 17 条挂点绑定 |
+| 桌面 | 构建通过。Agent 57、对战 37、工作台 65 项通过，含独立模板打包与构建 |
+| 演示与旧录制 | 新版启动器 `--demo` 通过菜单、加载、新鲜、过期、退局清空与新局 ID 检查。重新计算 RUSH03 的 2076 帧，逐帧动作数组与 RANGE01 一致 |
+
+**RANGE04 待实机。** 未启动真实游戏或向游戏发令。先按 RANGE02 核对等级、主炮和指示，再用同版组件在单机观察模式对照幻影与天启换炮、铁锤主炮与吸血、步兵战车和多功能炮塔换员、碉堡驻军、升阳变形、防卫者 VX 切换及视野消失。对照锁定、实际开火、目标掉血和重播，特别复核驻军专用防空限制、潜航及协议效果。保留 SITE02、GEN10、ARM01 的恢复位置。

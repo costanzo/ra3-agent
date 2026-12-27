@@ -4,7 +4,7 @@ import { rankedEnemies } from './targeting';
 import { Intelligence } from './intelligence';
 import { orders } from './combat';
 import { scout } from './scout';
-import { Weapons } from './weapons';
+import { primaryRange, Weapons } from './weapons';
 import { Evasion } from './evasion';
 import { guardTowers, siegeGroup } from './towers';
 import { Cleanup } from './cleanup';
@@ -115,14 +115,13 @@ export class Assault {
     const guarded: Action[] = [];
     for (const u of live) {
       if (!u.available || escapes.has(u.id)) continue;
-      const range = u.kind !== 'attack_dog' && rush.firingDistance[u.kind] + 15;
       const push =
         cleanup &&
-        range &&
+        u.kind !== 'attack_dog' &&
         attackers.includes(u) &&
         !this.weapons.underFire(u) &&
         (u.kind === 'javelin' || cleanup.combined || !gunners) &&
-        !enemies.some(e => distance(e.position, u.position) <= range);
+        !enemies.some(e => distance(e.position, u.position) <= primaryRange(u, e));
       const combat = push
         ? this.cleanup.order(frame, path, u, cleanup, towers, this.weapons, this.refusedStances)
         : guardTowers(frame, path, u, plans.get(u.id), towers, siege, this.weapons, this.refusedStances);

@@ -10,7 +10,7 @@ import {
 } from '@ra3-agent/sdk';
 import { distance, rush } from './config';
 import { clearance, clearRetreat, maneuver, moveEnd, polar, underway } from './movement';
-import type { Weapons } from './weapons';
+import { primaryRange, type Weapons } from './weapons';
 
 export type Tower = { position: Point; radius: number };
 const normal = new Set(['0x89AE48EA', '0xA459EF98', '0xEE3E07BD', '0xE980BF64', '0x4DF5F9C1']);
@@ -64,7 +64,7 @@ export function siegeGroup(frame: Snapshot, towers: Tower[], goal: Point | undef
         e =>
           e.targetKind === 'vehicle' &&
           (e.health?.current ?? 1) > 0 &&
-          distance(e.position, u.position) <= rush.firingDistance.javelin + 15,
+          distance(e.position, u.position) <= primaryRange(u, e),
       )
     )
       return false;

@@ -259,13 +259,24 @@
     cmp edx, -1
     jne .Lrestore_rejected
 .Lattack_visible:
+    test dword ptr [esi + {no_attack_word}], {no_attack_mask}
+    jnz .Lrestore_rejected
+    // Recheck both weapon flags before applying the sampled distance limits.
+    test dword ptr [esi + {toggle_status_word}], {toggle_status_mask}
+    setnz cl
+    test dword ptr [esi + {shrunk_word}], {shrunk_mask}
+    setnz dl
+    add dl, dl
+    or cl, dl
+    cmp cl, byte ptr [ebx + {args} + 17]
+    jne .Lrestore_rejected
     mov edx, dword ptr [eax + {shroud}]
     test edx, edx
     jz .Lrestore_rejected
     lea ecx, [eax + {shroud_owner}]
     cmp dword ptr [edx + 4], ecx
     jne .Lrestore_rejected
-    mov ecx, dword ptr [ebx + {args} + 16]
+    movzx ecx, byte ptr [ebx + {args} + 16]
     cmp ecx, {max_players}
     jae .Lrestore_rejected
     mov ecx, dword ptr [edx + {shroud_states} + ecx * 4]
@@ -295,6 +306,11 @@
     ucomiss xmm0, dword ptr [ebx + {args} + 20]
     jp .Lrestore_rejected
     ja .Lrestore_rejected
+    movzx ecx, word ptr [ebx + {args} + 18]
+    cvtsi2ss xmm1, ecx
+    mulss xmm1, xmm1
+    ucomiss xmm0, xmm1
+    jb .Lrestore_rejected
     mov ecx, dword ptr [esi + {ai}]
     test ecx, ecx
     jz .Lrestore_rejected

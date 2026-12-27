@@ -37,6 +37,7 @@ export {
   isTrainableKind,
   isStructure,
   type GameObjectDefinition,
+  type WeaponDefinition,
   type ProtocolDefinition,
   type AbilityDefinition,
   type AbilityTargetKind,
@@ -53,7 +54,18 @@ export type Location = Point & { readonly z: number };
 export type Health = Readonly<{ current: number; max: number }>;
 export type Stance = 'guard' | 'aggressive' | 'hold_ground' | 'hold_fire';
 
-export interface Unit {
+export interface WeaponState {
+  /** Number of promotions. Omitted when the native rank is unavailable. */
+  readonly veterancy?: 0 | 1 | 2 | 3;
+  /** True while the native shrink ray effect is active. */
+  readonly shrunk?: boolean;
+  /** The game's NO_ATTACK flag disables this object's own weapons. */
+  readonly noAttack?: boolean;
+  /** Observed weapon, form or deployment mode. This grants no control. */
+  readonly weaponMode?: string;
+}
+
+export interface Unit extends WeaponState {
   readonly id: string;
   readonly kind: UnitKind;
   readonly position: Point;
@@ -76,7 +88,7 @@ export interface Vehicle extends Omit<Unit, 'kind'> {
 }
 
 /** Kept out of infantry formations and ground navigation. No ammunition reading is available. */
-export interface Aircraft {
+export interface Aircraft extends WeaponState {
   readonly id: string;
   readonly kind: 'vindicator';
   readonly position: Location;
@@ -87,7 +99,7 @@ export interface Aircraft {
 }
 
 /** Native commands advertised on a live, local, uncontained actor. */
-export interface Actor {
+export interface Actor extends WeaponState {
   readonly id: string;
   readonly typeId: string;
   readonly directAttack?: boolean;
@@ -118,7 +130,7 @@ export interface BuildingControl {
   readonly available: boolean;
 }
 
-export interface Contact {
+export interface Contact extends WeaponState {
   readonly id?: string;
   readonly playerId?: number;
   readonly typeId?: string;
@@ -204,6 +216,8 @@ export interface Snapshot extends ProtocolView {
   readonly observedUnits: readonly (UnitContact & {
     ownership: 'local' | 'ally' | 'enemy';
     contained: boolean;
+    /** Missing on recordings that only distinguished inside from outside. */
+    readonly containment?: 'transported' | 'garrisoned';
     /** Explicit link to a local Unit. Observation IDs can differ from action handles. */
     readonly controlId?: string;
     /** Set only when the source identifies this object as a completed training job. */
@@ -323,6 +337,9 @@ export * from './events';
 export * from './managers';
 export * from './action-manager';
 export * from './unit-actions';
+export { weaponLoadout } from './catalog';
+export type * from './weapon-catalog';
+export * from './weapons';
 export * from './squads';
 export * from './squad-strategy';
 export { Collection } from './collection';

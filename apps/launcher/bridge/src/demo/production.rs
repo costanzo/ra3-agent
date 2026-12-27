@@ -123,6 +123,9 @@ impl DemoProduction {
             let mut trained = Unit {
                 object: WorldObject {
                     type_id: unit.type_id.to_string(),
+                    veterancy: None,
+                    shrunk: None,
+                    no_attack: None,
                     name: unit.name.into(),
                     position,
                     health: Some(Health {
@@ -258,10 +261,14 @@ mod tests {
     fn trains_five_with_distinct_queue_items_and_respects_capacity() {
         let mut demo = DemoProduction::default();
         let mut barracks = Building {
+            weapon_mode: None,
             local_visibility: None,
             instance_id: Some(BARRACKS_IDS[1].into()),
             object: WorldObject {
                 type_id: "AlliedBarracks".into(),
+                veterancy: None,
+                shrunk: None,
+                no_attack: None,
                 name: "新兵训练营".into(),
                 position: Position {
                     x: 0.0,

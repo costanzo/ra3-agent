@@ -20,6 +20,13 @@ impl EnemyVisibility {
                 if matches!(unit.object_id, 0 | u32::MAX) {
                     continue;
                 }
+                // A cached sighting cannot confirm the enemy's current weapon state.
+                if unit.local_visibility.is_none() {
+                    unit.weapon_mode = None;
+                    unit.object.veterancy = None;
+                    unit.object.shrunk = None;
+                    unit.object.no_attack = None;
+                }
                 let key = (enemy.id, unit.object_id);
                 let confirmed =
                     unit.local_visibility
@@ -58,9 +65,12 @@ mod tests {
                     name: "动员兵",
                     position: [0.0; 3],
                     health: None,
+                    veterancy: Some(2),
+                    shrunk: Some(false),
+                    no_attack: Some(false),
                 },
                 local_visibility,
-                weapon_mode: None,
+                weapon_mode: Some("步枪"),
                 native_control: None,
                 target_kind: Some(TargetUnitKind::Infantry),
                 containment: None,
@@ -90,7 +100,12 @@ mod tests {
             published(100, Some(Visibility::Visible)).target_id,
             Some(23)
         );
-        assert_eq!(published(499, None).target_id, Some(23));
+        let cached = published(499, None);
+        assert_eq!(cached.target_id, Some(23));
+        assert_eq!(cached.weapon_mode, None);
+        assert_eq!(cached.object.veterancy, None);
+        assert_eq!(cached.object.shrunk, None);
+        assert_eq!(cached.object.no_attack, None);
         cannot_target(published(500, None));
         assert_eq!(
             published(600, Some(Visibility::Visible)).target_id,
@@ -115,9 +130,17 @@ mod tests {
             if sighting == Some(Visibility::Visible) {
                 assert!(json.contains(r#""targetKind":"aircraft""#));
                 assert!(json.contains(r#""targetId":23"#));
+                assert!(json.contains(r#""veterancy":2"#));
+                assert!(json.contains(r#""shrunk":false"#));
+                assert!(json.contains(r#""noAttack":false"#));
+                assert!(json.contains(r#""weaponMode":"步枪""#));
             } else {
                 assert!(!json.contains("targetKind"));
                 assert!(!json.contains("targetId"));
+                assert!(!json.contains("veterancy"));
+                assert!(!json.contains("shrunk"));
+                assert!(!json.contains("noAttack"));
+                assert!(json.contains(r#""weaponMode":null"#));
             }
         }
     }

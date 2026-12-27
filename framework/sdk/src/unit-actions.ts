@@ -1,4 +1,17 @@
-import type { Action, Actor, Aircraft, AttackOrder, Movement, Point, Snapshot, Stance, Unit, Vehicle } from './index';
+import type {
+  Action,
+  Actor,
+  Aircraft,
+  AttackOrder,
+  Movement,
+  Point,
+  Snapshot,
+  Stance,
+  Unit,
+  UnitContact,
+  Vehicle,
+  WeaponState,
+} from './index';
 import { elevationAt, worldToCell } from './terrain';
 import { nextStep, type PathStep } from './navigation';
 
@@ -7,6 +20,8 @@ import { deployCore, hasYard } from './deployment';
 import { evacuate } from './evacuation';
 import { ranges } from './generated/catalog';
 import { gameObject } from './catalog';
+import { attackProfile } from './weapons';
+export { attackProfile };
 export const arrivalRadius = 30;
 
 export function destinationReason(position: Point, target: Point, previous?: Movement) {
@@ -49,7 +64,7 @@ export function movementFor(
 export const stances: readonly Stance[] = ['guard', 'aggressive', 'hold_ground', 'hold_fire'];
 export type UnitAction = Extract<Action, { unitId: string }>;
 export const demoRange = { peacekeeper: 160, javelin: 225, attack_dog: 90 } as const;
-/** Conservative order limits to avoid chasing an out-of-range enemy. */
+/** Legacy, unpromoted primary order limits. Use attackProfile for the current weapon. */
 export const nativeAttackRange = Object.freeze(ranges);
 
 function alive(target: Pick<Unit, 'health'>) {
@@ -57,29 +72,35 @@ function alive(target: Pick<Unit, 'health'>) {
   return Number.isFinite(hp) && hp > 0;
 }
 
-type Attacker =
-  | Pick<Unit | Aircraft | Vehicle, 'position' | 'kind' | 'directAttack'>
-  | Pick<Actor, 'position' | 'typeId' | 'directAttack'>;
+type Attacker = WeaponState &
+  Pick<Unit, 'position' | 'directAttack'> &
+  Pick<Unit, 'alternateMode'> &
+  (Pick<Unit | Aircraft | Vehicle, 'kind'> | Pick<Actor, 'typeId'>);
+type AttackTarget = Pick<UnitContact, 'targetKind' | 'airborne' | 'typeId'>;
+
+function flying(enemy?: AttackTarget) {
+  return enemy?.targetKind === 'aircraft' || enemy?.airborne === true || enemy?.typeId === '0x12E7D7A4';
+}
 
 export function attackReason(unit: Attacker, enemy?: Snapshot['enemies'][number]) {
   if (!enemy || enemy.targetable === false || !alive(enemy)) return 'target_unavailable';
-  const airborne = enemy.targetKind === 'aircraft' || enemy.airborne || enemy.typeId === '0x12E7D7A4';
+  const airborne = flying(enemy);
   const def = gameObject('typeId' in unit ? unit.typeId : unit.kind);
   const attack = def?.attack;
   if (attack?.airOnly && !airborne) return 'target_incompatible';
   if (enemy.targetKind === 'aircraft' && !attack?.airOnly) return 'target_incompatible';
-  if (airborne && attack?.air === null) return 'target_incompatible';
+  if (unit.directAttack && airborne && attack?.air === null) return 'target_incompatible';
   if (def?.kind === 'attack_dog' && enemy.targetKind !== 'infantry') return 'target_incompatible';
+  const profile = unit.directAttack ? attackProfile(unit, enemy) : undefined;
   const range = unit.directAttack
-    ? airborne
-      ? attack?.air
-      : attack?.range
+    ? profile?.orderRange
     : 'kind' in unit && (unit.kind === 'peacekeeper' || unit.kind === 'javelin' || unit.kind === 'attack_dog')
       ? demoRange[unit.kind]
       : undefined;
-  if (range == null) return 'direct_attack_unsupported';
+  if (!range) return 'direct_attack_unsupported';
   const distance = Math.hypot(unit.position.x - enemy.position.x, unit.position.y - enemy.position.y);
-  if (!Number.isFinite(distance) || distance > range) return 'target_out_of_range';
+  if (!Number.isFinite(distance) || distance < (profile?.minimumOrderRange ?? 0) || distance > range)
+    return 'target_out_of_range';
 }
 
 export function observedTarget(snapshot: Pick<Snapshot, 'enemies'>, playerId: number, targetId: string) {

@@ -12,7 +12,7 @@ import {
 import { distance, rush } from './config';
 import { clearance, clearRetreat, ground, maneuver, obstructed, occupied, polar, underway } from './movement';
 import type { Tower } from './towers';
-import type { Weapons } from './weapons';
+import { primaryRange, type Weapons } from './weapons';
 
 type Objective = { target: Snapshot['buildings'][number]; attempt: number };
 type Approach = { site: Point; attempt: number; point: Point };
@@ -88,7 +88,9 @@ export class Cleanup {
     const { target, attempt } = objective;
     const site = target.position;
     const radius = rush.firingDistance[u.kind];
-    const near = distance(u.position, site) <= radius + 15;
+    const visible = frame.buildings.includes(target);
+    const lock = visible && weapons.canLock(frame, u, target);
+    const near = lock || distance(u.position, site) <= primaryRange(u);
     let approach = this.approaches.get(u.id);
     if (
       approach &&
@@ -116,8 +118,7 @@ export class Cleanup {
       action = maneuver(frame, path, u, approach.point, p => clearRetreat(frame.enemies, u.position, p));
       if (!action) this.approaches.delete(u.id);
     } else if (near) {
-      const visible = frame.buildings.includes(target);
-      action = weapons.order(frame, u, visible && u.kind === 'javelin');
+      action = weapons.order(frame, u, lock);
       if (!action && visible && (u.kind === 'javelin' || !u.alternateMode)) action = weapons.attack(frame, u, target);
       if (!action && u.stance && u.stance !== 'aggressive' && !refused.has(u.id + '/aggressive')) {
         action = { type: 'set_stance', unitId: u.id, stance: 'aggressive' };

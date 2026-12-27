@@ -1,5 +1,6 @@
 import {
   attackOrderReason,
+  attackProfile,
   unitActionReason,
   type Action,
   type CommandResult,
@@ -13,6 +14,13 @@ type Mode = Extract<Action, { type: 'set_mode' }>;
 type Attack = Extract<Action, { type: 'attack' }>;
 type Target = Snapshot['enemies'][number] | Snapshot['buildings'][number];
 const key = (a: Attack) => [a.unitId, a.targetType ?? 'unit', a.playerId, a.targetId].join('/');
+
+// Threats interrupt a siege when the regular weapon can engage after switching back.
+export function primaryRange(u: Unit, target?: Target) {
+  if (u.directAttack) return attackProfile({ ...u, alternateMode: false }, target)?.orderRange ?? 0;
+  return u.kind === 'attack_dog' ? 0 : rush.firingDistance[u.kind] + 15;
+}
+
 export type UnderFire = {
   site: Point;
   since: number;
@@ -99,7 +107,16 @@ export class Weapons {
     return shot && key(shot.order) === key(action);
   }
 
-  attack(frame: Snapshot, u: Unit, target?: Target): Attack | undefined {
+  canLock(frame: Snapshot, u: Unit, target: Snapshot['buildings'][number]) {
+    if (u.kind !== 'javelin' || u.alternateMode === undefined || this.refused.has(u.id + '/true')) return false;
+    const lock = attackProfile({ ...u, alternateMode: true }, target);
+    const gap = distance(u.position, target.position);
+    if (!lock || gap < lock.minimumOrderRange || gap > lock.orderRange) return false;
+    // Keep the legacy firing arc for stance-only units and unavailable building orders.
+    return gap <= rush.firingDistance.javelin + 15 || !!this.attack(frame, u, target, true);
+  }
+
+  attack(frame: Snapshot, u: Unit, target?: Target, previewMode?: boolean): Attack | undefined {
     if (!frame.capabilities.directAttack || !target?.id || target.playerId === undefined) return;
     const action: Attack = {
       type: 'attack',
@@ -108,7 +125,12 @@ export class Weapons {
       targetId: target.id,
       ...('ownership' in target && { targetType: 'building' as const }),
     };
-    if (!this.refusedTargets.has(key(action)) && !unitActionReason(frame, action)) return action;
+    if (this.refusedTargets.has(key(action))) return;
+    const reason =
+      previewMode !== undefined && previewMode !== u.alternateMode
+        ? attackOrderReason(frame, { ...u, alternateMode: previewMode }, action)
+        : unitActionReason(frame, action);
+    if (!reason) return action;
   }
 
   order(frame: Snapshot, unit: Unit, lock: boolean, returnFire = false): Mode | undefined {

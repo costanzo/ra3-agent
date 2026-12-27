@@ -115,7 +115,7 @@ pub(super) fn player_telemetry(
             .structures
             .buildings
             .into_iter()
-            .map(building)
+            .map(|item| building(item, false))
             .collect(),
     }
 }
@@ -153,16 +153,17 @@ fn unit_telemetry(
                 .object
                 .health
                 .is_some_and(|h| h.current.is_finite() && h.current > 0.);
-        control.direct_attack &= available;
+        control.direct_attack &= available && unit.object.no_attack != Some(true);
         let mut mapped = NativeCapabilities::from(control);
         if !available {
             mapped.abilities.retain(|ability| ability.id != "deploy");
         }
         mapped
     });
+    let publish_weapon = local_visibility.is_none() || (observed && unit.containment.is_none());
     Unit {
-        object: world_object(unit.object),
-        weapon_mode: unit.weapon_mode,
+        object: world_object(unit.object, publish_weapon),
+        weapon_mode: unit.weapon_mode.filter(|_| publish_weapon),
         containment: unit.containment.map(|state| match state {
             ra3_agent_game::Containment::Transported => "transported",
             ra3_agent_game::Containment::Garrisoned => "garrisoned",
@@ -179,12 +180,15 @@ fn unit_telemetry(
     }
 }
 
-fn world_object(object: ra3_agent_game::WorldObject) -> WorldObject {
+fn world_object(object: ra3_agent_game::WorldObject, publish_weapon: bool) -> WorldObject {
     let [x, y, z] = object.position.map(f64::from);
     WorldObject {
         type_id: format!("0x{:08X}", object.template_hash),
         name: object.name.into(),
         position: Position { x, y, z },
+        veterancy: object.veterancy.filter(|_| publish_weapon),
+        shrunk: object.shrunk.filter(|_| publish_weapon),
+        no_attack: object.no_attack.filter(|_| publish_weapon),
         health: object.health.map(|health| Health {
             current: health.current,
             max: health.max,
@@ -255,7 +259,9 @@ fn production_requirements_preserve_all_blockers_and_legacy_reason() {
     );
 }
 
-pub(super) fn building(building: ra3_agent_game::Building) -> Building {
+pub(super) fn building(building: ra3_agent_game::Building, enemy: bool) -> Building {
+    let publish_weapon =
+        !enemy || building.local_visibility == Some(ra3_agent_game::Visibility::Visible);
     let trainable = (!building.options.is_empty()).then(|| {
         building
             .options
@@ -264,7 +270,8 @@ pub(super) fn building(building: ra3_agent_game::Building) -> Building {
             .collect()
     });
     Building {
-        object: world_object(building.object),
+        object: world_object(building.object, publish_weapon),
+        weapon_mode: building.weapon_mode.filter(|_| publish_weapon),
         local_visibility: building.local_visibility.map(Into::into),
         instance_id: (building.object_id != 0 && building.object_id != u32::MAX)
             .then(|| building.object_id.to_string()),
@@ -342,6 +349,9 @@ fn attack_capability_requires_a_live_local_unit_and_game_support() {
                 name: "维和步兵",
                 position: [0.; 3],
                 health: Some(game::Health { current, max: 150. }),
+                veterancy: Some(3),
+                shrunk: Some(false),
+                no_attack: Some(false),
             },
             local_visibility: None,
             weapon_mode: None,
@@ -356,10 +366,10 @@ fn attack_capability_requires_a_live_local_unit_and_game_support() {
             container_id: None,
             can_unload: false,
         };
-        unit_telemetry(unit, local, None)
-            .native_control
-            .unwrap()
-            .direct_attack
+        let mapped = unit_telemetry(unit, local, None);
+        assert_eq!(mapped.object.veterancy, Some(3));
+        assert_eq!(mapped.object.shrunk, Some(false));
+        mapped.native_control.unwrap().direct_attack
     };
     assert_eq!(published(true, 1, 100., None, true), Some(true));
     assert_eq!(published(true, 1, 100., None, false), None);

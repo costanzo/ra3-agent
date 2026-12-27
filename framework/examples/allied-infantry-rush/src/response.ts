@@ -2,7 +2,7 @@ import { arrivalRadius, type PathManager, type Point, type Snapshot, type Unit, 
 import { distance, rush } from './config';
 import { clearRetreat, maneuver, moveEnd, polar, underway } from './movement';
 import { safeRoute, type Tower } from './towers';
-import type { UnderFire, Weapons } from './weapons';
+import { primaryRange, type UnderFire, type Weapons } from './weapons';
 
 type Enemy = Snapshot['enemies'][number];
 
@@ -19,13 +19,14 @@ export function respond(
   refused: ReadonlySet<string>,
 ): UnitAction | undefined {
   const from = u.position,
-    range = rush.firingDistance.peacekeeper + 15;
+    range = primaryRange(u);
   const contacts = enemies
     .filter(e => distance(from, e.position) <= rush.contactRadius)
     .sort((a, b) => distance(from, a.position) - distance(from, b.position));
   const nearest = contacts[0];
+  const lower = weapons.order(frame, u, false, true);
   const infantry =
-    enemies.find(e => e.targetKind === 'infantry' && weapons.attack(frame, u, e)) ??
+    enemies.find(e => e.targetKind === 'infantry' && weapons.attack(frame, u, e, lower?.alternate)) ??
     contacts.find(e => e.targetKind === 'infantry');
   const healthy = !u.health || u.health.current >= rush.underFire.minHealth * u.health.max;
   const pressed = fight.lastHit - fight.since >= rush.underFire.returnFireMs;
@@ -34,12 +35,8 @@ export function respond(
     !pressed &&
     infantry &&
     !contacts.some(e => e.targetKind === 'vehicle' && distance(from, e.position) <= rush.firingDistance.javelin);
-  const shot = fightBack && weapons.attack(frame, u, infantry);
-  if (shot) {
-    if (!u.alternateMode) return shot;
-    const lower = weapons.order(frame, u, false, true);
-    if (lower) return lower;
-  }
+  const shot = fightBack && weapons.attack(frame, u, infantry, lower?.alternate);
+  if (shot) return lower ?? shot;
 
   const counter = !!fightBack && distance(from, infantry.position) <= range;
   const prior = fight.move,

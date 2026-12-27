@@ -97,6 +97,7 @@ pub(super) fn can_attack(
 ) -> bool {
     // Loading a passenger changes the IFV's weapon and target compatibility.
     if crate::attack_range(hash).is_none()
+        || unit_modes::no_attack(thing)
         || super::units::containment(thing).is_some()
         || (hash == 0xBB06_395A
             && word(thing, unit_modes::OCCUPIED_STATUS_WORD) & unit_modes::OCCUPIED_STATUS_MASK

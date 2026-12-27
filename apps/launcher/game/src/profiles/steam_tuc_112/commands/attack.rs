@@ -1,7 +1,7 @@
-use super::super::{capabilities, layout::*, object_details, players, units};
+use super::super::{capabilities, layout::*, object_details, players, unit_modes, units};
 use super::encoding::Actor;
 use crate::{
-    attack_range, attack_target_limit,
+    attack_range, attack_target_range,
     catalogs::{abilities::target_unit_kind, buildings, units as catalog},
     memory::{read_value, word},
     model::{InputError, Visibility},
@@ -81,22 +81,31 @@ pub(super) fn arguments(
         Some(target_unit_kind(target_hash, get(0xc0)?, get(0xd8)?).ok_or(TargetUnavailable)?)
     };
     let airborne = !building
-        && (target_hash == 0x12E7_D7A4
-            || super::super::unit_modes::airborne_form(target_hash, &target));
-    let range = attack_target_limit(hash, kind, airborne).ok_or(TargetUnavailable)?;
+        && (target_hash == 0x12E7_D7A4 || unit_modes::airborne_form(target_hash, &target));
+    let weapon = crate::WeaponState {
+        alternate: unit_modes::toggle_active(actor.thing),
+        veterancy: unit_modes::veterancy(read, base, actor.address, actor.thing),
+        shrunk: unit_modes::shrunk(actor.thing),
+    };
+    let range = attack_target_range(hash, kind, airborne, weapon).ok_or(TargetUnavailable)?;
     let [x, y, _] = units::position(actor.thing);
     let [tx, ty, _] = units::position(&target);
     let distance = (tx - x).hypot(ty - y);
-    if !distance.is_finite() || f64::from(distance) > range {
+    if !range.contains(&f64::from(distance)) {
         return Err(TargetUnavailable);
     }
+    // One validation word shared with .Lattack_visible. The player message
+    // itself still receives only the target ID. Promotions never reduce reach.
+    let player = u8::try_from(local.player_id).map_err(|_| CommandRejected)?;
+    let flags = u8::from(weapon.alternate) | (u8::from(weapon.shrunk) << 1);
+    let [low, high] = (*range.start() as u16).to_le_bytes();
     Ok([
         address,
         owner as u32,
         target_id,
         template,
-        local.player_id,
-        ((range * range) as f32).to_bits(),
+        u32::from_le_bytes([player, flags, low, high]),
+        ((range.end() * range.end()) as f32).to_bits(),
     ])
 }
 
@@ -216,6 +225,61 @@ mod tests {
     }
 
     #[test]
+    fn dispatch_reads_the_actual_toggle_and_experience_before_computing_the_order_band() {
+        const TRACKER: usize = 0x8b0000;
+        let shot = |id, rank, alternate, distance: f32| {
+            prepare(
+                false,
+                &[
+                    (TEMPLATE_A + 8, id),
+                    (OBJECT + 0x3cc, TRACKER as u32),
+                    (TRACKER, (BASE + 0x835354) as u32),
+                    (TRACKER + 4, TEMPLATE_A as u32),
+                    (TRACKER + 0x24, rank),
+                    (TRACKER + 0x38, OBJECT as u32),
+                    (OBJECT + 0x88, if alternate { 1 << 23 } else { 0 }),
+                    (TARGET + POSITION, distance.to_bits()),
+                ],
+            )
+        };
+        for (id, rank, alternate, limit) in [
+            (0x07B9_1527, 1, false, 150.),
+            (0x07B9_1527, 2, true, 300.),
+            (0x07B9_1527, 3, false, 150.),
+            (0x07B9_1527, 4, false, 187.5),
+            (0x07B9_1527, 4, true, 375.),
+            (0x07B9_1527, 5, true, 300.),
+            (0x9C5D_3BB8, 4, false, 218.75),
+            (0x9C5D_3BB8, 1, true, 250.),
+            (0x9C5D_3BB8, 4, true, 312.5),
+            (0xB74F_8348, 4, false, 16384.),
+        ] {
+            let args = shot(id, rank, alternate, limit).unwrap();
+            assert_eq!(args[5], (limit * limit).to_bits());
+            assert!(shot(id, rank, alternate, limit + 0.25).is_err());
+        }
+        let lock = shot(0x9C5D_3BB8, 4, true, 50.).unwrap();
+        assert_eq!(lock[4].to_le_bytes(), [2, 1, 50, 0]);
+        assert!(shot(0x9C5D_3BB8, 4, true, 49.9).is_err());
+        assert!(shot(0x139C_BC97, 4, true, 50.).is_err());
+        let mut shrunk = vec![
+            (TEMPLATE_A + 8, 0x07B9_1527),
+            (OBJECT + 0x8c, 1 << 5),
+            (TARGET + POSITION, 75f32.to_bits()),
+        ];
+        let args = prepare(false, &shrunk).unwrap();
+        assert_eq!(args[4].to_le_bytes(), [2, 2, 0, 0]);
+        assert_eq!(args[5], (75f32 * 75.).to_bits());
+        shrunk.push((TARGET + POSITION, 76f32.to_bits()));
+        assert!(prepare(false, &shrunk).is_err());
+        shrunk.push((OBJECT + 0x88, 1 << 23));
+        assert_eq!(
+            prepare(false, &shrunk).unwrap()[4].to_le_bytes(),
+            [2, 3, 0, 0]
+        );
+    }
+
+    #[test]
     fn vehicle_orders_recheck_airborne_form_range_and_ifv_passengers() {
         use super::super::super::unit_modes::{OCCUPIED_STATUS_MASK, OCCUPIED_STATUS_WORD};
         let jet = [(TEMPLATE_B + 8, 0xC398_6ED4), (TARGET + 0x98, 1 << 3)];
@@ -330,6 +394,7 @@ mod tests {
             (TARGET + POSITION, 196f32.to_bits()),
             (TARGET + POSITION, f32::NAN.to_bits()),
             (TABLE + capabilities::ATTACK_SLOT, 0),
+            (OBJECT + 0x80, 1 << 5),
             (ORDERS, 0),
             (AI + 8, TARGET as u32),
             (TEMPLATE_A + 8, ATTACK_DOG),

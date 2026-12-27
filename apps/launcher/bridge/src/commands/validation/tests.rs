@@ -57,7 +57,11 @@ mod refinery_tests {
     #[test]
     fn ready_yard_preserves_the_manual_replay_placement_fields() {
         let mut yard = Building {
+            weapon_mode: None,
             object: WorldObject {
+                veterancy: None,
+                shrunk: None,
+                no_attack: None,
                 type_id: "0x61A093F6".into(),
                 name: "建造场".into(),
                 position: Position {
@@ -371,10 +375,62 @@ fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
     assert!(matches!(tank(), Err(Reason::UnitUnavailable)));
     change(|u, _| u.native_control = None);
     assert!(matches!(tank(), Err(Reason::CommandUnavailable)));
+    change(|u, _| u.object.no_attack = Some(true));
+    assert!(matches!(tank(), Err(Reason::CommandUnavailable)));
     change(|u, _| u.containment = Some("garrisoned"));
     assert!(matches!(tank(), Err(Reason::UnitContained)));
     change(|u, _| u.object.type_id = "0x139CBC97".into());
     assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    // The same visible target can be in painter reach and outside cannon reach.
+    change(|u, e| {
+        u.object.type_id = "0x07B91527".into();
+        u.weapon_mode = Some("目标指示器");
+        e.units[0].object.position.x = u.object.position.x + 300.;
+    });
+    tank().unwrap();
+    yard().unwrap();
+    change(|u, e| {
+        u.object.type_id = "0x07B91527".into();
+        u.weapon_mode = Some("目标指示器");
+        let control = u.native_control.as_mut().unwrap();
+        u.object.veterancy = Some(3);
+        control.mode = Some(unit_command::NativeMode {
+            alternate: false,
+            next_label: "目标指示器",
+        });
+        e.units[0].object.position.x = u.object.position.x + 187.5;
+    });
+    tank().unwrap();
+    assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+    change(|u, e| {
+        u.object.type_id = "0x07B91527".into();
+        let control = u.native_control.as_mut().unwrap();
+        u.object.veterancy = Some(3);
+        control.mode = Some(unit_command::NativeMode {
+            alternate: true,
+            next_label: "主炮",
+        });
+        e.units[0].object.position.x = u.object.position.x + 375.;
+        e.buildings[0].object.position.x = u.object.position.x + 375.1;
+    });
+    tank().unwrap();
+    assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+    change(|u, e| {
+        u.object.type_id = "0x07B91527".into();
+        u.object.shrunk = Some(true);
+        u.object.veterancy = Some(3);
+        e.units[0].object.position.x = u.object.position.x + 93.75;
+        e.buildings[0].object.position.x = u.object.position.x + 94.;
+    });
+    tank().unwrap();
+    assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+    change(|u, e| {
+        u.weapon_mode = Some("激光锁定");
+        e.units[0].object.position.x = u.object.position.x + 49.;
+        e.buildings[0].object.position.x = u.object.position.x + 50.;
+    });
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    yard().unwrap();
     change(|u, e| {
         u.object.type_id = "0xB74F8348".into();
         e.units[0].object.position.x += 4000.;

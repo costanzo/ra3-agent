@@ -9,8 +9,65 @@ pub enum Stance {
 
 pub const ATTACK_DOG: u32 = 0xDDFC_28DE;
 
-// Conservative order limits in world units. The game decides weapon reach.
+#[derive(Clone, Copy, Default)]
+pub struct WeaponState {
+    pub alternate: bool,
+    pub veterancy: Option<u8>,
+    pub shrunk: bool,
+}
+
+// Each pair is (base order limit, XML weapon reach), in world units.
+struct WeaponLimits {
+    ground: (u32, u32),
+    air: Option<(u32, u32)>,
+    minimum: u32,
+    air_only: bool,
+    vehicle: bool,
+}
+
 include!(concat!(env!("OUT_DIR"), "/ranges.rs"));
+
+impl WeaponLimits {
+    fn orders(&self, airborne: bool, state: WeaponState) -> Option<std::ops::RangeInclusive<f64>> {
+        let (base, reach) = if airborne {
+            self.air?
+        } else if !self.air_only {
+            self.ground
+        } else {
+            return None;
+        };
+        // Never scale an approach or sortie limit as though it were a weapon.
+        let maximum = if state.veterancy == Some(3) {
+            f64::from(base).max(f64::from(reach) * HEROIC_RANGE)
+        } else {
+            f64::from(base)
+        };
+        let minimum = if self.air_only {
+            0.
+        } else {
+            f64::from(self.minimum)
+        };
+        let size = if self.vehicle && state.shrunk {
+            SHRUNK_RANGE
+        } else {
+            1.
+        };
+        Some(minimum..=maximum * size)
+    }
+}
+
+/// Legacy primary order limits. Use attack_target_range for a live attacker.
+pub fn attack_range(id: u32) -> Option<f64> {
+    Some(f64::from(weapon_limits(id, false)?.ground.0))
+}
+
+pub fn attack_limit(id: u32, airborne: bool) -> Option<f64> {
+    Some(
+        *weapon_limits(id, false)?
+            .orders(airborne, WeaponState::default())?
+            .end(),
+    )
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnitOrder {
@@ -79,16 +136,26 @@ pub fn attack_target_limit(
     kind: Option<TargetUnitKind>,
     airborne_form: bool,
 ) -> Option<f64> {
+    Some(*attack_target_range(id, kind, airborne_form, WeaponState::default())?.end())
+}
+
+pub fn attack_target_range(
+    id: u32,
+    kind: Option<TargetUnitKind>,
+    airborne_form: bool,
+    state: WeaponState,
+) -> Option<std::ops::RangeInclusive<f64>> {
+    let weapon = weapon_limits(id, state.alternate)?;
     if id == ATTACK_DOG && kind != Some(TargetUnitKind::Infantry) {
         return None;
     }
     let airborne = match kind {
         None => false,
-        Some(TargetUnitKind::Aircraft) if !air_only(id) => return None,
+        Some(TargetUnitKind::Aircraft) if !weapon.air_only => return None,
         Some(TargetUnitKind::Aircraft) => true,
         Some(_) => airborne_form,
     };
-    attack_limit(id, airborne)
+    weapon.orders(airborne, state)
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -8,6 +8,7 @@ import type {
   Evacuation,
   Aircraft,
   Vehicle,
+  WeaponState,
   Yard,
   Movement,
   Roster,
@@ -40,13 +41,14 @@ export interface ObservedUnit extends UnitContact {
   readonly typeId: string;
   readonly faction?: Faction;
   readonly contained: boolean;
+  readonly containment?: 'transported' | 'garrisoned';
 }
 
 export interface VisibleEnemy extends UnitContact {
   readonly faction?: Faction;
 }
 
-export interface ObservedBuilding {
+export interface ObservedBuilding extends WeaponState {
   readonly productionOptions?: readonly ProductionOption[];
   readonly productionQueue?: readonly ProductionItem[] | null;
   readonly health?: Health;
@@ -60,7 +62,7 @@ export interface ObservedBuilding {
 
 export type ObservedProtocol = SelectedProtocol;
 
-export interface Soldier {
+export interface Soldier extends WeaponState {
   readonly id: string;
   readonly name?: string;
   readonly position: Position;

@@ -1107,6 +1107,51 @@ test('native laser attacks use the selected visible structure, preserve progress
   assert.ok(next.type === 'attack' && next.targetType === 'building' && next.targetId === enemyYard.id);
 });
 
+test('native Javelins preview building lock-on reach and switch back at point blank range', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const at = (n: number, gap: number, alternateMode: boolean, veterancy: 0 | 3 = 0) =>
+    step(n, {
+      ...directView,
+      units: [{ ...nativeWave[5], position: { ...target, x: target.x - gap }, alternateMode, veterancy }],
+    });
+  assert.ok(!(await at(2, 251, false)).some(a => a.type === 'set_mode'));
+  assert.ok((await at(3, 250, false)).some(a => a.type === 'set_mode' && a.alternate));
+  assert.ok((await at(4, 250, true)).some(a => a.type === 'attack' && a.targetId === enemyYard.id));
+  assert.ok((await at(5, 312.5, false, 3)).some(a => a.type === 'set_mode' && a.alternate));
+  assert.ok((await at(6, 312.5, true, 3)).some(a => a.type === 'attack' && a.targetId === enemyYard.id));
+  assert.ok((await at(7, 50, true)).some(a => a.type === 'attack'));
+  assert.ok((await at(8, 49, true)).some(a => a.type === 'set_mode' && !a.alternate));
+  assert.ok((await at(9, 49, false)).some(a => a.type === 'attack'));
+});
+
+test('native Javelins interrupt a siege when the primary missile reaches a flying or ground vehicle', async t => {
+  const step = battle(t);
+  await step(1, { ...directView, units: nativeWave });
+  const position = { x: 1500, y: 1200 };
+  for (const [i, [veterancy, airborne, gap]] of (
+    [
+      [0, true, 300],
+      [3, true, 375],
+      [3, false, 218.75],
+    ] as const
+  ).entries()) {
+    const enemy = {
+      ...truck,
+      id: String(230 + i),
+      typeId: '0xC3986ED4',
+      position: { ...position, y: position.y + gap },
+      airborne,
+    };
+    const gunner = { ...nativeWave[5], position, veterancy };
+    const view = { ...directView, enemies: [enemy] };
+    const [lower] = await step(2 + 2 * i, { ...view, units: [{ ...gunner, alternateMode: true }] });
+    assert.ok(lower.type === 'set_mode' && !lower.alternate);
+    const [shot] = await step(3 + 2 * i, { ...view, units: [gunner] });
+    assert.ok(shot.type === 'attack' && shot.targetId === enemy.id);
+  }
+});
+
 test('native peacekeepers break a building order for infantry and withdraw when critically hit', async t => {
   const step = battle(t);
   await step(1, { ...directView, units: nativeWave });

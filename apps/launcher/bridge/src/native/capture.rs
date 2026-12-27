@@ -133,7 +133,7 @@ fn telemetry(player: Player, sample: MatchUnits) -> Telemetry {
                         .structures
                         .buildings
                         .into_iter()
-                        .map(building)
+                        .map(|item| building(item, true))
                         .collect(),
                 })
                 .collect()
@@ -144,7 +144,7 @@ fn telemetry(player: Player, sample: MatchUnits) -> Telemetry {
             .map_structures
             .buildings
             .into_iter()
-            .map(building)
+            .map(|item| building(item, false))
             .collect(),
     }
 }

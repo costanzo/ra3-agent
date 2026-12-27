@@ -2,7 +2,41 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
-export function generate({ objects, protocols }) {
+const snapshot = JSON.parse(await readFile(new URL('../../contracts/weapon-catalog.json', import.meta.url), 'utf8'));
+
+function validateWeapons({ objects, veterancy, shrinkRay }, { loadouts, weapons, modifiers, unmapped }) {
+  const shrink = modifiers.AttributeMod_AlliedSupportAircraftShrinkRay;
+  if (
+    veterancy.heroicRange !== modifiers.Unit_Heroic.range ||
+    veterancy.heroicRateOfFire !== modifiers.Unit_Heroic.rateOfFire ||
+    veterancy.veteranDamage !== modifiers.Unit_Veteran.damage ||
+    ['damage', 'rateOfFire', 'range'].some(field => shrinkRay[field] !== shrink[field])
+  )
+    throw new Error('Order modifiers differ from the EA weapon catalog');
+  for (const { template, category, attack } of objects) {
+    if (!Object.hasOwn(loadouts, template) && (attack || category === 'unit' || !unmapped.includes(template)))
+      throw new Error('Missing weapon loadout ' + template);
+  }
+  for (const [name, { slots, effects = [] }] of Object.entries(loadouts)) {
+    for (const { weapon } of [...slots, ...effects]) {
+      if (!Object.hasOwn(weapons, weapon)) throw new Error('Unknown weapon ' + weapon + ' on ' + name);
+    }
+  }
+}
+
+export function generate({ objects, protocols, veterancy, shrinkRay }, weapons = snapshot) {
+  if (
+    ![veterancy?.veteranDamage, veterancy?.heroicRange, veterancy?.heroicRateOfFire].every(
+      n => Number.isFinite(n) && n >= 1,
+    )
+  )
+    throw new Error('Invalid veterancy bonuses');
+  if (
+    ![shrinkRay?.range, shrinkRay?.damage].every(n => n > 0 && n < 1 && Number.isFinite(n)) ||
+    !Number.isFinite(shrinkRay?.rateOfFire) ||
+    shrinkRay.rateOfFire < 1
+  )
+    throw new Error('Invalid shrink ray modifiers');
   const ids = new Set();
   const known = new Map(objects.map(o => [o.id, o]));
   const keys = new Map();
@@ -63,15 +97,25 @@ export function generate({ objects, protocols }) {
         throw new Error('Invalid deployment target ' + o.deploysInto + ' at ' + o.id);
     }
     if (o.attack) {
-      const { range, air, airOnly } = o.attack;
       const validLimit = n => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff;
-      if (
-        o.category !== 'unit' ||
-        !validLimit(range) ||
-        (air !== null && !validLimit(air)) ||
-        (airOnly && air === null)
-      )
+      const { range, airOnly, alternate } = o.attack;
+      if (o.category !== 'unit' || !!o.mode !== (alternate !== undefined))
         throw new Error('Invalid attack limits ' + o.id);
+      for (const w of [o.attack, ...(alternate === undefined || alternate === null ? [] : [alternate])]) {
+        if (
+          !validLimit(w.range) ||
+          (w.air !== null && !validLimit(w.air)) ||
+          (airOnly && w.air === null) ||
+          (w.weaponRange !== undefined && !validLimit(w.weaponRange)) ||
+          (w.weaponAir !== undefined && (!validLimit(w.weaponAir) || w.air === null)) ||
+          (w.minimumRange !== undefined &&
+            (!validLimit(w.minimumRange) ||
+              w.minimumRange > 0xffff ||
+              w.minimumRange > Math.min(w.weaponRange ?? w.range, w.weaponAir ?? w.air ?? Infinity))) ||
+          [w.damage, w.airDamage].some(n => n !== undefined && (!Number.isFinite(n) || n < 0))
+        )
+          throw new Error('Invalid attack limits ' + o.id);
+      }
       ranges[o.kind ?? o.template] = range;
     }
   }
@@ -83,6 +127,7 @@ export function generate({ objects, protocols }) {
       opening[p.opening] = Number(p.id);
     }
   }
+  validateWeapons({ objects, veterancy, shrinkRay }, weapons);
   const union = category =>
     Array.from(
       new Set(
@@ -99,13 +144,17 @@ export function generate({ objects, protocols }) {
     mode: mode && { normal: mode.normal, alternate: mode.alternate },
   }));
   return [
-    '// Generated from contracts/game-catalog.json',
+    '// Generated from contracts/game-catalog.json and contracts/weapon-catalog.json',
     "import type { GameObjectDefinition, ProtocolDefinition } from '../catalog';",
+    "import type { WeaponCatalog } from '../weapon-catalog';",
+    'export const weaponCatalog: WeaponCatalog = ' + JSON.stringify(weapons) + ';',
     'export type TrainableKind = ' + union('unit') + ';',
     'export type Structure = ' + union('building') + ';',
     'export const objects: readonly GameObjectDefinition[] = ' + JSON.stringify(entries) + ';',
     'export const protocols: readonly ProtocolDefinition[] = ' + JSON.stringify(protocols) + ';',
     'export const ranges = ' + JSON.stringify(ranges) + ' as const;',
+    'export const veterancy = ' + JSON.stringify(veterancy) + ' as const;',
+    'export const shrinkRay = ' + JSON.stringify(shrinkRay) + ' as const;',
     'export const opening = ' + JSON.stringify(opening) + ' as const;',
   ].join('\n');
 }

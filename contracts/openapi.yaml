@@ -650,7 +650,7 @@ components:
       properties:
         directAttack:
           type: boolean
-          description: True enables direct attack orders. Order limits in world units include 125 for Peacekeepers, 195 for Javelin Soldiers, 90 for Attack Dogs and 16384 for Vindicator and Apollo sorties. Actual weapon ranges may differ. Dogs can target infantry only. Apollos can target aircraft, Burst Drones and units confirmed in an airborne form only. Vindicators can target ground units and buildings only.
+          description: Enables direct attack orders subject to the current weapon mode, veterancy, distance and target class. Base Guardian cannon and target painter limits are 150 and 300. Javelin laser lock requires 50 to 250. Heroic weapons gain 25% maximum reach. Aircraft sortie limits remain 16384. Only Apollos can directly target the aircraft class.
         stance:
           $ref: '#/components/schemas/UnitStance'
         mode:
@@ -1169,6 +1169,10 @@ components:
           type: integer
           minimum: 0
           description: Power demand.
+    Veterancy:
+      type: integer
+      enum: [0, 1, 2, 3]
+      description: Number of promotions from unpromoted (0) through heroic (3). Omitted if the experience tracker cannot be verified or the enemy is outside current sight.
     Unit:
       type: object
       additionalProperties: false
@@ -1213,7 +1217,15 @@ components:
             - type: 'null'
         weaponMode:
           type: [string, 'null']
-          description: Current weapon, form or deployment mode of the unit. Units with a fixed mode use the regular-mode label. Null means the mode is unavailable.
+          description: Observed weapon, form or deployment mode. A known occupied IFV can report 载员模式 when its weapon is unknown. Null means unavailable. This observation does not grant mode-switching or attack capability.
+        veterancy:
+          $ref: '#/components/schemas/Veterancy'
+        shrunk:
+          type: boolean
+          description: Observed shrink ray status. Omitted if unavailable. The effect halves weapon reach, including any heroic bonus.
+        noAttack:
+          type: boolean
+          description: Observed NO_ATTACK status. True suppresses the unit's own weapons, including passengers in IFVs and multigunner turrets. False does not grant command authority.
         containment:
           type: string
           enum: [transported, garrisoned]
@@ -1256,6 +1268,17 @@ components:
       additionalProperties: false
       required: [typeId, name, position, health, production]
       properties:
+        weaponMode:
+          type: string
+          description: Observed defensive weapon mode when available. An occupied turret can report 载员模式 when its specific weapon is unknown.
+        veterancy:
+          $ref: '#/components/schemas/Veterancy'
+        shrunk:
+          type: boolean
+          description: Observed shrink ray status when available.
+        noAttack:
+          type: boolean
+          description: Observed NO_ATTACK status when available. False does not grant command authority.
         instanceId:
           type: string
           description: Building instance identifier scoped to this match, when available.

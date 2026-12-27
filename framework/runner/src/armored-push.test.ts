@@ -316,6 +316,83 @@ test('one Guardian paints the shared threat, the other guns fire, IFV covers the
   );
 });
 
+test('a rear Guardian switches at beam range and marks the gunner’s target even with a higher-ranked contact', () => {
+  const column = new Column(() => {});
+  const rear = { ...tank('32'), position: { ...origin, x: hostile.position.x - 300 } };
+  // Only the beam reaches this wounded tank. Neither cannon can support that choice.
+  const wounded = {
+    ...hostile,
+    id: '211',
+    health: { ...hp, current: 1 },
+    position: { ...rear.position, y: rear.position.y + 170 },
+  };
+  const step = (n: number, alternateMode: boolean) =>
+    column.step(
+      frame(n, {
+        units: [],
+        vehicles: [tank('31'), { ...rear, alternateMode }],
+        enemies: [wounded, hostile],
+      }),
+      false,
+    );
+  const first = step(1, false);
+  assert.ok(first.some(a => a.type === 'set_mode' && a.unitId === '32' && a.alternate));
+  assert.ok(first.some(a => a.type === 'attack' && a.unitId === '31' && a.targetId === '210'));
+  assert.deepEqual(
+    step(2, true).flatMap(a => (a.type === 'attack' ? [[a.unitId, a.targetId]] : [])),
+    [
+      ['31', '210'],
+      ['32', '210'],
+    ],
+  );
+});
+
+test('Guardian designation requires both a real cannon shot and an in-range beam at the observed rank', () => {
+  for (const veterancy of [0, 2, 3] as const) {
+    const gun = veterancy === 3 ? 187.5 : 150;
+    const beam = veterancy === 3 ? 375 : 300;
+    const at = (id: string, distance: number) => ({
+      ...tank(id),
+      veterancy,
+      position: { ...origin, x: hostile.position.x - distance },
+    });
+    const step = (front: number, rear: number) =>
+      new Column(() => {}).step(
+        frame(1, { units: [], vehicles: [at('31', front), at('32', rear)], enemies: [hostile] }),
+        false,
+      );
+    assert.ok(step(gun, beam).some(a => a.type === 'set_mode' && a.unitId === '32' && a.alternate));
+    for (const orders of [step(gun + 0.25, beam), step(gun, beam + 0.25)]) {
+      assert.ok(!orders.some(a => a.type === 'set_mode'));
+    }
+  }
+});
+
+test('Javelins preview the lock-on band before switching and release the lock inside its minimum range', () => {
+  for (const veterancy of [0, 3] as const) {
+    const max = veterancy === 3 ? 312.5 : 250;
+    const step = (distance: number, alternateMode = false) => {
+      const target = {
+        ...base,
+        ownership: 'enemy' as const,
+        id: '240',
+        playerId: 2,
+        health: hp,
+        position: { ...origin, x: origin.x + distance },
+      };
+      const units = [{ ...infantryman('51', 'javelin'), veterancy, alternateMode }];
+      return new Column(() => {}).step(frame(1, { units, vehicles: [], buildings: [base, target] }), false);
+    };
+    for (const distance of [50, max]) {
+      assert.ok(step(distance).some(a => a.type === 'set_mode' && a.alternate));
+      assert.ok(step(distance, true).some(a => a.type === 'attack' && a.targetId === '240'));
+    }
+    assert.ok(!step(max + 0.25).some(a => a.type === 'set_mode'));
+    assert.ok(step(49).some(a => a.type === 'attack' && a.targetId === '240'));
+    assert.ok(step(49, true).some(a => a.type === 'set_mode' && !a.alternate));
+  }
+});
+
 test('low-health tanks leave the line until recovery and never count towards the first push', () => {
   const column = new Column(() => {});
   for (const [i, current] of [34, 60, 84, 85].entries()) {

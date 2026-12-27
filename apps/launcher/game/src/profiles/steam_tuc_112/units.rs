@@ -7,7 +7,8 @@ use crate::{
     },
     memory::{read_value, word},
     model::{
-        Building, Containment, StructuresSnapshot, Unit, UnitIdentity, UnitSnapshot, WorldObject,
+        Building, Containment, StructuresSnapshot, Unit, UnitIdentity, UnitSnapshot, Visibility,
+        WorldObject,
     },
 };
 use std::io;
@@ -93,14 +94,22 @@ pub(super) fn read_snapshots(
                     });
                 }
                 if (enemy.is_some() || sample.units.len() < MAX_ROWS)
-                    && let Some(object) = read_object(read, thing, template_hash, name)
+                    && let Some(mut object) = read_object(read, thing, template_hash, name)
                 {
                     let local_visibility = enemy.and_then(|_| {
                         object_details::read_local_visibility(read, address, thing, local_player_id)
                     });
-                    let weapon_mode =
-                        unit_modes::read_mode(read, image_base, template_hash, address, thing);
                     let containment = containment(thing);
+                    // Only a current sighting may reveal new weapon state. The Bridge
+                    // can retain a previous visibility verdict while shroud updates.
+                    let observed = player.is_some()
+                        || (local_visibility == Some(Visibility::Visible) && containment.is_none());
+                    let weapon_mode = if observed {
+                        read_modifiers(read, image_base, address, thing, &mut object);
+                        unit_modes::read_mode(read, image_base, template_hash, address, thing)
+                    } else {
+                        None
+                    };
                     sample.units.push(Unit {
                         object_id,
                         faction,
@@ -143,8 +152,18 @@ pub(super) fn read_snapshots(
                     completed_structures.insert(template_hash);
                 }
                 if sample.structures.buildings.len() < MAX_ROWS
-                    && let Some(object) = read_object(read, thing, template_hash, name)
+                    && let Some(mut object) = read_object(read, thing, template_hash, name)
                 {
+                    let local_visibility = enemy.and_then(|_| {
+                        object_details::read_local_visibility(read, address, thing, local_player_id)
+                    });
+                    let weapon_mode =
+                        if player.is_some() || local_visibility == Some(Visibility::Visible) {
+                            read_modifiers(read, image_base, address, thing, &mut object);
+                            unit_modes::building_mode(template_hash, thing)
+                        } else {
+                            None
+                        };
                     let production = player.and_then(|_| {
                         object_details::read_production(read, image_base, word(thing, MODULES))
                     });
@@ -163,14 +182,8 @@ pub(super) fn read_snapshots(
                     sample.structures.buildings.push(Building {
                         object_id: word(thing, OBJECT_ID),
                         object,
-                        local_visibility: enemy.and_then(|_| {
-                            object_details::read_local_visibility(
-                                read,
-                                address,
-                                thing,
-                                local_player_id,
-                            )
-                        }),
+                        local_visibility,
+                        weapon_mode,
                         production: production.map(|queue| queue.items),
                         options: if options.is_empty() {
                             Vec::new()
@@ -193,6 +206,7 @@ pub(super) fn read_snapshots(
                     object_id: word(thing, OBJECT_ID),
                     object,
                     local_visibility: None,
+                    weapon_mode: None,
                     production: None,
                     options: Vec::new(),
                     control: None,
@@ -277,7 +291,22 @@ fn read_object(
         name,
         position,
         health: object_details::read_health(read, word(thing, BODY)),
+        veterancy: None,
+        shrunk: None,
+        no_attack: None,
     })
+}
+
+fn read_modifiers(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    image_base: usize,
+    address: u32,
+    thing: &[u8],
+    object: &mut WorldObject,
+) {
+    object.veterancy = unit_modes::veterancy(read, image_base, address, thing);
+    object.shrunk = Some(unit_modes::shrunk(thing));
+    object.no_attack = Some(unit_modes::no_attack(thing));
 }
 
 pub(super) fn position(thing: &[u8]) -> [f32; 3] {
@@ -435,18 +464,37 @@ mod tests {
         assert!(sample.enemies.is_none());
     }
 
+    fn set_tracker(memory: &mut BTreeMap<usize, Vec<u8>>, index: usize, template: u32) {
+        let tracker = 0x700000 + index as u32 * 0x100;
+        let thing = memory.get_mut(&address(index)).unwrap();
+        thing[0x3cc..0x3d0].copy_from_slice(&tracker.to_le_bytes());
+        let mut state = [0; 0x3c / 4];
+        state[0] = (IMAGE + 0x835354) as u32;
+        state[1] = template;
+        state[0x24 / 4] = 4;
+        state[0x38 / 4] = address(index) as u32;
+        memory.insert(tracker as usize, words(&state));
+    }
+
     #[test]
     fn samples_local_player_shroud_for_enemy_units() {
-        use crate::model::Visibility;
-
         let mut memory = fixture(&[
             (LOCAL, UNIT_TEMPLATE, 15.0),
             (OTHER, UNIT_TEMPLATE, 25.0),
             (OTHER, UNIT_TEMPLATE, 35.0),
             (OTHER, UNIT_TEMPLATE, 45.0),
         ]);
+        memory.insert(
+            (UNIT_TEMPLATE + TEMPLATE_HASH) as usize,
+            words(&[0x94B3_590B]),
+        );
         for (index, state) in [1u32, 2, 3, 0].into_iter().enumerate() {
+            set_tracker(&mut memory, index, UNIT_TEMPLATE);
             let thing = address(index);
+            let unit = memory.get_mut(&thing).unwrap();
+            unit[0x80..0x84].copy_from_slice(&words(&[1 << 5]));
+            unit[0x88..0x8c].copy_from_slice(&words(&[1 << 20]));
+            unit[0x8c..0x90].copy_from_slice(&words(&[1 << 5]));
             let record = 0x800000 + index as u32 * 0x100;
             memory.get_mut(&thing).unwrap()[0x9c..0xa0].copy_from_slice(&record.to_le_bytes());
             let mut states = [0; 0x24 / 4 + super::super::players::MAX_PLAYERS];
@@ -464,6 +512,58 @@ mod tests {
         assert_eq!(visible.local_visibility, Some(Visibility::Visible));
         assert_eq!(hidden.local_visibility, Some(Visibility::Hidden));
         assert_eq!(unknown.local_visibility, None);
+        let local = &sample.players[0].units[0];
+        assert!(local.native_control.is_none());
+        for unit in [local, visible] {
+            assert_eq!(unit.object.veterancy, Some(3));
+            assert_eq!(unit.object.shrunk, Some(true));
+            assert_eq!(unit.object.no_attack, Some(true));
+            assert_eq!(unit.weapon_mode, Some("吸血光束"));
+        }
+        for unit in [hidden, unknown] {
+            assert_eq!(unit.object.veterancy, None);
+            assert_eq!(unit.object.shrunk, None);
+            assert_eq!(unit.object.no_attack, None);
+            assert_eq!(unit.weapon_mode, None);
+        }
+    }
+
+    #[test]
+    fn defensive_weapons_are_observed_without_attack_controls() {
+        for (template, offset, mask, normal, alternate) in [
+            (0x89AE_48EA, 0x88, 1 << 23, "对地", "防空"),
+            (0xFA1F_6466, 0x88, 1 << 23, "磁暴武器", "协助攻击"),
+            (0xEE3E_07BD, 0x94, 1 << 4, "导弹", "载员模式"),
+        ] {
+            let mut memory = fixture(&[
+                (LOCAL, BUILDING_TEMPLATE, 20.0),
+                (OTHER, BUILDING_TEMPLATE, 35.0),
+            ]);
+            memory.insert(
+                (BUILDING_TEMPLATE + TEMPLATE_HASH) as usize,
+                words(&[template]),
+            );
+            for index in 0..2 {
+                set_tracker(&mut memory, index, BUILDING_TEMPLATE);
+            }
+            assert_eq!(
+                snapshot(&memory).unwrap().structures.buildings[0].weapon_mode,
+                Some(normal)
+            );
+            memory.get_mut(&FIRST).unwrap()[offset..offset + 4].copy_from_slice(&words(&[mask]));
+            let sample = match_objects(&memory, &[OTHER as usize]).unwrap();
+            let local = &sample.players[0].structures.buildings[0];
+            assert_eq!(local.weapon_mode, Some(alternate));
+            assert_eq!(local.object.shrunk, Some(false));
+            assert_eq!(local.object.no_attack, Some(false));
+            assert_eq!(local.object.veterancy, Some(3));
+            assert!(local.control.is_none());
+            let enemy = &sample.enemies.as_ref().unwrap()[0].structures.buildings[0];
+            assert_eq!(enemy.weapon_mode, None);
+            assert_eq!(enemy.object.shrunk, None);
+            assert_eq!(enemy.object.no_attack, None);
+            assert_eq!(enemy.object.veterancy, None);
+        }
     }
 
     #[test]
@@ -545,8 +645,16 @@ mod tests {
             snapshot(&memory).unwrap().units[0].weapon_mode,
             Some("维修")
         );
+        for (hash, label) in [(0x19AB_11AF, "动员兵机枪"), (0x0FB0_2C55, "帝国武士机枪")]
+        {
+            memory.insert(PERSON_TEMPLATE + TEMPLATE_HASH as usize, words(&[hash]));
+            assert_eq!(snapshot(&memory).unwrap().units[0].weapon_mode, Some(label));
+        }
 
         memory.insert(SENTINEL, words(&[NODE as u32, SENTINEL as u32]));
-        assert_eq!(snapshot(&memory).unwrap().units[0].weapon_mode, None);
+        assert_eq!(
+            snapshot(&memory).unwrap().units[0].weapon_mode,
+            Some("载员模式")
+        );
     }
 }

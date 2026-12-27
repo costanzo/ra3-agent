@@ -17,9 +17,19 @@ const MODEL_CONDITIONS: usize = 0x264;
 const TRANSPORT_CONTAIN_VTABLE_RVA: usize = 0x84d7d0;
 const PASSENGER_LIST: usize = 0x78;
 
+// Steam TUC 1.12 constructs ExperienceTrackerObject at RVA 0x400761,
+// retaining both the Thing and its template (base constructor 0x338570).
+const EXPERIENCE_TRACKER: usize = 0x3cc;
+const TRACKER_VTABLE_RVA: usize = 0x835354;
+const TRACKER_TEMPLATE: usize = 0x04;
+const TRACKER_LEVEL: usize = 0x24;
+const TRACKER_THING: usize = 0x38;
+
+const NO_ATTACK: usize = 5;
 const SPECIAL_ABILITY_ACTIVE: usize = 73;
 const SWITCHED_WEAPONS: usize = 84;
 const GENERIC_TOGGLE_STATE: usize = 87;
+const SHRUNK: usize = 101;
 const WEAPON_UPGRADED_02: usize = 129;
 const UNPACKING: usize = 162;
 const OVER_WATER: usize = 163;
@@ -46,14 +56,83 @@ pub(super) fn toggle_active(thing: &[u8]) -> bool {
     has_status(thing, GENERIC_TOGGLE_STATE)
 }
 
+pub(super) fn shrunk(thing: &[u8]) -> bool {
+    has_status(thing, SHRUNK)
+}
+
+pub(super) fn no_attack(thing: &[u8]) -> bool {
+    has_status(thing, NO_ATTACK)
+}
+
+// WeaponSetUpdate in AlliedBaseDefense, JapanBaseDefense and
+// SovietBaseDefenseAdvanced. Occupancy alone cannot identify the upgrade.
+pub(super) fn building_mode(hash: u32, thing: &[u8]) -> Option<&'static str> {
+    Some(match hash {
+        0xEE3E_07BD if has_status(thing, CONTAINER_OCCUPIED) => "载员模式",
+        0xEE3E_07BD => "导弹",
+        0x89AE_48EA | 0xA459_EF98 => {
+            if toggle_active(thing) {
+                "防空"
+            } else {
+                "对地"
+            }
+        }
+        0xFA1F_6466 | 0x9ED0_0335 => {
+            if toggle_active(thing) {
+                "协助攻击"
+            } else {
+                "磁暴武器"
+            }
+        }
+        _ => return None,
+    })
+}
+
+pub(super) fn veterancy(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    address: u32,
+    thing: &[u8],
+) -> Option<u8> {
+    let tracker = word(thing, EXPERIENCE_TRACKER);
+    let template = word(thing, TEMPLATE);
+    if !valid_pointer(tracker) || !valid_pointer(template) || !valid_pointer(address) {
+        return None;
+    }
+    let vtable = u32::try_from(base.checked_add(TRACKER_VTABLE_RVA)?).ok()?;
+    let mut state = [0; TRACKER_THING + 4];
+    tracker.checked_add(state.len() as u32 - 1)?;
+    read(tracker as usize, &mut state).ok()?;
+    if word(&state, 0) != vtable
+        || word(&state, TRACKER_TEMPLATE) != template
+        || word(&state, TRACKER_THING) != address
+    {
+        return None;
+    }
+    // The HUD reads the one-based level (RVA 0x6b752a). Firing FX selection
+    // checks level 4 for the heroic variant (0x337a72). Keep missing data unknown.
+    match word(&state, TRACKER_LEVEL) {
+        level @ 1..=4 => Some((level - 1) as u8),
+        _ => None,
+    }
+}
+
 pub(super) fn unpacking(thing: &[u8]) -> bool {
     has_status(thing, UNPACKING)
 }
 
 #[cfg(windows)]
+pub(super) const NO_ATTACK_WORD: usize = OBJECT_STATUS + NO_ATTACK / 32 * 4;
+#[cfg(windows)]
+pub(super) const NO_ATTACK_MASK: u32 = 1 << (NO_ATTACK % 32);
+#[cfg(windows)]
 pub(super) const TOGGLE_STATUS_WORD: usize = OBJECT_STATUS + GENERIC_TOGGLE_STATE / 32 * 4;
 #[cfg(windows)]
 pub(super) const TOGGLE_STATUS_MASK: u32 = 1 << (GENERIC_TOGGLE_STATE % 32);
+#[cfg(windows)]
+pub(super) const SHRUNK_WORD: usize = OBJECT_STATUS + SHRUNK / 32 * 4;
+#[cfg(windows)]
+pub(super) const SHRUNK_MASK: u32 = 1 << (SHRUNK % 32);
 
 enum ModeFlag {
     Object(usize),
@@ -87,8 +166,9 @@ pub(super) fn read_mode(
             if !has_status(thing, CONTAINER_OCCUPIED) {
                 return Some("导弹");
             }
-            let passenger = read_ifv_passenger(read, image_base, address, word(thing, MODULES))?;
-            return Some(ifv_mode(passenger));
+            // Occupancy is known even when the passenger list is changing.
+            let passenger = read_ifv_passenger(read, image_base, address, word(thing, MODULES));
+            return Some(passenger.map_or("载员模式", ifv_mode));
         }
         // Soviet units.
         0x19AB_11AF => (toggle, "步枪", "燃烧瓶"),
@@ -149,6 +229,65 @@ pub(super) fn airborne_form(template: u32, thing: &[u8]) -> bool {
 
 fn has_status(thing: &[u8], index: usize) -> bool {
     word(thing, OBJECT_STATUS + index / 32 * 4) & (1 << (index % 32)) != 0
+}
+
+#[cfg(test)]
+#[test]
+fn veterancy_requires_a_matching_tracker_and_a_known_level() {
+    use super::layout::THING_BYTES;
+    const BASE: usize = 0x400000;
+    const OBJECT: u32 = 0x580000;
+    const TEMPLATE_PTR: u32 = 0x610000;
+    const TRACKER: u32 = 0x770000;
+    let mut thing = [0; THING_BYTES];
+    thing[TEMPLATE..TEMPLATE + 4].copy_from_slice(&TEMPLATE_PTR.to_le_bytes());
+    assert_eq!(
+        veterancy(&mut |_, _| unreachable!(), BASE, OBJECT, &thing),
+        None
+    );
+    thing[0x3cc..0x3d0].copy_from_slice(&TRACKER.to_le_bytes());
+    let mut state = [0; 0x3c];
+    state[..4].copy_from_slice(&0xc35354u32.to_le_bytes());
+    state[4..8].copy_from_slice(&TEMPLATE_PTR.to_le_bytes());
+    state[0x38..].copy_from_slice(&OBJECT.to_le_bytes());
+    let sample = |state: &[u8]| {
+        veterancy(
+            &mut |ptr, bytes| {
+                assert_eq!(ptr, TRACKER as usize);
+                bytes.copy_from_slice(state);
+                Ok(())
+            },
+            BASE,
+            OBJECT,
+            &thing,
+        )
+    };
+    for (level, stars) in [
+        (0u32, None),
+        (1, Some(0)),
+        (2, Some(1)),
+        (3, Some(2)),
+        (4, Some(3)),
+        (5, None),
+    ] {
+        state[0x24..0x28].copy_from_slice(&level.to_le_bytes());
+        assert_eq!(sample(&state), stars);
+    }
+    state[0x24..0x28].copy_from_slice(&4u32.to_le_bytes());
+    for offset in [0, 4, 0x38] {
+        let mut mismatched = state;
+        mismatched[offset] ^= 4;
+        assert_eq!(sample(&mismatched), None);
+    }
+    assert_eq!(
+        veterancy(
+            &mut |_, _| Err(io::ErrorKind::UnexpectedEof.into()),
+            BASE,
+            OBJECT,
+            &thing
+        ),
+        None
+    );
 }
 
 #[cfg(test)]
@@ -249,7 +388,8 @@ fn ifv_mode(passenger: u32) -> &'static str {
         0x139C_BC97 => "霰弹枪",
         0x9C5D_3BB8 => "反装甲导弹",
         0x2C35_8C61 => "高射炮",
-        0x19AB_11AF | 0x0FB0_2C55 => "机枪",
+        0x19AB_11AF => "动员兵机枪",
+        0x0FB0_2C55 => "帝国武士机枪",
         0x7D05_49DD | 0xDDAC_A5DD => "等离子炮",
         0x3E11_865D => "磁暴武器",
         0xE1E9_179B | 0xA08A_ABD3 | 0x20DB_DFCC => "维修",

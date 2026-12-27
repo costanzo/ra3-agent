@@ -2,7 +2,7 @@ import { buildingOrders, unitOrders, withOrders } from './orders';
 import type { Actor, Aircraft, Vehicle, Contact, Health, PlayerInfo, Point, Snapshot, Unit } from './index';
 import type { ProtocolView } from './protocols';
 import { Collection } from './collection';
-import { queryType } from './catalog';
+import { gameObject, queryType } from './catalog';
 import { moveTo } from './unit-actions';
 
 export type Position = Point;
@@ -103,8 +103,18 @@ function worldUnits(snapshot: Snapshot): WorldUnit[] {
     const id = row.controlId ?? (!snapshot.roster ? row.id : undefined);
     const candidate = row.ownership === 'local' && !row.contained && id ? handles.get(id) : undefined;
     const control = candidate && (row.controlId || queryType(row.typeId) === candidate.kind) ? candidate : undefined;
+    // Older recordings may carry the weapon state only on local control handles.
+    const mode =
+      control && 'alternateMode' in control && typeof control.alternateMode === 'boolean'
+        ? gameObject(row.typeId)?.mode?.[control.alternateMode ? 'alternate' : 'normal']
+        : undefined;
+    const weaponMode = mode ?? row.weaponMode ?? control?.weaponMode;
     const unit = {
       ...row,
+      ...(weaponMode && { weaponMode }),
+      ...(row.veterancy === undefined && control?.veterancy !== undefined && { veterancy: control.veterancy }),
+      ...(row.shrunk === undefined && control?.shrunk !== undefined && { shrunk: control.shrunk }),
+      ...(row.noAttack === undefined && control?.noAttack !== undefined && { noAttack: control.noAttack }),
       abilities: control && actors.get(control.id)?.abilities,
       controlId: control?.id,
       healthPercentage: healthPercentage(row.health),

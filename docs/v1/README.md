@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 武器与星级 | 2026-12-27 [RANGE03](verification.md#range03) 已按 EA XML 扩展[三阵营武器查询](../../framework/sdk/README.md#三阵营武器查询)，覆盖共享目录全部 84 个单位模板和 51 个建筑模板。原生指定攻击仍限 8 种盟军单位。自动验证和旧录制复算通过。[RANGE02、RANGE04](plan.md#武器与星级) 待 Windows 实机。先核对[守护者、标枪和缩小光线](verification.md#range01)，再对照换炮、变形、驻军和防御塔。保留 SITE02、GEN10、ARM01 等恢复位置。 |
 | 官网和单位造价 | 2026-12-27 [SITE01](verification.md#site01) 已在本地更新[项目站](../../apps/site/README.md)并校验 81 个出厂模板。当前源码中多功能步兵战车 800、突击驱逐舰 1500。公开 [v0.1.1](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.1) 的附件未变。下一项 [SITE02](plan.md#官网与生产目录) 待发布后检查和实机扣款核对。既有 GEN10、ARM01 等原生验收位置保留。 |
 | 核心、科技与队列 | 2026-12-27 [GEN09](verification.md#gen09) 已接入十种升阳核心、三阵营海陆基地车、科技前置、生产队列查询及演示队首控制与协议冷却。574 项通过，2 项默认忽略。Windows 预览包和[电厂核心示例](../../framework/sdk/README.md#升阳核心示例)在 `artifacts/platform-03/final/`。下一项 [GEN10](platform.md#gen10-实机验收) 待实机。先在已有升阳建造场的单机遭遇战观察，核对位置、接管、展开、完工与重播。原生队列控制、主动协议和其他研发仍待补。保留 GEN06、GEN08 及以下各项的恢复位置。 |
 | 平台新增动作 | 2026-12-27 [GEN07](verification.md#gen07) 已接入阿波罗对空、批量训练、乘员和驻军整组撤出、盟军海上基地车展开与友方伪装。新包及独立防空示例位于 `artifacts/platform-02/final/`。542 项通过，2 项默认忽略，隔离演示通过。下一项 [GEN08](platform.md#gen08-新增能力实机验收) 待实机。先用同包组件观察能力，再核对实际效果、手选保持和重播。以下原有实机恢复位置继续保留。 |

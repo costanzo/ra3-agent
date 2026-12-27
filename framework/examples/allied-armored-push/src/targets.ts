@@ -1,4 +1,5 @@
 import {
+  attackOrderReason,
   terrainAt,
   unitActionReason,
   type Snapshot,
@@ -105,7 +106,7 @@ export function objective(frame: Snapshot, targets: Target[], center: Point) {
   return miner ?? exposed[0];
 }
 
-export function attack(frame: Snapshot, u: Fighter, t: Target): Attack | undefined {
+function attack(frame: Snapshot, u: Fighter, t: Target, previewAlternate: boolean): Attack | undefined {
   if (!t.id || t.playerId === undefined) return;
   if (flying(t) && u.kind !== 'ifv' && u.kind !== 'javelin') return;
   const a: Attack = {
@@ -115,7 +116,11 @@ export function attack(frame: Snapshot, u: Fighter, t: Target): Attack | undefin
     targetId: t.id,
     ...('ownership' in t && { targetType: 'building' as const }),
   };
-  if (!unitActionReason(frame, a)) return a;
+  // Preview a mode change without granting the current weapon its future range.
+  const reason = previewAlternate
+    ? attackOrderReason(frame, { ...u, alternateMode: true }, a)
+    : unitActionReason(frame, a);
+  if (!reason) return a;
 }
 
 function preference(u: Fighter, t: Target) {
@@ -154,11 +159,11 @@ export class FireControl {
     for (const [id, t] of this.cooldown) if (t <= this.now) this.cooldown.delete(id);
   }
 
-  choose(frame: Snapshot, u: Fighter, targets: Target[]) {
+  choose(frame: Snapshot, u: Fighter, targets: Target[], previewAlternate = false) {
     const sorted = targets.slice().sort((a, b) => preference(u, a) - preference(u, b));
     for (const target of sorted) {
-      const order = attack(frame, u, target);
-      if (order && !this.cooldown.has(key(order))) return order;
+      const order = attack(frame, u, target, previewAlternate);
+      if (order && !this.cooldown.has(key(order))) return { order, target };
     }
   }
 

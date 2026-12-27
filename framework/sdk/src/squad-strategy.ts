@@ -2,7 +2,7 @@ import type { Action, Behavior, Point, Snapshot, Unit } from './index';
 import { propose } from './action-manager';
 import type { PathStep } from './navigation';
 import { resourceView, distance } from './resources';
-import { demoRange, movementFor, nativeAttackRange, unitActionReason } from './unit-actions';
+import { attackProfile, demoRange, movementFor, unitActionReason } from './unit-actions';
 import type { SquadManager } from './squads';
 
 type Enemy = Snapshot['enemies'][number];
@@ -263,8 +263,8 @@ export class AlliedSquads implements Behavior {
     if (!direct && (target || task === 'attack') && unit.stance && unit.stance !== 'aggressive') {
       return { type: 'set_stance', unitId, stance: 'aggressive' };
     }
-    const range = unit.directAttack ? nativeAttackRange : demoRange;
-    if (target && distance(unit.position, target.position) <= range[unit.kind]) return;
+    const range = unit.directAttack ? attackProfile(unit, target)?.orderRange : demoRange[unit.kind];
+    if (target && (range === undefined || distance(unit.position, target.position) <= range)) return;
     const destination = target?.position ?? point;
     const hold = task === 'hold' || task === 'rally' || task === 'retreat';
     if (hold && distance(unit.position, destination) <= this.rules.rallyRadius) {

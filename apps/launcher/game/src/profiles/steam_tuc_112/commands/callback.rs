@@ -254,6 +254,10 @@ global_asm!(
     asset_hash = const unit_orders::ASSET_HASH,
     toggle_status_word = const unit_modes::TOGGLE_STATUS_WORD,
     toggle_status_mask = const unit_modes::TOGGLE_STATUS_MASK,
+    shrunk_word = const unit_modes::SHRUNK_WORD,
+    shrunk_mask = const unit_modes::SHRUNK_MASK,
+    no_attack_word = const unit_modes::NO_ATTACK_WORD,
+    no_attack_mask = const unit_modes::NO_ATTACK_MASK,
 );
 
 impl Profile {
@@ -276,6 +280,16 @@ impl Profile {
         }
         let old_end = offset_of!(Record, repair_start);
         for (size, hash, end) in [
+            // Previous attack guard checked only the maximum distance.
+            (
+                2384,
+                [
+                    0x3b, 0xfd, 0x2b, 0xef, 0xdd, 0x8b, 0xab, 0x93, 0xa1, 0x6b, 0xb7, 0x28, 0x28,
+                    0xcf, 0x9b, 0x7d, 0x00, 0xe9, 0x19, 0x30, 0xb7, 0x7b, 0x6f, 0xe9, 0xa5, 0xd5,
+                    0x33, 0xe2, 0x05, 0xef, 0x40, 0x1f,
+                ],
+                MESSAGE_OFFSET,
+            ),
             // AIR02–04 player stream before the Allied yard upgrade.
             (
                 2351,

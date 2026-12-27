@@ -1,6 +1,6 @@
 import type { CommandUpdate } from '../../command-history';
 import { budget } from '../../../../sdk/src/economy';
-import { demoRange, nativeAttackRange } from '../../../../sdk/src/unit-actions';
+import { attackProfile, demoRange } from '../../../../sdk/src/unit-actions';
 import {
   controllableInfantry,
   type AgentManager,
@@ -191,7 +191,12 @@ export class AssaultManager implements AgentManager {
       }
       const destination = target?.position ?? support;
       if (!destination) continue;
-      const range = target ? (unit.directAttack ? nativeAttackRange : demoRange)[unit.kind] : RALLY_RADIUS;
+      const range = target
+        ? unit.directAttack
+          ? attackProfile(unit, target)?.orderRange
+          : demoRange[unit.kind]
+        : RALLY_RADIUS;
+      if (range === undefined) continue;
       if (withinRadius(unit.position, destination, range)) {
         if (direct && target) {
           const attack = order(

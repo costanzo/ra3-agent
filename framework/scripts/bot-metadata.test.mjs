@@ -159,6 +159,73 @@ test('production templates and base prices agree with the EA snapshot used by th
   assert.deepEqual(prices, expected);
 });
 
+test('attacker ranges and warheads agree with the EA weapon snapshot used by the site', async () => {
+  const { objects } = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
+  const { units } = JSON.parse(await readFile('../apps/site/src/data/units.json', 'utf8'));
+  const weapons = new Map(units.flatMap(u => u.weapons.map(w => [w.id, w])));
+  for (const [kind, mode, id] of [
+    ['guardian', 'ground', 'AlliedAntiVehicleVehicleTech1Cannon'],
+    ['guardian', 'alternate', 'AlliedAntiVehicleVehicleTech1TargetPainter'],
+    ['javelin', 'ground', 'AlliedAntiVehicleInfantryMissileLauncher'],
+    ['javelin', 'air', 'AlliedAntiVehicleInfantryMissileLauncher_Aircraft'],
+    ['javelin', 'alternate', 'AlliedAntiVehicleInfantryMissileLauncher_RadarLock'],
+    ['peacekeeper', 'ground', 'AlliedAntiInfantryInfantryShotgun'],
+    ['attack_dog', 'ground', 'AlliedScoutInfantryMaul'],
+    ['riptide', 'ground', 'AlliedAntiInfantryVehicleChaingun'],
+    ['ifv', 'ground', 'AlliedAntiAirVehicleTech1MissileGroundLauncher'],
+    ['ifv', 'air', 'AlliedAntiAirVehicleTech1MissileLauncher'],
+    ['vindicator', 'ground', 'AlliedAntiGroundAircraftMissilePodWeapon'],
+    ['AlliedFighterAircraft', 'air', 'AlliedFighterAircraftCannon'],
+  ]) {
+    const entry = objects.find(o => (o.kind ?? o.template) === kind).attack;
+    const profile = mode === 'alternate' ? entry.alternate : entry;
+    const expected = weapons.get(id);
+    const reach = mode === 'air' ? (profile.weaponAir ?? profile.air) : (profile.weaponRange ?? profile.range);
+    const damage = mode === 'air' ? (profile.airDamage ?? profile.damage) : profile.damage;
+    assert.equal(reach, expected.range, id);
+    if (damage !== undefined) assert.equal(damage, expected.damage[0]?.value ?? 0, id);
+  }
+});
+
+test('weapon snapshot covers the EA roster and rejects missing mounts and modifier drift', async () => {
+  const { generate } = await import('./generate-catalog.mjs');
+  const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
+  const snapshot = JSON.parse(await readFile('../contracts/weapon-catalog.json', 'utf8'));
+  const { units, sourceRevision } = JSON.parse(await readFile('../apps/site/src/data/units.json', 'utf8'));
+  assert.equal(snapshot.sourceRevision, sourceRevision);
+  for (const form of units.flatMap(u => u.forms)) {
+    assert.equal(snapshot.loadouts[form.id]?.path, form.path, form.id);
+  }
+  for (const [name, weapon] of Object.entries(snapshot.weapons)) {
+    assert.ok(weapon.range >= weapon.minRange && weapon.minRange >= 0, name);
+    for (const [lo, hi] of Object.values(weapon.timings)) assert.ok(0 <= lo && lo <= hi, name);
+    for (const [i, f] of (weapon.filters ?? []).entries()) assert.ok(f.parent === undefined || f.parent < i, name);
+    for (const part of [...weapon.damage, ...(weapon.modifiers ?? [])]) {
+      assert.ok(part.filter === undefined || weapon.filters[part.filter], name);
+      if (part.source) assert.ok(snapshot.weapons[part.source], part.source);
+      if (part.id) assert.ok(snapshot.modifiers[part.id], part.id);
+    }
+  }
+  const bad = structuredClone(snapshot);
+  delete bad.weapons.JapanBaseDefenseGunAir;
+  assert.throws(() => generate(data, bad), /Unknown weapon JapanBaseDefenseGunAir/);
+  delete snapshot.loadouts.SovietMiner;
+  assert.throws(() => generate(data, snapshot), /Missing weapon loadout SovietMiner/);
+  snapshot.modifiers.Unit_Heroic.range = 5;
+  assert.throws(() => generate(data, snapshot), /Order modifiers differ/);
+});
+
+test('catalog generation checks alternate weapons and heroic multipliers', async () => {
+  const { generate } = await import('./generate-catalog.mjs');
+  const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
+  const javelin = data.objects.find(o => o.kind === 'javelin');
+  assert.throws(() => generate({ ...data, veterancy: { ...data.veterancy, heroicRange: -1 } }), /Invalid veterancy/);
+  javelin.attack.alternate.minimumRange = 251;
+  assert.throws(() => generate(data), /Invalid attack limits/);
+  delete javelin.attack.alternate;
+  assert.throws(() => generate(data), /Invalid attack limits/);
+});
+
 test('catalog generation rejects duplicate IDs and missing products', async () => {
   const { generate } = await import('./generate-catalog.mjs');
   const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));

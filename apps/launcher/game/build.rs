@@ -8,8 +8,22 @@ use std::{
 
 #[derive(Deserialize)]
 struct Catalog {
+    veterancy: Veterancy,
+    #[serde(rename = "shrinkRay")]
+    shrink_ray: ShrinkRay,
     objects: Vec<Object>,
     protocols: Vec<Protocol>,
+}
+
+#[derive(Deserialize)]
+struct ShrinkRay {
+    range: f64,
+}
+
+#[derive(Deserialize)]
+struct Veterancy {
+    #[serde(rename = "heroicRange")]
+    heroic_range: f64,
 }
 
 #[derive(Deserialize)]
@@ -18,6 +32,7 @@ struct Object {
     name: String,
     faction: String,
     category: String,
+    control: Option<String>,
     #[serde(default)]
     yard: bool,
     #[serde(default, rename = "deploysYard")]
@@ -57,10 +72,41 @@ struct Ability {
 
 #[derive(Deserialize)]
 struct Attack {
-    range: u32,
-    air: Option<u32>,
+    #[serde(flatten)]
+    normal: Weapon,
+    alternate: Option<Weapon>,
     #[serde(default, rename = "airOnly")]
     air_only: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Weapon {
+    range: u32,
+    air: Option<u32>,
+    weapon_range: Option<u32>,
+    weapon_air: Option<u32>,
+    #[serde(default)]
+    minimum_range: u16,
+}
+
+impl Weapon {
+    fn limits(&self, air_only: bool, vehicle: bool) -> String {
+        let ground = self.weapon_range.unwrap_or(self.range);
+        let air = self.weapon_air.or(self.air);
+        let minimum = u32::from(self.minimum_range);
+        assert!(self.range > 0 && ground > 0 && minimum <= ground);
+        assert!(!air_only || self.air.is_some());
+        assert!(self.weapon_air.is_none() || self.air.is_some());
+        assert!(self.air != Some(0) && air.is_none_or(|n| n > 0 && minimum <= n));
+        format!(
+            "WeaponLimits {{ ground:({},{}), air:{:?}, minimum:{}, air_only:{air_only}, vehicle:{vehicle} }}",
+            self.range,
+            ground,
+            self.air.zip(air),
+            self.minimum_range
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -116,9 +162,12 @@ fn main() {
     let mut upgrades = String::new();
     let mut abilities = String::new();
     let mut modes = String::new();
-    let mut ranges = String::new();
-    let mut air = String::new();
-    let mut air_only = String::new();
+    let mut weapons = String::new();
+    let mut alternates = String::new();
+    let heroic_range = data.veterancy.heroic_range;
+    assert!(heroic_range.is_finite() && heroic_range >= 1.);
+    let shrunk_range = data.shrink_ray.range;
+    assert!(shrunk_range > 0. && shrunk_range < 1.);
     for obj in &data.objects {
         let id = &obj.id;
         assert!(ids.insert(id), "duplicate {id}");
@@ -208,20 +257,23 @@ fn main() {
                 tech.label
             );
         }
-        if let Some(limit) = &obj.attack {
-            if limit.air_only {
-                assert!(
-                    limit.air.is_some_and(|n| n > 0),
-                    "missing air range at {id}"
+        if let Some(attack) = &obj.attack {
+            assert_eq!(obj.category, "unit");
+            let vehicle = obj.control.as_deref() == Some("vehicle");
+            if let Some(mode) = &obj.mode {
+                alternates += &format!("{id}=>Some({:?}),", mode.alternate);
+                let alternate = attack.alternate.as_ref().map_or_else(
+                    || "None".to_owned(),
+                    |w| format!("Some({})", w.limits(attack.air_only, vehicle)),
                 );
-                air_only += &format!("{id},");
+                weapons += &format!("({id},true)=>{alternate},");
+            } else {
+                assert!(attack.alternate.is_none(), "missing weapon mode at {id}");
             }
-            ranges += &format!("{id}=>Some({}.0),", limit.range);
-            match limit.air {
-                Some(n) if n != limit.range => air += &format!("{id}=>Some({n}.0),"),
-                None => air += &format!("{id}=>None,"),
-                _ => {}
-            }
+            weapons += &format!(
+                "({id},_)=>Some({}),",
+                attack.normal.limits(attack.air_only, vehicle)
+            );
         }
         if let Some(mode) = &obj.mode {
             modes += &format!(
@@ -280,12 +332,10 @@ fn main() {
         "ranges",
         format!(
             "
-        pub fn attack_range(id:u32)->Option<f64> {{ match id {{ {ranges} _=>None }} }}
-        fn air_only(id:u32)->bool {{ [{air_only}].contains(&id) }}
-        pub fn attack_limit(id:u32,airborne:bool)->Option<f64> {{
-            if !airborne {{ return attack_range(id).filter(|_| !air_only(id)) }}
-            match id {{ {air} _=>attack_range(id) }}
-        }}
+        const HEROIC_RANGE:f64 = {heroic_range:?};
+        const SHRUNK_RANGE:f64 = {shrunk_range:?};
+        fn weapon_limits(id:u32, alternate:bool)->Option<WeaponLimits> {{ match (id, alternate) {{ {weapons} _=>None }} }}
+        pub fn alternate_weapon_label(id:u32)->Option<&'static str> {{ match id {{ {alternates} _=>None }} }}
     "
         ),
     );
