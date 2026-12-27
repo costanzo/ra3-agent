@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess, { execFile, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -1127,7 +1127,7 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
     assert.equal(library.state.items.find(item => item.id === id)?.metadata?.id, meta.id);
     await library.run({ type: 'stop' });
   }
-  assert.deepEqual(entries, [join(root, 'dist/bot.js'), script]);
+  assert.deepEqual(entries, [join(await realpath(root), 'dist/bot.js'), await realpath(script)]);
   const saved = JSON.parse(await readFile(path, 'utf8'));
   await writeFile(path, JSON.stringify({ ...saved, selectedId: 'retired-example' }));
   await library.load();
