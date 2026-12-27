@@ -12,14 +12,20 @@ npm --prefix apps/site run dev
 npm --prefix apps/site run build
 ```
 
-打开开发服务器打印的根地址 `/`。默认生产构建也从根路径提供页面与静态资源。
+打开开发服务器打印的地址。生产构建完成后，运行 `npm --prefix apps/site run preview` 预览 `dist/` 中的静态站点。
 
-GitHub Pages 部署读取 `dist/`。在仓库的 Settings → Pages → Source 选择 GitHub Actions 后，可以运行 `Deploy project site` 工作流。它读取 GitHub Pages 分配的域名和路径。当前项目仓库的默认地址是 `https://costanzo.github.io/ra3-agent/`。要使用 `https://costanzo.github.io/`，需从 `costanzo/costanzo.github.io` 仓库发布。
+## Vercel 部署
+
+[官网](https://www.ra3agent.com/)由 Vercel 从 `main` 分支自动部署。项目根目录为 `apps/site`，构建命令为 `npm run build`，输出目录为 `dist`。保持 Vercel 允许构建时读取项目根目录外的仓库文件，以便引用共享数据和字标。
+
+Vercel 域名设置将 `ra3agent.com` 永久跳转到 `www.ra3agent.com`。[路由配置](vercel.json)将旧地址 `ra3-agent.vercel.app` 的访问者带到官网对应页面，保留独立的预览地址。[Astro 配置](astro.config.mjs)中的 `site` 决定规范网址、分享链接和站点地图的域名。
+
+发布后，检查 [robots.txt](https://www.ra3agent.com/robots.txt) 和[站点地图索引](https://www.ra3agent.com/sitemap-index.xml)，并核对[下载页](https://www.ra3agent.com/guide/)与[图鉴详情页](https://www.ra3agent.com/units/guardian-tank/)的规范网址是否保留各自的路径。
 
 ## 更新官网
 
 - 在仓库内构建。站点复用 [R3 字标](../../design/public/r3.svg)和[共享目录](../../contracts/game-catalog.json)中的建筑名，按 [Bot 元数据](../../framework/examples/)统计项目模板和桌面内置机器人。启动器与框架无需预先构建。
-- [下载链接](src/data/project.ts)指向已经发布的内测版。发布新包后核对 GitHub 附件、版本清单、首次使用步骤和离线命令，再更换清单引用和 [Pages 工作流](../../.github/workflows/site-pages.yml)里的对应路径。
+- [下载链接](src/data/project.ts)指向已经发布的内测版。发布新包后核对 GitHub 附件、版本清单、首次使用步骤和离线命令，再更新清单引用。
 - 首页截图来自本地隔离演示。更新时保留完整窗口，用同尺寸 WebP 替换 `public/desktop-*.webp`，同步记录来源。
 
 ## 图鉴数据

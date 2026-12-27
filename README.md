@@ -1,6 +1,6 @@
 # RA3 Agent
 
-[项目官网](https://costanzo.github.io/ra3-agent/) · [v0.1.1 内测下载](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.1) · [开发者指南](docs/v1/developer.md) · [SDK 参考](framework/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
+[项目官网](https://www.ra3agent.com/) · [v0.1.1 内测下载](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.1) · [开发者指南](docs/v1/developer.md) · [SDK 参考](framework/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
 
 红色警戒 3 单机遭遇战的 TypeScript Bot 开发框架。Rust Bridge 提供战场观测和游戏操作，Bot 可以通过命令行独立运行，也可以在 Electron 桌面端预览决策、启停指挥和查看指令记录。
 

@@ -1,9 +1,10 @@
 import { defineConfig } from 'astro/config';
+import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
-  site: process.env.RA3_PAGES_ORIGIN || 'https://costanzo.github.io',
-  base: process.env.RA3_PAGES_BASE || '/',
+  site: 'https://www.ra3agent.com',
+  integrations: [sitemap()],
   trailingSlash: 'always',
   devToolbar: { enabled: false },
   vite: {

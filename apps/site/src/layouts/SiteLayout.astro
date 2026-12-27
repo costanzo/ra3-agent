@@ -10,6 +10,7 @@ interface Props {
 }
 const { title, description, active } = Astro.props;
 const fullTitle = title ? `${title} · RA3 Agent` : `RA3 Agent · ${tagline}`;
+const canonical = new URL(Astro.url.pathname, Astro.site);
 const navigation = [
   { id: 'home', label: '项目介绍', path: '' },
   { id: 'guide', label: '下载安装', path: 'guide/' },
@@ -26,7 +27,17 @@ const navigation = [
     <meta name="theme-color" content="#111410" />
     <title>{fullTitle}</title>
     <link rel="icon" href={mark} type="image/svg+xml" />
-    <link rel="canonical" href={Astro.url.href} />
+    <link rel="canonical" href={canonical} />
+    <link rel="sitemap" type="application/xml" href="/sitemap-index.xml" />
+    <meta property="og:site_name" content="RA3 Agent" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical.href} />
+    <meta property="og:image" content={new URL('/desktop-demo.webp', Astro.site).href} />
+    <meta property="og:image:alt" content="RA3 Agent 指挥中心的战场地图、编组和战场播报" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <a class="skip-link" href="#content">跳到内容</a>
