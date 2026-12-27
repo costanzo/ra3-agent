@@ -5,37 +5,27 @@
 2026-12-18。修复版 `b817bbd` 完成 V1.0 本地验收。[Pool Party](r05-b817bbd-pool.md)、[Canals of Carnage](r05-b817bbd-canals.md)、[无限岛](r05-b817bbd-infinity.md)各三局均自然结算，盟军九负。[九局验收 9/9](verification.md#r05-b817bbd)与 [R05 定向实机](verification.md#r05-slope)分别留档。SDK 与 Runner 包版本为 0.1.0，Bot API 为 v1。[开发者指南](developer.md)覆盖桌面入门、兼容性、调试、迁移和回退。
 
 <a id="pub01"></a>
-## PUB01 · 本地发布目录
+## 本地发布目录
 
-首个内测版本为 `v0.1.0`。开发验收里程碑沿用 V1.0。[内测说明](v0.1.0.md) 和[版本清单](v0.1.0.json)与已验收的两个压缩包配套。运行 [stage-release.mjs](../../scripts/stage-release.mjs) 只整理本地文件，不触发编译、签名、上传或 Git 操作。[本地复验记录](verification.md#pub01)
+从 [v0.1.2](verification.md#pub04) 起，GitHub Release 只上传 **`RA3-Agent.zip` 和 `SHA256SUMS`**。将[版本清单](v0.1.2.json)和[发布说明](v0.1.2.md)保存在仓库的 `docs/v1/`。清单的 `sha256` 只记录 ZIP，说明中写入相同的提交和摘要。独立项目仍可按 [R04](#r04-生成和核验独立项目包) 在本地构建。
 
-**检查当前目录**。在仓库根目录运行以下命令。检查会逐字节核对清单与说明、重算摘要，并拒绝目录内额外的文件。
+在冻结目录保存构建提交 `source.txt` 和已测试的 `windows/RA3-Agent.zip`。从仓库根目录运行 [stage-release.mjs](../../scripts/stage-release.mjs)。下面以 v0.1.2 为例，生成时使用尚不存在的输出目录。已有发布目录可直接运行最后一行复核。
 
 ```sh
 node --test scripts/stage-release.test.mjs
-node scripts/stage-release.mjs --check docs/v1/v0.1.0.json artifacts/releases/v0.1.0
+node scripts/stage-release.mjs docs/v1/v0.1.2.json artifacts/v0.1.2/frozen artifacts/releases/v0.1.2
+node scripts/stage-release.mjs --check docs/v1/v0.1.2.json artifacts/releases/v0.1.2
 ```
 
-**在新目录复现**。保留冻结目录的 `source.txt`、`windows/RA3-Agent.zip` 和 `allied-baseline.tar.gz`，将最后一个参数指向尚未存在的路径。
-
-```sh
-node scripts/stage-release.mjs docs/v1/v0.1.0.json artifacts/v1-auto-rc2 artifacts/releases/v0.1.0-copy
-```
-
-| 发布文件 | 用途 |
-| --- | --- |
-| `RA3-Agent.zip` | Windows x64 便携版，保留原始 `revision.txt`、许可和构建时的 CI 说明 |
-| `allied-baseline.tar.gz` | 可离线安装、构建、模拟与回放的独立项目 |
-| `RELEASE.md` | 面向使用者的发布正文，含适用范围、迁移步骤、已知限制和两个包的摘要 |
-| `release.json` | 版本标签、内测标记、构建提交、API 与依赖版本、原始包摘要 |
-| `SHA256SUMS` | 以上四个文件的 SHA-256，路径相对发布目录。下载完整目录后也可运行 `shasum -a 256 -c SHA256SUMS` |
+工具按原样复制 ZIP，生成仅含一行的校验文件，拒绝额外文件、版本冲突和摘要不符。工具只整理本地文件。[v0.1.0](verification.md#pub01) 和 [v0.1.1](verification.md#pub03) 沿用各自的五件归档，仍可用原清单复验。
 
 <a id="pub02"></a>
-## PUB02 · 手动创建 GitHub 内测版
+## 创建 GitHub 内测版
 
-1. 在 [GitHub 新建 Release](https://github.com/costanzo/ra3-agent/releases/new?tag=v0.1.0&title=RA3%20Agent%20v0.1.0%20%E5%86%85%E6%B5%8B%E7%89%88)，选择已推送的标签 [v0.1.0](https://github.com/costanzo/ra3-agent/tree/v0.1.0)。它指向构建提交 `b817bbdbc111b7fcce24fefd86a725648e815eaa`。发布说明和整理工具另存于主分支。
-2. 标题填写 **RA3 Agent v0.1.0 内测版**。将 `artifacts/releases/v0.1.0/RELEASE.md` 第一行标题之后的内容粘贴为正文，并附上该目录内上表列出的全部五个文件。
+1. 在 [GitHub 新建 Release](https://github.com/costanzo/ra3-agent/releases/new)，将版本标签指向清单中记录的构建提交。发布说明和清单另存于主分支。
+2. 使用 `docs/v1/<版本>.md` 的首行作为标题，去掉 Markdown 标记，其余内容作为正文。从已复核的发布目录仅上传 `RA3-Agent.zip` 和 `SHA256SUMS`。
 3. 勾选 **Set as a pre-release**，不设为 Latest。清单的 `prerelease: true` 只标记本地文件，GitHub 表单需单独勾选。仓库公开，预发布同样可公开下载。若仅限受邀人员，先保留草稿，改用受限渠道分发。
+4. 核对标签、公开下载地址、文件大小和摘要，再更新[官网清单引用](../../apps/site/src/data/project.ts)和[首页下载链接](../../README.md)。GitHub 自动提供的两种源码归档不计入上传附件。
 
 实机录制、重播、结算截图、调试日志和专项宿主均留在本地。Windows 主程序、Launcher、Bridge 当前未签名。如改为签名分发，需重新核对新文件的摘要和适用的验证证据。
 

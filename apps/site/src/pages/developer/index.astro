@@ -1,27 +1,18 @@
 ---
 import Layout from '../../layouts/SiteLayout.astro';
-import { builtinCount, downloads, route, source, templateCount, version } from '../../data/project';
+import { builtinCount, github, route, source, templateCount } from '../../data/project';
 ---
 <Layout active="developer" title="开发者指南" description="用 RA3 Agent 的 TypeScript SDK 编写机器人，在桌面端观察决策，或用独立 Runner 离线模拟、批量测试和回放。">
   <article class="shell article guide">
     <h1>开发者指南</h1>
-    <p class="lede">用 TypeScript 开发机器人。下载独立项目，离线测试开局、经济和故障恢复，或在桌面端新建项目，观察机器人如何移动部队。</p>
+    <p class="lede">用 TypeScript 编写机器人。在桌面端从模板开始，或从源码仓库运行离线测试。</p>
     <div class="actions flex flex-wrap gap-3">
-      <a class="button button-primary" href={`${downloads}/allied-baseline.tar.gz`}>下载独立开发包 {version}</a>
+      <a class="button button-primary" href={route('guide/')}>下载桌面版</a>
       <a class="button button-secondary" href={`${source}/framework/sdk/README.md`}>源码版 SDK 参考</a>
     </div>
-    <section id="offline">
-      <h2>用 Runner 离线试跑</h2>
-      <p>独立开发包包含「盟军自动对战」源码、SDK、Runner、编译工具和测试场景。只需 Node.js 22.12+ 和 npm。解压后在 <code>allied-baseline</code> 目录运行。</p>
-      <pre><code>{`npm ci --offline --no-audit --no-fund
-npm run build
-npm start -- --benchmark benchmarks/smoke.json --report results
-npm start -- --replay results/candidate-recovery-20261213.jsonl`}</code></pre>
-      <p>报告目录 <code>results</code> 必须是新路径。修改 <code>src/bot.ts</code> 后重新构建，用同一份录制重算决策。回放会保留原局战况。包内 <code>SDK.md</code> 对应这个版本。</p>
-    </section>
     <section>
       <h2>在桌面端编写第一个 Bot</h2>
-      <p><a href={route('guide/#from-source')}>当前源码版</a>提供 {templateCount} 个项目模板，其中 {builtinCount} 个机器人可直接运行。以下示例使用 <code>hello-bot</code> 模板。</p>
+      <p>请先安装 Node.js 22.12 或更高版本和 npm。桌面端提供 {templateCount} 个项目模板，其中 {builtinCount} 个机器人可直接运行。</p>
       <ol>
         <li>打开「机器人 → 新建项目」，选择「单兵移动教学」，点击「选择位置并创建」。指定新目录后点击「安装依赖」。已有项目可直接导入包含 <code>package.json</code> 的目录。</li>
         <li>在 <code>src/bot.ts</code> 的 <code>onStep</code> 函数开头加入下面这行，让机器人在前两帧保持空闲。
@@ -30,6 +21,15 @@ npm start -- --replay results/candidate-recovery-20261213.jsonl`}</code></pre>
         <li>在「设置 → 游戏」打开演示模式。回到对战中心，选择自己的项目，取消「开局自动指挥」，勾选「开局自动录制」，点击「准备对战」。</li>
         <li>在「运行日志」核对移动提案。启用自动指挥后，观察维和步兵前往目标位置。对局结束后，在「对战记录」打开回放。</li>
       </ol>
+    </section>
+    <section id="offline">
+      <h2>从源码运行离线测试</h2>
+      <p>克隆<a href={github}>源码仓库</a>后，在仓库根目录运行以下命令，测试「盟军自动对战」的开局、经济和故障恢复。无需启动桌面端或游戏。</p>
+      <pre><code>{`npm --prefix framework ci
+npm --prefix framework run build
+npm --prefix framework run bench -- --benchmark ../benchmarks/smoke.json --report ../artifacts/smoke
+npm --prefix framework run bench -- --replay ../artifacts/smoke/candidate-recovery-20261213.jsonl`}</code></pre>
+      <p>报告目录 <code>artifacts/smoke</code> 需使用新路径。修改<a href={`${source}/framework/examples/allied-baseline/src/bot.ts`}>示例源码</a>后，重新构建，再用同一份录制对比决策。</p>
     </section>
     <section>
       <h2>测试和分享</h2>

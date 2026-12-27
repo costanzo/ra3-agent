@@ -1,28 +1,28 @@
 ---
 import Layout from '../../layouts/SiteLayout.astro';
-import { downloads, github, releasePage, source, version } from '../../data/project';
+import { downloads, github, releasePage, route, source, version } from '../../data/project';
 ---
-<Layout active="guide" title="下载安装" description="下载 RA3 Agent Windows x64 便携内测版，运行无游戏演示或连接 Steam TUC 1.12 单机遭遇战。另提供独立开发包和当前源码版构建步骤。">
+<Layout active="guide" title="下载安装" description="下载 RA3 Agent Windows x64 便携内测版，核对校验值，运行演示或连接 Steam TUC 1.12 单机遭遇战。">
   <article class="shell article guide">
     <h1>下载安装</h1>
-    <p class="lede">Windows x64 便携内测版 {version}。解压即可运行内置机器人，无需安装 Node.js。没有游戏也可以试用演示模式。</p>
+    <p class="lede">Windows x64 便携内测版 {version}。解压即可运行内置机器人，无需安装 Node.js。</p>
     <div class="actions flex flex-wrap gap-3">
       <a class="button button-primary" href={`${downloads}/RA3-Agent.zip`}>下载 RA3-Agent.zip</a>
       <a class="button button-secondary" href={releasePage}>内测版说明</a>
     </div>
     <p class="download-note">程序尚未签名，运行前请核对 <a href={`${downloads}/SHA256SUMS`}>SHA-256 校验值</a>。</p>
-    <nav class="article-links" aria-label="其他安装方式">
-      <a href={`${downloads}/allied-baseline.tar.gz`}>下载独立开发包</a>
+    <nav class="article-links" aria-label="开发入口">
+      <a href={route('developer/')}>编写机器人</a>
       <a href="#from-source">从源码启动</a>
     </nav>
 
     <section>
-      <h2>第一次运行 {version}</h2>
+      <h2>第一次运行</h2>
       <ol>
         <li>关闭旧版和独立启动器，把整个 ZIP 解压到新目录，双击 <code>RA3-Agent.exe</code>。</li>
-        <li>在「设置 → 游戏与启动器」打开「演示模式」。</li>
-        <li>回到「对战中心」，选择「盟军自动对战」「盟军双兵营快攻」或「单兵移动教学」，点击「准备对战」。</li>
-        <li>内测版先观察。确认对局后，点击「启用自动指挥」让机器人使用资金和调度部队。</li>
+        <li>没有游戏也可以试用。在「设置 → 游戏」打开「演示模式」。</li>
+        <li>在「对战中心」选择机器人。<strong>「开局自动指挥」默认勾选。</strong>只想观察时，请先取消勾选。应用会记住你的选择。</li>
+        <li>需要复盘时，勾选「开局自动录制」。点击「准备对战」。对局结束后，可在「对战记录」打开回放。</li>
       </ol>
     </section>
     <section>
@@ -32,7 +32,6 @@ import { downloads, github, releasePage, source, version } from '../../data/proj
     </section>
     <section id="from-source">
       <h2>从源码启动</h2>
-      <p>当前源码版比 {version} 多了「盟军双营空地快攻」和「盟军装甲推进」，还支持开局自动录制和逐帧复盘。部分新战术和原生操作仍在<a href={`${source}/docs/v1/platform.md`}>实机验证</a>中。</p>
       <p>安装 Rust、Node.js 22.12 或更高版本和 npm。克隆<a href={github}>仓库</a>后，在根目录运行以下命令。</p>
       <pre><code>{`cargo build --locked --manifest-path apps/launcher/Cargo.toml --workspace
 npm --prefix framework ci
@@ -40,7 +39,6 @@ npm --prefix apps/desktop ci
 npm --prefix apps/desktop run build
 npm --prefix apps/desktop start`}</code></pre>
       <p>桌面端会自动连接或启动本地服务。Windows 在「设置 → 游戏」切换演示模式，其他平台固定使用演示。若已独立运行启动器，请先退出它再切换模式。</p>
-      <p><strong>源码版首次默认勾选「开局自动指挥」。</strong>打开应用不会自行运行机器人。只想观察时，先取消勾选，再选机器人并点击「准备对战」。需要复盘时另勾选「开局自动录制」。</p>
       <a class="text-link" href={`${source}/apps/README.md`}>桌面操作与独立启动器说明</a>
     </section>
   </article>

@@ -1705,6 +1705,22 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 本轮没有签名、创建 Git 标签、上传附件、接入外部模型或操作真实游戏。下一步沿 UI02 用同一便携版复核 CAM01、SOUND01、UI03 和 RUSH09；原版实机记录继续单独保留。
 
+<a id="pub04"></a>
+## PUB04 · v0.1.2 GitHub 预发布
+
+2026-12-27，[v0.1.2](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.2) 已公开，标记为 Pre-release，未设为 Latest。远端标签和包内构建记录均指向 `f7fcb4772c622b19935466a3657d3c50d5d0f446`。桌面便携版 0.1.2，Bot API v1，SDK 与 Runner 0.1.0。[发布说明](v0.1.2.md) · [版本清单与摘要](v0.1.2.json)
+
+| 验证 | 结果 |
+| --- | --- |
+| 构建提交 | [Windows 验证](https://github.com/costanzo/ra3-agent/actions/runs/52106176798)和[离线回归](https://github.com/costanzo/ra3-agent/actions/runs/52106176862)均通过 |
+| Windows 便携版 | 从 ZIP 解压后通过隔离演示，覆盖菜单、加载、过期、控制权切换、自动录制、历史回放和退局重开。见 `artifacts/v0.1.2/logs/demo.log` |
+| 独立项目 | 离线安装与构建通过，模拟 3/3、恢复事件 6/6，回放决策 207/207 帧一致。见 `artifacts/v0.1.2/verify/allied-baseline/results/report.md` 和 `artifacts/v0.1.2/logs/replay.log` |
+| 发布附件 | 按用户要求保留原 ZIP，只上传 `RA3-Agent.zip` 与单行 `SHA256SUMS`。发布说明直接展示在 GitHub，版本清单保存在仓库。GitHub 返回的两项文件大小和摘要与本地一致，匿名下载链接均返回 HTTP 200，校验文件下载后逐字节一致 |
+| 发布工具 | `node --test scripts/stage-release.test.mjs` 16/16，通过仅含桌面版的发布测试和历史归档测试。对 v0.1.0、v0.1.1、v0.1.2 分别运行 `node scripts/stage-release.mjs --check` 均通过 |
+| 官网 | Astro 检查通过，生成 82 页。下载安装与开发者指南在 1280×900 和 390×844 核对。开发入口改用桌面模板和仓库源码，源码示例模拟 3/3、恢复事件 6/6、回放 207/207 帧一致，见 `artifacts/v0.1.2/logs/site-replay.log` |
+
+Windows 程序未签名。本次发布验证未运行真实游戏。下一步按 [RANGE02、RANGE04](plan.md#武器与星级) 用配套启动器对照守护者升星前后的主炮、目标指示器及其他单位的武器切换，记录实际锁定、开火、掉血和重播结果。
+
 <a id="launch01"></a>
 ## LAUNCH01 · 单文件启动器与对局状态
 

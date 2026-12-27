@@ -1,6 +1,6 @@
 # RA3 Agent
 
-[项目官网](https://www.ra3agent.com/) · [v0.1.1 内测下载](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.1) · [开发者指南](docs/v1/developer.md) · [SDK 参考](framework/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
+[项目官网](https://www.ra3agent.com/) · [v0.1.2 内测下载](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.2) · [开发者指南](docs/v1/developer.md) · [SDK 参考](framework/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
 
 红色警戒 3 单机遭遇战的 TypeScript Bot 开发框架。Rust Bridge 提供战场观测和游戏操作，Bot 可以通过命令行独立运行，也可以在 Electron 桌面端预览决策、启停指挥和查看指令记录。
 
@@ -24,7 +24,9 @@ npm --prefix apps/desktop start
 
 「开局自动指挥」默认勾选，应用会记住选择。想先看机器人决策，可以在准备前取消勾选，入局后按需点「启用自动指挥」。在「指挥中心」选组并拟定手动指令，确认前请核对接管范围。可在「战场数据」查看双方单位和建筑，在「运行日志」核对指令回执。在 Windows 上点底栏「结束演示」即可切回实机。切换模式会停止机器人和录制。自定义机器人仅运行可信项目，已保存的选择不会在打开应用时自行启动。
 
-以上是当前源码版的入口。[v0.1.1 便携包](docs/v1/v0.1.1.md)准备后先观察，需手动启用指挥。更早的 [v0.1.0 便携包](docs/v1/v0.1.0.md) 仍按对应内测说明启动。演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 Steam TUC 1.12 构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
+以上操作也适用于 [v0.1.2 便携包](docs/v1/v0.1.2.md)。下载 `RA3-Agent.zip`，按 `SHA256SUMS` 核对文件，完整解压后运行 `RA3-Agent.exe`。开发机器人可从「机器人 → 新建项目」选择模板，或查看[示例源码](framework/examples/)。[v0.1.1](docs/v1/v0.1.1.md) 和 [v0.1.0](docs/v1/v0.1.0.md) 的启动步骤见对应版本说明。
+
+演示可在本地查看菜单、对局和快照过期。Windows 原生模式支持匹配的 Steam TUC 1.12 构建，可读取本地玩家的单位数量和世界坐标。识别到本地资金对象时同时显示金额。[Windows 启动说明](apps/README.md)
 
 ## 在 macOS 离线开发
 

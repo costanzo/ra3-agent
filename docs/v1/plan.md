@@ -155,6 +155,7 @@
 - [x] **PUB01** 2026-12-18 [本地发布目录](release.md#pub01)保留 `b817bbd` 双包原始字节，附发布说明、版本清单和校验文件。[复验通过](verification.md#pub01)。单独记录，不改变 47 项分母。
 - [x] **PUB02** 2026-12-18 用户指定首个版本为 `v0.1.0` 内测版，Release 由用户手动创建。已推送指向 `b817bbd` 的标签，核验五个内测附件和[手动发布步骤](release.md#pub02)。V1.0 保留为开发验收里程碑。见[内测准备记录](verification.md#pub02)。
 - [x] **PUB03** 2026-12-20 按用户要求基于最新工作区生成 [v0.1.1 本地内测包](v0.1.1.md)，完成[五个附件、首次启动、演示与离线复验](verification.md#pub03)。保留 v0.1.0 及实机验收基线。新包实机待 UI02，未对外发布。
+- [x] **PUB04** 2026-12-27 [v0.1.2](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.2) 已在 GitHub 预发布。从本版起只上传 Windows ZIP 和校验文件。[构建、演示、回放与公开下载验证](verification.md#pub04)通过。射程与武器切换的实机验证仍按 RANGE02、RANGE04 进行。
 
 <a id="move"></a>
 ### R03 子项 · 绝对坐标移动

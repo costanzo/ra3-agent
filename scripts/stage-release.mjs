@@ -5,8 +5,9 @@ import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/pr
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Keep the tested archives byte-for-byte intact. Only these two inputs leave the evidence directory.
-const archives = ['RA3-Agent.zip', 'allied-baseline.tar.gz'];
+// Only the two historical releases included the offline project and copies of the docs.
+const legacyVersions = new Set(['v0.1.0', 'v0.1.1']);
+const desktop = 'RA3-Agent.zip';
 const checksum = (name, digest) => digest + '  ' + name;
 
 async function sha256(path) {
@@ -27,7 +28,9 @@ async function descriptor(path) {
   assert.match(data.revision, /^[a-f0-9]{40}$/);
   assert.ok(Number.isSafeInteger(data.botApiVersion) && data.botApiVersion > 0, '需要 Bot API 版本');
   for (const version of [data.sdkVersion, data.runnerVersion]) assert.match(version, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual(Object.keys(data.sha256).sort(), archives.toSorted());
+  const legacy = legacyVersions.has(data.version);
+  const archives = legacy ? [desktop, 'allied-baseline.tar.gz'] : [desktop];
+  assert.deepEqual(Object.keys(data.sha256).sort(), archives.toSorted(), '发布清单中的附件不匹配');
   const title = '# RA3 Agent ' + data.version + (data.prerelease ? ' 内测版' : '');
   assert.ok(notes.startsWith(title + '\n') && notes.includes(data.revision),
     '发布说明中的版本、内测标识或提交不匹配');
@@ -38,14 +41,18 @@ async function descriptor(path) {
     assert.ok(notes.split('\n').includes(line), '发布说明中的摘要不匹配 ' + name);
     return line;
   });
-  const files = { 'release.json': json, 'RELEASE.md': notes };
+  if (!legacy) {
+    const removed = /(?:\]\((?:\.\/)?|\/releases\/download\/[^/\s]+\/)(?:allied-baseline\.tar\.gz|release\.json|RELEASE\.md)\b/i;
+    assert.doesNotMatch(notes, removed, '发布说明不应链接到已移除的附件');
+  }
+  const files = legacy ? { 'release.json': json, 'RELEASE.md': notes } : {};
   for (const [name, text] of Object.entries(files)) {
     sums.push(checksum(name, createHash('sha256').update(text).digest('hex')));
   }
-  return { data, files: { ...files, SHA256SUMS: sums.join('\n') + '\n' } };
+  return { data, archives, files: { ...files, SHA256SUMS: sums.join('\n') + '\n' } };
 }
 
-async function verify({ data, files }, output) {
+async function verify({ data, archives, files }, output) {
   assert.deepEqual((await readdir(output)).sort(), [...archives, ...Object.keys(files)].sort(),
     '发布目录存在多余或缺失的文件');
   for (const name of archives) {
@@ -60,18 +67,18 @@ async function verify({ data, files }, output) {
 
 export async function stageRelease(manifest, source, output) {
   const info = await descriptor(manifest);
-  const { data, files } = info;
+  const { data, archives, files } = info;
   const revision = (await readFile(join(source, 'source.txt'), 'utf8')).trim();
   assert.equal(revision, data.revision, '冻结提交不匹配');
-  const inputs = [join(source, 'windows', archives[0]), join(source, archives[1])];
-  for (const [i, name] of archives.entries()) {
-    assert.equal(await sha256(inputs[i]), data.sha256[name], '冻结包摘要不符 ' + name);
+  const input = name => name === desktop ? join(source, 'windows', name) : join(source, name);
+  for (const name of archives) {
+    assert.equal(await sha256(input(name)), data.sha256[name], '冻结包摘要不符 ' + name);
   }
 
   await mkdir(dirname(output), { recursive: true });
   await mkdir(output);
-  for (const [i, name] of archives.entries()) {
-    await copyFile(inputs[i], join(output, name), constants.COPYFILE_EXCL);
+  for (const name of archives) {
+    await copyFile(input(name), join(output, name), constants.COPYFILE_EXCL);
   }
   for (const [name, text] of Object.entries(files)) {
     await writeFile(join(output, name), text, { flag: 'wx' });

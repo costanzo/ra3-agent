@@ -1,0 +1,12 @@
+{
+  "version": "v0.1.2",
+  "prerelease": true,
+  "revision": "f7fcb4772c622b19935466a3657d3c50d5d0f446",
+  "desktopVersion": "0.1.2",
+  "botApiVersion": 1,
+  "sdkVersion": "0.1.0",
+  "runnerVersion": "0.1.0",
+  "sha256": {
+    "RA3-Agent.zip": "70d79c57a1a1c7b29f0cc51576b279f79952468f6d398719c0e85454e97a9a29"
+  }
+}

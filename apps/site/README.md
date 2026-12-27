@@ -25,7 +25,7 @@ Vercel 域名设置将 `ra3agent.com` 永久跳转到 `www.ra3agent.com`。[路�
 ## 更新官网
 
 - 在仓库内构建。站点复用 [R3 字标](../../design/public/r3.svg)和[共享目录](../../contracts/game-catalog.json)中的建筑名，按 [Bot 元数据](../../framework/examples/)统计项目模板和桌面内置机器人。启动器与框架无需预先构建。
-- [下载链接](src/data/project.ts)指向已经发布的内测版。发布新包后核对 GitHub 附件、版本清单、首次使用步骤和离线命令，再更新清单引用。
+- [下载链接](src/data/project.ts)指向已经发布的内测版。先核对 GitHub 上的 `RA3-Agent.zip` 和 `SHA256SUMS`，再更新仓库内版本清单的引用和首次使用步骤。开发者指南使用桌面模板和仓库示例，独立项目包仅供本地构建和 CI 验证。
 - 首页截图来自本地隔离演示。更新时保留完整窗口，用同尺寸 WebP 替换 `public/desktop-*.webp`，同步记录来源。
 
 ## 图鉴数据
