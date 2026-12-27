@@ -6,7 +6,7 @@ use super::{layout::TEMPLATE, players::MAX_PLAYERS};
 use crate::{
     catalogs::{buildings as building_catalog, units as unit_catalog},
     memory::{checked_address, read_value, valid_pointer, word},
-    model::{BuildingControl, Health, ProductionItem, Visibility},
+    model::{BuildingControl, Clearance, Health, ProductionItem, Visibility},
 };
 
 const PRODUCTION_VTABLE: usize = 0x846c38;
@@ -161,6 +161,7 @@ pub(super) fn building_control(
     })();
     let can_unload = can_unload(read, base, address, thing);
     (can_sell || repairing.is_some() || can_unload).then_some(BuildingControl {
+        clearance: None,
         can_sell,
         repairing,
         can_unload,
@@ -184,16 +185,45 @@ pub(super) fn read_health(
     })
 }
 
+#[derive(Default)]
+pub(super) struct Production {
+    pub items: Vec<ProductionItem>,
+    upgrading: bool,
+}
+
+// Only the deployed Allied yard may request this particular object upgrade.
+// Keep unreadable state distinct from an idle, eligible producer.
+pub(super) fn clearance(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    hash: u32,
+    address: u32,
+    thing: &[u8],
+    production: &Production,
+) -> Option<Clearance> {
+    use crate::catalogs::production::{ALLIED_TECH2, ALLIED_TECH3};
+    if building_catalog::canonical_id(hash) != 0x61A0_93F6 || !producer_ready(read, address, thing)?
+    {
+        return None;
+    }
+    if has_upgrade(read, thing, ALLIED_TECH2)? || has_upgrade(read, thing, ALLIED_TECH3)? {
+        Some(Clearance::Unlocked)
+    } else if production.upgrading {
+        Some(Clearance::Researching)
+    } else {
+        production.items.is_empty().then_some(Clearance::Available)
+    }
+}
+
 pub(super) fn read_production(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     image_base: usize,
     modules: u32,
-) -> Option<Vec<ProductionItem>> {
+) -> Option<Production> {
     if !valid_pointer(modules) {
         return None;
     }
     let vtable = u32::try_from(image_base.checked_add(PRODUCTION_VTABLE)?).ok()?;
-    let mut items = Vec::new();
+    let mut items = Production::default();
     let mut found = false;
     for index in 0..MODULE_LIMIT {
         let module = read_value(read, modules as usize, index * 4).ok()?;
@@ -214,7 +244,7 @@ pub(super) fn read_production(
 fn read_queue(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     module: usize,
-    items: &mut Vec<ProductionItem>,
+    queue: &mut Production,
 ) -> Option<()> {
     // ProductionUpdate::xfer walks the queue from +0x34 through each entry's +0x54 link.
     let mut node = read_value(read, module, 0x34).ok()?;
@@ -225,7 +255,7 @@ fn read_queue(
         if node == 0 {
             return (previous == tail).then_some(());
         }
-        if items.len() == QUEUE_LIMIT {
+        if queue.items.len() == QUEUE_LIMIT {
             return Some(());
         }
         if !valid_pointer(node) {
@@ -246,7 +276,7 @@ fn read_queue(
                 let progress = f32::from_bits(word(&entry, 0x1c));
                 let paused = entry[0x64] != 0;
                 let structure_name = building_catalog::name(template_hash);
-                items.push(ProductionItem {
+                queue.items.push(ProductionItem {
                     template_hash,
                     name: unit_catalog::name(template_hash).or(structure_name),
                     progress: (0.0..=100.0).contains(&progress).then_some(progress),
@@ -260,7 +290,7 @@ fn read_queue(
                         && read_value(read, module, PLACED_STRUCTURE).ok() == Some(0),
                 });
             }
-            2 => {} // Upgrades are separate from unit and structure production.
+            2 => queue.upgrading = true,
             _ => return None,
         }
         active = false;
@@ -308,6 +338,53 @@ mod tests {
             read_local_visibility(&mut unreadable, THING, &thing, 2),
             None
         );
+    }
+
+    #[test]
+    fn allied_yard_clearance_requires_readable_upgrade_state_and_a_free_queue() {
+        const YARD: u32 = 0x61a093f6;
+        let mut thing = [0u8; THING_BYTES];
+        let mut read = |address: usize, entry: &mut [u8]| {
+            match address {
+                BUILDING_FLAGS => entry.fill(0),
+                0x10000 => entry[0x10..0x14].copy_from_slice(&0xb0ade8c1u32.to_le_bytes()),
+                _ => return Err(io::ErrorKind::UnexpectedEof.into()),
+            }
+            Ok(())
+        };
+        let mut queue = Production::default();
+        assert_eq!(clearance(&mut read, 0x8209C058, 0, &thing, &queue), None);
+        assert_eq!(
+            clearance(&mut read, YARD, 0, &thing, &queue),
+            Some(Clearance::Available)
+        );
+        let mut entry = [0u8; 0x66];
+        entry[0xc] = 2;
+        read_queue(
+            &mut |address, buffer| {
+                match address {
+                    0x34 | 0x38 => buffer.copy_from_slice(&0x20000u32.to_le_bytes()),
+                    0x20000 => buffer.copy_from_slice(&entry),
+                    _ => return Err(io::ErrorKind::UnexpectedEof.into()),
+                }
+                Ok(())
+            },
+            0,
+            &mut queue,
+        )
+        .unwrap();
+        assert!(queue.items.is_empty());
+        assert_eq!(
+            clearance(&mut read, YARD, 0, &thing, &queue),
+            Some(Clearance::Researching)
+        );
+        thing[0x404..0x408].copy_from_slice(&0x10000u32.to_le_bytes());
+        assert_eq!(
+            clearance(&mut read, YARD, 0, &thing, &queue),
+            Some(Clearance::Unlocked)
+        );
+        thing[0x404..0x408].copy_from_slice(&0x20000u32.to_le_bytes());
+        assert_eq!(clearance(&mut read, YARD, 0, &thing, &queue), None);
     }
 
     #[test]

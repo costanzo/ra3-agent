@@ -1,5 +1,5 @@
 import {
-  controllableUnit,
+  controllableInfantry,
   type AgentManager,
   type FrameContext,
   type Intent,
@@ -98,7 +98,7 @@ export class ScoutManager implements AgentManager {
     if (!this.active) return;
     if (!this.route) {
       const id = this.policy.select(world, reserved);
-      const unit = id && !reserved.has(id) ? controllableUnit(world, id) : undefined;
+      const unit = id && !reserved.has(id) ? controllableInfantry(world, id) : undefined;
       if (!unit) return;
       this.route = {
         unit,
@@ -108,7 +108,7 @@ export class ScoutManager implements AgentManager {
       };
     }
     const route = this.route;
-    const unit = controllableUnit(world, route.unit.id);
+    const unit = controllableInfantry(world, route.unit.id);
     if (!unit) {
       route.unavailableSince ??= world.capturedAt;
       this.state =

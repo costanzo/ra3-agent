@@ -51,8 +51,8 @@ pub(super) fn arguments(
         TEMPLATE_HASH as usize,
     )
     .map_err(|_| UnitUnavailable)?;
-    let range = attack_range(hash).ok_or(CommandRejected)?;
-    if !capabilities::can_attack(read, base, actor.address, actor.thing)
+    attack_range(hash).ok_or(CommandRejected)?;
+    if !capabilities::can_attack(read, base, actor.address, actor.thing, hash)
         || !alive(read, actor.thing)
     {
         return Err(UnitUnavailable);
@@ -73,14 +73,15 @@ pub(super) fn arguments(
     let mut get =
         |offset| read_value(read, template as usize, offset).map_err(|_| TargetUnavailable);
     let target_hash = get(TEMPLATE_HASH as usize)?;
+    let airborne = !building
+        && (target_hash == 0x12E7_D7A4
+            || super::super::unit_modes::airborne_form(target_hash, &target));
+    let range = crate::attack_limit(hash, airborne).ok_or(TargetUnavailable)?;
     let compatible = if building {
         hash != ATTACK_DOG && buildings::name(target_hash).is_some()
     } else {
         let kind = target_unit_kind(get(0xc0)?, get(0xd8)?);
-        let airborne = target_hash == 0x12E7_D7A4
-            || super::super::unit_modes::airborne_form(target_hash, &target);
         catalog::name(target_hash).is_some()
-            && !(hash == 0xB74F_8348 && airborne)
             && kind.is_some()
             && (hash != ATTACK_DOG || kind == Some(TargetUnitKind::Infantry))
     };
@@ -213,6 +214,33 @@ mod tests {
         );
         assert!(prepare(true, &[]).is_err());
         assert!(prepare(true, &[(TEMPLATE_B + 8, 0x356F_A3A9)]).is_ok());
+    }
+
+    #[test]
+    fn vehicle_orders_recheck_airborne_form_range_and_ifv_passengers() {
+        use super::super::super::unit_modes::{OCCUPIED_STATUS_MASK, OCCUPIED_STATUS_WORD};
+        let jet = [(TEMPLATE_B + 8, 0xC398_6ED4), (TARGET + 0x98, 1 << 3)];
+        let mut data = vec![
+            (TEMPLATE_A + 8, 0xBB06_395A),
+            (TARGET + POSITION, 290f32.to_bits()),
+        ];
+        assert!(prepare(false, &data).is_err());
+        data.extend(jet);
+        assert_eq!(prepare(false, &data).unwrap()[5], (290f32 * 290.).to_bits());
+        data.push((OBJECT + OCCUPIED_STATUS_WORD, OCCUPIED_STATUS_MASK));
+        assert!(prepare(false, &data).is_err());
+        data.pop();
+        data.push((TARGET + POSITION, 291f32.to_bits()));
+        assert!(prepare(false, &data).is_err());
+        for hash in [0x07B9_1527, 0x4068_B3D7, 0x1C33_1EB6] {
+            let mut data = vec![
+                (TEMPLATE_A + 8, hash),
+                (TARGET + POSITION, 150f32.to_bits()),
+            ];
+            assert!(prepare(false, &data).is_ok());
+            data.extend(jet);
+            assert!(prepare(false, &data).is_err());
+        }
     }
 
     #[test]

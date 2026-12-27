@@ -21,10 +21,11 @@ import {
   type Submission,
   type VisibleEnemy,
 } from '../core/contracts';
-import { PRODUCTS, UNIT_KINDS } from '../../../sdk/src/catalog';
+import { PRODUCTS, UNIT_KINDS, VEHICLES } from '../../../sdk/src/catalog';
+import { canAfford, clearanceCost } from '../../../sdk/src/economy';
 import { canSelectProtocol } from '../../../sdk/src/protocols';
 import { checkAttack } from '../core/attack';
-import type { Aircraft, TrainableKind } from '../../../sdk/src';
+import type { Aircraft, TrainableKind, Vehicle } from '../../../sdk/src';
 
 const MAX_SAMPLE_AGE_MS = 2500;
 
@@ -148,6 +149,9 @@ function readProduction(snapshot: Snapshot): ProductionView {
     !!snapshot.buildings &&
     (snapshot.buildingCount ?? snapshot.buildings.length) === snapshot.buildings.length;
   for (const building of snapshot.buildings ?? []) {
+    // Upgrade queue entries don't expose their remaining charge. Reserve the full
+    // amount until the yard finishes or cancels the upgrade.
+    if (building.nativeControl?.clearance === 'researching') remainingQueueCost += clearanceCost;
     const types = new Map((building.trainable ?? []).map(option => [option.typeId, option]));
     for (const item of building.production ?? []) {
       const cost = types.get(item.typeId)?.cost;
@@ -205,6 +209,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
   const demo = status.source === 'demo';
   const canUseNative = !demo && nativeAvailable && status.buildSupport === 'supported';
   const soldiers = new Map<string, Soldier>();
+  const vehicles = new Map<string, Omit<Vehicle, 'available'>>();
   const aircraft = new Map<string, Omit<Aircraft, 'available'>>();
   const deployment = new Map<string, Snapshot['units'][number]['position']>();
   const dedicatedScouts = new Map<string, Soldier>();
@@ -213,6 +218,34 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
     directBuildingAttack = false;
   let infantryRoster = snapshot.units.length === snapshot.unitCount ? new Set<string>() : undefined;
   for (const unit of snapshot.units) {
+    const vehicle = VEHICLES.get(unit.typeId);
+    if (
+      vehicle &&
+      canUseNative &&
+      snapshot.player.faction === 'allies' &&
+      unit.nativeId &&
+      !unit.containment &&
+      unit.nativeControl &&
+      unit.health &&
+      unit.health.current > 0 &&
+      (vehicle !== 'ifv' || unit.weaponMode === '导弹')
+    ) {
+      const id = String(unit.nativeId);
+      const canAttack = unit.nativeControl.directAttack === true;
+      vehicles.set(id, {
+        id,
+        kind: vehicle,
+        position: unit.position,
+        health: unit.health,
+        stance: unit.nativeControl.stance,
+        directAttack: canAttack,
+        alternateMode: vehicle === 'guardian' ? unit.nativeControl.mode?.alternate : undefined,
+      });
+      handles.set(unit, id);
+      directAttack ||= canAttack;
+      directBuildingAttack ||= canAttack;
+      continue;
+    }
     if (
       canUseNative &&
       snapshot.player.faction === 'allies' &&
@@ -288,6 +321,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       source: status.source,
       roster: readRoster(snapshot),
       soldiers,
+      vehicles: vehicles.size ? vehicles : undefined,
       dedicatedScouts,
       infantryRoster,
       aircraft: aircraft.size ? aircraft : undefined,
@@ -305,7 +339,9 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       production,
       construction,
     },
-    canControl: demo || (canUseNative && (soldiers.size > 0 || dedicatedScouts.size > 0 || aircraft.size > 0)),
+    canControl:
+      demo ||
+      (canUseNative && (soldiers.size > 0 || dedicatedScouts.size > 0 || aircraft.size > 0 || vehicles.size > 0)),
     canTrain: (demo || canUseNative) && [...production.producers.values()].some(producer => producer.options.size > 0),
     canBuild: canUseNative && !!construction?.yards.size,
     directAttack,
@@ -339,6 +375,21 @@ export async function sendIntent(
   if ('buildingId' in intent) {
     const { action, buildingId, matchId } = intent;
     const building = feed.snapshot?.buildings?.find(building => building.instanceId === buildingId);
+    if (action.type === 'upgrade_clearance') {
+      const yard = frame.world.construction?.yards.get(buildingId);
+      const production = frame.world.production;
+      if (
+        !frame.canBuild ||
+        frame.world.source !== 'native' ||
+        yard?.clearance !== 'available' ||
+        yard.queue.length ||
+        !production ||
+        !canAfford(production, clearanceCost)
+      )
+        return { kind: 'busy', reason: 'queue_changed' };
+      const result = await client.orderProduction({ matchId, buildingId, action });
+      return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
+    }
     const type = building?.trainable?.find(option =>
       action.type === 'train'
         ? !option.structure && PRODUCTS.get(option.typeId) === action.kind

@@ -33,7 +33,16 @@ export function readConstruction(snapshot: Snapshot): ConstructionView {
       ready: item.state === 'ready_to_place',
     }));
     const disabled = new Set([...costs.keys()].filter(kind => !enabled.has(kind)));
-    yards.set(building.instanceId, { id: building.instanceId, position: building.position, costs, queue, disabled });
+    const clearance = building.nativeControl?.clearance;
+    if (clearance === 'researching') queue.push({ kind: null, ready: false });
+    yards.set(building.instanceId, {
+      id: building.instanceId,
+      position: building.position,
+      costs,
+      queue,
+      disabled,
+      clearance,
+    });
   }
   return { complete: !!buildings && (snapshot.buildingCount ?? buildings.length) === buildings.length, yards, owned };
 }

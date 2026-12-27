@@ -285,7 +285,7 @@ paths:
         - $ref: '#/components/parameters/ControlHeader'
       operationId: manageProduction
       summary: Control production, placement, self-repair, or sale for a local building.
-      description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space. Placing an Allied refinery requires loaded terrain to check the ore node orientation.
+      description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. An idle local Allied yard with available clearance can request tier two for 1500 credits. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space. Placing an Allied refinery requires loaded terrain to check the ore node orientation.
       requestBody:
         required: true
         content:
@@ -766,7 +766,7 @@ components:
               additionalProperties: false
               required: [type]
               properties:
-                type: { type: string, const: sell }
+                type: { type: string, enum: [sell, upgrade_clearance] }
             - type: object
               additionalProperties: false
               required: [type, enabled]
@@ -1269,6 +1269,10 @@ components:
           required: [canSell]
           properties:
             canSell: { type: boolean }
+            clearance:
+              type: string
+              enum: [available, researching, unlocked]
+              description: Tier-two Allied clearance on this local construction yard. Omitted when unavailable. Each factory separately advertises its usable products.
             repairing:
               type: boolean
               description: Whether self-repair is active. Omitted when the building lacks self-repair control.

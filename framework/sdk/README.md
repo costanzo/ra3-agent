@@ -25,6 +25,7 @@ npm.cmd run dev
 | `allied-baseline` | 实机自动建造和放置精炼厂，负责开局、运营、补员和小队调度。演示跳过建筑开局，直接训练与调度 |
 | `allied-infantry-rush` | 双兵营并训、按累计订单控制支出、侦察出生点与分波进攻。使用专用批量测试 `infantry-rush.json`，普通模拟按双矿评分 |
 | `allied-air-rush` | 优先选择先进航空学，双营首波配合维和轰炸机，受阻时合流补员。协议购买与空袭需要原生单机对局 |
+| `allied-armored-push` | 单营速重工，激流护矿，双矿升二级，守护者指示集火，步兵战车防空。车辆指挥和科技升级需要原生单机对局 |
 
 也可在仓库根目录执行 `npm --prefix framework run build` 后直接运行示例，例如 `node framework/runner/dist/cli.cjs framework/examples/sentry-bot/dist/bot.cjs`。
 
@@ -127,7 +128,7 @@ export default class WatchBot extends Bot {
 
 ### 单位和建筑集合
 
-- 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。已识别的三类步兵和三类开局建筑统一接受 SDK 种类、演示名称和已知模板 ID。工程师、激流 ACV、装甲工厂、维和轰炸机和空军基地可用 SDK 种类或已知模板 ID 查询。使用 `construction_yard` 查询各阵营建造场，其他类型按原始 ID 匹配。
+- 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。已识别的三类步兵和三类开局建筑统一接受 SDK 种类、演示名称和已知模板 ID。工程师、激流 ACV、多功能步兵战车、守护者坦克、装甲工厂、维和轰炸机和空军基地可用 SDK 种类或已知模板 ID 查询。使用 `construction_yard` 查询各阵营建造场，其他类型按原始 ID 匹配。
 - 用 `count`、`exists`、`first`、`items`、`map(fn)` 或 `for...of` 读取结果。`damaged` 只包含已知受损对象，`healthPercentage` 范围 0 到 1，未知为 `undefined`。
 - `closestTo(target)`、`furthestFrom(target)`、`withinDistance(target, radius)` 和 `sortedByDistance(target)` 接受 XY 点或有 `position` 的对象。按世界坐标平面距离计算，半径含边界，同距保持输入顺序。无效坐标不参加空间计算，负数或非有限半径返回空集合。空集合的极值、`first` 和 `center` 返回 `undefined`。
 - `world.self.units` 包含只能观测的对象。`available` 筛选可提交候选的对象，不表示空闲。用筛选后单位的 **`control.id`** 发令，`id` 是可能缺失的观测标识。建筑的 `available` 表示关联了当前可用的本地生产者或建造场，仍需检查队列、成本和余额。
@@ -221,6 +222,7 @@ export default class MonitorBot extends Bot {
 | --- | --- |
 | `matchId`、`sequence`、`capturedAt` | 当前对局、快照序号和 Unix 毫秒时间 |
 | `units` | 已识别且具有控制句柄的盟军维和步兵、标枪导弹兵与警犬。检查 `available` 后提出动作 |
+| `vehicles`、`aircraft` | 可选的本地车辆与维和轰炸机控制句柄。两者都独立于 `units`，旧录制可能缺失 |
 | `observedUnits`、`enemies`、`buildings` | 观测对象、可见敌军和建筑。敌方对象经过本地可见性过滤 |
 | `economy` | 资金、电力、现存与在训步兵、排队费用。资金未知为 `null`，生产决策应检查 `complete` |
 | `protocolPoints`、`protocols`、`selectableProtocols` | 可选的本方剩余点数、已选协议及本帧可购买的协议 ID。`createWorld(frame).self` 也提供这三个字段 |
@@ -237,7 +239,7 @@ export default class MonitorBot extends Bot {
 { type: 'train', buildingId: producer.id, kind: 'peacekeeper' }
 ```
 
-训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`、`vindicator`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已确认 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。训练确认表示对应项目已入队。各类动作的确认证据见下表。
+训练种类可选 `peacekeeper`、`javelin`、`attack_dog`、`engineer`、`riptide`、`ifv`、`guardian`、`vindicator`，以建筑的 `costs` 为准。命令反馈包含动作、ID、状态及可选原因。状态包括跳过 `skipped`、已提交 `submitted`、已确认 `confirmed`、拒绝 `rejected` 和结果未知 `unknown`。训练确认表示对应项目已入队。各类动作的确认证据见下表。
 
 ### 坐标移动
 
@@ -257,7 +259,7 @@ export default class RallyBot extends Bot {
 }
 ```
 
-- `moveTo(unit, point)` 接受 `frame.units` 中的单位或控制 ID，等价于 `moveTo(unit.id, point)`。World 视图用 `unit.moveTo(point)`，内部取 `control.id`。这些方法只构造候选，需从 `onStep` 返回。目标只取有限的 X、Y。保持绝对终点固定，避免每帧按新位置重新加偏移。
+- `moveTo(unit, point)` 接受 `frame.units`、`frame.vehicles` 中的单位或控制 ID，等价于 `moveTo(unit.id, point)`。World 视图中的步兵用 `unit.moveTo(point)`，内部取 `control.id`。这些方法只构造候选，需从 `onStep` 返回。目标只取有限的 X、Y。保持绝对终点固定，避免每帧按新位置重新加偏移。
 - `squads.moveTo(id, point, frame)` 为已编组小队设置集结点，返回各可用队员的本帧候选。也可先 `retreat(id, point)` 再 `movement(id, frame)`。每帧最多发一条自动指令，先出发的队员确认起步后，其他成员就能陆续出发。
 - `frame.units[i].movement` 或 World 单位的 `control.movement` 提供 `target` 和 `state`。`submitted` 等待起步，后续快照任意方向位移至少 5 个世界单位记作 `moving`，距目标不超过 30 记作 `arrived`。移动回执 `confirmed` 可以只表示起步，绕坡时允许先远离目标。需要到达后才执行的动作请检查目标和实际距离。
 - 目标相差不超过 30 视作同一目标。行进中抑制重复请求。已提交后 5 秒未起步，或起步后 5 秒仍未离开上一个进度点的 30 单位范围，记作 `stuck`。策略可再次提出同目标一次，重试仍受阻记作 `failed`。更换目标可重新规划。实际发送结果未知仍受通道保护。接管标记 `interrupted`，快照失效、暂停、切局或单位消失时清除跟踪。清理跟踪不会给游戏发停止指令。
@@ -277,6 +279,7 @@ export default class RallyBot extends Bot {
 | `return_to_base` | 不支持 | 仅支持带 `canReturn` 的维和轰炸机 | 成功提交后以 `submitted` 结束，降落和补弹需要另行观察 |
 | `deploy` | 不支持 | 仅有 `deploy/position` 能力的盟军陆地基地车，己方建筑明细完整且没有建造场 | 完整快照中，原位置 100 范围内出现建造场 |
 | `train` | 按生产目录 | 按生产目录 | 对应生产者队列出现该项 |
+| `upgrade_clearance` | 不支持 | 空闲盟军建造场升级二级许可 | 同一建造场后续显示 `researching` 或 `unlocked`，训练仍以重工的 `costs` 为准 |
 | `build`、`place` | 不支持 | 有建造场和对应选项时支持 | 分别确认入队与目标位置建筑落地 |
 
 `set_stance` 接受 `guard`、`aggressive`、`hold_ground`、`hold_fire`。`deploy` 只传 `unitId`，位置由宿主绑定。SDK 没有任意技能、出售或通用目标点击接口。
@@ -320,6 +323,23 @@ export default class AirSupport extends Bot {
 - `canSelectProtocol(frame, id)` 可单独预检。`selectProtocol(frame, id)` 返回 `{ type: 'select_protocol', protocolId: id }` 或 `undefined`。这是玩家指令，无需选中单位或建筑，不消耗资金。购买主动协议不会释放技能。
 - `protocols` 中每项有 `id`、`name` 和 `state`。`selectableProtocols` 缺失表示本帧无法提供购买能力，空数组表示当前没有可选项或上一条申请还在等待确认。演示、离线模拟、旧录制和旧版启动器可能没有这些数据。
 - 观察模式只预览。自动指挥时，宿主在提交前复核本局资格，`submitted` 后仅在本局后续快照读到目标协议才报告 `confirmed`。点数减少可能来自玩家另一次选择。等待期间仍可生产和指挥单位。结果未知时避免重复购买。
+
+### 装甲工厂与二级盟军许可
+
+使用配套的 Steam TUC 1.12 启动器和宿主。在 `frame.yards` 中找 `available` 且队列为空的建造场。它的 `clearance` 是可选字段，值为 `available` 时才可申请二级许可。缺失表示当前没有可用读数或申请入口。高科技协议消耗协议点，二级许可另从资金中支付 `clearanceCost`（1500）。
+
+```ts
+// 在 onStep(frame) 中提出一次申请，先从 SDK 导入 canAfford 和 clearanceCost。
+const yard = frame.yards.find(y => y.available && !y.queue.length && y.clearance === 'available');
+if (yard && frame.constructionComplete && canAfford(frame.economy, clearanceCost)) {
+  return { type: 'upgrade_clearance', buildingId: yard.id } as const;
+}
+```
+
+- 升级申请与建造、训练共用生产通道。收到 `confirmed` 时升级可能仍在进行。`researching` 期间，建造场有一项未知产品的占位队列，经济视图保守预留全部 1500。结果未知时宿主暂停本局后续升级申请，其他生产仍可继续。
+- 即使建造场已显示 `unlocked`，也要等生产者的 `costs.guardian` 出现再下单。`productionCount` 统计本方拥有的车辆数、排队数和在途订单，拥有数可能包含被玩家接管的车。
+- 用 `frame.vehicles ?? []` 获取激流 ACV 的两种形态（`riptide`）、导弹模式的多功能步兵战车（`ifv`）和守护者坦克（`guardian`）。检查 `available`、`manualUnits` 和 `unitActionReason`。车辆支持移动与已开放的姿态，驻兵改变武器的步兵战车和矿车不进入这个集合。
+- `directAttack` 开放时，三种车的地面指定攻击距离上限均为 150。对已识别的空中目标，仅步兵战车可在 290 内指定攻击。对有 `alternateMode` 的守护者发 `set_mode`，传 `alternate: true` 切换目标指示器，传 `false` 恢复主炮。切换成功后还需单独指定攻击目标，效果待实机观察。
 
 ### 空军基地和维和轰炸机
 
@@ -432,7 +452,7 @@ export default class EconomyBot extends Bot {
 - 可用电力低于 `minimumPower` 时优先补电，最多保有 `maxPowerPlants` 座。补电允许使用预留，已在建项目先完成放置。负电力时暂停新扩张和训练。丢失全部建造场后，如果完整快照确认发电量已覆盖用电量，仍可在预留资金范围内补员。建造场恢复后继续优先补电。
 - `AlliedEconomy` 只为运营阶段的发电厂和装甲工厂启用上述换址恢复。看到目标建筑且原队列清空后重新核算缺口，补建期间再损失同类建筑也能继续规划。精炼厂仍按矿点配对，不为绕开拒绝偏移矿位。
 - 精炼厂数为目标总数，受矿位和建造范围限制。装甲工厂需要精炼厂。以示例参数为例，工厂价格 2000，队列为空时余额需达到 5000。查看 `plan.status` 可区分 `waiting_for_funds`、`waiting_for_reserve` 和 `waiting_for_tech`。
-- 在 Steam TUC 1.12，通过 `war_factory` 建造装甲工厂。训练营的 `engineer` 和工厂的 `riptide` 仅在实际生产列表开放时参与训练规划。两种新增产品均可查询，未加入可移动步兵集合，也未实机下单测试。普通演示只能使用演示生产者提供的项目。
+- 在 Steam TUC 1.12，通过 `war_factory` 建造装甲工厂。训练营的 `engineer` 和重工的 `riptide`、`ifv`、`guardian` 仅在实际生产列表开放时参与训练规划。车辆指挥见[装甲工厂与二级盟军许可](#装甲工厂与二级盟军许可)。普通演示只能使用演示生产者提供的项目。
 
 ## 任务与指令调度
 

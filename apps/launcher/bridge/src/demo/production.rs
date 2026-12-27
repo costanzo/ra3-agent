@@ -170,7 +170,11 @@ impl DemoProduction {
                 }
                 queue.extend((0..count).map(|_| Job::new(unit.clone())));
             }
-            Action::Build { .. } | Action::Place { .. } | Action::Sell | Action::Repair { .. } => {
+            Action::UpgradeClearance
+            | Action::Build { .. }
+            | Action::Place { .. }
+            | Action::Sell
+            | Action::Repair { .. } => {
                 return Err(Reason::UnsupportedSource);
             }
             Action::Pause { item_id } => {

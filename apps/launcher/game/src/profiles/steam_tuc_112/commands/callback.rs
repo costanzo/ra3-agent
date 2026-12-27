@@ -223,6 +223,7 @@ global_asm!(
     power_on_object = const POWER_ON_OBJECT,
     unload_action = const UNLOAD,
     queue_production = const QUEUE_PRODUCTION,
+    upgrade_clearance = const UPGRADE_CLEARANCE,
     place_structure = const PLACE_STRUCTURE,
     sell_action = const SELL,
     repair_action = const SET_REPAIR,
@@ -275,6 +276,16 @@ impl Profile {
         }
         let old_end = offset_of!(Record, repair_start);
         for (size, hash, end) in [
+            // AIR02–04 player stream before the Allied yard upgrade.
+            (
+                2351,
+                [
+                    0x31, 0x21, 0x59, 0x71, 0x21, 0x2c, 0xbf, 0x78, 0x31, 0x5e, 0x76, 0x8c, 0x62,
+                    0xff, 0x6a, 0x8e, 0xc7, 0x50, 0x01, 0x6b, 0x62, 0x4e, 0x3f, 0x9b, 0xd9, 0x6d,
+                    0x68, 0x76, 0x7b, 0xb0, 0x39, 0x52,
+                ],
+                MESSAGE_OFFSET,
+            ),
             // First player-stream release, before player-tech purchases.
             (
                 2306,

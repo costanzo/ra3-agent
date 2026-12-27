@@ -28,6 +28,10 @@ export interface ConstructionIntent {
   action: { type: 'build'; kind: ConstructionKind } | { type: 'place'; kind: ConstructionKind; position: WorldPoint };
 }
 
+export interface ClearanceIntent extends Omit<ConstructionIntent, 'action'> {
+  action: { type: 'upgrade_clearance' };
+}
+
 export interface ScoutIntent {
   matchId: string;
   sequence: number;
@@ -56,7 +60,14 @@ export interface ProtocolIntent {
   label: string;
 }
 
-export type Intent = ProtocolIntent | SquadIntent | TrainIntent | ConstructionIntent | ScoutIntent | TaskUnitIntent;
+export type Intent =
+  | ProtocolIntent
+  | SquadIntent
+  | TrainIntent
+  | ConstructionIntent
+  | ClearanceIntent
+  | ScoutIntent
+  | TaskUnitIntent;
 
 export type Submission =
   | { kind: 'submitted'; sequence?: number }

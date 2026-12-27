@@ -44,7 +44,7 @@ export class BuildingManager implements AgentManager {
   }
 
   record(intent: Intent, update: CommandUpdate): void {
-    if (!('buildingId' in intent) || intent.action.type === 'train') return;
+    if (!('buildingId' in intent) || (intent.action.type !== 'build' && intent.action.type !== 'place')) return;
     this.commands.set(intent.buildingId, { ...update, action: intent.action, sequence: intent.sequence });
   }
 

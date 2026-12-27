@@ -35,12 +35,13 @@ export async function packKit(kit, skill = join(kit, 'skills/ra3-bot')) {
     const { name, description, faction, tags, apiVersion } = metadata;
     artifacts.templates[template] = { name, description, faction, tags, apiVersion };
     for (const [source, packed] of templateFiles(template)) {
-      // The air template references the infantry modules already packaged above.
+      // The combined-arms templates reuse infantry modules already packaged above.
       // A generated project gets its own flat, editable copy of those modules.
-      if (template === 'allied-air-rush' && dirname(packed) === 'allied-infantry-rush') continue;
+      const shared = template === 'allied-air-rush' || template === 'allied-armored-push';
+      if (shared && dirname(packed) === 'allied-infantry-rush') continue;
       await mkdir(dirname(join(kit, packed)), { recursive: true });
       const file = join(cwd, 'examples', template, 'src', source);
-      if (template === 'allied-air-rush') {
+      if (shared) {
         const content = await readFile(file, 'utf8');
         await writeFile(join(kit, packed), content.replaceAll('../../allied-infantry-rush/src/', './'));
       } else await copyFile(file, join(kit, packed));

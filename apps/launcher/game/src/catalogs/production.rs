@@ -5,6 +5,9 @@ pub(crate) use super::buildings::ALLIED_REFINERY;
 use crate::model::ProductionOption;
 use std::collections::HashSet;
 
+pub(crate) const ALLIED_TECH2: u32 = 0xB0AD_E8C1;
+pub(crate) const ALLIED_TECH3: u32 = 0xC286_8D5F;
+
 const fn unit(template_hash: u32, base_cost: i32) -> ProductionOption {
     ProductionOption {
         template_hash,
@@ -89,10 +92,10 @@ fn required_structures(template: u32) -> &'static [u32] {
 pub(crate) fn required_upgrade(template: u32) -> Option<(&'static [u32], &'static str)> {
     Some(match template {
         0x509D5101 | 0x4AA5D515 | 0x5AE534FC | 0x07B91527 => {
-            (&[0xB0ADE8C1, 0xC2868D5F], "需要二级盟军许可")
+            (&[ALLIED_TECH2, ALLIED_TECH3], "需要二级盟军许可")
         }
         0x83D5A86B | 0x53E0EB12 | 0x09705D80 | 0xD48ED838 | 0x52BFE9C5 => {
-            (&[0xC2868D5F], "需要三级盟军许可")
+            (&[ALLIED_TECH3], "需要三级盟军许可")
         }
         0xA768E216 => (&[0xBF3B8DE8, 0x3C7E2488], "需要道场升级至二级"),
         0xD81C1012 | 0x6586A5A0 => (&[0x3C7E2488], "需要道场升级至三级"),

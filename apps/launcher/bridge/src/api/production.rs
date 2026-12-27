@@ -17,6 +17,7 @@ pub struct Order {
     deny_unknown_fields
 )]
 pub enum Action {
+    UpgradeClearance,
     Sell,
     Repair { enabled: bool },
     Train { type_id: String },

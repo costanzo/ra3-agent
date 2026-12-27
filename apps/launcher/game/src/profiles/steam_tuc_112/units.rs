@@ -153,6 +153,13 @@ pub(super) fn read_snapshots(
                     } else {
                         &[]
                     };
+                    let mut control = (orders_available && player == Some(0))
+                        .then(|| object_details::building_control(read, image_base, address, thing))
+                        .flatten();
+                    if let (Some(control), Some(queue)) = (&mut control, &production) {
+                        control.clearance =
+                            object_details::clearance(read, template_hash, address, thing, queue);
+                    }
                     sample.structures.buildings.push(Building {
                         object_id: word(thing, OBJECT_ID),
                         object,
@@ -164,14 +171,10 @@ pub(super) fn read_snapshots(
                                 local_player_id,
                             )
                         }),
-                        production,
+                        production: production.map(|queue| queue.items),
                         options,
                         unavailable_options: unavailable_upgrades(read, address, thing, options),
-                        control: (orders_available && player == Some(0))
-                            .then(|| {
-                                object_details::building_control(read, image_base, address, thing)
-                            })
-                            .flatten(),
+                        control,
                     });
                 }
             }

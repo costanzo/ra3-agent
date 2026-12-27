@@ -78,6 +78,8 @@ npm.cmd run dev
 
 另一个独立模板 [allied-infantry-rush](framework/examples/allied-infantry-rush/src/bot.ts) 用 10000 初始资金只建两座兵营，先派警犬侦察，再分四波推进。在「对战中心」选「盟军双兵营快攻」，或在「机器人」新建同名项目。停止 Bot 后，在「批量测试」选择「双兵营快攻 · 2 局」[离线检查出兵与推进](benchmarks/README.md#rush)。对简单电脑的实机胜率待测。
 
+对战中心还提供[双营空地快攻](docs/strategies/allied-air-rush.md)和[盟军装甲推进](docs/strategies/allied-armored-push.md)。装甲推进从单兵营和首矿起步，速出重工，双矿后升二级许可，集结守护者、激流、步兵战车和步兵。使用配套启动器与桌面端，或新建 `allied-armored-push` 项目编辑战术。
+
 ## 代码格式
 
 在仓库根目录执行 `npm --prefix framework ci` 安装锁定版本的 Prettier。Rust 使用工具链自带的 rustfmt，缺少时运行 `rustup component add rustfmt`。

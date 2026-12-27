@@ -211,6 +211,11 @@ pub(super) fn building(building: ra3_agent_game::Building) -> Building {
             .then(|| building.object_id.to_string()),
         trainable,
         native_control: building.control.map(|control| BuildingControl {
+            clearance: control.clearance.map(|state| match state {
+                ra3_agent_game::Clearance::Available => "available",
+                ra3_agent_game::Clearance::Researching => "researching",
+                ra3_agent_game::Clearance::Unlocked => "unlocked",
+            }),
             can_sell: control.can_sell,
             repairing: control.repairing,
         }),

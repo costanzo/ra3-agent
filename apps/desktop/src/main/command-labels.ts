@@ -28,6 +28,8 @@ const products = {
   attack_dog: '警犬',
   engineer: '盟军工程师',
   riptide: '激流 ACV',
+  ifv: '多功能步兵战车',
+  guardian: '守护者坦克',
   war_factory: '装甲工厂',
   airfield: '空军基地',
   vindicator: '维和轰炸机',
@@ -93,6 +95,8 @@ function productionAction(
   building: NonNullable<Snapshot['buildings']>[number] | undefined,
 ): Pick<CommandDraft, 'action' | 'details'> {
   switch (action?.type) {
+    case 'upgrade_clearance':
+      return { action: '升级二级盟军许可' };
     case 'train':
     case 'train_five':
     case 'build':
@@ -204,10 +208,25 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
   if ('buildingId' in intent) {
     const { action } = intent;
     const building = snapshot?.buildings?.find(building => building.instanceId === intent.buildingId);
+    if (action.type === 'upgrade_clearance') {
+      return {
+        ...base,
+        target: building?.name ?? '盟军建造场',
+        targetId: intent.buildingId,
+        action: '升级二级盟军许可',
+        details: [intent.label ?? '装甲升级'],
+      };
+    }
     if (action.type === 'train') {
       return {
         ...base,
-        target: building?.name ?? (action.kind === 'vindicator' ? '空军基地' : '新兵训练营'),
+        target:
+          building?.name ??
+          (action.kind === 'vindicator'
+            ? '空军基地'
+            : ['guardian', 'ifv', 'riptide'].includes(action.kind)
+              ? '装甲工厂'
+              : '新兵训练营'),
         targetId: intent.buildingId,
         action: `训练${products[action.kind]}`,
         details: [intent.label ?? '自动补员'],

@@ -63,9 +63,17 @@ pub enum Visibility {
 
 #[derive(Debug)]
 pub struct BuildingControl {
+    pub clearance: Option<Clearance>,
     pub can_sell: bool,
     pub repairing: Option<bool>,
     pub can_unload: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clearance {
+    Available,
+    Researching,
+    Unlocked,
 }
 
 #[derive(Debug, Default)]

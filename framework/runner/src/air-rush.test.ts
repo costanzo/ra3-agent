@@ -226,7 +226,7 @@ test('built air bot opens on 10000, moves 5+4 and fields two bombers without min
         build = undefined;
       }
     } else if (a.type === 'train') {
-      assert.ok(a.kind !== 'riptide' && a.kind !== 'engineer');
+      assert.ok(a.kind === 'vindicator' || a.kind === 'javelin' || a.kind === 'peacekeeper' || a.kind === 'attack_dog');
       assert.ok(!training.has(a.buildingId));
       credits -= a.kind === 'vindicator' ? 1200 : tuition[a.kind];
       training.set(a.buildingId, {

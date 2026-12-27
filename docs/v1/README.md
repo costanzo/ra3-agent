@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 盟军装甲推进 v0.3.0 | 2026-12-27 [ARM01](verification.md#arm01) 已接入独立脚本、对战中心、项目模板和 Windows 预览包 `artifacts/armor-01/preview/RA3-Agent.zip`。[战术与预算](../strategies/allied-armored-push.md)。无限岛双侧 6 组离线模拟、脚本观察与桌面隔离演示通过。下一局使用同包组件，按盟军对升阳、10000 开局启用自动录制。待核对二级许可实际扣款与守护者解锁、指示增伤、防空、撤修回血、海上收尾、胜负与重播同步。保留 AIR04、RUSH 和其他原有恢复位置。 |
 | 空地快攻 v0.3.1 | 2026-12-26 [AIR04](verification.md#air04) 修改集结射击、撤退重整、飞机选敌与条件二矿。[战术与复测](../strategies/allied-air-rush.md)。下一局用 `artifacts/air-031/preview/RA3-Agent.zip` 同包实测。核对二矿入账、标枪集火、首队损失、机甲工厂净掉血和自然胜负。 |
 | 空地快攻 v0.3.0 | 2026-12-26 [AIR03 版本](verification.md#air03)与[实机反馈](verification.md#air03-native)。8 分 28 秒的 `1de3333e` 已确认先进航空学扣点与选中。单矿对双矿，重整时遗漏反甲射击，机甲工厂可见样本满血，最终我方全灭。保留原包 `artifacts/air-03/preview/RA3-Agent.zip`。 |
 | 空地快攻实机 | 2026-12-26 [AIR01 两局](verification.md#air01-native-2)均运行 v0.1.0。中等升阳一局海岸僵持手退、一局败。继续跟踪首波标枪、海上选敌、返航与补员。离线复盘图 `artifacts/air-review-744f-a2d0/index.html`。 |

@@ -798,6 +798,9 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   assert.ok((await second.run({ type: 'start', id: 'allied-air-rush' })).ok);
   assert.equal(started[3], resolve('dist/main/allied-air-rush.cjs'));
   await second.run({ type: 'stop' });
+  assert.ok((await second.run({ type: 'start', id: 'allied-armored-push' })).ok);
+  assert.equal(started[4], resolve('dist/main/allied-armored-push.cjs'));
+  await second.run({ type: 'stop' });
   const script = join(dir, 'test.cjs');
   await writeFile(script, '');
   assert.ok((await second.add('script', script)).ok);
@@ -813,7 +816,7 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
     }),
   );
   await assert.rejects(load(), /robots\.json/);
-  assert.equal(started.length, 4);
+  assert.equal(started.length, 5);
 });
 
 test('script metadata refreshes on import, restart and reload without executing the entry or changing local IDs', async t => {
@@ -1009,13 +1012,13 @@ test('standalone templates, offline installation, dependency updates, replay and
     assert.ok(metadata);
     assert.deepEqual(await readScriptMetadata(entry), metadata);
     assert.equal((await versions(root, kit)).upgradable, false);
-    if (template === 'allied-infantry-rush' || template === 'allied-air-rush') {
+    if (template === 'allied-infantry-rush' || template === 'allied-air-rush' || template === 'allied-armored-push') {
       await promisify(execFile)(process.execPath, ['vendor/bot-kit-build.mjs', '--bundle'], { cwd: root });
       const bundled = join(temp, template + '-renamed.cjs');
       await copyFile(join(root, 'dist/bot.cjs'), bundled);
       assert.deepEqual(await readScriptMetadata(bundled), metadata);
       // The infantry benchmark explicitly requires exactly two buildings and 37 infantry.
-      if (template === 'allied-air-rush') continue;
+      if (template !== 'allied-infantry-rush') continue;
       const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
       const suite = resolve('dist/benchmarks/infantry-rush.json');
       const run = await promisify(execFile)(

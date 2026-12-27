@@ -50,6 +50,8 @@ function commandKey(action: Action) {
     case 'return_to_base':
     case 'deploy':
       return JSON.stringify([action.type, action.unitId]);
+    case 'upgrade_clearance':
+      return JSON.stringify([action.type, action.buildingId]);
     case 'train':
       return JSON.stringify([action.type, action.buildingId, action.kind]);
     case 'build':

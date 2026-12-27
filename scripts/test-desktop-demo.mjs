@@ -121,6 +121,8 @@ try {
     return !!mark?.getBoundingClientRect().width && getComputedStyle(mark).maskImage.includes('r3.svg');
   })()`));
   await until('saved bot selection', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-infantry-rush'"));
+  assert.ok(await evaluate(`['allied-infantry-rush', 'allied-air-rush', 'allied-armored-push']
+    .every(id => [...document.querySelector('#battle-bot').options].some(option => option.value === id))`));
   const nativeAvailable = await evaluate('window.ra3.getBotLibrary().then(s => s.nativeAvailable)');
   const waitForMode = mode => until('automatic ' + mode + ' connection', () => evaluate(`
     Promise.all([window.ra3.getBotLibrary(), window.ra3.getFeed()]).then(([s, f]) =>
@@ -204,6 +206,13 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.bot-bench-report .bot-path')"), false);
   assert.deepEqual(await readdir(reports), []);
   console.log('Benchmark ran immediately and showed results without saving a report.');
+  await click('对战中心');
+  const armor = await evaluate("window.ra3.getBotLibrary().then(s => s.items.find(i => i.id === 'allied-armored-push').metadata)");
+  assert.equal(armor.name, '盟军装甲推进');
+  assert.ok((await evaluate("window.ra3.requestBot({type:'select', id:'allied-armored-push'})")).ok);
+  await until('armored push selection', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-armored-push'"));
+  await openDetails(armor.name + ' v' + armor.version, '内置');
+  assert.equal(await evaluate("document.querySelector('.bot-description p').textContent"), armor.description);
   await click('对战中心');
   for (const [id, name, source] of [
     ['demo-project', 'demo-project', '本地项目'],

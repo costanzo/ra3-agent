@@ -25,6 +25,7 @@ await build({
     'economy.test': 'runner/src/economy.test.ts',
     'squads.test': 'runner/src/squads.test.ts',
     'air-rush.test': 'runner/src/air-rush.test.ts',
+    'armored-push.test': 'runner/src/armored-push.test.ts',
     'infantry-rush.test': 'runner/src/infantry-rush.test.ts',
   },
   entryNames: '[name]', outdir: output, outExtension: { '.js': '.cjs' },

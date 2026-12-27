@@ -1,0 +1,11 @@
+{
+  "$schema": "../../../contracts/bot.schema.json",
+  "id": "ra3-agent.allied-armored-push",
+  "name": "盟军装甲推进",
+  "version": "0.3.0",
+  "description": "单营速重工，激流护矿，双矿升二级。守护者指示集火，步兵战车防空，残血车辆回厂维修。",
+  "author": "RA3 Agent",
+  "faction": "allies",
+  "tags": ["装甲", "双矿", "推进"],
+  "apiVersion": 1
+}

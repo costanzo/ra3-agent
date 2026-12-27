@@ -84,6 +84,14 @@ pub(crate) fn prepare_production(
 ) -> Result<(u32, ProductionOrder), Reason> {
     state
         .with_fresh_snapshot(match_id, |sample, terrain| {
+            if matches!(action, Action::UpgradeClearance) {
+                let player = &sample.telemetry.local.player;
+                if !matches!(player.faction, Some(crate::api::telemetry::Faction::Allies))
+                    || !player.credits.is_some_and(|credits| credits >= 1500)
+                {
+                    return Err(Reason::CommandRejected);
+                }
+            }
             production_order(
                 &sample.telemetry.local.buildings,
                 terrain.map(|t| {
@@ -142,6 +150,18 @@ fn production_order(
         .ok_or(Reason::UnitUnavailable)?;
     let id = building_id.parse().map_err(|_| Reason::UnitUnavailable)?;
     match action {
+        Action::UpgradeClearance => {
+            if !matches!(
+                building.object.type_id.as_str(),
+                "0x61A093F6" | "0x3C2F364B" | "0xECFE8555"
+            ) || !alive(&building.object)
+                || !building.production.as_ref().is_some_and(Vec::is_empty)
+                || building.native_control.as_ref().and_then(|c| c.clearance) != Some("available")
+            {
+                return Err(Reason::TechLocked);
+            }
+            return Ok((id, ProductionOrder::UpgradeClearance));
+        }
         Action::Sell => {
             let control = building
                 .native_control
@@ -360,7 +380,10 @@ fn validate_attack(
         .strip_prefix("0x")
         .and_then(|id| u32::from_str_radix(id, 16).ok())
         .ok_or(Reason::CommandUnavailable)?;
-    let range = ra3_agent_game::attack_range(hash).ok_or(Reason::CommandUnavailable)?;
+    ra3_agent_game::attack_range(hash).ok_or(Reason::CommandUnavailable)?;
+    if hash == 0xBB06_395A && unit.weapon_mode != Some("导弹") {
+        return Err(Reason::CommandUnavailable);
+    }
     if matches!(target_id, 0 | u32::MAX) || unit.native_id == Some(target_id) {
         return Err(Reason::TargetUnavailable);
     }
@@ -381,7 +404,7 @@ fn validate_attack(
                 !dog && b.instance_id.as_deref() == Some(id.as_str())
                     && matches!(b.local_visibility, Some(Visibility::Visible))
             })
-            .map(|b| &b.object)
+            .map(|b| (&b.object, false))
     } else {
         enemy
             .units
@@ -392,18 +415,20 @@ fn validate_attack(
                     && u.containment.is_none()
                     && matches!(u.local_visibility, Some(Visibility::Visible))
                     && u.target_kind.is_some()
-                    && !(hash == 0xB74F_8348
-                        && (u.object.type_id == "0x12E7D7A4"
-                            || matches!(
-                                u.weapon_mode,
-                                Some("战机形态" | "直升机形态" | "天翼形态")
-                            )))
                     && (!dog || u.target_kind == Some(TargetUnitKind::Infantry))
             })
-            .map(|u| &u.object)
+            .map(|u| {
+                (
+                    &u.object,
+                    u.object.type_id == "0x12E7D7A4"
+                        || matches!(u.weapon_mode, Some("战机形态" | "直升机形态" | "天翼形态")),
+                )
+            })
     }
-    .filter(|object| alive(object))
+    .filter(|(object, _)| alive(object))
     .ok_or(Reason::TargetUnavailable)?;
+    let (target, airborne) = target;
+    let range = ra3_agent_game::attack_limit(hash, airborne).ok_or(Reason::TargetUnavailable)?;
     let from = &unit.object.position;
     let to = &target.position;
     if (to.x - from.x).hypot(to.y - from.y) <= range {

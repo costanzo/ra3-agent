@@ -72,6 +72,8 @@
     je .Lbuilding_control
     cmp dword ptr [ebx + {action}], {repair_action}
     je .Lbuilding_control
+    cmp dword ptr [ebx + {action}], {upgrade_clearance}
+    je .Lbuilding_control
     cmp dword ptr [ebx + {action}], {queue_production}
     je .Lproduction
     cmp dword ptr [ebx + {action}], {place_structure}
@@ -443,6 +445,13 @@
     jnz 7f
     test dword ptr [eax + {building_flags}], {unavailable_building_mask}
     jnz 7f
+    cmp dword ptr [ebx + {action}], {upgrade_clearance}
+    jne .Lmaintenance
+    mov ecx, dword ptr [ebx + {args} + 4]
+    cmp dword ptr [edx + {template_hash}], ecx
+    jne 7f
+    jmp .Lvalidated
+.Lmaintenance:
     cmp dword ptr [ebx + {action}], {repair_action}
     je .Lrepair
     test dword ptr [eax + {building_status}], {cannot_be_sold}

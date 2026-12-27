@@ -1,6 +1,8 @@
 import type { ConstructionKind, WorldPoint } from './construction';
 import type {
   Aircraft,
+  Vehicle,
+  Yard,
   Movement,
   Roster,
   Terrain,
@@ -80,6 +82,7 @@ export interface WorldView extends ProtocolView {
   readonly sequence: number;
   readonly capturedAt: number;
   readonly soldiers: ReadonlyMap<string, Soldier>;
+  readonly vehicles?: ReadonlyMap<string, Omit<Vehicle, 'available'>>;
   readonly dedicatedScouts?: ReadonlyMap<string, Soldier>;
   readonly aircraft?: ReadonlyMap<string, Omit<Aircraft, 'available'>>;
   readonly deployment?: ReadonlyMap<string, WorldPoint>;
@@ -93,8 +96,12 @@ export interface WorldView extends ProtocolView {
   readonly construction?: ConstructionView;
 }
 
-export function controllableUnit(world: WorldView, id: string): Soldier | undefined {
+export function controllableInfantry(world: WorldView, id: string) {
   return world.soldiers.get(id) ?? world.dedicatedScouts?.get(id);
+}
+
+export function controllableUnit(world: WorldView, id: string) {
+  return controllableInfantry(world, id) ?? world.vehicles?.get(id);
 }
 
 export interface Producer {
@@ -113,6 +120,7 @@ export interface ProductionView {
 
 export interface ConstructionYard {
   readonly id: string;
+  readonly clearance?: Yard['clearance'];
   readonly position: WorldPoint;
   readonly costs: ReadonlyMap<ConstructionKind, number>;
   readonly disabled?: ReadonlySet<ConstructionKind>;

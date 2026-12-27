@@ -1,5 +1,6 @@
 import type { CommandUpdate } from '../command-history';
 import type { AttackOrder, Commitment } from '../../../sdk/src';
+import { canAfford, clearanceCost } from '../../../sdk/src/economy';
 import { canSelectProtocol } from '../../../sdk/src/protocols';
 import { checkAttack } from './attack';
 import { arrivalRadius, validDestination } from '../../../sdk/src/unit-actions';
@@ -54,6 +55,17 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
       };
     }
     const yard = world.construction?.yards.get(buildingId);
+    if (action.type === 'upgrade_clearance') {
+      if (world.source !== 'native' || yard?.clearance !== 'available' || yard.queue.length) return;
+      return {
+        intent,
+        commitment: { ...action, buildingId, cost: clearanceCost },
+        confirms: next => {
+          const state = next.construction?.yards.get(buildingId)?.clearance;
+          return state === 'researching' || state === 'unlocked';
+        },
+      };
+    }
     if (!yard?.costs.has(action.kind)) return;
     if (action.type === 'build') {
       if (yard.queue.length !== 0) return;
@@ -151,8 +163,8 @@ function observedEffect(command: PendingCommand, world: WorldView | null, now: n
 
 function tookEffect(
   action: Action | Extract<TaskUnitIntent['action'], { type: 'set_stance' }>,
-  before: Soldier,
-  unit: Soldier,
+  before: Pick<Soldier, 'position'>,
+  unit: Pick<Soldier, 'position' | 'stance'>,
 ): boolean {
   if (action.type === 'hold_ground') return unit.stance === 'hold_ground';
   if (action.type === 'set_stance') return unit.stance === action.stance;
@@ -232,6 +244,21 @@ export class CommandExecutor {
     if (intent.matchId !== frame.matchId || intent.sequence !== frame.world.sequence) return false;
     if (intent.sequence === this.submittedSequence) return false;
     if (owner === 'external-bot' && this.uncertainExternalTargets.has(this.target(intent))) return false;
+    if ('buildingId' in intent && intent.action.type === 'upgrade_clearance') {
+      const { construction, production, source } = frame.world;
+      const yard = construction?.yards.get(intent.buildingId);
+      return (
+        !this.productionBusy &&
+        !this.uncertainExternalTargets.has('clearance') &&
+        frame.canBuild &&
+        source === 'native' &&
+        construction?.complete === true &&
+        yard?.clearance === 'available' &&
+        !yard.queue.length &&
+        !!production &&
+        canAfford(production, clearanceCost)
+      );
+    }
     if ('protocolId' in intent)
       return !this.pending.has('protocol') && canSelectProtocol(frame.world, intent.protocolId);
     if ('buildingId' in intent)
@@ -372,7 +399,10 @@ export class CommandExecutor {
       outcome === 'observed' ? 'confirmed' : stalledMove ? 'stuck' : 'failed',
     );
     if (pending.owner === 'external-bot' && !stalledMove && outcome === 'unknown') {
-      this.uncertainExternalTargets.add(this.target(pending.intent));
+      // An unobserved research request must never stop all subsequent reinforcement.
+      this.uncertainExternalTargets.add(
+        pending.intent.action.type === 'upgrade_clearance' ? 'clearance' : this.target(pending.intent),
+      );
     }
     this.onCommand?.(
       pending.intent,
@@ -397,7 +427,8 @@ export class CommandExecutor {
         if (owner === 'reinforcement' && (intent.action.kind === 'peacekeeper' || intent.action.kind === 'javelin')) {
           this.reinforcementCommand = state ? { unit: intent.action.kind, state } : null;
         }
-      } else if (owner === 'construction') this.openingCommand = state ? { action: intent.action.type, state } : null;
+      } else if (owner === 'construction' && intent.action.type !== 'upgrade_clearance')
+        this.openingCommand = state ? { action: intent.action.type, state } : null;
     } else if (owner === 'squad' && (intent.action.type === 'move' || intent.action.type === 'hold_ground')) {
       this.squadCommand = state ? { action: intent.action.type, state } : null;
     }

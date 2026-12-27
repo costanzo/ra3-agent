@@ -10,7 +10,8 @@ import type { World } from './world';
 export const apiVersion = 1;
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type UnitKind = 'peacekeeper' | 'javelin' | 'attack_dog';
-export type TrainableKind = UnitKind | 'engineer' | 'riptide' | 'vindicator';
+export type VehicleKind = 'riptide' | 'ifv' | 'guardian';
+export type TrainableKind = UnitKind | VehicleKind | 'engineer' | 'vindicator';
 export type Structure = 'power_plant' | 'barracks' | 'refinery' | 'war_factory' | 'airfield';
 export type Point = Readonly<{ x: number; y: number }>;
 export type MoveOrder =
@@ -37,6 +38,13 @@ export interface Unit {
   readonly directAttack?: boolean;
   /** False while manually controlled or waiting for command confirmation. */
   readonly available: boolean;
+}
+
+/** Separate from infantry so existing ground squads never take over vehicles. */
+export interface Vehicle extends Omit<Unit, 'kind'> {
+  readonly kind: VehicleKind;
+  readonly health: Health;
+  readonly directAttack: boolean;
 }
 
 /** Kept out of infantry formations and ground navigation. No ammunition reading is available. */
@@ -85,6 +93,7 @@ export interface Producer {
 
 export interface Yard {
   readonly id: string;
+  readonly clearance?: 'available' | 'researching' | 'unlocked';
   readonly position?: Location;
   readonly disabled?: readonly Structure[];
   readonly available: boolean;
@@ -112,8 +121,9 @@ export interface Snapshot extends ProtocolView {
   readonly deployment?: readonly { readonly id: string; readonly position: Location; readonly available: boolean }[];
   /** Explicit manual takeovers, separate from temporarily unavailable units. */
   readonly manualUnits?: readonly string[];
-  /** Recognized local units with action handles. */
+  /** Recognized local infantry and dogs with action handles. */
   readonly units: readonly Unit[];
+  readonly vehicles?: readonly Vehicle[];
   readonly aircraft?: readonly Aircraft[];
   readonly observedUnits: readonly (Contact & {
     ownership: 'local' | 'ally' | 'enemy';
@@ -157,6 +167,7 @@ export type Action = { readonly task?: Task } & (
   | { type: 'select_protocol'; protocolId: number }
   | { type: 'return_to_base'; unitId: string }
   | { type: 'train'; buildingId: string; kind: TrainableKind }
+  | { type: 'upgrade_clearance'; buildingId: string }
   | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean }
 );
 

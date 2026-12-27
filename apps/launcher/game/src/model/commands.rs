@@ -15,10 +15,21 @@ pub fn attack_range(template_hash: u32) -> Option<f64> {
         0x139C_BC97 => Some(125.0),
         0x9C5D_3BB8 => Some(195.0),
         ATTACK_DOG => Some(90.0),
+        0x4068_B3D7 | 0x1C33_1EB6 | 0xBB06_395A | 0x07B9_1527 => Some(150.0),
         // A Vindicator can be tasked from its airfield. This is a mission
         // distance limit, not the weapon's release distance.
         0xB74F_8348 => Some(16_384.0),
         _ => None,
+    }
+}
+
+/// Take account of the missile IFV's longer anti-air reach. Other previously
+/// supported air targets (including airborne Tengus for Javelins) stay intact.
+pub fn attack_limit(hash: u32, airborne: bool) -> Option<f64> {
+    match (hash, airborne) {
+        (0xB74F_8348 | 0x4068_B3D7 | 0x1C33_1EB6 | 0x07B9_1527, true) => None,
+        (0xBB06_395A, true) => Some(290.0),
+        _ => attack_range(hash),
     }
 }
 
@@ -43,6 +54,7 @@ pub enum UnitOrder {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ProductionOrder {
+    UpgradeClearance,
     Sell,
     Repair {
         enabled: bool,

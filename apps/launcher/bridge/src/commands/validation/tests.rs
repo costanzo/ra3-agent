@@ -15,6 +15,46 @@ mod refinery_tests {
     const REFINERY: u32 = 0x8ECE261C;
 
     #[test]
+    fn clearance_is_native_only_and_cannot_upgrade_a_factory_or_repeat() {
+        let mut yard = crate::demo::capture::demo_sample(5000)
+            .local
+            .buildings
+            .remove(0);
+        yard.object.type_id = "0x61A093F6".into();
+        yard.object.health = Some(crate::api::telemetry::Health {
+            current: 100.,
+            max: 100.,
+        });
+        yard.instance_id = Some("237".into());
+        yard.production = Some(vec![]);
+        let upgrade = |b: &Building| {
+            production_order(
+                std::slice::from_ref(b),
+                None,
+                "237",
+                Action::UpgradeClearance,
+            )
+        };
+        assert!(matches!(upgrade(&yard), Err(Reason::TechLocked)));
+        yard.native_control = Some(crate::api::telemetry::BuildingControl {
+            can_sell: true,
+            repairing: None,
+            clearance: Some("available"),
+        });
+        assert!(matches!(
+            upgrade(&yard),
+            Ok((237, ProductionOrder::UpgradeClearance))
+        ));
+        yard.object.type_id = "0x8209C058".into();
+        assert!(matches!(upgrade(&yard), Err(Reason::TechLocked)));
+        yard.object.type_id = "0x61A093F6".into();
+        yard.native_control.as_mut().unwrap().clearance = Some("researching");
+        assert!(matches!(upgrade(&yard), Err(Reason::TechLocked)));
+        yard.native_control.as_mut().unwrap().clearance = Some("unlocked");
+        assert!(matches!(upgrade(&yard), Err(Reason::TechLocked)));
+    }
+
+    #[test]
     fn ready_yard_preserves_the_manual_replay_placement_fields() {
         let mut yard = Building {
             object: WorldObject {
@@ -344,6 +384,31 @@ fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
         e.units[0].target_kind = None;
     });
     assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    change(|u, e| {
+        u.object.type_id = "0x07B91527".into();
+        u.object.position.x += 45.;
+        e.units[0].weapon_mode = Some("战机形态");
+    });
+    assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
+    yard().unwrap();
+    change(|u, e| {
+        u.object.type_id = "0xBB06395A".into();
+        u.weapon_mode = Some("导弹");
+        e.units[0].weapon_mode = Some("战机形态");
+    });
+    tank().unwrap();
+    assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+    change(|u, e| {
+        u.object.type_id = "0xBB06395A".into();
+        u.weapon_mode = Some("维修");
+        e.units[0].weapon_mode = Some("战机形态");
+    });
+    assert!(matches!(tank(), Err(Reason::CommandUnavailable)));
+    change(|u, _| {
+        u.object.type_id = "0x4068B3D7".into();
+        u.object.position.x += 45.;
+    });
+    tank().unwrap();
     let mut dog = sample;
     dog.local.units[0].object.type_id = "0xDDFC28DE".into();
     dog.local.units[0].object.position.x += 105.;

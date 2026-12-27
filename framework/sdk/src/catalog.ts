@@ -1,4 +1,4 @@
-import type { Structure, TrainableKind, UnitKind } from './index';
+import type { Structure, TrainableKind, UnitKind, VehicleKind } from './index';
 
 // Keep the adapter's exact recognition rules separate from query-only aliases.
 export const UNIT_KINDS: ReadonlyMap<string, UnitKind> = new Map([
@@ -10,12 +10,18 @@ export const UNIT_KINDS: ReadonlyMap<string, UnitKind> = new Map([
   ['0xDDFC28DE', 'attack_dog'],
 ]);
 
+export const VEHICLES: ReadonlyMap<string, VehicleKind> = new Map([
+  ['0x1C331EB6', 'riptide'],
+  ['0x4068B3D7', 'riptide'],
+  ['0xBB06395A', 'ifv'],
+  ['0x07B91527', 'guardian'],
+]);
+
 // Production-only aliases must not implicitly enlist engineers or vehicles as infantry.
 export const PRODUCTS: ReadonlyMap<string, TrainableKind> = new Map<string, TrainableKind>([
   ...UNIT_KINDS,
+  ...VEHICLES,
   ['0xE1E9179B', 'engineer'],
-  ['0x1C331EB6', 'riptide'],
-  ['0x4068B3D7', 'riptide'],
   ['0xB74F8348', 'vindicator'],
 ]);
 

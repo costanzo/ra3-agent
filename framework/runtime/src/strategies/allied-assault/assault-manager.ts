@@ -2,7 +2,7 @@ import type { CommandUpdate } from '../../command-history';
 import { budget } from '../../../../sdk/src/economy';
 import { demoRange, nativeAttackRange } from '../../../../sdk/src/unit-actions';
 import {
-  controllableUnit,
+  controllableInfantry,
   type AgentManager,
   type CommandFailure,
   type FrameContext,
@@ -56,7 +56,7 @@ export class AssaultManager implements AgentManager {
     this.units = units;
     this.next = undefined;
     for (const [id, kind] of this.members) {
-      const soldier = controllableUnit(frame.world, id);
+      const soldier = controllableInfantry(frame.world, id);
       if (soldier?.kind === kind && (soldier.health?.current ?? 1) > 0) continue;
       this.members.delete(id);
       units.release(id);
@@ -130,7 +130,7 @@ export class AssaultManager implements AgentManager {
 
   private roster(world: WorldView): Member[] {
     return [...this.members.keys()].flatMap(id => {
-      const unit = controllableUnit(world, id);
+      const unit = controllableInfantry(world, id);
       return unit?.kind && (unit.health?.current ?? 1) > 0 ? [{ ...unit, kind: unit.kind }] : [];
     });
   }

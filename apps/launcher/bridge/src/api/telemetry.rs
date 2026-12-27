@@ -348,6 +348,8 @@ pub struct Building {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildingControl {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clearance: Option<&'static str>,
     pub can_sell: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repairing: Option<bool>,

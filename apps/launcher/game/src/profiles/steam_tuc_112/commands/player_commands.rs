@@ -82,6 +82,14 @@ pub(super) fn encode(
         POWER_ON_LOCATION => message(511, &[Int(a), position, none, flags, one, unit]),
         POWER_ON_OBJECT => message(513, &[Int(a), Object(c), flags, one, unit]),
         UNLOAD => message(524, &[one, unit]),
+        // Steam 1.12 UI RVAs 0x66a7ac and 0x62e910: upgrade ID then explicit group.
+        UPGRADE_CLEARANCE
+            if a == crate::catalogs::production::ALLIED_TECH2
+                && crate::catalogs::buildings::canonical_id(b) == 0x61A0_93F6
+                && !matches!(actor, 0 | u32::MAX) =>
+        {
+            message(515, &[Int(a), one, unit])
+        }
         QUEUE_PRODUCTION if d == 1 && c == 0 => message(519, &[unit, Int(a), Queue]),
         QUEUE_PRODUCTION if d == 0 && c <= 1 => message(517, &[unit, Int(a), Bool(c == 1), Queue]),
         PLACE_STRUCTURE => message(521, &[unit, Int(a), one, position, Float(f)]),
@@ -115,6 +123,21 @@ mod tests {
         assert!(encode(237, SELECT_PROTOCOL, args).is_err());
         assert!(encode(0, SELECT_PROTOCOL, [0xDD6C4C5B, 0, 0, 0, 0, 0]).is_err());
         assert!(encode(0, SELECT_PROTOCOL, [0xD40D5B6A, 1, 0, 0, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn clearance_only_targets_one_allied_yard_with_the_fixed_upgrade() {
+        let args = [0xB0AD_E8C1, 0x61A0_93F6, 0, 0, 0, 0];
+        assert_eq!(
+            fields(UPGRADE_CLEARANCE, args),
+            (515, vec![[0, args[0], 0, 0], [0, 1, 0, 0], [4, 237, 0, 0]])
+        );
+        assert!(encode(0, UPGRADE_CLEARANCE, args).is_err());
+        for i in [0, 1] {
+            let mut invalid = args;
+            invalid[i] = 0x8209C058;
+            assert!(encode(237, UPGRADE_CLEARANCE, invalid).is_err());
+        }
     }
 
     #[test]

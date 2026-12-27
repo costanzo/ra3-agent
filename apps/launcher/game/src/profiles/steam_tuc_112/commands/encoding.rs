@@ -1,6 +1,6 @@
 use super::super::{
     capabilities as unit_orders,
-    layout::{OBJECT_ID, TEMPLATE, TEMPLATE_HASH},
+    layout::{MODULES, OBJECT_ID, TEMPLATE, TEMPLATE_HASH},
     object_details, unit_modes, units,
 };
 use super::{
@@ -133,6 +133,21 @@ pub(super) fn encode(
                 }
                 _ => return Err(InputError::TargetUnavailable),
             }
+        }
+        Order::Production(ProductionOrder::UpgradeClearance) => {
+            let hash = read_value(read, word(thing, TEMPLATE) as usize, TEMPLATE_HASH as usize)
+                .map_err(|_| InputError::UnitUnavailable)?;
+            let queue = object_details::read_production(read, base, word(thing, MODULES))
+                .ok_or(InputError::CommandRejected)?;
+            if object_details::clearance(read, hash, address, thing, &queue)
+                != Some(crate::Clearance::Available)
+            {
+                return Err(InputError::CommandRejected);
+            }
+            (
+                UPGRADE_CLEARANCE,
+                [production_catalog::ALLIED_TECH2, hash, 0, 0, 0, 0],
+            )
         }
         Order::Production(ProductionOrder::Sell | ProductionOrder::Repair { .. }) => {
             let control = object_details::building_control(read, base, address, thing)

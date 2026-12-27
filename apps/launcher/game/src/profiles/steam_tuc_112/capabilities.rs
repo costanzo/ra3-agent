@@ -68,9 +68,7 @@ pub(super) fn read_capabilities(
         })
     });
     let abilities = allied_abilities::for_unit(hash);
-    let direct_attack = crate::attack_range(hash).is_some()
-        && super::units::containment(thing).is_none()
-        && can_attack(read, base, address, thing);
+    let direct_attack = can_attack(read, base, address, thing, hash);
     (stance.is_some() || mode.is_some() || !abilities.is_empty() || direct_attack).then_some(
         NativeCapabilities {
             direct_attack,
@@ -86,7 +84,17 @@ pub(super) fn can_attack(
     base: usize,
     address: u32,
     thing: &[u8],
+    hash: u32,
 ) -> bool {
+    // Loading a passenger changes the IFV's weapon and target compatibility.
+    if crate::attack_range(hash).is_none()
+        || super::units::containment(thing).is_some()
+        || (hash == 0xBB06_395A
+            && word(thing, unit_modes::OCCUPIED_STATUS_WORD) & unit_modes::OCCUPIED_STATUS_MASK
+                != 0)
+    {
+        return false;
+    }
     let ai = word(thing, AI);
     if !valid_pointer(ai)
         || read_value(read, ai as usize, MODULE_OBJECT).ok() != Some(address)

@@ -22,3 +22,4 @@ pub(super) const SELL: u32 = 9;
 pub(super) const SET_REPAIR: u32 = 10;
 pub(super) const ATTACK: u32 = 11;
 pub(super) const SELECT_PROTOCOL: u32 = 12;
+pub(super) const UPGRADE_CLEARANCE: u32 = 13;

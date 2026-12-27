@@ -19,9 +19,7 @@ export class Training {
     if (
       action.type !== 'train' ||
       action.task?.id !== 'rush-train' ||
-      action.kind === 'engineer' ||
-      action.kind === 'riptide' ||
-      action.kind === 'vindicator'
+      (action.kind !== 'attack_dog' && action.kind !== 'peacekeeper' && action.kind !== 'javelin')
     )
       return;
     if (status === 'rejected' || (status === 'skipped' && retryable === false)) {

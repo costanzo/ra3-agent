@@ -4,7 +4,7 @@ import { validTask } from '../../../sdk/src/action-manager';
 import { stances, unitActionReason, validDestination } from '../../../sdk/src/unit-actions';
 import { checkAttack } from '../core/attack';
 import { inspectSite } from '../../../sdk/src/placement';
-import { canAfford } from '../../../sdk/src/economy';
+import { canAfford, clearanceCost } from '../../../sdk/src/economy';
 import { controllableUnit, type FrameContext, type Intent, type ReadyFrame } from '../core/contracts';
 import { productionInput } from '../core/production-planner';
 import { validWorldPoint } from '../core/placement';
@@ -44,6 +44,7 @@ export function snapshotForBot(
     id: yard.id,
     queue: yard.queue,
     costs: Object.fromEntries(yard.costs),
+    ...(yard.clearance && !blocked.has('clearance') && { clearance: yard.clearance }),
     position: yard.position,
     disabled: [...(yard.disabled ?? [])],
     available: canBuild && !manual.has(yard.id) && !blocked.has('production'),
@@ -67,6 +68,13 @@ export function snapshotForBot(
       world.deployment && [...world.deployment].map(([id, position]) => ({ id, position, available: available(id) })),
     manualUnits: manualUnits?.size ? [...manualUnits] : undefined,
     units: local,
+    vehicles:
+      world.vehicles &&
+      [...world.vehicles.values()].map(vehicle => ({
+        ...vehicle,
+        movement: world.movements?.get(vehicle.id),
+        available: canControl && available(vehicle.id) && !manualUnits?.has(vehicle.id),
+      })),
     protocolPoints: world.protocolPoints,
     protocols: world.protocols,
     selectableProtocols: blocked.has('protocol') ? [] : world.selectableProtocols,
@@ -95,6 +103,8 @@ const names = {
   attack_dog: '警犬',
   engineer: '工程师',
   riptide: '激流 ACV',
+  ifv: '多功能步兵战车',
+  guardian: '守护者坦克',
   vindicator: '维和轰炸机',
   airfield: '空军基地',
   power_plant: '发电厂',
@@ -106,6 +116,8 @@ const directions = { up: '上', down: '下', left: '左', right: '右' };
 
 export function describe(action: Action): string {
   switch (action.type) {
+    case 'upgrade_clearance':
+      return action.buildingId + ' 升级二级盟军许可';
     case 'select_protocol':
       return '选择协议 ' + protocolName(action.protocolId);
     case 'move':
@@ -177,11 +189,17 @@ export function validAction(action: Action): boolean {
         action.playerId >= 0 &&
         action.playerId <= 0xffffffff
       );
+    case 'upgrade_clearance':
+      return (
+        !('unitId' in action) && typeof action.buildingId === 'string' && !!action.buildingId && !('kind' in action)
+      );
     case 'train':
       return (
         !('unitId' in action) &&
         typeof action.buildingId === 'string' &&
-        ['peacekeeper', 'javelin', 'attack_dog', 'engineer', 'riptide', 'vindicator'].includes(action.kind)
+        ['peacekeeper', 'javelin', 'attack_dog', 'engineer', 'riptide', 'ifv', 'guardian', 'vindicator'].includes(
+          action.kind,
+        )
       );
     case 'build':
     case 'place':
@@ -238,7 +256,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       const { type, playerId, targetId, targetType } = action;
       return { ...base, action: { type, playerId, targetId, targetType } };
     }
-    const before = source.units.find(item => item.id === unitId);
+    const before = source.units.find(item => item.id === unitId) ?? source.vehicles?.find(item => item.id === unitId);
     const unit = controllableUnit(world, unitId);
     if (
       !frame.canControl ||
@@ -290,6 +308,28 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
   const { buildingId } = action;
   const production = world.production;
   const reserve = action.task?.reserveCredits ?? 0;
+  if (action.type === 'upgrade_clearance') {
+    const before = source.yards.find(y => y.id === buildingId);
+    const yard = world.construction?.yards.get(buildingId);
+    if (
+      !source.capabilities.canBuild ||
+      !frame.canBuild ||
+      source.source !== 'native' ||
+      world.source !== 'native' ||
+      !source.constructionComplete ||
+      !world.construction?.complete ||
+      !before?.available ||
+      before.clearance !== 'available' ||
+      before.queue.length ||
+      yard?.clearance !== 'available' ||
+      yard.queue.length ||
+      !production ||
+      !canAfford(source.economy, clearanceCost, reserve) ||
+      !canAfford(production, clearanceCost, reserve)
+    )
+      return;
+    return { matchId, sequence, buildingId, label, action: { type: 'upgrade_clearance' } };
+  }
   if (action.type === 'train') {
     const before = source.producers.find(item => item.id === buildingId);
     const producer = production?.producers.get(buildingId);

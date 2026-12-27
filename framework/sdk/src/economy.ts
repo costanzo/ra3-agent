@@ -1,8 +1,14 @@
 import type { Structure, TrainableKind } from './index';
 
 export type Commitment = Readonly<
-  { buildingId: string; cost: number } & ({ type: 'train'; kind: TrainableKind } | { type: 'build'; kind: Structure })
+  { buildingId: string; cost: number } & (
+    | { type: 'train'; kind: TrainableKind }
+    | { type: 'build'; kind: Structure }
+    | { type: 'upgrade_clearance' }
+  )
 >;
+
+export const clearanceCost = 1500;
 
 export interface Funds {
   readonly complete: boolean;

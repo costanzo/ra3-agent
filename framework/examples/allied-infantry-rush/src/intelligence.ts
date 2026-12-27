@@ -97,17 +97,20 @@ export class Intelligence {
   private base?: Point;
   private sweep = 0;
 
+  constructor(private readonly includeVehicles = false) {}
+
   // Fog alone is not evidence that a building disappeared. Require a sustained local check.
   private inspected(frame: Snapshot, key: string, point: Point, tower?: Tower) {
     // Units stop outside a remembered tower. Recheck from the staging line instead of walking into it.
     const radius = tower ? tower.radius + rush.tower.buffer + 40 : rush.inspectRadius;
-    if (!frame.units.some(u => (u.health?.current ?? 1) > 0 && distance(u.position, point) <= radius)) {
+    const observers = this.includeVehicles ? [...frame.units, ...(frame.vehicles ?? [])] : frame.units;
+    if (!observers.some(u => (u.health?.current ?? 1) > 0 && distance(u.position, point) <= radius)) {
       this.inspecting.delete(key);
       return false;
     }
     const since = this.inspecting.get(key) ?? frame.capturedAt;
     this.inspecting.set(key, since);
-    const nearby = frame.units.some(
+    const nearby = observers.some(
       u => (u.health?.current ?? 1) > 0 && distance(u.position, point) <= rush.inspectRadius,
     );
     return frame.capturedAt - since >= rush.inspectMs * (tower && !nearby ? 2 : 1);

@@ -14,6 +14,8 @@ const names = new Map(
     attack_dog: '警犬',
     engineer: '工程师',
     riptide: '激流 ACV',
+    ifv: '多功能步兵战车',
+    guardian: '守护者坦克',
     barracks: '新兵训练营',
     refinery: '矿石精炼厂',
     power_plant: '发电厂',
