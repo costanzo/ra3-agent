@@ -83,19 +83,7 @@ function capture(overrides: Partial<BridgeSnapshot> = {}, native = false, reserv
     native,
   );
   assert.ok(frame.world);
-  return snapshotForBot(
-    {
-      frame,
-      mode: 'observe',
-      units: {
-        reserved: () => new Set(reserved),
-        claim: () => false,
-        release() {},
-      },
-    },
-    new Set(),
-    new Set(),
-  );
+  return snapshotForBot({ frame, mode: 'observe', manualUnits: new Set(reserved) });
 }
 
 test('the native roster can briefly retain a dead unit after a loss', () => {

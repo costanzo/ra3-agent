@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { configureAgent } from '../../runtime/src';
-import { externalProfile } from '../../runtime/src/bot/manager';
+import { AgentRuntime } from '../../runtime/src/core/runtime';
+import { scriptBotFactory } from '../../runtime/src/bot/manager';
 import type { Recording } from '../../runtime/src/bot/protocol';
 import type { Intent } from '../../runtime/src/core/contracts';
 import { replay } from '../../runtime/src/bot/replay';
@@ -31,7 +31,6 @@ import { readFrame, sendIntent } from '../../runtime/src/adapters/bridge-adapter
 import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/actions';
 import type { Feed } from '../../runtime/src/feed';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
-import { UnitRoleManager } from '../../runtime/src/core/managers/unit-role-manager';
 
 const entry = resolve('examples/allied-air-rush/dist/bot.cjs');
 const { origin, terrain } = layout(
@@ -426,11 +425,8 @@ test('native adapter maps airfield, queues, visible targets and aircraft. Attack
   };
   const frame = readFrame(feed, 1000, true);
   assert.ok(frame.world);
-  const roles = new UnitRoleManager(() => []);
-  const units = roles.forTask('external-bot', frame.world);
-  assert.ok(units.claim('40'));
-  units.release('40');
-  const s = snapshotForBot({ frame, mode: 'control', units }, new Set(), new Set());
+  const manualUnits = new Set<string>();
+  const s = snapshotForBot({ frame, mode: 'control', manualUnits });
   assert.equal(s.units.length, 0);
   assert.deepEqual(s.aircraft, [plane]);
   assert.equal(s.structures[0].kind, 'airfield');
@@ -460,29 +456,26 @@ test('native adapter maps airfield, queues, visible targets and aircraft. Attack
         true,
       ),
     () => frame.world,
-    () => assert.fail('submission failed'),
-    () => {},
     () => 1000,
   );
-  assert.ok(executor.dispatch('external-bot', fire, frame));
+  assert.ok(executor.dispatch(fire, frame));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(executor.unitBusy('external-bot'), false);
+  assert.equal(executor.unitBusy, false);
   const next = readFrame({ ...feed, snapshot: { ...feed.snapshot!, sequence: 4 } }, 1000, true);
   assert.ok(next.world);
   const back = toIntent(recall, s, next, 'recall');
   assert.ok(back);
   // The client must see the new sequence too.
   feed.snapshot = { ...feed.snapshot!, sequence: 4 };
-  assert.ok(executor.dispatch('external-bot', back, next));
+  assert.ok(executor.dispatch(back, next));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(executor.unitBusy('external-bot'), false);
+  assert.equal(executor.unitBusy, false);
   assert.deepEqual(requests, [
     { matchId: 'air', unitId: 40, action: { type: 'attack', playerId: 2, targetId: 201, targetType: 'unit' } },
     { matchId: 'air', unitId: 40, action: { type: 'use_ability', abilityId: 'return', target: { type: 'none' } } },
   ]);
-  roles.takeOver('40');
-  assert.ok(!units.claim('40'));
-  assert.equal(snapshotForBot({ frame, mode: 'control', units }, new Set(), new Set()).aircraft?.[0].available, false);
+  manualUnits.add('40');
+  assert.equal(snapshotForBot({ frame, mode: 'control', manualUnits }).aircraft?.[0].available, false);
   const before = feed.snapshot!.enemies![0].units[0];
   for (const change of [{ localVisibility: 'hidden' as const }, { weaponMode: '战机形态' }]) {
     const changed = readFrame(
@@ -730,8 +723,7 @@ test('a purchase uses a separate player order, rechecks eligibility, and confirm
   };
   const frame = readFrame(feed, 1000, true);
   assert.ok(frame.world && !frame.canControl);
-  const units = new UnitRoleManager(() => []).forTask('external-bot', frame.world);
-  const view = (blocked: ReadonlySet<string>) => snapshotForBot({ frame, mode: 'control', units }, blocked, new Set());
+  const view = (blocked: ReadonlySet<string>) => snapshotForBot({ frame, mode: 'control', blockedTargets: blocked });
   const s = view(new Set());
   const action = selectProtocol(s, aviation);
   assert.ok(action);
@@ -777,16 +769,14 @@ test('a purchase uses a separate player order, rechecks eligibility, and confirm
   const executor = new CommandExecutor(
     order => sendIntent(client, order, 1000, true),
     () => world,
-    () => assert.fail('rejected'),
-    () => {},
     () => 1000,
     (_, update) => states.push(update.state),
   );
-  assert.ok(executor.dispatch('external-bot', intent, frame));
+  assert.ok(executor.dispatch(intent, frame));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(requests, [{ matchId: 'air', action: { type: 'select_protocol', protocolId: 3714862171 } }]);
-  assert.ok(!executor.productionBusy && !executor.unitBusy('external-bot'));
-  assert.deepEqual(view(executor.externalReservations()).selectableProtocols, []);
+  assert.ok(!executor.productionBusy && !executor.unitBusy);
+  assert.deepEqual(view(executor.reservations()).selectableProtocols, []);
   world = { ...world, sequence: 2, protocolPoints: 0, selectableProtocols: [] };
   executor.reconcile();
   world = { ...world, matchId: 'new', sequence: 3, protocols: [ownedAviation] };
@@ -795,7 +785,7 @@ test('a purchase uses a separate player order, rechecks eligibility, and confirm
   world = { ...world, matchId: 'air', sequence: 4 };
   executor.reconcile();
   assert.deepEqual(states, ['sending', 'submitted', 'confirmed']);
-  assert.ok(!executor.externalReservations().has('protocol'));
+  assert.ok(!executor.reservations().has('protocol'));
 });
 
 test(
@@ -804,12 +794,13 @@ test(
   async t => {
     const records: Recording[] = [];
     const sent: Intent[] = [];
-    const profile = externalProfile(entry, row => records.push(row));
+    const createBot = scriptBotFactory(entry, row => records.push(row));
     const dir = mkdtempSync(resolve(tmpdir(), 'ra3-protocol-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     let ready!: () => void;
     let sequence = 1;
-    const agent = configureAgent([profile], profile.id)(
+    const agent = new AgentRuntime(
+      createBot,
       async intent => {
         sent.push(intent);
         return { kind: 'submitted', sequence: 3 };
@@ -1173,13 +1164,14 @@ test(
   { timeout: 10000 },
   async t => {
     const records: Recording[] = [];
-    const profile = externalProfile(entry, r => records.push(r));
+    const createBot = scriptBotFactory(entry, r => records.push(r));
     const dir = mkdtempSync(resolve(tmpdir(), 'ra3-recall-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const sent: Intent[] = [];
     let ready!: () => void;
     let sequence = 0;
-    const agent = configureAgent([profile], profile.id)(
+    const agent = new AgentRuntime(
+      createBot,
       async intent => {
         sent.push(intent);
         return sent.length === 2 ? { kind: 'rejected', reason: 'command_rejected' } : { kind: 'submitted' };

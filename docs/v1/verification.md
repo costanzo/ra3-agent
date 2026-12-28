@@ -122,7 +122,7 @@ node framework/runner/dist/cli.cjs $bot --replay $file
 #### 外部 allied-baseline 演示与回放
 
 1. 本机 38133 为原生服务，临时演示构建只改监听端口至 39133。用共用 Runtime 加载[编译后的外部示例](../../framework/examples/allied-baseline/src/bot.ts)，仅连接演示服务。初测未触发防守与补员，改为示例专用的防守半径 700、目标 6 名维和步兵和 4 名标枪兵，训练后保留 500 资金。新增警犬按需训练，测试核对名单不完整、已有及在训时不重复申请。
-2. 先观察再控制，首次侦察移动确认后接管 `starting-9`。四种任务均曾获选，33 次提交全部确认，提交帧无重复，接管后未再向该单位发令。复查可在演示环境用 `externalProfile` 记录 JSONL，在确认回调后调用 `agent.takeOver`，按 `sequence`、任务 ID 和对象 ID 核对。
+2. 先观察再控制，首次侦察移动确认后接管 `starting-9`。四种任务均曾获选，33 次提交全部确认，提交帧无重复，接管后未再向该单位发令。现在复查可在演示环境用 [scriptBotFactory](../../framework/runtime/src/bot/manager.ts) 记录 JSONL，在确认回调后调用 `agent.takeOver`，按 `sequence`、任务 ID 和对象 ID 核对。
 3. 初测发现模式切换和接管时有两个输入没有调度结果。加入 `discarded` 行后复测 110 个输入，108 个有效帧的 `matchesRecording` 全为 true，序号 2 和 17 分别在切换模式和接管时失效。用同一入口执行上文的 `--replay`，只比较候选和按历史可用性重算的调度，排除耗时和失效帧。
 4. Electron 使用独立用户目录，测试入口只允许 GET 并指向演示端口。通过 `window.ra3.getAgentStatus()` 核对观察模式下第 2 帧的 `bot.trace`，四种任务均出现且仅 defense 获选。经历菜单、加载、新鲜快照、过期、退局、再入局，新局第 3 帧记录与新对局 ID 一致。图形化逐帧分析留给 D03。
 
@@ -2546,3 +2546,15 @@ python -B -m unittest discover -s scripts -p test_ra3_weapons.py
 | 演示与旧录制 | 新版启动器 `--demo` 通过菜单、加载、新鲜、过期、退局清空与新局 ID 检查。重新计算 RUSH03 的 2076 帧，逐帧动作数组与 RANGE01 一致 |
 
 **RANGE04 待实机。** 未启动真实游戏或向游戏发令。先按 RANGE02 核对等级、主炮和指示，再用同版组件在单机观察模式对照幻影与天启换炮、铁锤主炮与吸血、步兵战车和多功能炮塔换员、碉堡驻军、升阳变形、防卫者 VX 切换及视野消失。对照锁定、实际开火、目标掉血和重播，特别复核驻军专用防空限制、潜航及协议效果。保留 SITE02、GEN10、ARM01 的恢复位置。
+
+<a id="host03"></a>
+## 2026-12-28 · HOST03 · Runtime 统一执行 SDK 机器人
+
+基于 `85bef95`。[AgentRuntime](../../framework/runtime/src/core/runtime.ts) 移除三套内置策略、策略注册、双会话、专用 Manager 和对应的状态字段。Electron 与 Runner 共用 [LiveSession](../../framework/runtime/src/live-session.ts) 和 [BotManager](../../framework/runtime/src/bot/manager.ts)。未选择机器人时允许观测和手动操作，停止后不会启动替代策略。手动接管和待确认请求归本局所有，切换机器人不解除限制。公开 SDK、8 个示例及 Bridge 契约保持不变。
+
+- **迁移测试。** [Runner](../../framework/runner/src/runner.test.ts) 通过真实 `sentry-bot` 子进程验证手动对局、停止重启、切局与接管。用可控快照和回执验证移动先于回执生效、迟到反馈隔离。通过 SDK 的补员、警戒、开局和侦察行为核对指定生产建筑、单位与生产并行、放置落地和暂停后接管。[调度测试](../../framework/runner/src/scheduler.test.ts) 还核对了移动和生产在超时与重载后继续受限，下一局恢复。只验证旧策略编成、优先级和预览字段的用例随实现删除。[桌面 Agent 测试](../../apps/desktop/src/main/agent/agent.test.ts) 保留指挥权、手动输入、Bridge 适配、日志和名册。
+- **构建和自动测试。** macOS arm64 上 Rust 格式、锁定工作区检查和发布构建通过。框架格式和 347 项测试通过。桌面构建及 Agent 17、对战 37、工作台 65 项通过。回归过程中修正了发送回执处理器挂接前提前发布状态的问题，重试反馈可随录制复算。
+- **兼容性。** 8 个 SDK 示例的构建产物与清理前 SHA-256 逐一相同。桌面打包的「盟军自动对战」与 `framework/examples/allied-baseline/dist/bot.cjs` 字节一致。用新 Runner 和桌面示例复算改动前的双局模拟录制，200 帧全部一致。重新模拟两局均为 `goal_met`，新录制 200 帧复算一致。两端构建产物中未发现旧策略注册或专用调度代码。
+- **隔离演示。** [独立 Runner](../../scripts/test-control-demo.mjs) 核对并行观察、指挥冲突、显式接管、旧令牌失效和异常退出后恢复。[桌面演示](../../scripts/test-desktop-demo.mjs) 核对菜单、入局、过期、手动操作、录制回放、退局与新局。首次演示退出延迟，单独复现到窗口销毁后读取 `webContents` 抛错，导致跳过 `live.pause()`。改用窗口实例判断后，独立退出和运行 SDK 脚本时关闭窗口均无异常，关窗后未再收到新决策帧。
+
+未启动 Windows 真实游戏。接续 [HOST02](plan.md#hosts) 和 UI02，用同一构建在 Steam TUC 1.12 单机遭遇战核对并行观察、显式指挥、同局重启、延迟回执、关窗释放与切局。RANGE02、RANGE04 等原实机任务保留各自的验证位置。

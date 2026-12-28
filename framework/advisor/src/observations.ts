@@ -4,9 +4,6 @@ import type { Contact, Point, Snapshot } from '../../sdk/src';
 import { gameObject, queryType } from '../../sdk/src/catalog';
 import { createWorld } from '../../sdk/src/world';
 
-const empty: ReadonlySet<string> = new Set();
-const unassigned = { reserved: () => empty, claim: () => false, release: () => {} };
-
 // Both inputs are downstream of readFrame. Only the explicitly visible list can supply enemy contacts.
 function visible(unit: Contact) {
   return (
@@ -17,8 +14,7 @@ function visible(unit: Contact) {
 }
 
 export function observation(input: Snapshot | ReadyFrame) {
-  const s =
-    'world' in input ? snapshotForBot({ frame: input, mode: 'observe', units: unassigned }, empty, empty) : input;
+  const s = 'world' in input ? snapshotForBot({ frame: input, mode: 'observe' }) : input;
   // Avoid copying the map on every tick. Bot availability, player labels and logs are never evidence.
   return createWorld({
     ...s,

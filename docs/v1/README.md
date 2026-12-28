@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 机器人执行路径 | 2026-12-28 [HOST03](verification.md#host03) 已移除 Runtime 内置策略。桌面与 Runner 统一加载 SDK 机器人。8 个示例构建产物与清理前一致，清理前录制的 200 帧决策复算一致。下一步按 [HOST02](plan.md#hosts)、UI02 用同一构建在 Windows 实机核对指挥权、停止重启、延迟回执与切局。保留以下发布和实机任务的恢复位置。 |
 | 最新内测版 | 2026-12-27 [v0.1.2](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.2) 已在 GitHub 预发布，标签指向 `f7fcb47`。从本版起[只上传 ZIP 和校验文件](release.md#pub01)，官网改用本版下载链接。[PUB04 验证](verification.md#pub04) · [发布说明](v0.1.2.md) · [版本清单](v0.1.2.json)。下一步用同包组件按 RANGE02、RANGE04 在 Steam TUC 1.12 单机遭遇战复核星级、切换武器与实际开火距离。保留 UI02、SITE02、GEN10、ARM01 等恢复位置。 |
 | 武器与星级 | 2026-12-27 [RANGE03](verification.md#range03) 已按 EA XML 扩展[三阵营武器查询](../../framework/sdk/README.md#三阵营武器查询)，覆盖共享目录全部 84 个单位模板和 51 个建筑模板。原生指定攻击仍限 8 种盟军单位。自动验证和旧录制复算通过。[RANGE02、RANGE04](plan.md#武器与星级) 待 Windows 实机。先核对[守护者、标枪和缩小光线](verification.md#range01)，再对照换炮、变形、驻军和防御塔。保留 SITE02、GEN10、ARM01 等恢复位置。 |
 | 官网和单位造价 | 2026-12-27 [SITE02](verification.md#site02) 已核对 [www.ra3agent.com](https://www.ra3agent.com/) 的导航和 [v0.1.1](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.1) 下载入口。[部署说明](../../apps/site/README.md#vercel-部署)。[SITE01](verification.md#site01) 已校验 81 个出厂模板。下一步按[清单](plan.md#官网与生产目录)实测多功能步兵战车 800、突击驱逐舰 1500 的面板价格与实际扣款。保留 GEN10、ARM01 等原生验收位置。 |
@@ -84,9 +85,9 @@
 | 入口 | 已有能力与后续工作 |
 | --- | --- |
 | [Launcher](../../apps/launcher/) · [OpenAPI](../../contracts/openapi.yaml) | Rust 采集与本地 HTTP 服务。区分断开、未入局、等待快照、过期和切局。接口变更同步 Rust、契约、Runtime、Electron 和测试 |
-| [Runtime](../../framework/runtime/src/core/) · [内置 Manager](../../framework/runtime/src/core/managers/) | 已有观测、任务、开局、威胁、寻路、仲裁和确认。先复用或提取纯逻辑，宿主保留控制权和最终校验 |
+| [Runtime](../../framework/runtime/src/core/runtime.ts) · [BotManager](../../framework/runtime/src/bot/manager.ts) | 宿主管理对局、机器人生命周期、手动接管、候选校验、调度和命令反馈。策略与任务由 SDK 机器人实现。 |
 | [SDK](../../framework/sdk/README.md) · [外部 Bot 宿主](../../framework/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、地图与资源查询、自动建造和基础动作。保留旧脚本及录制兼容，新增能力通过公开入口提供。跨进程仅传可序列化数据 |
-| [内置策略](../../framework/runtime/src/strategies/allied-baseline/) · [外部示例](../../framework/examples/allied-baseline/src/bot.ts) | 前者用于框架内部开发与回归测试。桌面端的「盟军自动对战」运行后者，停止后不加载内部策略。以 SDK 示例为里程碑验收对象，禁止从内部路径导入。 |
+| [SDK 示例](../../framework/examples/allied-baseline/src/bot.ts) · [执行路径回归](../../framework/runner/src/runner.test.ts) | 桌面的「盟军自动对战」直接运行该示例。停止后保留观测和手动接管。早期内置策略已于 [HOST03](verification.md#host03) 移除，历史结果仅供追溯。示例只依赖公开 SDK。 |
 | [Runner](../../framework/runner/src/cli.ts) · [项目模板](../../framework/scripts/create-bot.mjs) | 已有外部项目生成、录制、离线回放、[双局模拟](../../framework/sdk/README.md#offline)与[批量测试](../../benchmarks/README.md)。回放重算决策，历史反馈不会随新动作改变 |
 | [Electron](../../apps/desktop/src/renderer/components/bot-manager.tsx) · [运行说明](../../apps/README.md) | 已有图形化创建、导入、构建、版本管理、运行、决策及地图调试、录制与逐帧对比 |
 

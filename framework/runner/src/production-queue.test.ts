@@ -2,15 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { createWorld, gameObject, type Action, type QueueOrder } from '@ra3-agent/sdk';
-import { configureAgent } from '../../runtime/src';
+import { AgentRuntime } from '../../runtime/src/core/runtime';
 import { readFrame, sendIntent } from '../../runtime/src/adapters/bridge-adapter';
 import { describe, snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/actions';
 import { BotManager } from '../../runtime/src/bot/manager';
 import { Scheduler } from '../../runtime/src/bot/scheduler';
 import { describeAgent } from '../../runtime/src/command-labels';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
-import type { Intent, StrategyProfile } from '../../runtime/src/core/contracts';
-import { UnitRoleManager } from '../../runtime/src/core/managers/unit-role-manager';
+import type { Intent } from '../../runtime/src/core/contracts';
 import type { Feed, ProductionOrder, ProductionResult, Snapshot as Sample } from '../../runtime/src/feed';
 
 const matchId = 'queue';
@@ -69,8 +68,7 @@ function demo(state: Item['state'] = 'producing'): Extract<Feed, { connection: '
 function capture(feed: Feed, manual = new Set<string>(), blocked = new Set<string>()) {
   const frame = readFrame(feed, 1000, true);
   assert.ok(frame.world);
-  const units = new UnitRoleManager(() => []).forTask('external-bot', frame.world);
-  const snapshot = snapshotForBot({ frame, units, mode: 'control' }, blocked, manual);
+  const snapshot = snapshotForBot({ frame, mode: 'control', blockedTargets: blocked, manualBuildings: manual });
   const world = createWorld(snapshot);
   return { frame, snapshot, world, building: world.self.buildings.first! };
 }
@@ -248,12 +246,10 @@ test('only the original job changing state confirms pause and resume, cancellati
     const executor = new CommandExecutor(
       async () => ({ kind: 'submitted', sequence: 3 }),
       () => current,
-      () => assert.fail(),
-      () => {},
       () => 1000,
       (_, update) => states.push(update.state),
     );
-    assert.ok(executor.dispatch('external-bot', order, frame));
+    assert.ok(executor.dispatch(order, frame));
     await setImmediate();
     assert.equal(executor.productionBusy, type !== 'cancel');
     const next = demo(type === 'resume' ? 'waiting_for_funds' : 'paused');
@@ -280,20 +276,15 @@ test('only the original job changing state confirms pause and resume, cancellati
 test('a manual takeover discards a slow Bot proposal and prevents fresh queue actions', async () => {
   const feed = demo();
   const sent: Intent[] = [];
-  const profile: StrategyProfile = {
-    id: 'external-bot',
-    version: 1,
-    create() {
-      const manager = new BotManager('test', {
-        async step() {
-          return { type: 'decision', actions: [pause], logs: [], elapsedMs: 0 };
-        },
-        end() {},
-      });
-      return { managers: [manager], bot: manager.status };
-    },
-  };
-  const agent = configureAgent([profile], profile.id)(
+  const createBot = () =>
+    new BotManager('test', {
+      async step() {
+        return { type: 'decision', actions: [pause], logs: [], elapsedMs: 0 };
+      },
+      end() {},
+    });
+  const agent = new AgentRuntime(
+    createBot,
     async intent => {
       sent.push(intent);
       return { kind: 'submitted', sequence: 3 };
@@ -329,12 +320,10 @@ test('a manual pause cannot confirm an order that lost its receipt', async () =>
   const executor = new CommandExecutor(
     async () => ({ kind: 'unknown', reason: 'request_failed' }),
     () => world,
-    () => {},
-    () => {},
     () => now,
     (_, update) => states.push(update.state),
   );
-  assert.ok(executor.dispatch('external-bot', order, frame));
+  assert.ok(executor.dispatch(order, frame));
   await setImmediate();
   world = { ...capture(demo('paused')).frame.world, sequence: 2 };
   now = 5000;

@@ -1,6 +1,6 @@
 import { directions } from '../command-labels';
 export { describe } from '../command-labels';
-import type { Action, Snapshot, Unit } from '../../../sdk/src';
+import type { Action, Snapshot } from '../../../sdk/src';
 import { isTrainableKind, isStructure } from '../../../sdk/src/catalog';
 import { abilityReason, maintenanceReason, validAbility } from '../../../sdk/src/capabilities';
 import { protocolAllowed } from '../core/protocols';
@@ -13,41 +13,65 @@ import { currentQueueTarget } from '../core/production-queue';
 import { availableQueueTarget, validItemId } from '../../../sdk/src/production-queue';
 import { inspectSite } from '../../../sdk/src/placement';
 import { canAfford, clearanceCost, trainingCost, validTrainingCount } from '../../../sdk/src/economy';
-import { controllableUnit, type FrameContext, type Intent, type ReadyFrame } from '../core/contracts';
-import { productionInput } from '../core/production-planner';
+import { controllableUnit, type Intent, type ReadyFrame, type WorldView } from '../core/contracts';
 import { validWorldPoint } from '../core/placement';
-import { supportsDestination } from '../core/movement';
 
-export function snapshotForBot(
-  {
-    frame,
-    mode,
-    units,
-    inFlight,
-    manualUnits,
-  }: Pick<FrameContext, 'frame' | 'mode' | 'units' | 'inFlight' | 'manualUnits'>,
-  blocked: ReadonlySet<string>,
-  manual: ReadonlySet<string>,
-): Snapshot {
-  const { world, canControl, canTrain, canBuild, directAttack } = frame;
-  const reserved = units.reserved();
-  const available = (id: string) => !manualUnits?.has(id) && !reserved.has(id) && !blocked.has('unit:' + id);
-  const local: Unit[] = [];
-  for (const unit of [...world.soldiers.values(), ...(world.dedicatedScouts?.values() ?? [])]) {
-    if (unit.kind)
-      local.push({
-        ...unit,
-        kind: unit.kind,
-        movement: world.movements?.get(unit.id),
-        available: canControl && available(unit.id),
-      });
+function productionInput(world: WorldView): Snapshot['economy'] {
+  const production = world.production;
+  const owned = production?.infantry ?? { peacekeeper: 0, javelin: 0 };
+  const queued = { peacekeeper: 0, javelin: 0 };
+  let complete = production?.complete ?? false;
+  for (const producer of production?.producers.values() ?? []) {
+    if (producer.queue === null) complete = false;
+    for (const kind of producer.queue ?? []) {
+      if (kind === 'peacekeeper' || kind === 'javelin') ++queued[kind];
+    }
   }
+  return {
+    credits: production?.credits ?? null,
+    complete,
+    owned,
+    queued,
+    remainingQueueCost: production?.remainingQueueCost ?? 0,
+  };
+}
+
+function supportsDestination(world: WorldView) {
+  return world.source === 'native' ? !!world.terrain : world.source === 'demo' && !!world.navigationGrid;
+}
+
+export interface SnapshotContext {
+  frame: ReadyFrame;
+  mode: Snapshot['mode'];
+  inFlight?: Snapshot['economy']['inFlight'];
+  manualUnits?: ReadonlySet<string>;
+  manualBuildings?: ReadonlySet<string>;
+  blockedTargets?: ReadonlySet<string>;
+}
+
+const empty: ReadonlySet<string> = new Set();
+
+export function snapshotForBot({
+  frame,
+  mode,
+  inFlight,
+  manualUnits = empty,
+  manualBuildings = empty,
+  blockedTargets: blocked = empty,
+}: SnapshotContext): Snapshot {
+  const { world, canControl, canTrain, canBuild, directAttack } = frame;
+  const available = (id: string) => !manualUnits.has(id) && !blocked.has('unit:' + id);
+  const local = [...world.soldiers.values()].map(unit => ({
+    ...unit,
+    movement: world.movements?.get(unit.id),
+    available: canControl && available(unit.id),
+  }));
   const producers = [...(world.production?.producers.values() ?? [])].map(producer => ({
     id: producer.id,
     queue: producer.queue,
     costs: Object.fromEntries(producer.options),
     ...(producer.disabled?.size && { disabledReasons: Object.fromEntries(producer.disabled) }),
-    available: canTrain && !manual.has(producer.id) && !blocked.has('production'),
+    available: canTrain && !manualBuildings.has(producer.id) && !blocked.has('production'),
   }));
   const yards = [...(world.construction?.yards.values() ?? [])].map(yard => ({
     id: yard.id,
@@ -57,7 +81,7 @@ export function snapshotForBot(
     position: yard.position,
     disabled: [...(yard.disabled ?? [])],
     ...(yard.disabledReasons?.size && { disabledReasons: Object.fromEntries(yard.disabledReasons) }),
-    available: canBuild && !manual.has(yard.id) && !blocked.has('production'),
+    available: canBuild && !manualBuildings.has(yard.id) && !blocked.has('production'),
   }));
   return {
     matchId: world.matchId,
@@ -76,11 +100,11 @@ export function snapshotForBot(
     },
     deployment:
       world.deployment && [...world.deployment].map(([id, position]) => ({ id, position, available: available(id) })),
-    manualUnits: manualUnits?.size ? [...manualUnits] : undefined,
+    manualUnits: manualUnits.size ? [...manualUnits] : undefined,
     evacuations: world.evacuations?.map(group => ({
       ...group,
       available:
-        !manual.has(group.containerId) &&
+        !manualBuildings.has(group.containerId) &&
         !blocked.has('evacuation:' + group.containerId) &&
         evacuationIds(group).every(available),
     })),
@@ -94,7 +118,10 @@ export function snapshotForBot(
       })),
     maintenance:
       world.maintenance &&
-      [...world.maintenance.values()].map(b => ({ ...b, available: !manual.has(b.id) && !blocked.has('production') })),
+      [...world.maintenance.values()].map(b => ({
+        ...b,
+        available: !manualBuildings.has(b.id) && !blocked.has('production'),
+      })),
     vehicles:
       world.vehicles &&
       [...world.vehicles.values()].map(vehicle => ({
@@ -241,11 +268,12 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
   if ('unitId' in action) {
     const { unitId } = action;
     if (unitActionReason(source, action)) return;
+    const base = { matchId, sequence, unitId, reason: 'task' as const, label };
     if (action.type === 'evacuate') {
       const before = source.evacuations?.find(group => group.passengers.some(p => p.id === unitId));
       const group = before && sameEvacuation(world, unitId, before);
       if (!group) return;
-      return { matchId, sequence, unitId, reason: 'task', label, action: { type: 'evacuate', ...group } };
+      return { ...base, action: { type: 'evacuate', ...group } };
     }
     const original = source.actors?.find(u => u.id === unitId);
     const current = world.actors?.get(unitId);
@@ -260,7 +288,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
         !(Math.hypot(deployment.position.x - before.position.x, deployment.position.y - before.position.y) <= 10)
       )
         return;
-      return { matchId, sequence, unitId, reason: 'task', label, action: deployment };
+      return { ...base, action: deployment };
     }
     if (action.type === 'use_ability') {
       if (
@@ -270,11 +298,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       )
         return;
       return {
-        matchId,
-        sequence,
-        unitId,
-        reason: 'task',
-        label,
+        ...base,
         action: { type: 'use_ability', abilityId: action.abilityId, target: action.target },
       };
     }
@@ -282,7 +306,6 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     if ((aircraft && action.type === 'attack') || action.type === 'return_to_base') {
       const plane = world.aircraft?.get(unitId);
       if (!aircraft || !plane || plane.kind !== aircraft.kind || !frame.canControl || world.source !== 'native') return;
-      const base = { matchId, sequence, unitId, reason: 'task' as const, label };
       if (action.type === 'return_to_base')
         return plane.canReturn ? { ...base, action: { type: 'return_to_base' } } : undefined;
       if (action.type !== 'attack' || checkAttack(frame, unitId, action)) return;
@@ -310,11 +333,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       )
         return;
       return {
-        matchId,
-        sequence,
-        unitId,
-        reason: 'task',
-        label,
+        ...base,
         action: {
           type: 'attack',
           targetId: action.targetId,
@@ -323,7 +342,6 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
         },
       };
     }
-    const base = { matchId, sequence, unitId, reason: 'task' as const, label };
     if (action.type === 'set_mode') {
       if (world.source !== 'native' || unit.alternateMode !== before.alternateMode) return;
       return { ...base, action: { type: 'set_mode', alternate: action.alternate } };

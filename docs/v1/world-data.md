@@ -29,7 +29,7 @@
 
 - [地图解析](../../apps/launcher/game/src/profiles/steam_tuc_112/terrain.rs)读取地图静态对象。新版 `/v1/map` 在 `terrain.landmarks` 提供 `starts` 和 `oreNodes`。它们表示地图文件中标注的位置，不包含玩家归属、矿量或当前占用。缺失时不能用中立建筑补齐。
 - [BridgeClient](../../framework/runtime/src/bridge-client.ts) 按局异步获取地图，两个宿主把对应地形送入 Bot。缺地形与缺导航网格分别处理，见[地图与自动建造](../../framework/sdk/README.md#地图与自动建造)。
-- `yards` 增加位置与禁用种类。外部带 ID 的建造步骤按数量和目标位置分别确认。内置策略与旧式无 ID 步骤保留原来按种类补齐的规则。
+- `yards` 增加位置与禁用种类。SDK 中带 ID 的建造步骤按数量和目标位置分别确认，旧式无 ID 步骤按种类补齐。
 
 ## 先区分三种模型
 
@@ -47,7 +47,7 @@
 | 可控单位 | 本地可控维和步兵、标枪兵和警犬进 `soldiers/dedicatedScouts` → `units`。演示用 `control.instanceId`，原生用 `nativeId` 的字符串形式 | 观测 ID 依次取 `observationId`、`nativeId`、`control.instanceId`。不能盲目假设两套 ID 相同。按明确映射关联，无法关联时保持只读。可操作与空闲分开 |
 | 完整性 | HTTP 单位、建筑明细各有 100 行上限。另有计数和可选 `unitRoster`。内部 `infantryRoster` 由明细构造，外部无完整名册 | 不能从单帧消失推断阵亡。区分截断、缺帧、换主、驻留、失去视野和确认销毁。缺稳定 ID 时仅做帧内查询 |
 | 建筑 | 自己、队友、本地可见敌方建筑及 `mapBuildings` 汇入 `buildings`，含 `ownership`、`constructionYard` 和可选 ID | 中立科技建筑不能当作矿点。主基地可能未展开或有多座。记录选取规则，无法确定时返回未知 |
-| 经济 | 本方 `credits/power`、队列和单位明细经 [productionInput](../../framework/runtime/src/core/production-planner.ts) 形成 `economy`。现存和在训统计限两种步兵 | 资金 null、队列 null 和 `complete=false` 分开处理。队列剩余费用依据已知成本及进度估算。 |
+| 经济 | 本方 `credits/power`、队列和单位明细经 [productionInput](../../framework/runtime/src/bot/actions.ts) 形成 `economy`。现存和在训统计限两种步兵 | 资金 null、队列 null 和 `complete=false` 分开处理。队列剩余费用依据已知成本及进度估算。 |
 | 协议（AIR02） | 本方 `player.protocolPoints/protocols/selectableProtocols` 进入公开 `Snapshot` 与 `World.self`，见 [SDK](../../framework/sdk/src/protocols.ts) | 缺失与空数组含义不同。只允许在受支持的原生盟军单机对局中购买当前开放的一阶协议。以新快照中的已选 ID 确认 |
 | 训练 | `trainable/production` → `production.producers` → `producers`，包含可用成本与队列 | 空队列、未知队列和未知队列项不同。指令确认入队与单位生产完成分开跟踪 |
 | 建造 | 支持的原生构建读取盟军建造场、成本和队列 → `yards/structures`。目前识别发电厂、训练营和精炼厂 | `opening()` 和 `toIntent()` 均有同类建筑限制。多座建筑还需改计划、宿主校验及落地确认。SDK 未完整暴露禁用原因和建筑数据完整性 |

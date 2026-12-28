@@ -13,7 +13,6 @@ import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/act
 import { Scheduler } from '../../runtime/src/bot/scheduler';
 import { describe, describeAgent } from '../../runtime/src/command-labels';
 import { CommandExecutor, CommandGate } from '../../runtime/src/core/command-executor';
-import { UnitRoleManager } from '../../runtime/src/core/managers/unit-role-manager';
 import type { Feed, HudOrder, Protocol } from '../../runtime/src/feed';
 
 const matchId = 'demo-protocol';
@@ -52,8 +51,7 @@ function demo(protocols: Protocol[] = [scan, passive]) {
 function capture(feed: Feed) {
   const frame = readFrame(feed, 1000, false);
   assert.ok(frame.world);
-  const units = new UnitRoleManager(() => []).forTask('external-bot', frame.world);
-  const view = (blocked: ReadonlySet<string>) => snapshotForBot({ frame, mode: 'control', units }, blocked, new Set());
+  const view = (blocked: ReadonlySet<string>) => snapshotForBot({ frame, mode: 'control', blockedTargets: blocked });
   const snapshot = view(new Set());
   const intent = toIntent(action, snapshot, frame, 'scan');
   return { frame, view, snapshot, intent };
@@ -148,15 +146,13 @@ test('only the matching Demo cooldown at or after the receipt confirms activatio
   const executor = new CommandExecutor(
     order => sendIntent(bridge, order, 1000, false),
     () => world,
-    () => assert.fail('command failure'),
-    () => {},
     () => 1000,
     (_, update) => states.push(update.state),
   );
-  assert.ok(executor.dispatch('external-bot', intent, frame));
+  assert.ok(executor.dispatch(intent, frame));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(sent, [{ matchId, action }]);
-  assert.deepEqual(view(executor.externalReservations()).activatableProtocols, []);
+  assert.deepEqual(view(executor.reservations()).activatableProtocols, []);
   for (const patch of [
     { protocols: [cooldown] },
     { protocols: [scan] },
@@ -173,7 +169,7 @@ test('only the matching Demo cooldown at or after the receipt confirms activatio
   world = { ...frame.world, sequence: world.sequence + 1, protocols: [cooldown] };
   executor.reconcile();
   assert.deepEqual(states, ['sending', 'submitted', 'confirmed']);
-  assert.equal(executor.externalReservations().has('protocol'), false);
+  assert.equal(executor.reservations().has('protocol'), false);
 });
 
 test('manual HUD control takes priority and a cooldown cannot replace a lost activation receipt', async () => {
@@ -189,12 +185,10 @@ test('manual HUD control takes priority and a cooldown cannot replace a lost act
   const executor = new CommandExecutor(
     async () => ({ kind: 'unknown', reason: 'request_failed' }),
     () => world,
-    () => {},
-    () => {},
     () => now,
     (_, update) => states.push(update.state),
   );
-  assert.ok(executor.dispatch('external-bot', intent, frame));
+  assert.ok(executor.dispatch(intent, frame));
   await Promise.resolve();
   world = { ...world, sequence: 2, protocols: [cooldown] };
   executor.reconcile();
@@ -202,5 +196,5 @@ test('manual HUD control takes priority and a cooldown cannot replace a lost act
   executor.reconcile();
   assert.ok(!states.includes('confirmed'));
   assert.equal(states.at(-1), 'unknown');
-  assert.ok(executor.externalReservations().has('protocol'));
+  assert.ok(executor.reservations().has('protocol'));
 });

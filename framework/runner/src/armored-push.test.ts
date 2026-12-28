@@ -19,7 +19,6 @@ import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/act
 import { BotProcess } from '../../runtime/src/bot/process';
 import { layout } from '../../runtime/src/bot/scenario-config';
 import { Scheduler } from '../../runtime/src/bot/scheduler';
-import { UnitRoleManager } from '../../runtime/src/core/managers/unit-role-manager';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
 import type { Feed } from '../../runtime/src/feed';
 
@@ -633,15 +632,14 @@ function capture(feed: Native) {
   const frame = readFrame(feed, 1000, true);
   assert.ok(frame.world);
   const ready = { ...frame, world: { ...frame.world, terrain } };
-  const roles = new UnitRoleManager(() => []);
-  const units = roles.forTask('external-bot', ready.world);
-  const read = () => snapshotForBot({ frame: ready, mode: 'control', units }, new Set(), new Set());
-  return { ready, roles, read };
+  const manualUnits = new Set<string>();
+  const read = () => snapshotForBot({ frame: ready, mode: 'control', manualUnits });
+  return { ready, manualUnits, read };
 }
 
 test('native vehicles use dedicated handles and current production unlocks at every boundary', async () => {
   const feed = native(),
-    { ready, roles, read } = capture(feed);
+    { ready, manualUnits, read } = capture(feed);
   const s = read();
   assert.deepEqual(s.units, []);
   assert.deepEqual(
@@ -692,7 +690,7 @@ test('native vehicles use dedicated handles and current production unlocks at ev
     { matchId: 'armor', buildingId: '30', action: { type: 'train', typeId: '0xBB06395A' } },
     { matchId: 'armor', buildingId: '10', action: { type: 'upgrade_clearance' } },
   ]);
-  roles.takeOver('31');
+  manualUnits.add('31');
   assert.equal(unitActionReason(read(), attack), 'unit_unavailable');
   const air = {
     ...hostile,
@@ -738,11 +736,9 @@ test('research is reserved once, confirmed by the observed queue and never consu
     const executor = new CommandExecutor(
       async () => ({ kind: 'submitted' }),
       () => world,
-      () => {},
-      () => {},
       () => now,
     );
-    assert.ok(executor.dispatch('external-bot', intent, first.ready));
+    assert.ok(executor.dispatch(intent, first.ready));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(executor.pendingProduction(world)?.cost, 1500);
     const old = feed.snapshot!,
@@ -760,10 +756,10 @@ test('research is reserved once, confirmed by the observed queue and never consu
     if (timeout) now += 5000;
     executor.reconcile();
     assert.equal(executor.productionBusy, false);
-    assert.equal(executor.externalReservations().has('clearance'), timeout);
-    assert.equal(executor.externalReservations().has('production'), false);
+    assert.equal(executor.reservations().has('clearance'), timeout);
+    assert.equal(executor.reservations().has('production'), false);
     assert.equal(next.read().economy.remainingQueueCost, timeout ? 0 : 1500);
-    assert.equal(executor.available('external-bot', { ...intent, sequence: 2 }, next.ready), false);
+    assert.equal(executor.available({ ...intent, sequence: 2 }, next.ready), false);
     if (!timeout) assert.equal(toIntent(action, s, next.ready, 'test'), undefined);
   }
 });

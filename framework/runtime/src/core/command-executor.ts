@@ -9,21 +9,14 @@ import { evacuationIds, sameEvacuation } from './evacuation';
 import { currentQueueTarget, queueTransitionObserved } from './production-queue';
 import { arrivalRadius, validDestination } from '../../../sdk/src/unit-actions';
 import { MoveTracker, stallMs, startDistance } from './move-tracker';
-import { buildingPlaced } from './managers/building-manager';
 import {
   controllableUnit,
-  type Action,
-  type AgentStatus,
-  type CommandFailure,
-  type CommandState,
-  type Frame,
+  type ReadyFrame,
   type Intent,
-  type OpeningStatus,
-  type ReinforcementStatus,
   type Soldier,
   type Submission,
   type SubmitIntent,
-  type TaskUnitIntent,
+  type UnitIntent,
   type WorldView,
 } from './contracts';
 
@@ -32,6 +25,7 @@ export type AgentCommandObserver = (intent: Intent, update: CommandUpdate) => vo
 const MINIMUM_PROGRESS = 40;
 const OBSERVATION_TIMEOUT_MS = 3500;
 const ATTACK_REPEAT_MS = 1500;
+const PLACEMENT_TOLERANCE = 75;
 
 interface PendingCommand {
   submissionOnly?: boolean;
@@ -126,7 +120,12 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
     }
     if (!yard.queue.some(item => item.kind === action.kind && item.ready)) return;
     const placed = (snapshot: WorldView) =>
-      snapshot.construction?.complete === true && buildingPlaced(snapshot, action.kind, action.position);
+      snapshot.construction?.complete === true &&
+      snapshot.construction.owned.some(
+        ({ kind, position }) =>
+          kind === action.kind &&
+          Math.hypot(position.x - action.position.x, position.y - action.position.y) <= PLACEMENT_TOLERANCE,
+      );
     if (placed(world)) return;
     return { intent, confirms: placed };
   }
@@ -232,7 +231,7 @@ function observedEffect(command: PendingCommand, world: WorldView | null, now: n
 }
 
 function tookEffect(
-  action: Action | Extract<TaskUnitIntent['action'], { type: 'set_stance' }>,
+  action: Extract<UnitIntent['action'], { type: 'move' | 'hold_ground' | 'set_stance' }>,
   before: Pick<Soldier, 'position'>,
   unit: Pick<Soldier, 'position' | 'stance'>,
 ): boolean {
@@ -260,21 +259,16 @@ function tookEffect(
 
 export class CommandExecutor {
   readonly moves = new MoveTracker();
-  private readonly pending = new Map<string, PendingCommand & { owner: string }>();
+  private readonly pending = new Map<string, PendingCommand>();
   private readonly lastAttacks = new Map<string, { action: AttackOrder; until: number }>();
   private submittedSequence?: number;
-  private readonly uncertainExternalTargets = new Set<string>();
-  squadCommand: AgentStatus['command'] = null;
-  reinforcementCommand: ReinforcementStatus['command'] = null;
-  openingCommand: OpeningStatus['command'] = null;
+  private readonly uncertainTargets = new Set<string>();
 
   constructor(
     private readonly submit: SubmitIntent,
     private readonly currentWorld: () => WorldView | null,
-    private readonly onFailure: (owner: string, intent: Intent, failure: CommandFailure) => void,
-    private readonly onChange: () => void,
     private readonly now: () => number,
-    private readonly onCommand?: (intent: Intent, update: CommandUpdate, owner: string) => void,
+    private readonly onCommand?: AgentCommandObserver,
   ) {}
 
   get productionBusy(): boolean {
@@ -289,40 +283,31 @@ export class CommandExecutor {
   }
 
   /** Survives worker replacement. Only reset() releases an unresolved timeout. */
-  externalReservations(): ReadonlySet<string> {
-    const targets = new Set(this.uncertainExternalTargets);
-    for (const command of this.pending.values()) targets.add(this.target(command.intent));
-    for (const [id] of this.pendingUnits()) targets.add('unit:' + id);
+  reservations(): ReadonlySet<string> {
+    const targets = new Set(this.uncertainTargets);
+    for (const { intent } of this.pending.values()) {
+      targets.add(this.target(intent));
+      if (intent.action.type === 'evacuate') {
+        for (const id of evacuationIds(intent.action)) targets.add('unit:' + id);
+      }
+    }
     return targets;
   }
 
-  unitBusy(owner: string): boolean {
-    return this.pending.has('unit:' + owner);
+  get unitBusy(): boolean {
+    return this.pending.has('unit');
   }
 
-  *pendingUnits(): Iterable<[string, string]> {
-    for (const { intent, owner } of this.pending.values()) {
-      if (intent.action.type === 'evacuate') {
-        for (const id of evacuationIds(intent.action)) yield [id, owner];
-      } else if ('unitId' in intent) yield [intent.unitId, owner];
-    }
-  }
-
-  get openingPending(): boolean {
-    const action = this.pending.get('production')?.intent.action.type;
-    return action === 'build' || action === 'place';
-  }
-
-  available(owner: string, intent: Intent, frame: Extract<Frame, { world: WorldView }>): boolean {
+  available(intent: Intent, frame: ReadyFrame): boolean {
     if (intent.matchId !== frame.matchId || intent.sequence !== frame.world.sequence) return false;
     if (intent.sequence === this.submittedSequence) return false;
-    if (owner === 'external-bot' && this.uncertainExternalTargets.has(this.target(intent))) return false;
+    if (this.uncertainTargets.has(this.target(intent))) return false;
     if ('buildingId' in intent && intent.action.type === 'upgrade_clearance') {
       const { construction, production, source } = frame.world;
       const yard = construction?.yards.get(intent.buildingId);
       return (
         !this.productionBusy &&
-        !this.uncertainExternalTargets.has('clearance') &&
+        !this.uncertainTargets.has('clearance') &&
         frame.canBuild &&
         source === 'native' &&
         construction?.complete === true &&
@@ -346,9 +331,9 @@ export class CommandExecutor {
       return !this.pending.has('protocol') && protocolAllowed(frame.world, intent.action.type, intent.protocolId);
     if ('buildingId' in intent)
       return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
-    if (this.unitBusy(owner)) return false;
+    if (this.unitBusy) return false;
     if (intent.action.type === 'evacuate') {
-      const blocked = this.externalReservations();
+      const blocked = this.reservations();
       return (
         !!sameEvacuation(frame.world, intent.unitId, intent.action) &&
         evacuationIds(intent.action).every(id => !blocked.has('unit:' + id))
@@ -399,24 +384,22 @@ export class CommandExecutor {
     return 'protocolId' in intent ? 'protocol' : 'buildingId' in intent ? 'production' : 'unit:' + intent.unitId;
   }
 
-  dispatch(owner: string, intent: Intent, frame: Extract<Frame, { world: WorldView }>): boolean {
-    if (!this.available(owner, intent, frame)) return false;
+  dispatch(intent: Intent, frame: ReadyFrame): boolean {
+    if (!this.available(intent, frame)) return false;
     const { world } = frame;
-    const lane = 'unitId' in intent ? 'unit:' + owner : this.target(intent);
+    const lane = 'unitId' in intent ? 'unit' : this.target(intent);
     const pending = trackCommand(intent, world);
     if (!pending) return false;
     const result = this.submit(intent);
     if (!result) return false;
 
-    const command = { ...pending, owner };
     this.moves.start(intent, world);
     this.submittedSequence = intent.sequence;
-    this.pending.set(lane, command);
-    this.onCommand?.(intent, { state: 'sending' }, owner);
-    this.setCommand(owner, intent, 'sending');
+    this.pending.set(lane, pending);
+    this.onCommand?.(intent, { state: 'sending' });
     void result.then(
-      outcome => this.receiveResult(lane, command, outcome),
-      () => this.receiveResult(lane, command, { kind: 'unknown', reason: 'request_failed' }),
+      outcome => this.receiveResult(lane, pending, outcome),
+      () => this.receiveResult(lane, pending, { kind: 'unknown', reason: 'request_failed' }),
     );
     return true;
   }
@@ -435,74 +418,53 @@ export class CommandExecutor {
     this.moves.clear();
     this.lastAttacks.clear();
     this.pending.clear();
-    this.uncertainExternalTargets.clear();
+    this.uncertainTargets.clear();
     this.submittedSequence = undefined;
-    this.squadCommand = this.reinforcementCommand = this.openingCommand = null;
   }
 
-  private receiveResult(lane: string, pending: PendingCommand & { owner: string }, outcome: Submission): void {
+  private receiveResult(lane: string, pending: PendingCommand, outcome: Submission): void {
     if (this.pending.get(lane) !== pending) return;
     pending.receipt = { result: outcome, receivedAt: this.now() };
     const { intent } = pending;
-    if (
-      'buildingId' in intent &&
-      pending.submissionOnly &&
-      (outcome.kind === 'submitted' || outcome.kind === 'unknown')
-    ) {
+    if (pending.submissionOnly && (outcome.kind === 'submitted' || outcome.kind === 'unknown')) {
       this.pending.delete(lane);
+      // A native attack has no attributable damage telemetry. Throttle only
+      // repeated orders on the same target and let the unit move immediately.
+      if ('unitId' in intent) {
+        if (intent.action.type === 'attack') {
+          this.lastAttacks.set(intent.unitId, {
+            action: intent.action,
+            until: pending.receipt.receivedAt + ATTACK_REPEAT_MS,
+          });
+        } else this.lastAttacks.delete(intent.unitId);
+        if (outcome.kind === 'submitted') this.moves.interrupt(intent.unitId);
+      }
       this.onCommand?.(
         intent,
         outcome.kind === 'submitted' ? { state: 'submitted' } : { state: 'unknown', reason: outcome.reason },
-        pending.owner,
       );
-      this.onChange();
-      return;
-    }
-    if ('unitId' in intent && pending.submissionOnly && (outcome.kind === 'submitted' || outcome.kind === 'unknown')) {
-      // Do not hold the shared lane while waiting for damage or let a lost
-      // receipt permanently prevent a later dodge. Only throttle this exact order.
-      this.pending.delete(lane);
-      if (intent.action.type === 'attack') {
-        this.lastAttacks.set(intent.unitId, {
-          action: intent.action,
-          until: pending.receipt.receivedAt + ATTACK_REPEAT_MS,
-        });
-      } else this.lastAttacks.delete(intent.unitId);
-      if (outcome.kind === 'submitted') {
-        this.moves.interrupt(intent.unitId);
-        // The player stream only acknowledges submission. There is no
-        // per-attacker firing observation to confirm execution.
-        this.onCommand?.(intent, { state: 'submitted' }, pending.owner);
-      } else {
-        this.onCommand?.(intent, { state: 'unknown', reason: outcome.reason }, pending.owner);
-      }
-      this.onChange();
       return;
     }
     if ('unitId' in intent && outcome.kind === 'submitted') this.lastAttacks.delete(intent.unitId);
     if (outcome.kind === 'busy') {
       this.moves.finish(pending.intent, 'not_sent');
       this.pending.delete(lane);
-      this.onCommand?.(pending.intent, { state: 'not_sent', reason: outcome.reason }, pending.owner);
-      this.setCommand(pending.owner, pending.intent, null);
+      this.onCommand?.(pending.intent, { state: 'not_sent', reason: outcome.reason });
     } else if (outcome.kind === 'rejected' || outcome.kind === 'unavailable') {
       this.finish(lane, pending, outcome.kind);
     } else {
       this.onCommand?.(
         pending.intent,
         outcome.kind === 'submitted' ? { state: 'submitted' } : { state: 'unknown', reason: outcome.reason },
-        pending.owner,
       );
-      this.setCommand(pending.owner, pending.intent, outcome.kind);
       this.reconcile();
     }
-    this.onChange();
   }
 
   private finish(
     lane: string,
-    pending: PendingCommand & { owner: string },
-    outcome: 'observed' | CommandFailure,
+    pending: PendingCommand,
+    outcome: 'observed' | 'rejected' | 'unavailable' | 'unknown',
   ): void {
     this.pending.delete(lane);
     const receipt = pending.receipt?.result;
@@ -512,13 +474,10 @@ export class CommandExecutor {
       pending.intent.action.target &&
       receipt?.kind === 'submitted' &&
       outcome === 'unknown';
-    const movement = this.moves.finish(
-      pending.intent,
-      outcome === 'observed' ? 'confirmed' : stalledMove ? 'stuck' : 'failed',
-    );
-    if (pending.owner === 'external-bot' && !stalledMove && outcome === 'unknown') {
+    this.moves.finish(pending.intent, outcome === 'observed' ? 'confirmed' : stalledMove ? 'stuck' : 'failed');
+    if (!stalledMove && outcome === 'unknown') {
       // An unobserved research request must never stop all subsequent reinforcement.
-      this.uncertainExternalTargets.add(
+      this.uncertainTargets.add(
         pending.intent.action.type === 'upgrade_clearance' ? 'clearance' : this.target(pending.intent),
       );
     }
@@ -528,28 +487,9 @@ export class CommandExecutor {
         ? { state: 'confirmed' }
         : {
             state: outcome === 'unavailable' || detail?.notSent ? 'not_sent' : outcome,
-            reason:
-              outcome === 'unknown' && (pending.owner === 'external-bot' || !detail?.reason)
-                ? 'observation_timeout'
-                : detail?.reason,
+            reason: outcome === 'unknown' ? 'observation_timeout' : detail?.reason,
           },
-      pending.owner,
     );
-    this.setCommand(pending.owner, pending.intent, outcome === 'unavailable' ? 'rejected' : outcome);
-    if (outcome !== 'observed' && movement !== 'stuck') this.onFailure(pending.owner, pending.intent, outcome);
-  }
-
-  private setCommand(owner: string, intent: Intent, state: CommandState | null): void {
-    if ('buildingId' in intent) {
-      if (intent.action.type === 'train') {
-        if (owner === 'reinforcement' && (intent.action.kind === 'peacekeeper' || intent.action.kind === 'javelin')) {
-          this.reinforcementCommand = state ? { unit: intent.action.kind, state } : null;
-        }
-      } else if (owner === 'construction' && (intent.action.type === 'build' || intent.action.type === 'place'))
-        this.openingCommand = state ? { action: intent.action.type, state } : null;
-    } else if (owner === 'squad' && (intent.action.type === 'move' || intent.action.type === 'hold_ground')) {
-      this.squadCommand = state ? { action: intent.action.type, state } : null;
-    }
   }
 }
 

@@ -121,7 +121,9 @@ function frame(matchId: string, sequence = 1): ReadyFrame {
       visibleEnemies: [],
       power: { generated: 50, consumed: 100 },
       navigationGrid: { originX: 0, originY: 0, rows: ['.'] },
-      soldiers: new Map([['private-unit', { id: 'private-unit', name: 'private-name', position: { x: 1, y: 2 } }]]),
+      soldiers: new Map([
+        ['private-unit', { id: 'private-unit', kind: 'peacekeeper', name: 'private-name', position: { x: 1, y: 2 } }],
+      ]),
     },
   };
 }

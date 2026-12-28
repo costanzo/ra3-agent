@@ -6,7 +6,6 @@ import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/act
 import { BotManager } from '../../runtime/src/bot/manager';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
 import type { Intent } from '../../runtime/src/core/contracts';
-import { UnitRoleManager } from '../../runtime/src/core/managers/unit-role-manager';
 import type { Feed, Snapshot as Sample } from '../../runtime/src/feed';
 
 const matchId = 'evacuation';
@@ -63,9 +62,14 @@ function native(containment: 'transported' | 'garrisoned' = 'transported') {
 function capture(feed: Feed, manual = new Set<string>(), buildings = new Set<string>(), blocked = new Set<string>()) {
   const frame = readFrame(feed, 1000, true);
   assert.ok(frame.world);
-  const units = new UnitRoleManager(() => []).forTask('external-bot', frame.world);
-  const snapshot = snapshotForBot({ frame, units, mode: 'control', manualUnits: manual }, blocked, buildings);
-  return { frame, units, snapshot };
+  const snapshot = snapshotForBot({
+    frame,
+    mode: 'control',
+    manualUnits: manual,
+    blockedTargets: blocked,
+    manualBuildings: buildings,
+  });
+  return { frame, snapshot };
 }
 
 function bind(feed: Feed, unitId = '11') {
@@ -101,7 +105,7 @@ async function send(feed: Feed, order: Intent, expected = false) {
 test('transport and garrison evacuation use one passenger ID without granting ordinary control', async () => {
   for (const kind of ['transported', 'garrisoned'] as const) {
     const feed = native(kind);
-    const { snapshot, frame, units } = capture(feed);
+    const { snapshot, frame } = capture(feed);
     assert.equal(snapshot.evacuations?.length, 1);
     const group = snapshot.evacuations![0];
     assert.equal(group.containment, kind);
@@ -116,7 +120,6 @@ test('transport and garrison evacuation use one passenger ID without granting or
     assert.equal(passenger.available, false);
     assert.deepEqual(passenger.evacuate(), action);
     assert.equal(passenger.setStance('hold_fire'), undefined);
-    assert.ok(units.claim('11'));
     assert.equal(unitActionReason(snapshot, { type: 'move', direction: 'up', unitId: '11' }), 'unit_unavailable');
     if (kind === 'garrisoned') {
       assert.equal(frame.canControl, false);
@@ -208,14 +211,12 @@ test('only a later observation of every original passenger alive outside confirm
     const executor = new CommandExecutor(
       async () => ({ kind: 'submitted', sequence: 3 }),
       () => world,
-      () => {},
-      () => {},
       () => now,
       (_, update) => states.push(update.state),
     );
-    assert.ok(executor.dispatch('external-bot', bind(feed), frame));
+    assert.ok(executor.dispatch(bind(feed), frame));
     await Promise.resolve();
-    for (const id of ['11', '12', '30']) assert.ok(executor.externalReservations().has('unit:' + id));
+    for (const id of ['11', '12', '30']) assert.ok(executor.reservations().has('unit:' + id));
     const outside = world.observedUnits!.map(u => ({ ...u, contained: false }));
     for (const observedUnits of [
       outside,
@@ -234,16 +235,16 @@ test('only a later observation of every original passenger alive outside confirm
       executor.reconcile();
       assert.equal(states.at(-1), 'unknown');
       feed.snapshot!.sequence++;
-      assert.equal(executor.available('external-bot', bind(feed, '12'), capture(feed).frame), false);
+      assert.equal(executor.available(bind(feed, '12'), capture(feed).frame), false);
       assert.equal(
-        evacuate(capture(feed, undefined, undefined, new Set(executor.externalReservations())).snapshot, '12'),
+        evacuate(capture(feed, undefined, undefined, new Set(executor.reservations())).snapshot, '12'),
         undefined,
       );
     } else {
       world = { ...world, sequence: world.sequence + 1, observedUnits: outside };
       executor.reconcile();
       assert.equal(states.at(-1), 'confirmed');
-      assert.equal(executor.externalReservations().size, 0);
+      assert.equal(executor.reservations().size, 0);
     }
   }
 });

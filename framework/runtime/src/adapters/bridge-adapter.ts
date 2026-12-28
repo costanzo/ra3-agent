@@ -8,7 +8,7 @@ import type {
   UnitOrderReason,
 } from '../feed';
 import type { BridgeClient } from '../bridge-client';
-import { isConstructionYard, openingKind, readConstruction } from './construction-adapter';
+import { isConstructionYard, readConstruction } from './construction-adapter';
 import {
   controllableUnit,
   type EvacuationGroup,
@@ -22,7 +22,7 @@ import {
   type Submission,
   type VisibleEnemy,
 } from '../core/contracts';
-import { gameObject, PRODUCTS, UNIT_KINDS, VEHICLES } from '../../../sdk/src/catalog';
+import { gameObject, PRODUCTS, STRUCTURES, UNIT_KINDS, VEHICLES } from '../../../sdk/src/catalog';
 import { canAfford, clearanceCost, trainingCost } from '../../../sdk/src/economy';
 import { demoProtocolReady } from '../../../sdk/src/protocols';
 import { protocolAllowed } from '../core/protocols';
@@ -235,7 +235,7 @@ function observeBuildings(snapshot: Snapshot): ObservedBuilding[] {
               name,
               progress,
               ...(state !== undefined && { state }),
-              kind: PRODUCTS.get(typeId) ?? openingKind(typeId),
+              kind: PRODUCTS.get(typeId) ?? STRUCTURES.get(typeId),
             })) ?? null,
         }),
       });
@@ -332,11 +332,10 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
   const vehicles = new Map<string, Omit<Vehicle, 'available'>>();
   const aircraft = new Map<string, Omit<Aircraft, 'available'>>();
   const deployment = new Map<string, Snapshot['units'][number]['position']>();
-  const dedicatedScouts = new Map<string, Soldier>();
+  const dogs = new Map<string, Soldier>();
   const handles = new Map<Snapshot['units'][number], string>();
   let directAttack = demo,
     directBuildingAttack = false;
-  let infantryRoster = snapshot.units.length === snapshot.unitCount ? new Set<string>() : undefined;
   for (const unit of snapshot.units) {
     const definition = gameObject(unit.typeId);
     const weapon = weaponState(unit);
@@ -446,17 +445,13 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
     if (!kind) continue;
     const infantry = kind !== 'attack_dog';
     const id = demo ? unit.control?.instanceId : unit.nativeId?.toString();
-    if (infantry) {
-      if (id) infantryRoster?.add(id);
-      else infantryRoster = undefined;
-    }
     const control = demo ? unit.control : unit.nativeControl;
     if (id && control && !unit.containment) {
       handles.set(unit, id);
       const canAttack = canUseNative && attackEnabled && (unit.health?.current ?? 0) > 0;
       directAttack ||= canAttack;
       directBuildingAttack ||= canAttack && infantry;
-      (infantry ? soldiers : dedicatedScouts).set(id, {
+      (infantry ? soldiers : dogs).set(id, {
         ...weapon,
         id,
         kind,
@@ -469,6 +464,8 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       });
     }
   }
+  // Keep SDK unit iteration stable across versions: infantry precedes attack dogs.
+  for (const [id, dog] of dogs) soldiers.set(id, dog);
   if (canUseNative)
     for (const b of snapshot.buildings ?? []) {
       if (
@@ -503,8 +500,6 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       actors: actors.size ? actors : undefined,
       maintenance: maintenance.size ? maintenance : undefined,
       vehicles: vehicles.size ? vehicles : undefined,
-      dedicatedScouts,
-      infantryRoster,
       aircraft: aircraft.size ? aircraft : undefined,
       deployment: deployment.size ? deployment : undefined,
       terrain: map?.matchId === matchId ? map.terrain : undefined,
@@ -525,9 +520,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       construction,
     },
     canControl:
-      demo ||
-      (canUseNative &&
-        (soldiers.size > 0 || dedicatedScouts.size > 0 || aircraft.size > 0 || vehicles.size > 0 || actors.size > 0)),
+      demo || (canUseNative && (soldiers.size > 0 || aircraft.size > 0 || vehicles.size > 0 || actors.size > 0)),
     canTrain: (demo || canUseNative) && [...production.producers.values()].some(producer => producer.options.size > 0),
     canBuild: canUseNative && !!construction?.yards.size,
     directAttack,
@@ -609,7 +602,7 @@ export async function sendIntent(
         (action.type === 'place' || !productionReason(option)) &&
         (action.type === 'train'
           ? !option.structure && PRODUCTS.get(option.typeId) === action.kind
-          : option.structure && openingKind(option.typeId) === action.kind),
+          : option.structure && STRUCTURES.get(option.typeId) === action.kind),
     );
     if (!type) {
       return { kind: 'rejected', reason: 'production_unavailable', notSent: true };

@@ -42,8 +42,6 @@ test('committed costs move from pending to queue once, even before the HTTP rece
   const executor = new CommandExecutor(
     () => new Promise(() => {}),
     () => null,
-    () => {},
-    () => {},
     () => 0,
   );
   const frame: ReadyFrame = {
@@ -66,7 +64,6 @@ test('committed costs move from pending to queue once, even before the HTTP rece
   };
   assert.ok(
     executor.dispatch(
-      'external-bot',
       { matchId: 'm', sequence: 1, buildingId: 'east', action: { type: 'train', kind: 'peacekeeper' } },
       frame,
     ),

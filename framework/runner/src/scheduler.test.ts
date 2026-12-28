@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { ActionManager, compose, ProductionPlan, propose, scout, type Action, type Snapshot } from '@ra3-agent/sdk';
-import { configureAgent } from '../../runtime/src';
+import { AgentRuntime } from '../../runtime/src/core/runtime';
 import { BotManager } from '../../runtime/src/bot/manager';
 import { BotProcess } from '../../runtime/src/bot/process';
 import type { Recording, Step } from '../../runtime/src/bot/protocol';
 import type { ReplayFrame } from '../../runtime/src/bot/replay';
 import { Scheduler, unitLaneBusy } from '../../runtime/src/bot/scheduler';
 import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/actions';
-import type { Intent, ReadyFrame, StrategyProfile, Submission } from '../../runtime/src/core/contracts';
+import type { Intent, ReadyFrame, Submission } from '../../runtime/src/core/contracts';
 
 const move: Action = { type: 'move', direction: 'right', unitId: 'one' };
 const hold: Action = { type: 'hold_ground', unitId: 'one' };
@@ -54,11 +54,7 @@ function frame(sequence: number, credits = 1000): ReadyFrame {
   };
 }
 
-const sample = snapshotForBot(
-  { frame: frame(1), mode: 'control', units: { reserved: () => new Set(), claim: () => true, release() {} } },
-  new Set(),
-  new Set(),
-);
+const sample = snapshotForBot({ frame: frame(1), mode: 'control' });
 
 function rank(scheduler: Scheduler, actions: Action[], time = sample.capturedAt) {
   return scheduler.choose(
@@ -176,22 +172,19 @@ function setup(
   const sent: Intent[] = [],
     steps: Step[] = [];
   let manager!: BotManager;
-  const profile: StrategyProfile = {
-    id: 'external-bot',
-    version: 1,
-    create() {
-      manager = new BotManager('test', {
-        async step(input) {
-          steps.push(input);
-          const next = typeof action === 'function' ? action(input) : propose(input.snapshot, 'task', action);
-          return { type: 'decision', elapsedMs: 0, logs: [], actions: next ? [next] : [] };
-        },
-        end() {},
-      });
-      return { managers: [manager], bot: manager.status };
-    },
+  const createBot = () => {
+    manager = new BotManager('test', {
+      async step(input) {
+        steps.push(input);
+        const next = typeof action === 'function' ? action(input) : propose(input.snapshot, 'task', action);
+        return { type: 'decision', elapsedMs: 0, logs: [], actions: next ? [next] : [] };
+      },
+      end() {},
+    });
+    return manager;
   };
-  const agent = configureAgent([profile], profile.id)(
+  const agent = new AgentRuntime(
+    createBot,
     async intent => {
       sent.push(intent);
       return outcome;
@@ -205,7 +198,7 @@ function setup(
   }
   return {
     agent,
-    profile,
+    createBot,
     sent,
     steps,
     advance,
@@ -361,28 +354,35 @@ test('unknown receipt and duplicate updates never unlock a unit, delayed confirm
   agent.close();
 });
 
-test('pending and timed-out production remain unavailable across worker reloads until match change', async () => {
-  const { advance, agent, profile, sent, steps, clock } = setup({ kind: 'submitted' });
-  await advance(1);
-  agent.setMode('control', 'm');
-  await advance(2);
-  for (const i of [3, 5]) {
-    agent.selectBot(profile, frame(i));
-    await setImmediate();
-    assert.equal(steps.at(-1)?.snapshot.producers[0].available, false);
+for (const [name, action, target] of [
+  ['production', train, 'producers'],
+  ['movement', move, 'units'],
+] as const) {
+  test(`pending and timed-out ${name} remain blocked across worker reloads until match change`, async t => {
+    const { advance, agent, createBot, sent, steps, clock } = setup({ kind: 'submitted' }, action);
+    t.after(() => agent.close());
+    await advance(1);
     agent.setMode('control', 'm');
-    clock(4000);
-    await advance(i + 1);
-    assert.equal(sent.length, 1);
-  }
-  const next = frame(1);
-  next.matchId = 'new';
-  next.world = { ...next.world, matchId: 'new' };
-  agent.receive(next);
-  await setImmediate();
-  assert.equal(steps.at(-1)?.snapshot.producers[0].available, true);
-  agent.close();
-});
+    await advance(2);
+    for (const i of [3, 5]) {
+      agent.selectBot(createBot, frame(i));
+      await setImmediate();
+      const snapshot = steps.at(-1)!.snapshot;
+      assert.equal(snapshot[target][0].available, false);
+      assert.equal(snapshot[target === 'units' ? 'producers' : 'units'][0].available, true);
+      agent.setMode('control', 'm');
+      clock(4000);
+      await advance(i + 1);
+      assert.equal(sent.length, 1);
+    }
+    const next = frame(1);
+    next.matchId = 'new';
+    next.world = { ...next.world, matchId: 'new' };
+    agent.receive(next);
+    await setImmediate();
+    assert.equal(steps.at(-1)!.snapshot[target][0].available, true);
+  });
+}
 
 test('timeout is terminal and stays protected even if an obsolete confirmation arrives', async () => {
   const { agent, advance, sent, clock, manager, steps } = setup({ kind: 'unknown', reason: 'request_failed' });
@@ -403,26 +403,21 @@ test('timeout is terminal and stays protected even if an obsolete confirmation a
 });
 
 test('placement hints require a current ready yard in control mode and clear on pause', async () => {
-  const profile: StrategyProfile = {
-    id: 'external-bot',
-    version: 1,
-    create() {
-      const manager = new BotManager('handoff', {
-        async step() {
-          return {
-            type: 'decision',
-            actions: [],
-            logs: [],
-            elapsedMs: 0,
-            manualPlacement: { buildingId: 'yard', kind: 'refinery' },
-          };
-        },
-        end() {},
-      });
-      return { managers: [manager], bot: manager.status };
-    },
-  };
-  const agent = configureAgent([profile], profile.id)(
+  const createBot = () =>
+    new BotManager('handoff', {
+      async step() {
+        return {
+          type: 'decision',
+          actions: [],
+          logs: [],
+          elapsedMs: 0,
+          manualPlacement: { buildingId: 'yard', kind: 'refinery' },
+        };
+      },
+      end() {},
+    });
+  const agent = new AgentRuntime(
+    createBot,
     async () => assert.fail('unexpected order'),
     () => {},
   );
@@ -463,25 +458,20 @@ test('placement hints require a current ready yard in control mode and clear on 
 
 test('a cancelled pending decision is recorded as discarded and cannot issue a command', async () => {
   const records: Recording[] = [];
-  const profile: StrategyProfile = {
-    id: 'external-bot',
-    version: 1,
-    create() {
-      const manager = new BotManager(
-        'slow',
-        {
-          async step() {
-            await setImmediate();
-            return { type: 'decision', actions: [move], logs: [], elapsedMs: 1 };
-          },
-          end() {},
+  const createBot = () =>
+    new BotManager(
+      'slow',
+      {
+        async step() {
+          await setImmediate();
+          return { type: 'decision', actions: [move], logs: [], elapsedMs: 1 };
         },
-        row => records.push(row),
-      );
-      return { managers: [manager], bot: manager.status };
-    },
-  };
-  const agent = configureAgent([profile], profile.id)(
+        end() {},
+      },
+      row => records.push(row),
+    );
+  const agent = new AgentRuntime(
+    createBot,
     () => assert.fail('cancelled command'),
     () => {},
   );
@@ -504,18 +494,12 @@ test('a cancelled pending decision is recorded as discarded and cannot issue a c
 test('record and replay agree on retry exhaustion regardless of elapsed time and detect a strategy change', async () => {
   const entry = resolve('examples/hello-bot/dist/bot.cjs');
   const recordings: Recording[] = [];
-  const profile: StrategyProfile = {
-    id: 'external-bot',
-    version: 1,
-    create() {
-      const manager = new BotManager('hello', new BotProcess(entry), row => recordings.push(row));
-      return { managers: [manager], bot: manager.status };
-    },
-  };
+  const createBot = () => new BotManager('hello', new BotProcess(entry), row => recordings.push(row));
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-trace-'));
   let ready!: () => void;
   let sequence = 0;
-  const agent = configureAgent([profile], profile.id)(
+  const agent = new AgentRuntime(
+    createBot,
     async () => ({ kind: 'busy', reason: 'input_busy' }),
     status => {
       if (status.bot?.trace?.sequence === sequence || status.bot?.error) ready();

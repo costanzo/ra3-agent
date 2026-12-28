@@ -1,9 +1,9 @@
 import { gameObject } from '../../../sdk/src/catalog';
 import { corePlacement, hasYard, nativeId } from '../../../sdk/src/deployment';
-import type { TaskUnitIntent, WorldView } from './contracts';
+import type { UnitIntent, WorldView } from './contracts';
 import { validWorldPoint } from './placement';
 
-type Deployment = Extract<TaskUnitIntent['action'], { type: 'deploy_core' | 'deploy' }>;
+type Deployment = Extract<UnitIntent['action'], { type: 'deploy_core' | 'deploy' }>;
 
 export function currentDeployment(world: WorldView, unitId: string, type: Deployment['type']): Deployment | undefined {
   if (world.source !== 'native' || !world.construction?.complete || !world.buildings) return;

@@ -4,21 +4,29 @@ import type { CommandUpdate } from '../command-history';
 import {
   controllableUnit,
   hasBotControls,
-  type AgentManager,
   type BotStatus,
-  type FrameContext,
   type Intent,
   type ReadyFrame,
   type SessionBoundary,
-  type StrategyProfile,
 } from '../core/contracts';
-import { describe, snapshotForBot, toIntent, validAction } from './actions';
+import { describe, snapshotForBot, toIntent, validAction, type SnapshotContext } from './actions';
 import { BotProcess } from './process';
 import { evacuationIds } from '../core/evacuation';
 import { Scheduler, unitLaneBusy } from './scheduler';
 import type { Decision, Recording, Step } from './protocol';
 
+export type BotFactory = () => BotManager;
+
+interface BotFrame extends SnapshotContext {
+  manualUnits: ReadonlySet<string>;
+  manualBuildings: ReadonlySet<string>;
+  blockedTargets: ReadonlySet<string>;
+  canSubmit(intent: Intent): boolean;
+  complete(intent?: Intent): void;
+}
+
 interface Evaluation {
+  latest: BotFrame;
   source: Snapshot;
   work: Promise<Decision>;
   invalidReason?: string;
@@ -45,15 +53,11 @@ function validDecision(decision: Decision) {
   return decision.actions.length <= 128 && decision.actions.every(validAction);
 }
 
-export class BotManager implements AgentManager {
-  readonly id = 'external-bot';
+export class BotManager {
   readonly status: BotStatus;
   private evaluation?: Evaluation;
-  private next?: Intent;
-  private claimed?: string;
   private readonly proposals = new WeakMap<Intent, Proposal>();
   private readonly scheduler = new Scheduler();
-  private readonly manual = new Set<string>();
   private readonly results: CommandResult[] = [];
   private counter = 0;
   private resetEvents = false;
@@ -98,21 +102,21 @@ export class BotManager implements AgentManager {
     this.status.trace = undefined;
     this.discard(reason);
     if (this.evaluation) this.evaluation.invalidReason ??= reason;
-    this.next = undefined;
     this.status.actions = [];
     this.status.skipped = [];
   }
 
   onEnd(boundary?: SessionBoundary) {
     if (this.ended) return;
+    this.onInvalidate();
     this.ended = true;
     const results = this.results.splice(0);
     const end = boundary?.type === 'match_end' ? boundary : undefined;
     this.process.end(results, !!end, end?.reason);
     if (boundary && this.recordedMatch) this.record?.({ ...boundary, matchId: this.recordedMatch, results });
   }
-  onBuildingTakeOver(id: string) {
-    this.manual.add(id);
+
+  onBuildingTakeOver() {
     this.invalidateDecision('建筑已接管');
   }
   onTakeOver(unitId: string) {
@@ -124,65 +128,62 @@ export class BotManager implements AgentManager {
       .filter(group => group.memberIds.length);
     this.invalidateDecision('单位已接管');
   }
-  candidate() {
-    return this.next;
-  }
 
-  onFrame(context: FrameContext) {
-    if (this.claimed) context.units.release(this.claimed);
-    this.claimed = undefined;
-    this.next = undefined;
+  onFrame(context: BotFrame) {
     if (this.status.error) return;
     const preview =
       this.evaluation?.source.mode === 'observe' && this.evaluation.invalidReason && context.mode === 'control'
         ? this.evaluation.work
         : undefined;
-    if (!this.evaluation || preview) {
-      const snapshot = snapshotForBot(context, context.blockedTargets ?? new Set(), this.manual);
-      const step: Step = { snapshot, results: this.results.splice(0), resetEvents: this.resetEvents || undefined };
-      if (snapshot.terrain && snapshot.terrain === this.sentTerrain) {
-        step.snapshot = { ...snapshot, terrain: undefined };
-        step.reuseTerrain = true;
-      }
-      this.sentTerrain = snapshot.terrain;
-      this.resetEvents = false;
-      // Keep the first controllable input even if the previous preview is still running.
-      const work = (preview ?? Promise.resolve()).then(() => {
-        if (this.ended) throw new Error('Bot 已结束');
-        this.record?.(step);
-        this.recordedMatch = snapshot.matchId;
-        if (this.record) {
-          this.recording = snapshot;
-          if (evaluation.invalidReason) this.discard(evaluation.invalidReason);
-        }
-        return this.process.step(step);
-      });
-      const evaluation: Evaluation = { source: snapshot, work };
-      this.evaluation = evaluation;
-      const clear = () => {
-        if (this.evaluation === evaluation) this.evaluation = undefined;
-      };
-      // A cancelled frame never reaches defer's accept callback. Its live Bot
-      // still needs to release proposals that were never sent to the game.
-      void work.then(decision => {
-        clear();
-        if (this.ended || !evaluation.invalidReason || snapshot.mode !== 'control') return;
-        if (!validDecision(decision)) return;
-        for (const action of decision.actions) {
-          const id = this.nextId(snapshot.matchId);
-          this.report({ id, action, sequence: snapshot.sequence }, 'skipped', evaluation.invalidReason);
-        }
-      }, clear);
+    if (this.evaluation && !preview) {
+      // Revalidate the one outstanding worker response against the newest sample.
+      this.evaluation.latest = context;
+      return;
     }
-
-    // Every new snapshot supersedes the previous subscriber. Only one worker call runs.
-    const evaluation = this.evaluation;
-    context.defer(
-      evaluation.work,
+    const snapshot = snapshotForBot(context);
+    const step: Step = { snapshot, results: this.results.splice(0), resetEvents: this.resetEvents || undefined };
+    if (snapshot.terrain && snapshot.terrain === this.sentTerrain) {
+      step.snapshot = { ...snapshot, terrain: undefined };
+      step.reuseTerrain = true;
+    }
+    this.sentTerrain = snapshot.terrain;
+    this.resetEvents = false;
+    // Keep the first controllable input even if the previous preview is still running.
+    const work = (preview ?? Promise.resolve()).then(() => {
+      if (this.ended) throw new Error('Bot 已结束');
+      this.record?.(step);
+      this.recordedMatch = snapshot.matchId;
+      if (this.record) {
+        this.recording = snapshot;
+        if (evaluation.invalidReason) this.discard(evaluation.invalidReason);
+      }
+      return this.process.step(step);
+    });
+    const evaluation: Evaluation = { source: snapshot, latest: context, work };
+    this.evaluation = evaluation;
+    void work.then(
       decision => {
-        if (!evaluation.invalidReason) this.accept(decision, evaluation.source, context);
+        if (this.evaluation !== evaluation || this.ended) return;
+        this.evaluation = undefined;
+        if (evaluation.invalidReason) {
+          // Release cancelled proposals that the worker never sent to the game.
+          if (snapshot.mode === 'control' && validDecision(decision)) {
+            for (const action of decision.actions) {
+              const id = this.nextId(snapshot.matchId);
+              this.report({ id, action, sequence: snapshot.sequence }, 'skipped', evaluation.invalidReason);
+            }
+          }
+          return;
+        }
+        const { latest } = evaluation;
+        latest.complete(this.accept(decision, snapshot, latest));
       },
-      error => this.fault(String(error)),
+      error => {
+        if (this.evaluation !== evaluation || this.ended) return;
+        this.evaluation = undefined;
+        this.fault(String(error));
+        evaluation.latest.complete();
+      },
     );
   }
 
@@ -195,8 +196,11 @@ export class BotManager implements AgentManager {
     this.process.end();
   }
 
-  private accept(decision: Decision, source: Snapshot, context: FrameContext) {
-    if (!validDecision(decision)) return this.fault('Bot 返回了无效的动作');
+  private accept(decision: Decision, source: Snapshot, context: BotFrame): Intent | undefined {
+    if (!validDecision(decision)) {
+      this.fault('Bot 返回了无效的动作');
+      return;
+    }
     this.status.elapsedMs = decision.elapsedMs;
     this.status.sequence = source.sequence;
     this.status.actions = [];
@@ -213,7 +217,7 @@ export class BotManager implements AgentManager {
       context.mode === 'control' &&
       context.frame.canBuild &&
       world.capturedAt - source.capturedAt <= 1000 &&
-      !this.manual.has(handoff.buildingId) &&
+      !context.manualBuildings.has(handoff.buildingId) &&
       construction.yards.get(handoff.buildingId)?.queue.some(q => q.ready && q.kind && q.kind === handoff.kind)
     ) {
       const count = construction.owned.filter(b => b.kind === handoff.kind).length;
@@ -221,8 +225,7 @@ export class BotManager implements AgentManager {
         this.status.manualPlacement = { kind: handoff.kind, number: count + 1 };
       }
     }
-    const reserved = context.units.reserved();
-    const taken = new Set(reserved);
+    const taken = new Set(context.manualUnits);
     this.squads = [];
     if (Array.isArray(decision.squads) && world.capturedAt - source.capturedAt <= 1000) {
       const ids = new Set<string>();
@@ -256,20 +259,22 @@ export class BotManager implements AgentManager {
       if (intent?.action.type === 'evacuate') {
         const group = intent.action;
         const ids = evacuationIds(group);
-        if (this.manual.has(group.containerId) || ids.some(id => reserved.has(id) || context.manualUnits?.has(id)))
+        if (context.manualBuildings.has(group.containerId) || ids.some(id => context.manualUnits.has(id)))
           return '已被接管';
         if (
-          context.blockedTargets?.has('evacuation:' + group.containerId) ||
-          ids.some(id => context.blockedTargets?.has('unit:' + id))
+          context.blockedTargets.has('evacuation:' + group.containerId) ||
+          ids.some(id => context.blockedTargets.has('unit:' + id))
         )
           return '通道待确认或已停用';
       }
       if (
-        'unitId' in action ? reserved.has(action.unitId) : 'buildingId' in action && this.manual.has(action.buildingId)
+        'unitId' in action
+          ? context.manualUnits.has(action.unitId)
+          : 'buildingId' in action && context.manualBuildings.has(action.buildingId)
       )
         return '已被接管';
       const target = 'unitId' in action ? 'unit:' + action.unitId : 'buildingId' in action ? 'production' : 'protocol';
-      if (context.blockedTargets?.has(target)) return '通道待确认或已停用';
+      if (context.blockedTargets.has(target)) return '通道待确认或已停用';
       if (!intent && 'unitId' in action) {
         const before = unitActionReason(source, action);
         if (before) return before;
@@ -302,21 +307,20 @@ export class BotManager implements AgentManager {
     this.status.trace = trace;
     this.recording = undefined;
     this.record?.({ type: 'arbitration', trace });
+    let selected: Intent | undefined;
     for (const [i, row] of candidates.entries()) {
       const { id, action } = row;
       const proposal: Proposal = { id, action, sequence: source.sequence };
       const intent = intents[i];
       if (!row.selected || !intent) {
         this.skip(proposal, row.reason, context.mode);
-      } else if (context.mode === 'control' && 'unitId' in intent && !context.units.claim(intent.unitId)) {
-        this.skip(proposal, '单位已被接管', context.mode);
       } else {
-        if (context.mode === 'control' && 'unitId' in intent) this.claimed = intent.unitId;
         this.status.actions.push(describe(action));
         this.proposals.set(intent, proposal);
-        this.next = intent;
+        selected = intent;
       }
     }
+    return selected;
   }
 
   private nextId(matchId: string) {
@@ -340,7 +344,6 @@ export class BotManager implements AgentManager {
   onSkipped(intent: Intent) {
     const proposal = this.proposals.get(intent);
     if (!proposal) return;
-    this.next = undefined;
     this.proposals.delete(intent);
     this.status.actions = [];
     this.status.skipped.push(describe(proposal.action) + ' · 发送通道忙');
@@ -360,21 +363,15 @@ export class BotManager implements AgentManager {
   }
 }
 
-export function externalProfile(
+export function scriptBotFactory(
   entry: string,
   record?: (step: Recording) => void,
   options?: { name: string; cwd: string; onCleanup?: (done: Promise<void>) => void },
-): StrategyProfile {
-  return {
-    id: 'external-bot',
-    version: 1,
-    create() {
-      const manager = new BotManager(
-        options?.name ?? basename(entry),
-        new BotProcess(entry, undefined, options?.cwd, options?.onCleanup),
-        record,
-      );
-      return { managers: [manager], bot: manager.status };
-    },
-  };
+): BotFactory {
+  return () =>
+    new BotManager(
+      options?.name ?? basename(entry),
+      new BotProcess(entry, undefined, options?.cwd, options?.onCleanup),
+      record,
+    );
 }

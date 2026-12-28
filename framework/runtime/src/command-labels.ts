@@ -41,13 +41,6 @@ export const directions = {
   right: '右',
 };
 const stances = { aggressive: '侵略', guard: '警戒', hold_ground: '固守', hold_fire: '停火' };
-const reasons = {
-  rally: '小队集结',
-  holding: '小队固守',
-  retreat: '小队撤退',
-  scout_patrol: '近程侦察',
-  scout_return: '侦察返程',
-};
 const number = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 2 });
 
 function point({ x, y, z }: { x: number; y: number; z?: number }) {
@@ -240,7 +233,7 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
         details: [intent.label ?? '自动补员'],
       };
     }
-    const details = [intent.label ?? '盟军开局'];
+    const details = [intent.label ?? '自动建造'];
     if (action.type === 'place') details.push(`世界坐标 ${point(action.position)}`);
     return {
       ...base,
@@ -251,7 +244,7 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
     };
   }
   const unit = findUnit(snapshot, intent.unitId);
-  const task = intent.reason === 'task' ? intent.label : reasons[intent.reason];
+  const task = intent.label;
   const order = intent.action;
   if (order.type === 'evacuate')
     return {

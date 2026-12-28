@@ -37,9 +37,7 @@ import {
 import { LiveSession } from '@runtime/live-session';
 import { readFrame } from '@runtime/adapters/bridge-adapter';
 import { checkAttack } from '@runtime/core/attack';
-import { externalProfile } from '@runtime/bot/manager';
-import { StrategyManager } from '@runtime/core/managers/strategy-manager';
-import { AgentRuntime } from '@runtime/core/runtime';
+import { scriptBotFactory } from '@runtime/bot/manager';
 import type { Intent } from '@runtime/core/contracts';
 import { CommandJournal, manualCommandResult } from './command-journal';
 import { describeAgent, describeManual } from './command-labels';
@@ -66,10 +64,7 @@ const roster = new MatchRoster(view => {
 });
 const unitLabel = (matchId: string, unitId: string) => roster.labelForUnit(matchId, unitId);
 const agentEntries = new WeakMap<Intent, number>();
-// Keep observations and manual handoffs across bot changes without a fallback commander.
-const manual = new StrategyManager([{ id: 'manual', version: 1, create: () => ({ managers: [] }) }], 'manual');
 const live = new LiveSession({
-  createAgent: (...args) => new AgentRuntime(manual, ...args),
   offline: () => !!bots?.offline,
   beforeFrame(feed, frame, pollMs) {
     launcher.observe(feed);
@@ -344,7 +339,8 @@ function createWindow(): void {
   current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   current.webContents.on('will-navigate', event => event.preventDefault());
   current.on('closed', () => {
-    if (window?.webContents === current.webContents) {
+    // The BrowserWindow is already destroyed. The dock can still own the active shell.
+    if (window === current || dock?.normal === current) {
       dock = undefined;
       window = null;
       advisor?.close();
@@ -413,7 +409,7 @@ void app.whenReady().then(async () => {
       handledControlMatch = null;
       agent.selectBot(
         bot
-          ? externalProfile(
+          ? scriptBotFactory(
               bot.entry,
               bots?.recorder.writer(id => joinedMatchId(client.feed, true, null) === id),
               {

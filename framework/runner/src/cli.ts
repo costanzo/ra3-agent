@@ -5,8 +5,7 @@ import { replay } from '../../runtime/src/bot/replay';
 import { simulate } from '../../runtime/src/bot/scenario';
 import { parseArgs } from 'node:util';
 import { LiveSession } from '../../runtime/src/live-session';
-import { configureAgent } from '../../runtime/src';
-import { externalProfile } from '../../runtime/src/bot/manager';
+import { scriptBotFactory } from '../../runtime/src/bot/manager';
 import { Recorder } from '../../runtime/src/bot/recorder';
 import { compressRecording } from '../../runtime/src/bot/compress-recording';
 import { benchmark } from '../../runtime/src/bot/benchmark';
@@ -21,13 +20,13 @@ function live(entry: string, name: string, control: boolean, record?: string) {
   const recorder = new Recorder(() => {
     if (recorder.error) fail('录制文件不完整 · ' + recorder.error);
   });
-  const profile = externalProfile(entry, record ? recorder.start(record) : undefined, {
+  const createBot = scriptBotFactory(entry, record ? recorder.start(record) : undefined, {
     name,
     cwd: process.cwd(),
     onCleanup: done => session.trackCleanup(done),
   });
   const session: LiveSession = new LiveSession({
-    createAgent: configureAgent([profile], profile.id),
+    createBot,
     autoControl: control,
     offline: () => !!recorder.error,
     onCleanupError(error) {

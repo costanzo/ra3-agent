@@ -4,7 +4,6 @@ import { createWorld, gameObject, type ProductionOption, type ProductionRequirem
 import { readFrame, sendIntent } from '../../runtime/src/adapters/bridge-adapter';
 import { snapshotForBot, toIntent } from '../../runtime/src/bot/actions';
 import type { Intent } from '../../runtime/src/core/contracts';
-import { UnitRoleManager } from '../../runtime/src/core/managers/unit-role-manager';
 import type { Feed, ProductionOrder, Snapshot as Sample } from '../../runtime/src/feed';
 
 type Building = NonNullable<Sample['buildings']>[number];
@@ -65,8 +64,7 @@ function native(producer: string, ...trainable: Option[]): Extract<Feed, { conne
 function capture(feed: Feed, manual = false) {
   const frame = readFrame(feed, 1000, true);
   assert.ok(frame.world);
-  const units = new UnitRoleManager(() => []).forTask('external-bot', frame.world);
-  const snapshot = snapshotForBot({ frame, units, mode: 'control' }, new Set(), new Set(manual ? [buildingId] : []));
+  const snapshot = snapshotForBot({ frame, mode: 'control', manualBuildings: new Set(manual ? [buildingId] : []) });
   const world = createWorld(snapshot);
   return { frame, snapshot, world, building: world.self.buildings.first! };
 }

@@ -392,12 +392,10 @@ test('two power plants require two distinct sites, complete new observations and
   const commands = new CommandExecutor(
     async () => ({ kind: 'submitted' }),
     () => f.world,
-    () => {},
-    () => {},
     () => 100,
     (_, u) => updates.push(u.state),
   );
-  assert.ok(commands.dispatch('external-bot', intent, f));
+  assert.ok(commands.dispatch(intent, f));
   await setImmediate();
   f = frame({ ...s, sequence: 2, yards: [yard] });
   commands.reconcile();

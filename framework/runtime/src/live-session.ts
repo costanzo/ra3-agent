@@ -3,12 +3,12 @@ import { BridgeClient } from './bridge-client';
 import type { ControlError } from './control';
 import { CommandGate, type AgentCommandObserver } from './core/command-executor';
 import { hasBotControls, type AgentStatus, type Frame, type Intent } from './core/contracts';
-import type { AgentRuntime } from './core/runtime';
+import { AgentRuntime } from './core/runtime';
 import type { Feed } from './feed';
-import type { configureAgent } from './index';
+import type { BotFactory } from './bot/manager';
 
 interface Options {
-  createAgent: ReturnType<typeof configureAgent>;
+  createBot?: BotFactory;
   autoControl?: boolean;
   offline?: () => boolean;
   confirmTakeover?: () => Promise<boolean>;
@@ -42,7 +42,8 @@ export class LiveSession {
         options.onControlError(reason);
       },
     );
-    this.agent = options.createAgent(
+    this.agent = new AgentRuntime(
+      options.createBot,
       intent => this.submit(intent),
       status => {
         if (status.mode === 'control' && status.matchId && status.matchId !== this.controlling) {

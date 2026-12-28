@@ -13,10 +13,9 @@ import {
 import { readFrame, sendIntent } from '../../runtime/src/adapters/bridge-adapter';
 import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/actions';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
-import { configureAgent } from '../../runtime/src';
+import { AgentRuntime } from '../../runtime/src/core/runtime';
 import { BotManager } from '../../runtime/src/bot/manager';
-import type { Intent, StrategyProfile } from '../../runtime/src/core/contracts';
-import { UnitRoleManager } from '../../runtime/src/core/managers/unit-role-manager';
+import type { Intent } from '../../runtime/src/core/contracts';
 import type { Feed, Snapshot as Sample } from '../../runtime/src/feed';
 
 const position = { x: 100, y: 200, z: 0 };
@@ -73,8 +72,7 @@ function native(building = gameObject('airfield')!) {
 function capture(feed: Feed, manual = new Set<string>()) {
   const frame = readFrame(feed, 1000, true);
   assert.ok(frame.world);
-  const units = new UnitRoleManager(() => []).forTask('external-bot', frame.world);
-  const snapshot = snapshotForBot({ frame, units, mode: 'control', manualUnits: manual }, new Set(), manual);
+  const snapshot = snapshotForBot({ frame, mode: 'control', manualUnits: manual, manualBuildings: manual });
   const world = createWorld(snapshot);
   const intent = (action?: Action) => {
     assert.ok(action && validAction(action), JSON.stringify(action));
@@ -412,12 +410,10 @@ test('only a subsequent repairing observation confirms maintenance, sale and abi
     const executor = new CommandExecutor(
       async () => ({ kind: 'submitted' }),
       () => current,
-      () => assert.fail(),
-      () => {},
       () => 1000,
       (_, update) => states.push(update.state),
     );
-    assert.ok(executor.dispatch('external-bot', order, frame));
+    assert.ok(executor.dispatch(order, frame));
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(states, ['sending', 'submitted']);
     const next = structuredClone(feed);
@@ -463,12 +459,10 @@ test('Apollo uses the actor API without joining the bomber roster, and only reco
   const executor = new CommandExecutor(
     async () => ({ kind: 'submitted' }),
     () => frame.world,
-    () => assert.fail(),
-    () => {},
     () => 1000,
     (_, update) => states.push(update.state),
   );
-  assert.ok(executor.dispatch('external-bot', order, frame));
+  assert.ok(executor.dispatch(order, frame));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(states, ['sending', 'submitted']);
   const takeover = capture(feed, new Set(['30']));
@@ -884,12 +878,10 @@ test('a new matching building near a disappeared core confirms deployment only o
   const executor = new CommandExecutor(
     async () => ({ kind: 'submitted' }),
     () => current,
-    () => {},
-    () => {},
     () => now,
     (_, update) => states.push(update.state),
   );
-  assert.ok(executor.dispatch('external-bot', order, frame));
+  assert.ok(executor.dispatch(order, frame));
   await Promise.resolve();
   now = 4000;
   let seq = 1;
@@ -968,12 +960,10 @@ test('native overflow identities distinguish a hidden core from a replacement wi
   const executor = new CommandExecutor(
     async () => ({ kind: 'submitted' }),
     () => current,
-    () => {},
-    () => {},
     () => 1000,
     (_, update) => states.push(update.state),
   );
-  assert.ok(executor.dispatch('external-bot', order, frame));
+  assert.ok(executor.dispatch(order, frame));
   await Promise.resolve();
   sample.buildings!.push({
     name: '电厂',
@@ -1000,21 +990,16 @@ test('an external core Bot previews, claims, sends one order and blocks repeats 
   const feed = mobile('JapanPowerPlantEgg');
   let now = 1000;
   const sent: Intent[] = [];
-  const profile: StrategyProfile = {
-    id: 'external-bot',
-    version: 1,
-    create() {
-      const manager = new BotManager('core', {
-        async step({ snapshot }) {
-          const action = createWorld(snapshot).self.units.first?.deployCore();
-          return { type: 'decision', actions: action ? [action, action] : [], logs: [], elapsedMs: 0 };
-        },
-        end() {},
-      });
-      return { managers: [manager], bot: manager.status };
-    },
-  };
-  const agent = configureAgent([profile], profile.id)(
+  const createBot = () =>
+    new BotManager('core', {
+      async step({ snapshot }) {
+        const action = createWorld(snapshot).self.units.first?.deployCore();
+        return { type: 'decision', actions: action ? [action, action] : [], logs: [], elapsedMs: 0 };
+      },
+      end() {},
+    });
+  const agent = new AgentRuntime(
+    createBot,
     async order => {
       sent.push(order);
       return { kind: 'submitted' };

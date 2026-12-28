@@ -1,149 +1,77 @@
+import type { BotFactory, BotManager } from '../bot/manager';
 import { CommandExecutor, type AgentCommandObserver } from './command-executor';
-import type {
-  AgentMode,
-  AgentStatus,
-  Frame,
-  OpeningPlan,
-  SessionBoundary,
-  StrategyProfile,
-  SubmitIntent,
-} from './contracts';
-import { StrategyManager } from './managers/strategy-manager';
-import { createMatch } from './match';
+import type { AgentMode, AgentStatus, Frame, SessionBoundary, SubmitIntent } from './contracts';
 
-type MatchSession = ReturnType<typeof createMatch>;
+interface MatchSession {
+  matchId: string;
+  lastSequence: number;
+  processed?: number;
+  bot?: BotManager;
+  manualUnits: Set<string>;
+  manualBuildings: Set<string>;
+}
 
 export class AgentRuntime {
   private frame: Frame = { matchId: null, world: null, reason: 'disconnected' };
   private mode: AgentMode = 'paused';
-  private defaultSession?: MatchSession;
-  private assaultSession?: MatchSession;
-  private managedStrategies?: StrategyManager;
-  private managedBotName?: string;
-  private previousSession?: MatchSession;
-  private usingAssault = false;
+  private session?: MatchSession;
+  private botName?: string;
   private readonly commands: CommandExecutor;
   private published?: AgentStatus;
 
   constructor(
-    private readonly strategies: StrategyManager,
+    private createBot: BotFactory | undefined,
     submit: SubmitIntent,
     private readonly onChange: (status: AgentStatus) => void,
     now: () => number = Date.now,
     onCommand?: AgentCommandObserver,
-    private readonly assaultStrategyId?: string,
   ) {
     this.commands = new CommandExecutor(
       submit,
       () => this.frame.world,
-      (owner, intent, failure) => {
-        for (const session of this.sessions) {
-          if (
-            session.pipeline.failure(owner, intent, failure) === 'observe' &&
-            this.mode === 'control' &&
-            session === this.session
-          ) {
-            this.mode = 'observe';
-            session.pipeline.invalidate();
-          }
-        }
-      },
-      () => this.publish(),
       now,
-      (intent, update, owner) => {
-        for (const session of this.sessions) {
-          if (session.matchId !== intent.matchId) continue;
-          session.buildings.record(intent, update);
-          session.pipeline.command(owner, intent, update);
-        }
+      (intent, update) => {
+        this.session?.bot?.onCommand(intent, update);
         onCommand?.(intent, update);
+        // The decision publishes once dispatch has attached the receipt handler.
+        if (update.state !== 'sending') this.publish();
       },
     );
   }
 
-  private get session(): MatchSession | undefined {
-    return this.usingAssault ? this.assaultSession : this.defaultSession;
-  }
-
-  private get sessions(): MatchSession[] {
-    return [this.defaultSession, this.assaultSession].filter((session): session is MatchSession => !!session);
-  }
-
   get squadMembership() {
     const session = this.session;
-    return session
-      ? {
-          matchId: session.matchId,
-          squads: [...(session.defense?.memberships ?? []), ...session.pipeline.squadMemberships],
-        }
-      : null;
+    return session ? { matchId: session.matchId, squads: session.bot?.squadMemberships() ?? [] } : null;
   }
 
   get status(): AgentStatus {
-    const { frame, mode, session, commands } = this;
-    const decision = mode !== 'paused' && frame.world ? session?.defense?.decision : undefined;
-    let reason: AgentStatus['reason'];
-    if (frame.world === null) reason = frame.reason;
-    else if (mode === 'paused') reason = 'ready';
-    else if (mode === 'control' && !frame.canControl && decision?.size) reason = 'command_unavailable';
-    else if (!session?.defense) reason = 'running';
-    else if (!decision?.size) reason = 'no_squad';
-    else reason = decision.phase === 'hold' ? 'holding' : decision.phase;
-
-    const progress = session?.scout?.progress;
-    const active = progress?.active ?? false;
+    const { frame, mode } = this;
+    const bot = this.session?.bot;
     return {
       mode,
       matchId: frame.matchId,
-      strategy: session?.strategy ?? null,
-      bot: session?.policies.bot
-        ? { ...session.policies.bot }
-        : this.managedBotName
-          ? { name: this.managedBotName, actions: [], skipped: [], logs: [] }
+      bot: bot
+        ? { ...bot.status }
+        : this.botName
+          ? { name: this.botName, actions: [], skipped: [], logs: [] }
           : undefined,
-      canObserve: frame.world !== null && !session?.policies.bot?.error,
-      canControl: this.canControl,
-      assault: {
-        active:
-          this.usingAssault ||
-          (!!this.assaultStrategyId && session?.strategy.id === this.assaultStrategyId && mode === 'control'),
-        canStart: this.canStartAssault,
-      },
-      squadSize: decision?.size ?? 0,
-      phase: decision?.phase ?? 'waiting',
-      reason,
-      nextAction: decision?.next?.action.type ?? null,
-      targetPreview: frame.world && mode === 'observe' ? (session?.defense?.targetPreview ?? null) : null,
-      opponents: frame.world ? (session?.opponents.reports() ?? []) : [],
-      attackPlan: frame.world && mode === 'observe' ? (session?.attack?.plan ?? null) : null,
-      command: session?.defense ? commands.squadCommand : null,
-      reinforcement: session?.production
-        ? session.production.status(frame, mode, commands.reinforcementCommand)
-        : { enabled: false, canEnable: false, state: 'disabled', next: null, command: null },
-      scouting: {
-        active,
-        state: active && (mode === 'paused' || !frame.world) ? 'paused' : (progress?.state ?? 'idle'),
-        unitName: progress?.unitName ?? null,
-        visited: progress?.visited ?? 0,
-        waypointCount: progress?.waypointCount ?? 0,
-        returnReason: progress?.returnReason ?? null,
-        canStart: !!session?.scout && frame.world !== null && frame.canControl && !commands.unitBusy('scout'),
-      },
-      opening: session?.opening
-        ? session.opening.status(frame, mode, commands.openingCommand)
-        : { canConfigure: false, configured: false, yards: [], steps: [], state: 'idle', kind: null, command: null },
+      canObserve: !!frame.world && !bot?.status.error,
+      canControl: !!frame.world && !!bot?.canControl(frame),
+      reason: !frame.world ? frame.reason : mode === 'paused' ? 'ready' : 'running',
     };
   }
 
-  /** Switch the decision process while keeping in-flight command confirmation for this match. */
-  selectBot(profile: StrategyProfile | undefined, frame: Frame, name?: string): AgentStatus {
-    this.previousSession = this.session ?? this.previousSession;
+  /** Manual takeovers and pending commands belong to the match, not the worker. */
+  selectBot(createBot: BotFactory | undefined, frame: Frame, name?: string): AgentStatus {
     this.mode = 'paused';
-    for (const session of this.sessions) session.pipeline.end();
-    this.defaultSession = this.assaultSession = undefined;
-    this.usingAssault = false;
-    this.managedStrategies = profile ? new StrategyManager([profile], profile.id) : undefined;
-    this.managedBotName = profile ? (name ?? profile.id) : undefined;
+    if (this.session) {
+      this.session.bot?.onEnd();
+      this.session.bot = undefined;
+      this.session.processed = undefined;
+      this.commands.moves.clear();
+    }
+    this.createBot = createBot;
+    this.botName = createBot ? name : undefined;
     this.receive(frame);
     return this.status;
   }
@@ -158,230 +86,118 @@ export class AgentRuntime {
 
   private update(frame: Frame, closing: boolean, autoControl = false): void {
     if (frame.world && frame.matchId !== frame.world.matchId) return;
-    if (
-      this.previousSession &&
-      frame.matchId !== this.previousSession.matchId &&
-      (frame.world || frame.reason !== 'disconnected')
-    ) {
-      this.previousSession = undefined;
-      if (!this.session) this.commands.reset();
-    }
     if (this.session && frame.matchId !== this.session.matchId && (frame.world || frame.reason !== 'disconnected')) {
-      this.mode = 'paused';
       const boundary: SessionBoundary | undefined = closing
         ? undefined
         : !frame.world && frame.interruption
           ? { type: 'match_interrupted', reason: frame.interruption }
           : { type: 'match_end', reason: frame.matchId ? 'match_changed' : 'left_match' };
-      for (const session of this.sessions) session.pipeline.end(boundary);
-      this.defaultSession = this.assaultSession = undefined;
-      this.usingAssault = false;
+      this.session.bot?.onEnd(boundary);
+      this.session = undefined;
+      this.mode = 'paused';
       this.commands.reset();
     }
 
-    const existing = this.session;
     if (frame.world) {
-      const {
-        matchId,
-        world: { sequence },
-      } = frame;
-      if (this.session && sequence < this.session.lastSequence) return;
-      if (!this.defaultSession) {
-        this.defaultSession = createMatch(matchId, sequence, this.managedStrategies ?? this.strategies, this.commands);
-        if (this.previousSession?.matchId === matchId)
-          this.defaultSession.pipeline.inheritTakeOvers(this.previousSession.pipeline);
-        this.previousSession = undefined;
-        if (this.defaultSession.policies.bot) this.mode = 'observe';
+      const { sequence } = frame.world;
+      const session = (this.session ??= {
+        matchId: frame.matchId,
+        lastSequence: sequence,
+        manualUnits: new Set<string>(),
+        manualBuildings: new Set<string>(),
+      });
+      if (sequence < session.lastSequence) return;
+      session.lastSequence = sequence;
+      if (!session.bot && this.createBot) {
+        session.bot = this.createBot();
+        this.mode = 'observe';
       }
+      if (autoControl && this.mode === 'observe' && session.bot?.canControl(frame)) {
+        // A grant can arrive while a preview of this same sample is pending.
+        if (session.processed !== undefined) this.invalidate('运行模式已切换');
+        session.processed = undefined;
+        this.mode = 'control';
+      }
+    } else {
+      this.invalidate();
     }
-    if (!frame.world) this.session?.pipeline.invalidate();
     this.frame = frame;
-    if (autoControl && this.mode === 'observe' && this.session?.policies.bot && this.canControl) {
-      // A grant can arrive while an earlier preview of this same sample is pending.
-      if (existing) {
-        existing.pipeline.invalidate('运行模式已切换');
-        existing.pipeline.resume(true);
-      }
-      this.mode = 'control';
-    }
     this.commands.reconcile();
-    if (frame.world) {
-      for (const session of this.sessions) {
-        session.lastSequence = frame.world.sequence;
-        session.pipeline.observe(frame);
-      }
-    }
     this.advance();
     this.publish();
-  }
-
-  setAssault(enabled: boolean, matchId: string | null): AgentStatus {
-    const { frame, defaultSession, assaultStrategyId } = this;
-    if (!defaultSession || !assaultStrategyId) return this.status;
-    if (matchId !== defaultSession.matchId && (enabled || matchId !== null || frame.matchId !== null))
-      return this.status;
-    if (!enabled) {
-      if (defaultSession.strategy.id === assaultStrategyId) return this.setMode('paused', matchId);
-      if (!this.usingAssault) return this.status;
-      this.assaultSession?.pipeline.invalidate();
-      this.usingAssault = false;
-      this.mode = 'paused';
-      this.publish();
-      return this.status;
-    }
-    if (!frame.world || frame.matchId !== matchId || !this.canStartAssault) return this.status;
-    if (defaultSession.strategy.id === assaultStrategyId || this.usingAssault) return this.setMode('control', matchId);
-
-    defaultSession.pipeline.invalidate();
-    this.assaultSession ??= createMatch(
-      frame.matchId,
-      frame.world.sequence,
-      this.strategies,
-      this.commands,
-      assaultStrategyId,
-    );
-    const { pipeline } = this.assaultSession;
-    pipeline.observe(frame);
-    pipeline.resume();
-    pipeline.inheritTakeOvers(defaultSession.pipeline);
-    this.usingAssault = true;
-    this.mode = 'control';
-    this.advance();
-    this.publish();
-    return this.status;
   }
 
   setMode(mode: AgentMode, matchId: string | null): AgentStatus {
-    if (mode === 'paused') {
-      if (this.session && this.mode !== mode) this.session.pipeline.invalidate('已暂停');
-      this.mode = mode;
-      this.publish();
-      return this.status;
-    }
     const { frame, session } = this;
+    if (mode === this.mode) return this.status;
     if (
-      !session ||
-      session.policies.bot?.error ||
-      !frame.world ||
-      frame.matchId !== matchId ||
-      (mode === 'control' && !this.canControl)
+      mode !== 'paused' &&
+      (!session?.bot ||
+        session.bot.status.error ||
+        !frame.world ||
+        frame.matchId !== matchId ||
+        (mode === 'control' && !session.bot.canControl(frame)))
     )
       return this.status;
-    if (this.mode !== mode) {
-      session.pipeline.invalidate('运行模式已切换');
-      if (this.mode === 'paused') {
-        session.pipeline.resume(!!session.policies.bot);
-        if (!this.commands.unitBusy('squad')) this.commands.squadCommand = null;
-      }
-      this.mode = mode;
-      this.advance();
-      this.publish();
-    }
-    return this.status;
-  }
-
-  setReinforcements(enabled: boolean, matchId: string | null): AgentStatus {
-    const { frame, session } = this;
-    if (!session?.production || !this.isCurrentMatch(matchId) || session.production.enabled === enabled)
-      return this.status;
-    if (enabled && (!frame.world || !frame.canTrain)) return this.status;
-    session.production.setEnabled(enabled);
-    if (enabled && !this.commands.productionBusy) this.commands.reinforcementCommand = null;
-    this.publish();
-    return this.status;
-  }
-
-  setScouting(enabled: boolean, matchId: string | null): AgentStatus {
-    const { frame, session } = this;
-    if (!session?.scout || !this.isCurrentMatch(matchId) || session.scout.active === enabled) return this.status;
-    if (enabled) {
-      if (!frame.world || !frame.canControl || this.commands.unitBusy('scout')) return this.status;
-      session.scout.start();
-    } else {
-      session.scout.stop('stopped');
-    }
-    this.publish();
-    return this.status;
-  }
-
-  setOpening(plan: OpeningPlan | null, matchId: string | null): AgentStatus {
-    const { frame, session } = this;
-    if (!session?.opening || !this.isCurrentMatch(matchId)) return this.status;
-    if (plan) {
-      if (!frame.world || !session.opening.configure(plan, frame)) return this.status;
-      session.pipeline.authorizeBuilding(plan.yardId, 'construction');
-    } else {
-      session.opening.clear();
-    }
-    this.commands.openingCommand = null;
+    this.invalidate(mode === 'paused' ? '已暂停' : '运行模式已切换');
+    if (session && this.mode === 'paused') session.processed = undefined;
+    this.mode = mode;
+    this.advance();
     this.publish();
     return this.status;
   }
 
   takeOverProduction(matchId: string, buildingId: string): void {
-    if (this.session?.matchId !== matchId && this.previousSession?.matchId !== matchId) return;
-    for (const session of this.sessions) session.pipeline.takeOverBuilding(buildingId);
-    this.previousSession?.pipeline.takeOverBuilding(buildingId);
+    if (this.session?.matchId !== matchId) return;
+    this.session.manualBuildings.add(buildingId);
+    this.session.bot?.onBuildingTakeOver();
     this.publish();
   }
 
   takeOver(matchId: string, unitId: string): void {
-    const { session, frame } = this;
-    if (session?.matchId !== matchId && this.previousSession?.matchId !== matchId) return;
-    for (const current of this.sessions) current.pipeline.takeOver(unitId, frame.world);
-    this.previousSession?.pipeline.takeOver(unitId, frame.world);
+    if (this.session?.matchId !== matchId) return;
+    this.session.manualUnits.add(unitId);
+    this.commands.moves.interrupt(unitId);
+    this.session.bot?.onTakeOver(unitId);
     this.publish();
   }
 
   returnControl(matchId: string, unitId: string): void {
-    for (const session of this.sessions) {
-      if (session.matchId === matchId) session.pipeline.returnControl(unitId);
-    }
-    if (this.previousSession?.matchId === matchId) this.previousSession.pipeline.returnControl(unitId);
+    if (this.session?.matchId === matchId) this.session.manualUnits.delete(unitId);
   }
 
-  private isCurrentMatch(matchId: string | null): boolean {
-    return this.session?.matchId === matchId || (matchId === null && !this.frame.world);
+  private invalidate(reason?: string): void {
+    this.commands.moves.clear();
+    this.session?.bot?.onInvalidate(reason);
   }
 
   private advance(): void {
-    const { frame, mode, session } = this;
-    if (!frame.world || !session || mode === 'paused') return;
-    session.pipeline.step(
-      frame,
+    const { frame, mode, session, commands } = this;
+    if (!frame.world || !session?.bot || mode === 'paused') return;
+    const { bot, manualUnits, manualBuildings } = session;
+    const { sequence } = frame.world;
+    if (session.processed === sequence) return;
+    session.processed = sequence;
+    bot.onFrame({
+      frame: { ...frame, world: { ...frame.world, movements: commands.moves.snapshot() } },
       mode,
-      () => {
+      manualUnits,
+      manualBuildings,
+      inFlight: commands.pendingProduction(frame.world),
+      blockedTargets: commands.reservations(),
+      canSubmit: intent => commands.available(intent, frame),
+      complete: intent => {
         const current = this.frame;
-        if (
-          this.session === session &&
-          this.mode === mode &&
-          current.world &&
-          current.world.sequence === frame.world.sequence
-        )
-          return current;
+        if (this.session?.bot !== bot || this.mode !== mode || !current.world || current.world.sequence !== sequence)
+          return;
+        if (intent && mode === 'control' && !commands.dispatch(intent, current)) bot.onSkipped(intent);
+        this.publish();
       },
-      () => this.publish(),
-    );
-  }
-
-  private get canControl(): boolean {
-    const { frame, session } = this;
-    return !!frame.world && !!session?.pipeline.canControl(frame);
-  }
-
-  private get canStartAssault(): boolean {
-    const { frame, assaultStrategyId } = this;
-    return (
-      !this.managedStrategies &&
-      !!frame.world &&
-      !!assaultStrategyId &&
-      this.strategies.has(assaultStrategyId) &&
-      (frame.canControl || frame.canTrain)
-    );
+    });
   }
 
   private publish(): void {
-    if (this.session?.policies.bot?.error) this.mode = 'paused';
+    if (this.session?.bot?.status.error) this.mode = 'paused';
     const status = this.status;
     if (JSON.stringify(status) === JSON.stringify(this.published)) return;
     this.published = status;

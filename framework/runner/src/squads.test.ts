@@ -79,19 +79,7 @@ function capture(overrides: Partial<BridgeSnapshot> = {}, native = false) {
   };
   const frame = readFrame(feed, 1000, native);
   assert.ok(frame.world);
-  const snapshot = snapshotForBot(
-    {
-      frame,
-      mode: 'control',
-      units: {
-        reserved: () => new Set(),
-        claim: () => false,
-        release() {},
-      },
-    },
-    new Set(),
-    new Set(),
-  );
+  const snapshot = snapshotForBot({ frame, mode: 'control' });
   return { frame, snapshot, feed };
 }
 
@@ -172,8 +160,6 @@ function journey(outcome: 'submitted' | 'unknown' = 'submitted') {
   const host = new CommandExecutor(
     async () => ({ kind: outcome }),
     () => world,
-    () => {},
-    () => {},
     () => world.capturedAt,
     (_, update) => states.push(update.state),
   );
@@ -192,8 +178,14 @@ function journey(outcome: 'submitted' | 'unknown' = 'submitted') {
   };
   const send = async (unitId = 'one', target = goal) => {
     const sent = host.dispatch(
-      'external-bot',
-      { matchId: world.matchId, sequence: world.sequence, reason: 'rally', unitId, action: { type: 'move', target } },
+      {
+        matchId: world.matchId,
+        sequence: world.sequence,
+        reason: 'task',
+        label: 'move',
+        unitId,
+        action: { type: 'move', target },
+      },
       { ...frame, world },
     );
     await Promise.resolve();
@@ -245,7 +237,7 @@ test('only acknowledged destinations can retry after an initial timeout', async 
     assert.ok(await send());
     advance(5000);
     assert.equal(state(), outcome === 'submitted' ? 'stuck' : 'failed');
-    assert.equal(host.externalReservations().has('unit:one'), outcome === 'unknown');
+    assert.equal(host.reservations().has('unit:one'), outcome === 'unknown');
     assert.equal(await send(), outcome === 'submitted');
     advance(5000);
     assert.equal(await send(), false);
@@ -536,17 +528,15 @@ test('native attack receipts release the unit lane immediately and throttle only
     const host = new CommandExecutor(
       async () => ({ kind }),
       () => frame.world,
-      () => {},
-      () => {},
       () => now,
       (_, update) => states.push(update.reason ?? update.state),
     );
-    assert.ok(host.dispatch('external-bot', intent, frame));
+    assert.ok(host.dispatch(intent, frame));
     await Promise.resolve();
     assert.deepEqual(states, ['sending', kind]);
-    assert.equal(host.externalReservations().size, 0);
+    assert.equal(host.reservations().size, 0);
     const next = { ...frame, world: { ...frame.world, sequence: 2 } };
-    const can = (a: Action) => host.available('external-bot', toIntent(a, snapshot, next, 'test')!, next);
+    const can = (a: Action) => host.available(toIntent(a, snapshot, next, 'test')!, next);
     assert.equal(can({ ...shot, targetType: 'unit' }), false);
     assert.equal(can(siege), true);
     assert.equal(can({ type: 'move', unitId: '42', direction: 'up' }), true);
@@ -690,13 +680,11 @@ test('stance, mode, attack and deployment need a subsequent effect, with an exte
     const commands = new CommandExecutor(
       async () => ({ kind: 'submitted' }),
       () => world,
-      () => {},
-      () => {},
       () => now,
       (_, update) => states.push(update.state),
     );
     const intent = toIntent(action, from.snapshot, from.frame, 'test');
-    assert.ok(intent && commands.dispatch('external-bot', intent, from.frame));
+    assert.ok(intent && commands.dispatch(intent, from.frame));
     await Promise.resolve();
     world = { ...world, sequence: 2 };
     now = action.type === 'deploy' ? 4000 : 200;

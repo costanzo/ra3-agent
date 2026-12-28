@@ -142,115 +142,35 @@ preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.on
 
 ## TypeScript Agent
 
-共享运行时位于 `framework/runtime/src/`，由 Electron 主进程或独立 Node.js CLI 托管，使用 Bridge OpenAPI 提供的观测和动作。每局装配及有序更新参考 AresSC2 的 Hub，任务认领和生命周期参考 Sharky 的 Manager 与 MicroTask。盟军策略沿用受 CommandCenter 和 UAlbertaBot 启发的编队、生产规划和交战评估。
-
-| 目录 | 职责 |
-| --- | --- |
-| `core/contracts/` | 定义 `AgentManager`、战场视图、共享观测、动作意图、策略与桌面状态。 |
-| `core/` | `AgentRuntime` 管理对局、模式和快照。`match.ts` 装配每局 Manager。`FramePipeline` 先更新共享观测，再运行任务并仲裁命令。 |
-| `core/managers/` | `SquadManager` 分配防守小队，`ScoutManager` 推进巡逻，`BuildOrderManager` 决定开局步骤，`ProductionManager` 负责补员。 |
-| `core/managers/` | `StrategyManager` 选择策略，`UnitRoleManager` 管理认领和手动接管。 |
-| `strategies/allied-baseline/` | 框架内部策略，提供开局顺序、补员目标与预算、编队与局部交战评估、侦察规则，以及各任务的候选优先级。 |
-| `strategies/allied-sentry/` | 扩展示例。组合内置侦察与自定义步兵警戒任务，警戒任务认领空闲步兵并下达固守指令。 |
-| `strategies/allied-assault/` | 进攻策略。认领 3 名维和步兵、2 名标枪导弹兵和 2 条警犬，按队列补员，满编集结后推进。 |
-| `adapters/` | 把 Bridge 快照转为战场视图，过滤未确认可见的敌军，并把意图转换成演示或原生模式的请求。 |
+Electron 和独立 Runner 通过 [LiveSession](framework/runtime/src/live-session.ts) 轮询 Bridge、申请本局指挥权并提交命令。两端只运行选定的 [SDK 机器人](framework/sdk/README.md)。桌面的「盟军自动对战」来自 [allied-baseline](framework/examples/allied-baseline/src/bot.ts)，与其他示例使用相同的加载入口。
 
 ```mermaid
 flowchart LR
-    Bridge["BridgeClient"] --> Adapter["Bridge 适配"]
-    Adapter --> Runtime["对局运行时"]
-    Runtime -->|核对回执后处理新快照| Pipeline["FramePipeline"]
-    Strategy["每局策略"] -->|任务 Manager 与优先级| Pipeline
-    Pipeline -->|每份有效快照更新| Observations["共享观测 Manager"]
-    Observations --> Tasks["任务 Manager"]
-    Tasks <-->|认领与释放| Claims["UnitRoleManager"]
-    Tasks -->|候选意图| Pipeline
-    Pipeline -->|每份快照最多一条自动命令| Executor["命令执行器"]
-    Executor --> Gate["发送仲裁"]
-    Manual["手动操作"] --> Gate
-    Gate --> Adapter
+    Bridge -->|快照和能力| Session[LiveSession]
+    Session --> Runtime[AgentRuntime]
+    Runtime --> Host[BotManager]
+    Host -->|SDK 快照和命令反馈| Worker[Bot 子进程]
+    Worker -->|候选动作| Host
+    Host -->|按最新帧复核| Scheduler
+    Scheduler -->|指挥模式下获选的动作| Executor[CommandExecutor]
+    Executor -->|提交| Gate[CommandGate]
+    Manual[桌面手动操作] --> Gate
+    Gate --> Bridge
+    Executor -->|回执与效果| Host
 ```
 
-### 共享观测 Manager
+### 对局与机器人生命周期
 
-| Manager | 可查询数据 |
-| --- | --- |
-| `UnitManager` | 按归属、模板 ID 和距离查询当前观测到的单位。 |
-| `MapManager` | 查询已观测建筑和 Bridge 提供的可选地面通行网格。 |
-| `IntelManager` | 查询当前可见的敌军。按玩家和观测 ID 保留最近 15 秒的目击历史。 |
-| `BaseManager` | 以已观测的己方建造场为基地定位，汇总其周围 350 世界单位内的可见敌军。 |
-| `ThreatManager` | 按基地周围的可见敌军数量排列防守优先级，同数量时按基地 ID 排序。 |
-| `OpponentStrategyManager` | 按对手和基地跟踪连续可见接触。确认同一对手有两座同时可见的建造场后，保留本局扩张记录。 |
-| `BuildingManager` | 读取各建造场的队列，判断建造、待放置与资金状态，并按建造场保存最近一次自动建造请求的确认或失败结果。 |
-| `CombatManager` | 按策略的距离和血量阈值评估局部兵力，供防守任务使用。 |
-| `EconomyManager` | 汇总资金、现有步兵、队列和剩余费用，计算电力余量，供各任务查询。 |
-| `AbilityManager` | 查询快照公开的协议点、协议状态和已知冷却。 |
-| `PathManager` | 提供方向步进查询，供旧录制、缺地图时的降级和自定义策略使用。 |
-| `TargetingManager` | 按距离从当前可见且有观测身份的敌军中选择候选。盟军观察模式通过 Agent 状态返回 `targetPreview`。 |
-| `PlacementManager` | 检查坐标范围和已观测建筑中心的占用冲突，按距离排列候选点。固定开局在提交建造与放置前重新检查位置。 |
-| `AttackManager` | 用当前闲置步兵、可见目标、局部交战评估和路径查询生成只读的进攻预览。 |
+[AgentRuntime](framework/runtime/src/core/runtime.ts) 按对局保存最新快照序号、手动接管的单位和建筑，以及当前机器人。未启动或停止机器人时仍可观测和手动操作。启动后由 [scriptBotFactory](framework/runtime/src/bot/manager.ts) 为本局创建独立子进程。观察模式只展示决策，取得指挥权后才能发令。
 
-`onSnapshot` 处理每个新鲜序号，暂停期间也会更新。`onFrame` 运行时通过 `observations` 读取本局查询接口。历史目击只通过 `lastSeen` 查询，参与战术判定的接触与威胁来自当前确认可见数据。演示 Bridge 提供可通行网格，并拒绝进入障碍格的地面移动。原生地形就绪后，默认策略直接提交终点。`CommandExecutor` 在起步时释放指令通道，[MoveTracker](framework/runtime/src/core/move-tracker.ts) 按单位持续跟踪到达与受阻，详见 [SDK 坐标移动](framework/sdk/README.md#坐标移动)。选敌目前用于预览。建筑占地、地形和建造半径由游戏验证。
+暂停、切换模式、手动接管、快照失效或切局会使未完成的决策失效。同局更换或重启机器人时，宿主保留手动接管记录和待确认命令。退局或切局时结束旧进程，清空本局记录，迟到的决策与回执不会进入下一局。
 
-### 接入策略和任务
+### 从快照到命令反馈
 
-Manager 类使用 PascalCase 并以 `Manager` 结尾，文件使用 kebab-case 和 `-manager.ts` 后缀，例如 `SquadManager` 对应 `squad-manager.ts`。注册 ID 使用描述职责的稳定字符串，供候选优先级使用。
-
-外部开发者使用 [SDK v1](framework/sdk/README.md) 编写 Bot。桌面端通过 `--bot` 接收编译后的 JS 入口，CLI 通过位置参数接收入口。两者使用同一套 `externalProfile`，每局创建一个 `BotManager` 和独立子进程，通过 JSON IPC 交换快照、命令结果和候选动作。宿主用本局最新快照重新检查指令，再交给现有仲裁器。每次只运行一个 Bot 决策。暂停、切换指挥模式、手动接管、丢失有效快照或切局时，待处理结果失效。录制文件保留每次实际决策使用的输入，离线回放只调用子进程。
-
-桌面端只运行用户启动的 SDK 机器人。未启动或停止机器人时，运行时保留观测和手动接管记录，任务列表为空。随包的「盟军自动对战」使用 [SDK 示例](framework/examples/allied-baseline/src/bot.ts)。
-
-框架内部开发和回归测试使用的策略在 `framework/runtime/src/strategies/` 下实现 `StrategyProfile.create(matchId)`，将策略加入 `framework/runtime/src/index.ts` 的 `agentProfiles`。策略的 `managers` 列表可以混合内置任务 ID 和每局新建的 `AgentManager` 实例。省略列表时，框架依次装配有相应策略规则的防守、侦察、开局和补员 Manager。最小示例见 [allied-sentry](framework/runtime/src/strategies/allied-sentry/index.ts)。
-
-任务 Manager 在 `onFrame` 中按列表顺序读取同一份快照。单位任务通过 `units.claim(id)` 取得控制权，通过 `units.release(id)` 交还单位，再由 `candidate(frame)` 返回意图。框架核对归属、手动接管和在途命令，将执行失败通知原任务。
-
-策略可用 `actionOrder` 返回候选任务 ID 的优先顺序，默认使用模块列表顺序。调用 `defer` 的任务在异步结果就绪前保留自己的优先级。盟军小队撤退、侦察返程优先于补员，补员优先于普通集结。同一快照至多提交一条自动命令。沿用 `chooseAction` 的策略仍在所有候选就绪后选择。
-
-盟军策略检测到两个或更多己方建造场时，按受威胁基地建立独立防守小队。在多个基地受威胁时，待招募步兵优先归入距离最近的防区。各组独立维护编队、补位和撤退进度。威胁解除时释放该基地的小队和单位认领。同一帧由共享仲裁器发令，撤退优先，同类动作按基地威胁排序。
-
-### 对手判断与进攻预览
-
-同一对手至少两名可见单位在同一己方基地附近持续出现，跨至少三份不同采样时间的快照且满 1.5 秒后，标记为持续施压。两次采样间隔超过 2.5 秒或当前接触消失时重新计时。对手扩张以同一份快照里同一对手的两座可见建造场为证据，确认记录保留至退局。Agent 状态通过 `opponents` 提供证据与当前压力。
-
-持续受压时，盟军策略提高防守优先级，并优先推进已解锁的训练营。已经启用自动补员时，等待精炼厂的预算可先用于补员，训练仍应用现有资金预留。侦察返程和小队撤退沿用紧急优先级。确认敌方扩张且未受持续压力时，盟军策略按常规开局执行。
-
-观察模式通过 Agent 状态的 `attackPlan` 提供进攻预览。预览从防守和侦察之外的闲置步兵中选出至少两名成员，按可见目标附近的兵力及路径给出推进或等待判断。持续压力出现时，预览改为优先防守。进攻预览只读取单位归属和观测。
-
-自动发令使用当前对局的新鲜快照，采样 2.5 秒后等待下一份快照。每个单位任务分别确认动作效果，训练与建造共享生产通道。发送仲裁将实际请求串行化，并优先执行排队的手动操作。暂停后恢复会重新分配防守小队，延续本局开局、补员和侦察进度。过期快照、模式变化和退局会使旧的异步求值失效。退局时清理模块与待确认命令。
-
-### 自动补员
-
-「自动补员」默认关闭，设置按对局保存。启用后，规划器把己方现存和已排队的维和步兵、标枪导弹兵分别计入三名储备目标。从可读的空闲训练营一次只排一名单位，预算扣除已知队列的剩余费用，并预留 500 资金。小队名册在连续两份完整快照中都有空缺时，可以从集结区域附近接纳后备队员。驻载或由玩家手动控制的单位有各自的名册记录。
-
-战术和生产分别核对各自的命令效果，共用一个发送入口。撤退优先。生产回执给出最早可确认的快照序号，实际确认还需在指定训练营看到对应队列项。训练结果未知时暂停自动排产，玩家复核后可重新开启补员。手动操作过的训练营在本局由玩家继续管理。
-
-### 近程侦察
-
-每次请求只执行一圈。已有防守小队保有成员。侦察优先选未分派的盟军警犬，其次选择未分派的维和步兵或标枪兵。有任务的侦察单位不会被补进防守小队。路线以该单位当前坐标为起点，沿三个相隔 100 世界单位的路点巡逻，最后回到起点。任务依据快照确认实际移动。附近出现经确认可见的敌军或血量降至 40% 时提前返回。
-
-防守撤退和侦察返程优先于生产与普通巡逻，各任务独立确认动作效果，共用一个命令发送入口。坐标模式下按路点发令，游戏选择实际路线。快照过期时暂停调度，超出巡逻半径、重试仍受阻或持续丢失单位观测时中止巡逻。手动控制侦察单位或退局时释放其任务。原生地形采集和视野仍需实机验证。
-
-### 盟军固定开局
-
-`BuildOrderManager` 负责步骤选择和停止条件，`BuildingManager` 根据选定建造场的队列和资金生成建造意图。策略可通过 `openingPriority` 从未完成步骤里选择下一项。切换只发生在建造场空闲且没有待确认建造命令时，已排队的步骤优先执行。默认盟军策略常规采用给定顺序，持续受压时优先考虑可用训练营。
-
-在支持建筑操作的盟军单机遭遇战中，玩家选择已展开的建造场，并为发电厂、新兵训练营、矿石精炼厂提供世界坐标。开局按顺序跳过已有建筑，等待空闲队列和足够资金，再提交建造。正在攒开局资金时暂停自动补员。
-
-队列标为「待放置」后提交放置，本步骤在新鲜快照观察到目标附近的同类己方建筑后结束。观测到队列或建筑前，生产命令入口保留待确认请求。建造场被手动接管、游戏拒绝指令或结果超时后，开局计划停止自动发令。坐标校验覆盖有限数值和重复位置，实际占地由游戏验证。
-
-### 实施计划
-
-以下记录早期内置策略的实施顺序和验证情况。后续框架开发以 [V1.0 交接页](docs/v1/README.md) 和[执行清单](docs/v1/plan.md)为准。内置策略已实现的能力仍需分别核对公开 SDK 支持和实机验证。
-
-1. **小队纵向闭环（已实现）。** 在桌面端提供观察、接管和暂停。先选最多三名盟军维和步兵或标枪兵，围绕队长初始位置集结，使用集结坐标与固守姿态。观察模式展示判断和意图。演示从 Bridge 获取回执与模拟单位变化，原生执行使用现有的 Windows 单机操作能力。小队撤回各自的初始位置。
-2. **实机能力校准。** 在 Windows Steam TUC 1.12 遭遇战验证移动、姿态和命令确认，测量快照间隔与命令延迟。完成玩家视野和攻击接口验证后，加入自主选敌与进攻。
-3. **规则补员（已实现）。** 让训练与小队指挥共用执行器，接入储备目标、资金预留和队列反馈。队员缺席经过完整名册确认后，可以由附近后备队员接替。
-4. **基础多任务（已实现）。** 防守、规则补员和单单位近程侦察共用运行时与命令执行器。
-5. **盟军固定开局（已实现）。** 验证选址录入、建造、待放置和实际落地之间的状态转换。原生建造、放置与地图可达性仍需 Windows 实机验证。
-6. **核心与策略分层（已实现）。** 提取默认盟军策略，将对局调度、任务归属、生产执行、命令仲裁和效果确认保留在核心。通过替代策略验证开局顺序和任务优先级可独立替换。
-7. **自主进攻与进阶规划。** 原生快照读取敌方单位对本地玩家的迷雾状态。短暂读不到有效值时最多沿用 400 毫秒内的上次确认状态，过后标为 `unknown`。指定目标攻击使用当前对局的敌方玩家、对象类别和 ID，发令时重新读取可见性。游戏接令和目标掉血分别记录。等观测、命令和对局数据经过实机校准，再引入建造顺序搜索与局部战斗模拟。
-
-Electron 和演示 Bridge 已验证观察、移动与姿态反馈、手动接管、暂停、快照过期和切局。补员演示覆盖从预览、排产确认到新单位完成，达到储备目标后停止加单。侦察演示中，后备步兵经过三个路点后回到起点，防守小队始终保有三名成员。匹配原生接口形态的本地模拟服务验证了 Electron 开局表单和六次建造、放置请求。Agent 回归测试补充验证资金预留、未知回执、名册空缺、遭遇敌军和单位观测丢失。Windows 实机进度见 [V1.0 验证记录](docs/v1/verification.md)。[当前 SDK 示例的运行与测试](apps/README.md#外部示例的小队)
+1. [快照适配器](framework/runtime/src/bot/actions.ts) 将战场、动作能力、在途生产费用和接管状态转换为 SDK 快照。[Worker](framework/runtime/src/bot/worker.ts) 把反馈和观测交给机器人。单位查询、开局、补员、小队等逻辑由 [SDK Manager](framework/sdk/src/manager-pipeline.ts) 和机器人代码组织。
+2. [BotManager](framework/runtime/src/bot/manager.ts) 串行执行决策。等待期间若收到新快照，宿主用最新一帧复核目标、预算、能力和接管状态。每次最多接受 128 个候选，新旧快照采样时间相差超过一秒时拒绝该批动作。[Scheduler](framework/runtime/src/bot/scheduler.ts) 记录候选的取舍原因，同一快照至多提交一条自动命令。
+3. [CommandExecutor 和 CommandGate](framework/runtime/src/core/command-executor.ts) 分别跟踪单位、生产和协议命令的结果，并串行发送请求。等待中的手动操作优先。需要确认效果时，执行器结合回执和后续快照核对实际对象，例如训练检查指定生产建筑的队列，放置检查目标附近的己方建筑。[MoveTracker](framework/runtime/src/core/move-tracker.ts) 在单位起步后继续跟踪到达与受阻。
+4. 录制保留机器人实际接收的输入、仲裁结果和失效原因。[Runner 回归](framework/runner/src/runner.test.ts)覆盖机器人生命周期、接管、命令确认与切局，[桌面回归](apps/desktop/src/main/agent/agent.test.ts)覆盖 Bridge、指挥权与手动操作。
 
 ## 构建与变更位置
 

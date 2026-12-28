@@ -56,7 +56,7 @@
 <a id="managers"></a>
 ## 第二阶段 · 事件与可替换 Manager
 
-依赖 W03–W07。对照 [内部 Manager 契约](../../framework/runtime/src/core/contracts/manager.ts)、[已有实现](../../framework/runtime/src/core/managers/)、[帧管线](../../framework/runtime/src/core/frame-pipeline.ts)和 [worker](../../framework/runtime/src/bot/worker.ts)。先完成基础事件，让 World 和事件可一起用于外部 Bot。
+依赖 W03–W07。对照 [SDK Manager](../../framework/sdk/src/managers.ts)、[帧管线](../../framework/sdk/src/manager-pipeline.ts)和 [worker](../../framework/runtime/src/bot/worker.ts)。先完成基础事件，让 World 和事件可一起用于外部 Bot。
 
 - [x] **M01** 建立逐局快照差分器。定义首帧基线、重复或乱序帧、断档恢复、暂停、重载、退局和换局处理。重复输入不重复通知，首帧已有单位不触发一批新建事件，跨局缓存清空。
 - [x] **M02** 提供单位出现、确认创建或销毁、敌人发现和失去视野事件。区分未知、驻留、归属变化和死亡。缺乏可靠证据时仅报告观测变化，测试消失后重现和 ID 复用。
@@ -77,12 +77,12 @@
 - [x] **A03** 实现同级轮转与等待补偿。用持续防守、侦察和补员竞争的固定序列，验证紧急任务及时处理，持续可执行的普通任务在约定帧数内获选。记录边界及例外。
 - [x] **A04** 明确已跳过、已提交、已确认、已拒绝、结果未知的状态转换。只对可证明未执行的暂时失败做有限重试。未知结果保留通道保护，覆盖迟到确认、超时、取消和重复回执。
 - [x] **A05** 输出结构化决策记录，关联帧、行为、候选、选中原因、跳过原因、耗时和最终反馈。回放能对比确定性字段，计时单独展示，观察模式零发令。
-- [x] **A06 · V0.1** 用外部 `allied-baseline` 组合警戒、侦察、防守和补员。补齐必要的侦察单位来源。演示验证并发与接管，Windows 单机记录移动、固守、训练的提交和效果确认，以及采样与回执延迟。区分外部示例和内置策略的结果。
+- [x] **A06 · V0.1** 用外部 `allied-baseline` 组合警戒、侦察、防守和补员。补齐必要的侦察单位来源。演示验证并发与接管，Windows 单机记录移动、固守、训练的提交和效果确认，以及采样与回执延迟。验收以 SDK 示例的结果为准。
 
 <a id="building"></a>
 ## 第四阶段 · 地图分析与自动建造
 
-依赖 W04、M06、A02–A06。入口为 [导航](../../framework/sdk/src/navigation.ts)、[选址](../../framework/runtime/src/core/managers/placement-manager.ts)、[开局执行](../../framework/runtime/src/core/opening-run.ts)和[建造适配器](../../framework/runtime/src/adapters/construction-adapter.ts)。先在一张已记录地图验证，再扩展地图。
+依赖 W04、M06、A02–A06。入口为 [导航](../../framework/sdk/src/navigation.ts)、[选址](../../framework/sdk/src/placement.ts)、[开局执行](../../framework/sdk/src/build-order.ts)和[建造适配器](../../framework/runtime/src/adapters/construction-adapter.ts)。先在一张已记录地图验证，再扩展地图。
 
 - [x] **B01** 按对局加载地图边界、高度、水位与可用导航数据。统一世界坐标、格点和地图显示转换，区分陆地、水域、不可达与未知。切局丢弃旧地形，测试边缘和缺网格降级。
 - [x] **B02** 建立出生位、己方与队友基地、候选敌方出生位、矿点与扩张点查询，接入 ResourceManager。按距离、可达性和已知威胁排序。用实机地图标注核对，区分推测和可见情报。
@@ -94,7 +94,7 @@
 <a id="production"></a>
 ## 第五阶段 · 经济、扩张与生产
 
-依赖 B06。复用 [生产规划](../../framework/runtime/src/core/production-planner.ts)、[内部经济模块](../../framework/runtime/src/core/managers/economy-manager.ts)和 SDK 补员行为。
+依赖 B06。复用 [SDK 生产规划](../../framework/sdk/src/production.ts)、[经济模块](../../framework/sdk/src/economy.ts)和 SDK 补员行为。
 
 - [x] **P01** 汇总可用资金、在途费用、队列剩余成本、预留预算及电力余量。建造与训练共用预算，测试并发预留、释放、未知资金和成本不重复扣除。
 - [x] **P02** 实现按目标数量生产、多生产者选择、队列管理、暂停恢复和优先级。按现存、已排队、已提交分别计数，覆盖取消、损失补充和队列未知。
@@ -105,7 +105,7 @@
 <a id="squads"></a>
 ## 第六阶段 · 小队、战斗与完整对局
 
-依赖 P05。对照 [内置小队](../../framework/runtime/src/strategies/allied-baseline/squad.ts)、[内置进攻](../../framework/runtime/src/strategies/allied-assault/)和 [Agent 回归](../../apps/desktop/src/main/agent/agent.test.ts)。只处理单机游戏内的可用动作。S01–S05 已验收，见[动作能力表](../../framework/sdk/README.md#动作能力表)、[小队测试](../../framework/runner/src/squads.test.ts)和[实机记录](verification.md#s05)。
+依赖 P05。对照 [SDK 小队](../../framework/sdk/src/squads.ts)、[小队策略](../../framework/sdk/src/squad-strategy.ts)和 [Runner 回归](../../framework/runner/src/runner.test.ts)。只处理单机游戏内的可用动作。S01–S05 已验收，见[动作能力表](../../framework/sdk/README.md#动作能力表)、[小队测试](../../framework/runner/src/squads.test.ts)和[实机记录](verification.md#s05)。
 
 - [x] **S01** 建立 SDK 动作能力表，逐项对照演示、原生和公开动作。补齐示例所需的移动、姿态、目标交互和技能接口，逐项验证回执。未支持动作提供原因，禁止向不可见对象发出目标操作。
 - [x] **S02** 提供 SquadManager 的创建、编组、角色分配、集结、增援、撤回和解散。测试成员损失、手动释放和多个小队争用同一单位。
@@ -212,7 +212,7 @@
 <a id="rush"></a>
 ## 追加任务 · 盟军双兵营快攻
 
-2026-12-19 用户指定的新策略。独立于原有 V1.0 验收与发布，保留原示例和内置策略。
+2026-12-19 用户指定的新策略。独立于原有 V1.0 验收与发布，保留原 SDK 示例。
 
 - [ ] **AIR04** 2026-12-26 [空地快攻 v0.3.1](verification.md#air04)加入集结反击、分排固守、减员重整、限制追击天狗和先一机后双矿。实机待验二矿开工及入账、地面与空中天狗的有效集火、恢复推进、飞机实际投弹与工厂掉血。保留 AIR01–03 和 RUSH 的恢复位置。
 - [ ] **AIR03** 2026-12-26 [双营空地快攻 v0.3.0](verification.md#air03)已完成脚本、SDK 可选重试、桌面打包、两局回算与隔离演示。[原生实测](verification.md#air03-native)已确认首点，收集到集结漏打、空袭多次被拒、单矿持续消耗等问题。首队存活、拒绝恢复、海上集火和胜负对照延续到 AIR04。
@@ -318,6 +318,7 @@
 
 - [x] **HOST01** 2026-12-21 已修复 Electron 与 Bot Runner 复审的 13 项问题，完成[离线测试和隔离演示](verification.md#host01)。两端共用实时会话、指挥权、录制与子进程收尾逻辑。Bridge 按局限制发令，HTTP 客户端与启动器需同步更新。
 - [ ] **HOST02** [Windows 预览包](verification.md#layout01-preview)已通过隔离演示。结合 LAUNCH02、UI02，在已获授权的单机遭遇战核对桌面与独立 Runner 并行观察、显式接管、延迟生产确认、离线切换、控制台 Ctrl+C、异常退出与下一局。另核对真实地形晚到和同局重连记录。
+- [x] **HOST03** 2026-12-28 [移除 Runtime 内置策略与旧调度管线](verification.md#host03)。两端统一执行 SDK 机器人，迁移同局接管、切局、移动、训练、建造与侦察回归。实机接续 HOST02、UI02。
 
 ## 工程目录
 

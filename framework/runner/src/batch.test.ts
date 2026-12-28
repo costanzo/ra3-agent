@@ -21,7 +21,6 @@ import { runMatch } from '../../runtime/src/bot/scenario';
 import { Scheduler } from '../../runtime/src/bot/scheduler';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
 import type { Intent, TrainIntent } from '../../runtime/src/core/contracts';
-import { UnitRoleManager } from '../../runtime/src/core/managers/unit-role-manager';
 import type { Feed, ProductionOrder } from '../../runtime/src/feed';
 
 const matchId = 'batch';
@@ -72,8 +71,7 @@ function feed(credits = 1000): Extract<Feed, { connection: 'connected' }> {
 function capture(input: Feed, manual = false) {
   const frame = readFrame(input, 1000, true);
   assert.ok(frame.world);
-  const units = new UnitRoleManager(() => []).forTask('external-bot', frame.world);
-  const snapshot = snapshotForBot({ frame, units, mode: 'control' }, new Set(), new Set(manual ? [buildingId] : []));
+  const snapshot = snapshotForBot({ frame, mode: 'control', manualBuildings: new Set(manual ? [buildingId] : []) });
   const building = createWorld(snapshot).self.buildings.first!;
   return { frame, snapshot, building };
 }
@@ -172,13 +170,11 @@ test('pending counts and costs transfer exactly once to a partially accepted que
   const executor = new CommandExecutor(
     async () => ({ kind: 'submitted', sequence: 2 }),
     () => current,
-    () => assert.fail(),
-    () => {},
     () => 1000,
     (_, update) => states.push(update.state),
   );
   const order = toIntent(batch, snapshot, frame, 'test')!;
-  assert.ok(executor.dispatch('external-bot', order, frame));
+  assert.ok(executor.dispatch(order, frame));
   await setImmediate();
   assert.deepEqual(states, ['sending', 'submitted']);
   const economy = { ...snapshot.economy, inFlight: executor.pendingProduction(current) };
@@ -201,17 +197,16 @@ test('unobserved batches stop production even if another unit enters the queue',
   const { frame, snapshot } = capture(input);
   let current = frame.world;
   let now = 1000;
-  const failures: string[] = [];
+  const states: string[] = [];
   const executor = new CommandExecutor(
     async () => ({ kind: 'submitted', sequence: 2 }),
     () => current,
-    (_, __, failure) => failures.push(failure),
-    () => {},
     () => now,
+    (_, update) => states.push(update.state),
   );
   const order = toIntent(batch, snapshot, frame, 'test')! as TrainIntent;
-  assert.equal(executor.dispatch('external-bot', order, capture(feed(999)).frame), false);
-  assert.ok(executor.dispatch('external-bot', order, frame));
+  assert.equal(executor.dispatch(order, capture(feed(999)).frame), false);
+  assert.ok(executor.dispatch(order, frame));
   await setImmediate();
   input.snapshot!.sequence++;
   input.snapshot!.buildings![0].production = [{ ...item, typeId: gameObject('javelin')!.id }];
@@ -220,9 +215,9 @@ test('unobserved batches stop production even if another unit enters the queue',
   assert.ok(executor.productionBusy);
   now += 4000;
   executor.reconcile();
-  assert.deepEqual(failures, ['unknown']);
-  assert.ok(executor.externalReservations().has('production'));
-  assert.equal(executor.available('external-bot', { ...order, sequence: 2 }, capture(input).frame), false);
+  assert.deepEqual(states, ['sending', 'submitted', 'unknown']);
+  assert.ok(executor.reservations().has('production'));
+  assert.equal(executor.available({ ...order, sequence: 2 }, capture(input).frame), false);
 });
 
 test('batch deduplication and rejection do not suppress single-unit proposals', () => {

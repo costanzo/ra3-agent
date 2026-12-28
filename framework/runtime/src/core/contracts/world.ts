@@ -1,6 +1,7 @@
-import type { ConstructionKind, WorldPoint } from './construction';
 import type {
   Actor,
+  Location,
+  Structure,
   UnitContact,
   BuildingControl,
   ProductionItem,
@@ -15,14 +16,13 @@ import type {
   Terrain,
   TrainableKind,
   ProtocolView,
-  SelectedProtocol,
+  Unit,
+  GameEnd,
+  Point,
+  Health,
 } from '../../../../sdk/src';
 
-export type Direction = 'up' | 'down' | 'left' | 'right';
-export type Position = Readonly<{ x: number; y: number }>;
-export type Health = Readonly<{ current: number; max: number }>;
 export type InfantryKind = 'peacekeeper' | 'javelin';
-export type TrainableUnitKind = InfantryKind | 'attack_dog';
 export type Faction = 'allies' | 'soviet' | 'japan';
 export type Ownership = 'local' | 'ally' | 'enemy';
 
@@ -56,22 +56,11 @@ export interface ObservedBuilding extends WeaponState {
   readonly playerId?: number;
   readonly ownership: Ownership | 'neutral';
   readonly typeId: string;
-  readonly position: Position;
+  readonly position: Point;
   readonly constructionYard: boolean;
 }
 
-export type ObservedProtocol = SelectedProtocol;
-
-export interface Soldier extends WeaponState {
-  readonly id: string;
-  readonly name?: string;
-  readonly position: Position;
-  readonly health?: Health;
-  readonly stance?: 'aggressive' | 'guard' | 'hold_ground' | 'hold_fire';
-  readonly alternateMode?: boolean;
-  readonly directAttack?: boolean;
-  readonly kind?: TrainableUnitKind;
-}
+export type Soldier = Omit<Unit, 'available' | 'movement'> & { readonly name?: string };
 
 export interface WorldView extends ProtocolView {
   readonly evacuations?: readonly EvacuationGroup[];
@@ -86,10 +75,8 @@ export interface WorldView extends ProtocolView {
   readonly actors?: ReadonlyMap<string, Omit<Actor, 'available'> & { kind?: never }>;
   readonly maintenance?: ReadonlyMap<string, Omit<BuildingControl, 'available'>>;
   readonly vehicles?: ReadonlyMap<string, Omit<Vehicle, 'available'>>;
-  readonly dedicatedScouts?: ReadonlyMap<string, Soldier>;
   readonly aircraft?: ReadonlyMap<string, Omit<Aircraft, 'available'>>;
-  readonly deployment?: ReadonlyMap<string, WorldPoint>;
-  readonly infantryRoster?: ReadonlySet<string>;
+  readonly deployment?: ReadonlyMap<string, Location>;
   readonly visibleEnemies: readonly VisibleEnemy[];
   readonly observedUnits?: readonly ObservedUnit[];
   readonly buildings?: readonly ObservedBuilding[];
@@ -101,12 +88,8 @@ export interface WorldView extends ProtocolView {
 
 export type EvacuationGroup = Omit<Evacuation, 'available'>;
 
-export function controllableInfantry(world: WorldView, id: string) {
-  return world.soldiers.get(id) ?? world.dedicatedScouts?.get(id);
-}
-
 export function controllableUnit(world: WorldView, id: string) {
-  return controllableInfantry(world, id) ?? world.vehicles?.get(id) ?? world.actors?.get(id);
+  return world.soldiers.get(id) ?? world.vehicles?.get(id) ?? world.actors?.get(id);
 }
 
 export interface Producer {
@@ -127,17 +110,17 @@ export interface ProductionView {
 export interface ConstructionYard {
   readonly id: string;
   readonly clearance?: Yard['clearance'];
-  readonly position: WorldPoint;
-  readonly costs: ReadonlyMap<ConstructionKind, number>;
-  readonly disabled?: ReadonlySet<ConstructionKind>;
-  readonly disabledReasons?: ReadonlyMap<ConstructionKind, string>;
-  readonly queue: readonly { readonly kind: ConstructionKind | null; readonly ready: boolean }[];
+  readonly position: Location;
+  readonly costs: ReadonlyMap<Structure, number>;
+  readonly disabled?: ReadonlySet<Structure>;
+  readonly disabledReasons?: ReadonlyMap<Structure, string>;
+  readonly queue: readonly { readonly kind: Structure | null; readonly ready: boolean }[];
 }
 
 export interface ConstructionView {
   readonly complete: boolean;
   readonly yards: ReadonlyMap<string, ConstructionYard>;
-  readonly owned: readonly { readonly kind: ConstructionKind; readonly position: WorldPoint }[];
+  readonly owned: readonly { readonly kind: Structure; readonly position: Location }[];
 }
 
 export type MatchInterruption = 'waiting_for_game' | 'unknown' | 'missing_match_id';
@@ -159,3 +142,23 @@ export type Frame =
       /** The process or observation was lost without a normal game phase transition. */
       interruption?: MatchInterruption;
     };
+
+export type ReadyFrame = Extract<Frame, { world: WorldView }>;
+
+export type SessionBoundary =
+  | { type: 'match_end'; reason: NonNullable<GameEnd['reason']> }
+  | { type: 'match_interrupted'; reason: MatchInterruption };
+
+/** All hosted actions share the same readiness check, including a lone garrison. */
+export function hasBotControls(frame: ReadyFrame) {
+  return (
+    frame.canControl ||
+    frame.canTrain ||
+    frame.canBuild ||
+    !!frame.world.deployment?.size ||
+    !!frame.world.maintenance?.size ||
+    !!frame.world.evacuations?.length ||
+    !!frame.world.selectableProtocols?.length ||
+    !!frame.world.activatableProtocols?.length
+  );
+}
