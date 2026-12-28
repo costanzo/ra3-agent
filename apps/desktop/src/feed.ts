@@ -6,14 +6,10 @@ import type {
   CameraFailure,
   SoundFailure,
   SoundSettings,
-  ProductionOrder,
-  ProductionResult,
-  HudOrder,
-  HudOrderResult,
+  BuildingOrder,
+  OrderResult,
+  PlayerOrder,
   UnitOrder,
-  UnitOrderResult,
-  NativeUnitRequest,
-  NativeUnitResult,
 } from '@runtime/feed';
 import type { AgentMode, AgentStatus } from './agent-api';
 import type { CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery } from './command-history';
@@ -68,10 +64,9 @@ export interface DesktopApi {
   onUnitRosterChanged(callback: (roster: UnitRosterView) => void): () => void;
   resolveOrderTarget(matchId: string, name: string): Promise<NamedOrderTarget>;
   setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null>;
-  orderProduction(order: ProductionOrder): Promise<ProductionResult>;
-  orderHud(order: HudOrder): Promise<HudOrderResult>;
-  orderUnit(order: UnitOrder): Promise<UnitOrderResult>;
-  orderNativeUnit(order: NativeUnitRequest): Promise<NativeUnitResult>;
+  orderBuilding(order: BuildingOrder): Promise<OrderResult>;
+  orderPlayer(order: PlayerOrder): Promise<OrderResult>;
+  orderUnit(order: UnitOrder): Promise<OrderResult>;
   getCommandHistory(query?: CommandHistoryQuery): Promise<CommandHistoryPage>;
   onCommandHistoryChanged(callback: (change: CommandHistoryChange) => void): () => void;
   getAgentStatus(): Promise<AgentStatus>;
@@ -87,10 +82,9 @@ export const feedChannels = {
   camera: 'ra3:camera:focus',
   changed: 'ra3:feed:changed',
   sound: 'ra3:sound:set',
-  production: 'ra3:production:order',
-  hud: 'ra3:hud:order',
+  buildingOrder: 'ra3:building:order',
+  playerOrder: 'ra3:player:order',
   unitOrder: 'ra3:unit:order',
-  nativeOrder: 'ra3:unit:native-order',
 } as const;
 
 declare global {

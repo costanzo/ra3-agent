@@ -23,7 +23,6 @@ pub enum Reason {
     InputBusy,
     InputUnavailable,
     UnitUnavailable,
-    #[cfg(any(windows, test))]
     UnitContained,
     TargetUnavailable,
     BuildingUnavailable,

@@ -4,14 +4,13 @@ mod units;
 
 use crate::{
     api::{
-        hud,
-        orders::Receipt,
-        production as production_api, sound,
+        orders::Order,
+        player, sound,
         telemetry::{PlayerTelemetry, ProtocolState, TargetUnitKind, Telemetry, Visibility},
         unit_command,
     },
     commands::Reason,
-    state::GameState,
+    state::{GameState, control::Control},
 };
 use production::DemoProduction;
 use std::{
@@ -62,82 +61,48 @@ impl DemoBackend {
             });
     }
 
-    pub(crate) fn order_unit(&self, order: unit_command::Order) -> Result<Receipt, Reason> {
-        match order.action {
-            unit_command::Action::Attack {
-                player_id,
-                target_id,
-            } => {
-                let mut simulation = self.simulation.lock().expect("demo simulation");
-                let sequence = self.state.update_telemetry(order.match_id, |telemetry| {
-                    simulation.attack(telemetry, &order.unit_id, player_id, &target_id)
-                })?;
-                Ok(Receipt { sequence })
-            }
-            action => self.apply_order(order.match_id, |simulation, player| {
-                simulation
-                    .units
-                    .order(&mut player.units, order.unit_id, action)
-            }),
-        }
-    }
-
-    pub(crate) fn order_production(&self, order: production_api::Order) -> Result<Receipt, Reason> {
-        self.apply_order(order.match_id, |simulation, player| {
-            let building = player
-                .buildings
-                .iter_mut()
-                .find(|building| building.instance_id.as_deref() == Some(&order.building_id))
-                .ok_or(Reason::BuildingUnavailable)?;
-            simulation.production.order(building, order.action)
-        })
-    }
-
-    pub(crate) fn order_hud(&self, order: hud::Order) -> Result<Receipt, Reason> {
-        self.apply_order(order.match_id, |simulation, player| {
-            match order.action {
-                hud::Action::SelectProtocol { .. } => return Err(Reason::UnsupportedSource),
-                hud::Action::ActivateProtocol { protocol_id, .. } => {
-                    let active = player.player.protocols.iter().flatten().any(|protocol| {
-                        protocol.id == protocol_id && protocol.state == ProtocolState::Active
-                    });
+    pub(crate) fn apply(&self, control: Control, order: Order) -> Result<u64, Reason> {
+        // Keep the same lock order as publish().
+        let mut simulation = self.simulation.lock().expect("demo simulation");
+        self.state
+            .update_telemetry(control, |telemetry| match order {
+                Order::Unit(order) => simulation.unit_order(telemetry, order),
+                Order::Building(order) => {
+                    let building = telemetry
+                        .local
+                        .buildings
+                        .iter_mut()
+                        .find(|building| {
+                            building.instance_id.as_deref() == Some(&order.building_id)
+                        })
+                        .ok_or(Reason::BuildingUnavailable)?;
+                    simulation.production.order(building, order.action)
+                }
+                Order::Player(order) => {
+                    let player::Action::ActivateProtocol { protocol_id } = order.action else {
+                        return Err(Reason::UnsupportedSource);
+                    };
+                    let id = protocol_id.get();
+                    let active =
+                        telemetry
+                            .local
+                            .player
+                            .protocols
+                            .iter()
+                            .flatten()
+                            .any(|protocol| {
+                                protocol.id == id && protocol.state == ProtocolState::Active
+                            });
                     if !active {
                         return Err(Reason::ProtocolUnavailable);
                     }
                     simulation
                         .protocol_cooldowns
-                        .insert(protocol_id, Instant::now() + Duration::from_secs(12));
+                        .insert(id, Instant::now() + Duration::from_secs(12));
+                    simulation.apply_hud_state(&mut telemetry.local);
+                    Ok(())
                 }
-                hud::Action::Evacuate { unit_id, .. } => {
-                    let contained = player.units.iter().any(|unit| {
-                        unit.containment.is_some()
-                            && unit
-                                .control
-                                .as_ref()
-                                .is_some_and(|control| control.instance_id == unit_id)
-                    });
-                    if !contained {
-                        return Err(Reason::NotContained);
-                    }
-                    simulation.evacuated.insert(unit_id);
-                }
-            }
-            simulation.apply_hud_state(player);
-            Ok(())
-        })
-    }
-
-    fn apply_order(
-        &self,
-        match_id: Uuid,
-        apply: impl FnOnce(&mut Simulation, &mut PlayerTelemetry) -> Result<(), Reason>,
-    ) -> Result<Receipt, Reason> {
-        // Both command application and publication acquire simulation before GameState.
-        let mut simulation = self.simulation.lock().expect("demo simulation");
-        let sequence = self
-            .state
-            .update_snapshot(match_id, |player| apply(&mut simulation, player))?;
-        Ok(Receipt { sequence })
+            })
     }
 
     pub(crate) fn set_sound(&self, settings: sound::Settings) -> Result<sound::Status, Reason> {
@@ -155,6 +120,41 @@ impl DemoBackend {
 }
 
 impl Simulation {
+    fn unit_order(
+        &mut self,
+        telemetry: &mut Telemetry,
+        order: unit_command::Order,
+    ) -> Result<(), Reason> {
+        use unit_command::{Action, AttackTarget};
+        let unit_id = order.unit_id;
+        match order.action {
+            Action::Attack {
+                player_id,
+                target_id,
+                target_type: AttackTarget::Unit,
+            } => self.attack(telemetry, &unit_id, player_id, &target_id),
+            Action::Attack { .. } | Action::UseAbility { .. } => Err(Reason::UnsupportedSource),
+            Action::Unload {} => {
+                let contained = telemetry.local.units.iter().any(|unit| {
+                    unit.containment.is_some()
+                        && unit
+                            .control
+                            .as_ref()
+                            .is_some_and(|control| control.instance_id == unit_id)
+                });
+                if !contained {
+                    return Err(Reason::NotContained);
+                }
+                self.evacuated.insert(unit_id);
+                self.apply_hud_state(&mut telemetry.local);
+                Ok(())
+            }
+            action => self
+                .units
+                .order(&mut telemetry.local.units, unit_id, action),
+        }
+    }
+
     fn attack(
         &mut self,
         telemetry: &mut Telemetry,
@@ -167,18 +167,19 @@ impl Simulation {
             .units
             .iter()
             .find(|unit| {
-                unit.containment.is_none()
-                    && unit
-                        .object
-                        .health
-                        .as_ref()
-                        .is_some_and(|health| health.current > 0.0)
+                unit.object
+                    .health
+                    .as_ref()
+                    .is_some_and(|health| health.current > 0.0)
                     && unit
                         .control
                         .as_ref()
                         .is_some_and(|control| control.instance_id == unit_id)
             })
             .ok_or(Reason::UnitUnavailable)?;
+        if attacker.containment.is_some() {
+            return Err(Reason::UnitContained);
+        }
         let target = telemetry
             .enemies
             .iter_mut()
@@ -191,24 +192,25 @@ impl Simulation {
                         && unit.containment.is_none()
                 })
             })
-            .ok_or(Reason::UnitUnavailable)?;
+            .ok_or(Reason::TargetUnavailable)?;
         let (range, damage) = match attacker.object.type_id.as_str() {
             "Peacekeeper" => (160.0, 24.0),
             "JavelinSoldier" => (225.0, 56.0),
             "AttackDog" if target.target_kind == Some(TargetUnitKind::Infantry) => (90.0, 75.0),
-            _ => return Err(Reason::UnitUnavailable),
+            "AttackDog" => return Err(Reason::TargetUnavailable),
+            _ => return Err(Reason::CommandUnavailable),
         };
         let a = &attacker.object.position;
         let b = &target.object.position;
         if (a.x - b.x).hypot(a.y - b.y) > range {
-            return Err(Reason::InvalidPoint);
+            return Err(Reason::TargetUnavailable);
         }
         let health = target
             .object
             .health
             .as_mut()
             .filter(|health| health.current > 0.0)
-            .ok_or(Reason::UnitUnavailable)?;
+            .ok_or(Reason::TargetUnavailable)?;
         health.current = (health.current - damage).max(0.0);
         self.enemy_health
             .insert((player_id, target_id.into()), health.current);
@@ -257,7 +259,7 @@ mod tests {
     use super::*;
     use crate::api::{
         telemetry::{GamePhase, Source},
-        unit_command::{Action, Direction, Movement},
+        unit_command::{Action, AttackTarget, Direction, Movement},
     };
     use std::{sync::Barrier, thread};
 
@@ -301,22 +303,26 @@ mod tests {
         dog.object.position.y = 2840.0;
         demo.publish(1, telemetry);
         let match_id = state.snapshot().ok().unwrap().match_id;
-        let order = |target: &str| unit_command::Order {
-            match_id,
-            unit_id: unit_id.clone(),
-            action: Action::Attack {
-                player_id: 5,
-                target_id: target.into(),
-            },
+        let control = state
+            .change_control(crate::state::control::Change::Acquire { match_id })
+            .unwrap()
+            .unwrap();
+        let order = |target: &str| {
+            Order::Unit(unit_command::Order {
+                match_id,
+                unit_id: unit_id.clone(),
+                action: Action::Attack {
+                    player_id: 5,
+                    target_id: target.into(),
+                    target_type: AttackTarget::Unit,
+                },
+            })
         };
         assert!(matches!(
-            demo.order_unit(order("enemy-tank-0")),
-            Err(Reason::UnitUnavailable)
+            demo.apply(control, order("enemy-tank-0")),
+            Err(Reason::TargetUnavailable)
         ));
-        assert_eq!(
-            demo.order_unit(order("enemy-infantry")).unwrap().sequence,
-            2
-        );
+        assert_eq!(demo.apply(control, order("enemy-infantry")).unwrap(), 2);
         demo.publish(1, capture::demo_sample(5100));
         let snapshot = state.snapshot().ok().unwrap();
         let injured = snapshot
@@ -338,6 +344,10 @@ mod tests {
         demo.publish(1, capture::demo_sample(5000));
         let snapshot = state.snapshot().ok().unwrap();
         let match_id = snapshot.match_id;
+        let control = state
+            .change_control(crate::state::control::Change::Acquire { match_id })
+            .unwrap()
+            .unwrap();
         let origin = snapshot.telemetry.local.units[0].object.position.x;
         let barrier = Arc::new(Barrier::new(3));
         let sampler = {
@@ -356,13 +366,16 @@ mod tests {
             thread::spawn(move || {
                 barrier.wait();
                 for _ in 0..20 {
-                    demo.order_unit(unit_command::Order {
-                        match_id,
-                        unit_id: "starting-0".into(),
-                        action: Action::Move(Movement::Step {
-                            direction: Direction::Right,
+                    demo.apply(
+                        control,
+                        Order::Unit(unit_command::Order {
+                            match_id,
+                            unit_id: "starting-0".into(),
+                            action: Action::Move(Movement::Step {
+                                direction: Direction::Right,
+                            }),
                         }),
-                    })
+                    )
                     .unwrap();
                 }
             })
@@ -394,13 +407,16 @@ mod tests {
         assert_ne!(next.match_id, match_id);
         assert_eq!(next.telemetry.local.units[0].object.position.x, origin);
         assert!(matches!(
-            demo.order_unit(unit_command::Order {
-                match_id,
-                unit_id: "starting-0".into(),
-                action: Action::Move(Movement::Step {
-                    direction: Direction::Right
-                }),
-            }),
+            demo.apply(
+                control,
+                Order::Unit(unit_command::Order {
+                    match_id,
+                    unit_id: "starting-0".into(),
+                    action: Action::Move(Movement::Step {
+                        direction: Direction::Right
+                    }),
+                })
+            ),
             Err(Reason::MatchChanged)
         ));
     }

@@ -8,6 +8,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
+import { checkExamples, checkExchange } from '../framework/scripts/check-bridge-contract.mjs';
+
+checkExamples();
 
 const port = 38133;
 const address = 'http://127.0.0.1:' + port;
@@ -117,7 +120,9 @@ async function request(path, body, status = 200, token) {
   });
   const text = await response.text();
   assert.equal(response.status, status, path + ' returned ' + response.status + ' ' + text.slice(0, 200));
-  return text ? JSON.parse(text) : undefined;
+  const data = text ? JSON.parse(text) : undefined;
+  checkExchange('/v1/' + path, body, headers, response, data);
+  return data;
 }
 
 async function stop({ child, done, closed }) {
@@ -171,9 +176,24 @@ try {
   running(a);
 
   const order = { matchId, unitId, action: { type: 'set_stance', stance: 'hold_fire' } };
-  const denied = async token => {
-    assert.deepEqual(await request('unit-command', order, 409, token), { reason: 'control_lost' });
+  const building = {
+    matchId,
+    buildingId: 'demo-barracks-east',
+    action: { type: 'train', count: 1, typeId: 'Peacekeeper' },
   };
+  const player = { matchId, action: { type: 'activate_protocol', protocolId: 0x0a255943 } };
+  const denied = async token => {
+    for (const [path, body] of [
+      ['unit-command', order],
+      ['building-command', building],
+      ['player-command', player],
+    ]) {
+      assert.deepEqual(await request(path, body, 409, token), { reason: 'control_lost' });
+    }
+  };
+  for (const path of ['move', 'native-unit-command', 'production', 'hud-action']) {
+    await request(path, order, 404);
+  }
   await denied();
   await denied('');
   const conflict = await request('control', { action: 'acquire', matchId }, 409);
@@ -184,9 +204,65 @@ try {
   const lease = await request('control', takeover);
   assert.equal(lease.matchId, matchId);
   assert.ok(lease.leaseId);
+  assert.deepEqual(await request('control', { action: 'renew', ...lease }), lease);
   assert.deepEqual(await request('control', takeover, 409), { reason: 'control_lost' });
+  await denied(lease.leaseId.replaceAll('-', ''));
+  for (const [path, body] of [
+    ['control', ['release', matchId, lease.leaseId]],
+    ['control', { action: 'release', matchId, leaseId: lease.leaseId.replaceAll('-', '') }],
+    ['unit-command', [matchId, unitId, order.action]],
+    ['unit-command', { ...order, matchId: matchId.replaceAll('-', '') }],
+    ['unit-command', { ...order, action: ['set_stance', 'hold_fire'] }],
+    ['unit-command', { ...order, action: { type: 'set_stance', stance: { hold_fire: null } } }],
+    ['unit-command', { ...order, action: { type: 'move', target: [3200, 2800] } }],
+    ['unit-command', { ...order, action: { type: 'move', target: { x: -1, y: 1 } } }],
+    ['unit-command', { ...order, action: { type: 'use_ability', abilityId: 'return', target: ['none'] } }],
+    ['building-command', { ...building, action: { ...building.action, typeId: '' } }],
+    ['building-command', { ...building, action: { ...building.action, count: 2 } }],
+    [
+      'building-command',
+      { ...building, action: { type: 'place', typeId: 'yard', position: { x: 1, y: 1, z: 65537 } } },
+    ],
+    ['building-command', { ...building, action: { type: 'pause', itemId: matchId.replaceAll('-', '') } }],
+    ['player-command', { ...player, action: ['activate_protocol', player.action.protocolId] }],
+  ]) {
+    assert.deepEqual(await request(path, body, 400, lease.leaseId), { reason: 'invalid_request' });
+  }
+  const position = { x: 3700, y: 2800, z: 22 };
+  for (const [path, body] of [
+    [
+      'unit-command',
+      { ...order, action: { type: 'use_ability', abilityId: 'deploy', target: { type: 'position', ...position } } },
+    ],
+    ['building-command', { ...building, action: { type: 'place', typeId: '0x8ECE261C', position } }],
+    ['player-command', { matchId, action: { type: 'select_protocol', protocolId: 3714862171 } }],
+  ]) {
+    assert.deepEqual(await request(path, body, 501, lease.leaseId), { reason: 'unsupported_source' });
+  }
+  const attack = { type: 'attack', playerId: 5, targetType: 'unit', targetId: 'enemy-infantry' };
+  for (const targetId of [attack.targetId, 'missing']) {
+    const outOfReach = { ...order, action: { ...attack, targetId } };
+    assert.deepEqual(await request('unit-command', outOfReach, 422, lease.leaseId), { reason: 'target_unavailable' });
+  }
+  const contained = { matchId, unitId: 'starting-1', action: attack };
+  assert.deepEqual(await request('unit-command', contained, 409, lease.leaseId), { reason: 'unit_contained' });
+  const move = { type: 'move', target: { x: position.x, y: position.y } };
+  await request('unit-command', { ...order, action: move }, 200, lease.leaseId);
+  await request('unit-command', { ...order, action: attack }, 200, lease.leaseId);
   const receipt = await request('unit-command', order, 200, lease.leaseId);
+  assert.equal(receipt.status, 'applied');
   assert.ok(Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0);
+  const training = await request('building-command', building, 200, lease.leaseId);
+  const sample = await request('snapshot');
+  const itemId = sample.buildings.find(b => b.instanceId === building.buildingId).production[0].id;
+  for (const type of ['pause', 'resume', 'cancel']) {
+    await request('building-command', { ...building, action: { type, itemId } }, 200, lease.leaseId);
+  }
+  const activation = await request('player-command', player, 200, lease.leaseId);
+  assert.equal(training.status, 'applied');
+  assert.equal(activation.status, 'applied');
+  assert.ok(receipt.sequence < training.sequence && training.sequence < activation.sequence);
+  assert.deepEqual(await request('player-command', player, 409, lease.leaseId), { reason: 'protocol_unavailable' });
   await expectExit(a, 'control_lost', lease);
   await request('control', { action: 'release', ...lease }, 204);
   assert.deepEqual(await request('control', takeover, 409), { reason: 'control_lost' });
@@ -195,7 +271,13 @@ try {
   const snapshot = await request('snapshot');
   assert.equal(snapshot.matchId, matchId);
   assert.equal(snapshot.units.find(unit => unit.control?.instanceId === unitId)?.control.stance, 'hold_fire');
-  await until('observer to follow the takeover', () => observing() >= receipt.sequence);
+  assert.equal(
+    snapshot.enemies.find(e => e.playerId === attack.playerId).units.find(u => u.observationId === attack.targetId)
+      .health.current,
+    126,
+  );
+  assert.deepEqual(snapshot.buildings.find(b => b.instanceId === building.buildingId).production, []);
+  await until('observer to follow the takeover', () => observing() >= activation.sequence);
   assert.equal(observer.order, undefined);
 
   const crashed = controller('Controller C');
@@ -212,7 +294,7 @@ try {
   assert.notEqual(recovered.leaseId, lease.leaseId);
   await request('control', { action: 'release', ...recovered }, 204);
   console.log(
-    'Demo verified exclusive control, independent observation, explicit takeover, released-token rejection and recovery after a crash.',
+    'Demo verified OpenAPI requests and responses, exclusive control, independent observation, explicit takeover, released-token rejection and recovery after a crash.',
   );
 } finally {
   await Promise.all(children.slice(1).map(stop));

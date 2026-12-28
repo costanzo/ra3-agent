@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use uuid::Uuid;
 
 use crate::{
-    api::production::{Action, QueueState, TrainingOption},
+    api::production::{Action, QueueState, TrainCount, TrainingOption},
     api::telemetry::{Building, Health, ProductionItem, Telemetry, Unit, WorldObject},
     commands::Reason,
 };
@@ -155,7 +155,7 @@ impl DemoProduction {
         let index = barracks_index(building).ok_or(Reason::BuildingUnavailable)?;
         let queue = &mut self.queues[index];
         match action {
-            Action::Train { ref type_id } | Action::TrainFive { ref type_id } => {
+            Action::Train { type_id, count } => {
                 if building.trainable.iter().flatten().any(|option| {
                     option.type_id == type_id.as_str() && option.disabled_reason.is_some()
                 }) {
@@ -164,11 +164,10 @@ impl DemoProduction {
                 let unit = OPTIONS
                     .iter()
                     .find(|unit| unit.type_id == type_id.as_str())
-                    .ok_or(Reason::UnitUnavailable)?;
-                let requested = if matches!(action, Action::TrainFive { .. }) {
-                    5
-                } else {
-                    1
+                    .ok_or(Reason::CommandRejected)?;
+                let requested = match count {
+                    TrainCount::One => 1,
+                    TrainCount::Five => 5,
                 };
                 let count = requested.min(MAX_QUEUE - queue.len());
                 if count == 0 {
@@ -176,10 +175,10 @@ impl DemoProduction {
                 }
                 queue.extend((0..count).map(|_| Job::new(unit.clone())));
             }
-            Action::UpgradeClearance
+            Action::UpgradeClearance {}
             | Action::Build { .. }
             | Action::Place { .. }
-            | Action::Sell
+            | Action::Sell {}
             | Action::Repair { .. } => {
                 return Err(Reason::UnsupportedSource);
             }
@@ -281,7 +280,8 @@ mod tests {
             trainable: None,
             native_control: None,
         };
-        let batch = || Action::TrainFive {
+        let batch = || Action::Train {
+            count: TrainCount::Five,
             type_id: OPTIONS[0].type_id.to_string(),
         };
         demo.order(&mut barracks, batch()).unwrap();
@@ -293,6 +293,7 @@ mod tests {
         demo.order(
             &mut barracks,
             Action::Train {
+                count: TrainCount::One,
                 type_id: OPTIONS[0].type_id.to_string(),
             },
         )

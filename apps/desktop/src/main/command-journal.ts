@@ -6,6 +6,7 @@ import type {
   CommandHistoryQuery,
   CommandUpdate,
 } from '../command-history';
+import type { OrderResult } from '../feed';
 
 const PAGE_SIZE = 50;
 const blockedReasons = new Set([
@@ -32,10 +33,8 @@ const blockedReasons = new Set([
   'command_unsupported_match',
 ]);
 
-export function manualCommandResult(
-  result: { ok: true } | { ok: false; reason: string },
-  started: boolean,
-): CommandUpdate {
+export function manualCommandResult(result: OrderResult, started: boolean): CommandUpdate {
+  // Even an applied Demo order (e.g. training) may still have a pending effect.
   if (result.ok) return { state: 'submitted' };
   const { reason } = result;
   if (!started) return { state: 'not_sent', reason };

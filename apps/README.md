@@ -276,21 +276,37 @@ Steam TUC 1.12 单机遭遇战的机器人和桌面手动指令共用本地玩�
 
 直接调用 HTTP 接口时，先用 `POST /v1/control` 申请本局指挥权。Electron 和 Runner 已自动处理以下流程。
 
-1. 发送 `{"action":"acquire","matchId":"…"}`，保存成功响应的 `leaseId`。下表所有请求和演示的 `POST /v1/unit-command` 都要在 `X-RA3-Control` 请求头中携带该值。读状态、定位镜头和调整声音无需指挥权。
-2. 使用期间约每秒发送 `{"action":"renew","matchId":"…","leaseId":"…"}`。停止时把动作改为 `release`，成功返回 204。切局、过期或被接管后，旧令牌不再有效。收到 `control_lost` 后停止发令。
+1. 发送 `{"action":"acquire","matchId":"…"}`，保存成功响应的 `leaseId`。单位、建筑和玩家命令都要在 `X-RA3-Control` 请求头中携带该值。读状态、定位镜头和调整声音无需指挥权。
+2. 租约有效期 5 秒，使用期间约每秒发送 `{"action":"renew","matchId":"…","leaseId":"…"}`。停止时把动作改为 `release`，成功返回 204。切局、过期或被接管后，旧令牌不再有效。收到 `control_lost` 后停止发令。
 3. 申请时若返回 `409 control_busy`，保留观察即可。只有用户确认要替换当前指挥者时，才发送 `{"action":"take_over","matchId":"…","conflictId":"…"}`，其中 `conflictId` 来自本次冲突响应。若原持有人已经变化，请重新申请并确认。
+
+三个命令接口都接收 `matchId` 和 `action`，由 Bridge 按本局来源执行。单位命令另传 `unitId`，建筑命令另传 `buildingId`。示例中的对局、对象和模板 ID 需要替换成本局快照的值。
+
+请求体、命令的 `action`、目标和位置都用 JSON 对象。按接口定义传字段，数组和额外字段会被拒绝。`matchId`、`leaseId`、`conflictId` 和队列的 `itemId` 保留 UUID 中的连字符。移动目标只传 `x` 和 `y`，范围为 0 到 65536。建筑放置和技能坐标传 `x`、`y`、`z`，每个值的范围为 −65536 到 65536。放置位置从矿点取得时需去掉 `angle` 等观测字段。
 
 | 接口 | 请求示例 |
 | --- | --- |
-| `POST /v1/move` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitMove":{"unitId":123,"target":{"x":1800,"y":2100}}}`，`unitId` 取自新鲜快照中己方单位的 `nativeId`。微调时将 `target` 替换为 `"direction":"right"` |
-| `POST /v1/native-unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":123,"action":{"type":"set_stance","stance":"hold_ground"}}`。技能用 `use_ability`，按公布的能力提供目标 |
-| `POST /v1/native-unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":260,"action":{"type":"attack","playerId":4,"targetType":"unit","targetId":261}}`。攻方需有 `nativeControl.directAttack`。敌方单位使用当前可见的 `targetId`，建筑传 `"targetType":"building"` 和转换为数字的 `instanceId` |
-| `POST /v1/production` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","buildingId":"237","action":{"type":"place","typeId":"0x8ECE261C","position":{"x":3541.1865,"y":2292.4441,"z":210}}}`。示例仅适用于当前生产者已完成该建筑的情况 |
-| `POST /v1/hud-action` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","action":{"type":"select_protocol","protocolId":3714862171}}`。选择先进航空学，后续快照的 `player.protocols` 应包含该 ID |
-| `POST /v1/hud-action` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","action":{"type":"evacuate","unitId":"123"}}`。传入乘员 ID，由 Bridge 查找本方容器 |
+| `POST /v1/unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":"123","action":{"type":"move","target":{"x":1800,"y":2100}}}`。微调时将 `target` 替换为 `"direction":"right"` |
+| `POST /v1/unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":"260","action":{"type":"attack","playerId":4,"targetType":"unit","targetId":"261"}}`。原生攻方需有 `nativeControl.directAttack`，目标须可见、存活且在射程内 |
+| `POST /v1/unit-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","unitId":"123","action":{"type":"unload"}}`。传乘员 ID。原生会卸载整个载具或驻军建筑，Demo 只撤出指定乘员 |
+| `POST /v1/building-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","buildingId":"237","action":{"type":"train","typeId":"0x139CBC97","count":5}}`。单训传 `1`，批量传 `5`，实际入队数受剩余容量限制 |
+| `POST /v1/building-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","buildingId":"237","action":{"type":"place","typeId":"0x8ECE261C","position":{"x":3541.1865,"y":2292.4441,"z":210}}}`。需有已完成待放置的建筑 |
+| `POST /v1/player-command` | `{"matchId":"b776aece-85bd-40af-8943-3340bfa2f080","action":{"type":"select_protocol","protocolId":3714862171}}`。选择先进航空学，后续快照的 `player.protocols` 应包含该 ID |
 
-移动与原生单位操作返回 `204` 表示已提交。生产、选择协议与卸载返回 `200` 和后续快照序号。建筑落地、矿车返厂和入账需要分别观察。[完整请求和响应定义](../contracts/openapi.yaml)
+命令里的 `unitId`、`buildingId` 和 `targetId` 均为字符串。己方单位取原生 `nativeId` 的十进制字符串或 Demo 的 `control.instanceId`。攻击必须指定 `targetType`，原生单位用 `unit` 和当前可见的 `targetId`，建筑用 `building` 和 `instanceId`。Demo 只能攻击单位，传可见敌军的 `observationId`。原生技能按 `nativeControl.abilities` 提供目标。玩家编号和协议编号使用整数。
 
-原生移动使用 `/v1/move`。技能和按目标 ID 的普通攻击使用 `/v1/native-unit-command`，提交时会重新检查敌方目标的可见性。生产与放置使用 `/v1/production`。地图在后台加载，尚未就绪时，绝对坐标移动、镜头定位和盟军精炼厂放置会返回 `409 snapshot_unavailable`。
+两种来源都支持移动、姿态、指定模式、攻击、卸载和训练。原生支持技能、建造、放置、维修、出售、盟军许可升级和购买协议。Demo 支持对队首执行 `pause`、`resume`、`cancel`，以及用 `activate_protocol` 释放已选主动协议。
 
-上述操作失败时返回 `reason`。请求或坐标无效返回 400，状态冲突、指令被拒或通道忙返回 409，目标不可用返回 422。`input_busy` 表示可以稍后重试。`command_unconfirmed` 表示执行结果未知，需先核对后续快照。
+成功统一返回 HTTP 200。原生回执如 `{"status":"submitted","sequence":125}`，表示已提交或请求的状态已满足。Demo 回执如 `{"status":"applied","sequence":125}`，表示模拟状态已更新。从同一对局序号大于等于 `sequence` 的新鲜快照开始观察，分别确认移动、开火、入队、建筑落地等结果。[完整请求和响应定义](../contracts/openapi.yaml)
+
+失败时返回 `{"reason":"…"}`。无效请求或坐标返回 400，Host 错误返回 403，状态冲突、拒绝或忙返回 409，攻击目标不可用或超出射程返回 `422 target_unavailable`，当前来源不支持的操作返回 501，命令通道不可用返回 503。地图未就绪时，原生绝对坐标移动、镜头定位和盟军精炼厂放置返回 `409 snapshot_unavailable`。`input_busy` 可稍后重试。收到 `502 command_unconfirmed`、异常回执或请求超时时，先核对快照，避免重复发令。
+
+### 旧 HTTP 客户端迁移
+
+启动器、桌面端和 Runner 需配套更新。SDK 的 Bot 动作名称保持不变，直接调用旧 HTTP 接口的客户端按下表迁移。旧路由已移除。
+
+| 原调用 | 新调用 |
+| --- | --- |
+| `/v1/move`、`/v1/native-unit-command`、Demo 单位命令 | 统一用 `/v1/unit-command`。移动改传 `action.type = "move"`，切换模式改传 `set_mode` 和目标布尔值 `alternate`。当前模式见 `nativeControl.mode.alternate` 或 `control.alternate` |
+| `/v1/production` | 改用 `/v1/building-command`。原 `train` 和 `train_five` 都改为 `train`，必传 `count` |
+| `/v1/hud-action` | 协议走 `/v1/player-command`。撤离走 `/v1/unit-command`，乘员 `unitId` 放到顶层，动作改为 `unload` |

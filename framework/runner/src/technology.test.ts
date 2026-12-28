@@ -4,7 +4,7 @@ import { createWorld, gameObject, type ProductionOption, type ProductionRequirem
 import { readFrame, sendIntent } from '../../runtime/src/adapters/bridge-adapter';
 import { snapshotForBot, toIntent } from '../../runtime/src/bot/actions';
 import type { Intent } from '../../runtime/src/core/contracts';
-import type { Feed, ProductionOrder, Snapshot as Sample } from '../../runtime/src/feed';
+import type { Feed, BuildingOrder, Snapshot as Sample } from '../../runtime/src/feed';
 
 type Building = NonNullable<Sample['buildings']>[number];
 type Option = NonNullable<Building['trainable']>[number];
@@ -69,16 +69,16 @@ function capture(feed: Feed, manual = false) {
   return { frame, snapshot, world, building: world.self.buildings.first! };
 }
 
-async function send(feed: Feed, order: Intent, expected?: ProductionOrder['action']) {
-  const sent: ProductionOrder[] = [];
+async function send(feed: Feed, order: Intent, expected?: BuildingOrder['action']) {
+  const sent: BuildingOrder[] = [];
   const result = await sendIntent(
     {
       feed,
       orderUnit: async () => assert.fail(),
-      orderNativeUnit: async () => assert.fail(),
-      orderProduction: async request => {
+
+      orderBuilding: async request => {
         sent.push(request);
-        return { ok: true, receipt: { sequence: 2 } };
+        return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
       },
     },
     order,
@@ -128,7 +128,7 @@ test('lookup prefers exact identifiers and resolves templates, variants and prod
     assert.equal(building.productionOption('riptide')?.typeId, variant.typeId);
     assert.equal(building.productionOption(gameObject(variant.typeId)!.template)?.typeId, variant.typeId);
     const order = toIntent(building.train('riptide')!, snapshot, frame, 'test')!;
-    await send(feed, order, { type: 'train', typeId: variant.typeId });
+    await send(feed, order, { type: 'train', count: 1, typeId: variant.typeId });
   }
   naval.requirements!.producerReady = false;
   const both = capture(native('war_factory', naval, ground)).building;

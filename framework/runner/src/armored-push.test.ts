@@ -667,14 +667,13 @@ test('native vehicles use dedicated handles and current production unlocks at ev
     const outcome = await sendIntent(
       {
         feed,
-        orderUnit: async () => assert.fail('no demo orders'),
-        orderNativeUnit: async request => {
+        orderUnit: async request => {
           sent.push(request);
-          return { ok: true };
+          return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
         },
-        orderProduction: async request => {
+        orderBuilding: async request => {
           sent.push(request);
-          return { ok: true, receipt: { sequence: 2 } };
+          return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
         },
       },
       intent,
@@ -684,10 +683,14 @@ test('native vehicles use dedicated handles and current production unlocks at ev
     assert.equal(outcome.kind, 'submitted');
   }
   assert.deepEqual(sent, [
-    { matchId: 'armor', unitId: 31, action: { type: 'attack', playerId: 2, targetId: 210, targetType: 'unit' } },
-    { matchId: 'armor', unitMove: { unitId: 32, target: { x: hostile.position.x, y: hostile.position.y } } },
-    { matchId: 'armor', unitId: 31, action: { type: 'set_mode', alternate: true } },
-    { matchId: 'armor', buildingId: '30', action: { type: 'train', typeId: '0xBB06395A' } },
+    { matchId: 'armor', unitId: '31', action: { type: 'attack', playerId: 2, targetId: '210', targetType: 'unit' } },
+    {
+      matchId: 'armor',
+      unitId: '32',
+      action: { type: 'move', target: { x: hostile.position.x, y: hostile.position.y } },
+    },
+    { matchId: 'armor', unitId: '31', action: { type: 'set_mode', alternate: true } },
+    { matchId: 'armor', buildingId: '30', action: { type: 'train', count: 1, typeId: '0xBB06395A' } },
     { matchId: 'armor', buildingId: '10', action: { type: 'upgrade_clearance' } },
   ]);
   manualUnits.add('31');

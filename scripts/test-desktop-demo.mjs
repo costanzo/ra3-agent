@@ -334,11 +334,12 @@ try {
   const matchId = '00000000-0000-0000-0000-000000000000';
   const point = { x: 100, y: 100 };
   for (const [path, payload] of [
-    ['/v1/move', { unitMove: { unitId: 1, direction: 'up', target: point } }],
-    ['/v1/native-unit-command', { unitId: 1, action: { type: 'attack', playerId: 2, targetId: 3 } }],
-    ['/v1/production', { buildingId: '1', action: { type: 'place', typeId: '1', position: point } }],
-    ['/v1/hud-action', { action: { type: 'activate_protocol', protocolId: 1, button: point } }],
-    ['/v1/hud-action', { action: { type: 'evacuate', unitId: '1', selection: point, button: point } }],
+    ['/v1/unit-command', { unitId: '1', action: { type: 'move', direction: 'up', target: point } }],
+    ['/v1/unit-command', { unitId: '1', action: { type: 'attack', playerId: 2, targetId: '3' } }],
+    ['/v1/unit-command', { unitId: '1', action: { type: 'unload', selection: point, button: point } }],
+    ['/v1/building-command', { buildingId: '1', action: { type: 'place', typeId: '1', position: point } }],
+    ['/v1/building-command', { buildingId: '1', action: { type: 'train', typeId: '1', count: 3 } }],
+    ['/v1/player-command', { action: { type: 'activate_protocol', protocolId: 1, button: point } }],
   ]) {
     const response = await fetch(address + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -347,7 +348,7 @@ try {
     assert.equal(response.status, 400, path);
     assert.deepEqual(await response.json(), { reason: 'invalid_request' }, path);
   }
-  console.log('Invalid movement, attack, production and HUD payloads rejected.');
+  console.log('Invalid unit, building and player commands rejected.');
   const mode = () => evaluate('window.ra3.getAgentStatus().then(s => s.mode)');
   await until('first decision', () => evaluate('window.ra3.getAgentStatus().then(s => s.bot?.sequence !== undefined)'));
   assert.equal(await evaluate('window.ra3.getAgentStatus().then(s => s.bot?.name)'), label);
@@ -723,6 +724,37 @@ try {
   await evaluate(`document.querySelector('.field-data [aria-label="我方单位"] .unit-group-trigger').click()`);
   await click('操作');
   await shown('.unit-control .unit-action-button:enabled');
+  await verifyDemo();
+  const before = await read('/v1/snapshot');
+  const activeProtocol = before.player.protocols.find(p => p.state === 'active');
+  const passenger = before.units.find(unit => unit.containment);
+  const switchable = before.units.find(unit => unit.control?.alternate === false && !unit.containment);
+  const barracks = before.buildings.find(building => building.instanceId === 'demo-barracks-east');
+  assert.ok(activeProtocol && passenger && switchable && barracks);
+  const changeMode = { unitId: switchable.control.instanceId, action: { type: 'set_mode', alternate: true } };
+  let minimumSequence = before.sequence;
+  for (const [method, body] of [
+    ['orderUnit', changeMode],
+    ['orderUnit', changeMode],
+    ['orderUnit', { unitId: passenger.control.instanceId, action: { type: 'unload' } }],
+    ['orderBuilding', { buildingId: barracks.instanceId, action: { type: 'train', typeId: 'Peacekeeper', count: 5 } }],
+    ['orderPlayer', { action: { type: 'activate_protocol', protocolId: activeProtocol.id } }],
+  ]) {
+    const request = JSON.stringify({ matchId: before.matchId, ...body });
+    const result = await evaluate(`window.ra3.${method}(${request})`);
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.equal(result.receipt.status, 'applied');
+    assert.ok(result.receipt.sequence > minimumSequence);
+    minimumSequence = result.receipt.sequence;
+  }
+  const after = await read('/v1/snapshot');
+  assert.equal(after.matchId, before.matchId);
+  assert.ok(after.sequence >= minimumSequence);
+  assert.equal(after.units.find(u => u.control?.instanceId === changeMode.unitId).control.alternate, true);
+  assert.ok(!after.units.find(u => u.control?.instanceId === passenger.control.instanceId).containment);
+  assert.ok(after.buildings.find(b => b.instanceId === barracks.instanceId).production.length >= 5);
+  assert.equal(after.player.protocols.find(p => p.id === activeProtocol.id).state, 'cooling_down');
+  console.log('Demo unit, building and player orders passed through IPC, HTTP, receipts and fresh snapshots.');
   await click('指挥中心');
   assert.ok(await evaluate(`(async () => {
     const s = await window.ra3.getAgentStatus();

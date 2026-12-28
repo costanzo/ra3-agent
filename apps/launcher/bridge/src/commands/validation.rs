@@ -2,7 +2,6 @@ use super::Reason;
 use crate::{
     api::{
         control::CameraFocus,
-        hud,
         production::{self, Action, QueueState},
         telemetry::{
             Building, OreNode, Snapshot, TargetUnitKind, Terrain, Unit, Visibility, WorldObject,
@@ -50,18 +49,13 @@ pub(crate) fn validate_protocol(state: &GameState, match_id: Uuid, id: u32) -> R
         .map_err(Reason::from)?
 }
 
-pub(crate) fn prepare_hud(
+pub(crate) fn unload_container(
     state: &GameState,
     match_id: Uuid,
-    action: hud::Action,
+    unit_id: u32,
 ) -> Result<u32, Reason> {
     state
         .with_fresh_snapshot(match_id, |sample, _| {
-            let hud::Action::Evacuate { unit_id } = action else {
-                // Protocol activation currently only exists in Demo.
-                return Err(Reason::UnsupportedSource);
-            };
-            let unit_id = unit_id.parse().map_err(|_| Reason::InvalidRequest)?;
             sample
                 .telemetry
                 .local
@@ -84,7 +78,7 @@ pub(crate) fn prepare_production(
 ) -> Result<(u32, ProductionOrder), Reason> {
     state
         .with_fresh_snapshot(match_id, |sample, terrain| {
-            if matches!(action, Action::UpgradeClearance) {
+            if matches!(action, Action::UpgradeClearance {}) {
                 let player = &sample.telemetry.local.player;
                 if !matches!(player.faction, Some(crate::api::telemetry::Faction::Allies))
                     || !player.credits.is_some_and(|credits| credits >= 1500)
@@ -150,7 +144,7 @@ fn production_order(
         .ok_or(Reason::UnitUnavailable)?;
     let id = building_id.parse().map_err(|_| Reason::UnitUnavailable)?;
     match action {
-        Action::UpgradeClearance => {
+        Action::UpgradeClearance {} => {
             if !matches!(
                 building.object.type_id.as_str(),
                 "0x61A093F6" | "0x3C2F364B" | "0xECFE8555"
@@ -162,7 +156,7 @@ fn production_order(
             }
             return Ok((id, ProductionOrder::UpgradeClearance));
         }
-        Action::Sell => {
+        Action::Sell {} => {
             let control = building
                 .native_control
                 .as_ref()
@@ -185,9 +179,15 @@ fn production_order(
         }
         _ => {}
     }
-    let batch = matches!(action, Action::TrainFive { .. });
+    let batch = matches!(
+        action,
+        Action::Train {
+            count: production::TrainCount::Five,
+            ..
+        }
+    );
     let (type_id, structure, position) = match action {
-        Action::Train { type_id } | Action::TrainFive { type_id } => (type_id, false, None),
+        Action::Train { type_id, .. } => (type_id, false, None),
         Action::Build { type_id } => (type_id, true, None),
         Action::Place { type_id, position } => {
             let target = [position.x, position.y, position.z];

@@ -87,7 +87,7 @@ test('只给原拟令时可控的单位串行发送，驻防与新加入的成�
       group.memberIds.shift();
       delete snapshot.units[2].containment;
       sending = false;
-      return { ok: true, receipt: { sequence: sent.length + 1 } };
+      return { ok: true, receipt: { status: 'applied', sequence: sent.length + 1 } };
     },
   });
   assert.match(await executeOrder(proposal, read), /2\/2/);
@@ -135,7 +135,7 @@ test('中途暂停或指令未确认后停止发送并明示部分结果', async
     orderUnit: async () => {
       calls++;
       agent.mode = 'paused';
-      return { ok: true, receipt: { sequence: 2 } };
+      return { ok: true, receipt: { status: 'applied', sequence: 2 } };
     },
   });
   assert.match(await executeOrder(plan(), read), /1\/2/);
@@ -155,15 +155,15 @@ test('原生操作只使用 nativeId，姿态不隐式攻击，回防要求已�
   const { feed, group, snapshot, plan, read } = setup(true);
   const sent: unknown[] = [];
   stub({
-    orderNativeUnit: async order => {
+    orderUnit: async order => {
       sent.push(order);
-      return { ok: true };
+      return { ok: true, receipt: { status: 'submitted', sequence: sent.length + 1 } };
     },
   });
   await executeOrder(plan('侵略姿态'), read);
   assert.deepEqual(
     sent,
-    [1, 2].map(unitId => ({ matchId: 'one', unitId, action: { type: 'set_stance', stance: 'aggressive' } })),
+    ['1', '2'].map(unitId => ({ matchId: 'one', unitId, action: { type: 'set_stance', stance: 'aggressive' } })),
   );
   snapshot.buildings = [
     { typeId: '0x61A093F6', name: '建造场', position: { x: 150, y: 150, z: 0 }, health: null, production: null },
@@ -175,7 +175,7 @@ test('原生操作只使用 nativeId，姿态不隐式攻击，回防要求已�
   await executeOrder(move, read);
   assert.deepEqual(
     sent,
-    [1, 2].map(unitId => ({ matchId: 'one', unitMove: { unitId, target: { x: 350, y: 150 } } })),
+    ['1', '2'].map(unitId => ({ matchId: 'one', unitId, action: { type: 'move', target: { x: 350, y: 150 } } })),
   );
   const retry = plan('回防基地');
   snapshot.navigationGrid.rows[1] = '####';

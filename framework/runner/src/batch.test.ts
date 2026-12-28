@@ -21,7 +21,7 @@ import { runMatch } from '../../runtime/src/bot/scenario';
 import { Scheduler } from '../../runtime/src/bot/scheduler';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
 import type { Intent, TrainIntent } from '../../runtime/src/core/contracts';
-import type { Feed, ProductionOrder } from '../../runtime/src/feed';
+import type { Feed, BuildingOrder } from '../../runtime/src/feed';
 
 const matchId = 'batch';
 const buildingId = '10';
@@ -76,23 +76,32 @@ function capture(input: Feed, manual = false) {
   return { frame, snapshot, building };
 }
 
-async function send(input: Feed, intent: Intent, expected?: 'train' | 'train_five') {
-  const requests: ProductionOrder[] = [];
+async function send(input: Feed, intent: Intent, expected?: 1 | 5) {
+  const requests: BuildingOrder[] = [];
   const result = await sendIntent(
     {
       feed: input,
       orderUnit: async () => assert.fail(),
-      orderNativeUnit: async () => assert.fail(),
-      orderProduction: async request => {
+
+      orderBuilding: async request => {
         requests.push(request);
-        return { ok: true, receipt: { sequence: 2 } };
+        return {
+          ok: true,
+          receipt: {
+            status: input.connection === 'connected' && input.status.source === 'demo' ? 'applied' : 'submitted',
+            sequence: 2,
+          },
+        };
       },
     },
     intent,
     1000,
     true,
   );
-  assert.deepEqual(requests, expected ? [{ matchId, buildingId, action: { type: expected, typeId } }] : []);
+  assert.deepEqual(
+    requests,
+    expected ? [{ matchId, buildingId, action: { type: 'train', typeId, count: expected } }] : [],
+  );
   if (expected) assert.deepEqual(result, { kind: 'submitted', sequence: 2 });
   else assert.notEqual(result.kind, 'submitted');
 }
@@ -112,7 +121,7 @@ test('a five-unit request uses one Bridge order and keeps default and explicit s
       const intent = toIntent(action, snapshot, frame, 'test')!;
       const { buildingId: _, ...order } = action;
       assert.deepEqual(intent.action, order);
-      await send(input, intent, action === batch ? 'train_five' : 'train');
+      await send(input, intent, action === batch ? 5 : 1);
     }
   }
 });
@@ -136,7 +145,7 @@ test('batch rechecks budget, reservations, availability and empty queues at bind
   const { frame, snapshot } = capture(input);
   const action = propose(snapshot, 'army', batch, { reserveCredits: 100 });
   const order = toIntent(action, snapshot, frame, 'test')!;
-  await send(input, order, 'train_five');
+  await send(input, order, 5);
   assert.equal(toIntent(propose(snapshot, 'army', batch, { reserveCredits: 101 }), snapshot, frame, 'test'), undefined);
   const manual = capture(input, true);
   assert.equal(manual.building.canTrain(kind, 5), false);

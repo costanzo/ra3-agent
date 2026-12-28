@@ -32,7 +32,7 @@ mod refinery_tests {
                 std::slice::from_ref(b),
                 None,
                 "237",
-                Action::UpgradeClearance,
+                Action::UpgradeClearance {},
             )
         };
         assert!(matches!(upgrade(&yard), Err(Reason::TechLocked)));
@@ -262,15 +262,7 @@ fn native_evacuation_requires_a_supported_container_on_the_current_passenger() {
     let state = GameState::new(Source::Native);
     state.begin_match(1, 2, None);
     let id = state.match_id().unwrap();
-    let evacuate = |unit: u32| {
-        prepare_hud(
-            &state,
-            id,
-            hud::Action::Evacuate {
-                unit_id: unit.to_string(),
-            },
-        )
-    };
+    let evacuate = |unit| unload_container(&state, id, unit);
     let mut sample = capture::demo_sample(5000);
     sample.local.units[0].native_id = Some(40);
     let passenger = &mut sample.local.units[1];
@@ -287,10 +279,6 @@ fn native_evacuation_requires_a_supported_container_on_the_current_passenger() {
     next.local.units[1].containment = Some("garrisoned");
     state.publish(1, next);
     assert!(matches!(evacuate(41), Err(Reason::CommandUnavailable)));
-    assert!(matches!(
-        prepare_hud(&state, id, hud::Action::ActivateProtocol { protocol_id: 1 }),
-        Err(Reason::UnsupportedSource)
-    ));
 }
 
 #[test]
@@ -711,7 +699,7 @@ fn production_uses_the_requested_match_and_fresh_snapshot() {
     let state = GameState::new(Source::Native);
     state.begin_match(1, 2, None);
     let id = state.match_id().unwrap();
-    let prepare = || prepare_production(&state, id, "237", Action::Sell);
+    let prepare = || prepare_production(&state, id, "237", Action::Sell {});
     assert!(matches!(prepare(), Err(Reason::SnapshotUnavailable)));
     state.publish(1, capture::demo_sample(5000));
     assert!(matches!(prepare(), Err(Reason::UnitUnavailable)));

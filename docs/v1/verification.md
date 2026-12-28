@@ -2558,3 +2558,15 @@ python -B -m unittest discover -s scripts -p test_ra3_weapons.py
 - **隔离演示。** [独立 Runner](../../scripts/test-control-demo.mjs) 核对并行观察、指挥冲突、显式接管、旧令牌失效和异常退出后恢复。[桌面演示](../../scripts/test-desktop-demo.mjs) 核对菜单、入局、过期、手动操作、录制回放、退局与新局。首次演示退出延迟，单独复现到窗口销毁后读取 `webContents` 抛错，导致跳过 `live.pause()`。改用窗口实例判断后，独立退出和运行 SDK 脚本时关闭窗口均无异常，关窗后未再收到新决策帧。
 
 未启动 Windows 真实游戏。接续 [HOST02](plan.md#hosts) 和 UI02，用同一构建在 Steam TUC 1.12 单机遭遇战核对并行观察、显式指挥、同局重启、延迟回执、关窗释放与切局。RANGE02、RANGE04 等原实机任务保留各自的验证位置。
+
+<a id="host04"></a>
+## 2026-12-28 · HOST04 · 统一对局命令接口
+
+基于 `9bdc0a7`。[OpenAPI](../../contracts/openapi.yaml) 保留 `/v1/control` 的指挥权租约。单位、建筑、玩家命令共用 `matchId`、`action`、`X-RA3-Control` 和带状态与快照序号的成功回执，失败返回 `reason`。原生 `submitted` 表示已提交或已经处于目标状态，Demo `applied` 表示已更新模拟快照。公开 SDK 的 Bot 动作保持不变。直接使用 HTTP 的客户端需按[迁移说明](../../apps/README.md#旧-http-客户端迁移)更新。
+
+- **契约复核。** 在 Demo 中复现数组请求、对象形式的枚举和无连字符 UUID 被受理。修复后不合规的请求体返回 `400 invalid_request`，格式错误的租约头返回 `409 control_lost`。统一攻击目标缺失或超出射程的 `422 target_unavailable` 回应。建筑放置只发送三维坐标，去掉 Bot 位置对象附带的观测字段。手动发令与机器人均校验回执来源与序号。修正桌面测试中缺少 `status` 的旧回执。复查源码、生成的类型和构建产物，旧路由仅保留于迁移说明、历史记录与拒绝用例。
+- **自动验证。** Rust 格式、锁定工作区检查、macOS 发布构建和 Windows `x86_64-pc-windows-msvc` 目标检查通过。Rust 工作区通过 89 项，框架通过 349 项，桌面 Agent 19 项、对战 37 项、工作台 65 项通过。两套锁定依赖重装、框架格式检查和桌面构建通过。
+- **请求和回执。** [Bridge 测试](../../apps/launcher/bridge/src/api/http/tests.rs) 覆盖旧请求拒绝、三类回执、Demo 写入前租约复核、重复设置模式及原生提交后切局。原生用模拟命令通道验证。若提交后已无法取得本局观察序号，Bridge 返回 `command_unconfirmed`。[客户端测试](../../framework/runner/src/runner.test.ts) 核对请求路径、租约、失效处理和异常回执，确认未自动补发。
+- **隔离演示。** [独立 Runner](../../scripts/test-control-demo.mjs) 调用[契约校验](../../framework/scripts/check-bridge-contract.mjs)，从 OpenAPI 加载示例、请求、响应及请求头定义，对照实际 HTTP 交换，覆盖四个接口、移动攻击、队首暂停继续取消、协议冷却、无效格式、旧路由 404、无效租约、显式接管、独立观察和崩溃后恢复。[桌面双局演示](../../scripts/test-desktop-demo.mjs) 经 IPC 和 HTTP 核对模式重复设置、按乘员卸载、五连训及协议冷却的回执和快照，覆盖菜单、过期、退局清空、切局和录制回放。
+
+Windows 真实游戏待验证。接续 [HOST02](plan.md#hosts)、[LAUNCH02](plan.md#launcher) 和 UI02，用同一构建在 Steam TUC 1.12 单机遭遇战核对手动与自动指挥切换、移动攻击、整组卸载、训练入队、协议选择及延迟回执。按同一局的回执序号对照后续快照与实际效果，保留原有实机和发布任务的恢复位置。

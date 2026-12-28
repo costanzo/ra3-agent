@@ -49,10 +49,9 @@ const api: DesktopApi = {
   },
   resolveOrderTarget: (matchId, name) => ipcRenderer.invoke(unitRosterChannels.resolve, matchId, name),
   setBackgroundSound: settings => ipcRenderer.invoke(feedChannels.sound, settings),
-  orderProduction: order => ipcRenderer.invoke(feedChannels.production, order),
-  orderHud: order => ipcRenderer.invoke(feedChannels.hud, order),
+  orderBuilding: order => ipcRenderer.invoke(feedChannels.buildingOrder, order),
+  orderPlayer: order => ipcRenderer.invoke(feedChannels.playerOrder, order),
   orderUnit: order => ipcRenderer.invoke(feedChannels.unitOrder, order),
-  orderNativeUnit: order => ipcRenderer.invoke(feedChannels.nativeOrder, order),
   getCommandHistory: query => ipcRenderer.invoke(commandHistoryChannels.get, query),
   onCommandHistoryChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, change: CommandHistoryChange) => callback(change);

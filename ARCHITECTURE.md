@@ -116,7 +116,7 @@ Game 库从玩家名单和本地玩家的关系表识别队友，再遍历一次
 
 ## HTTP 与 Electron
 
-Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Cache-Control: no-store`。Windows 原生单位和生产指令共用一个执行名额，镜头定位独立限为一次一个请求，繁忙时拒绝排队。原生对局按对象 ID 和世界坐标执行指令，不模拟鼠标或键盘。暂不支持的动作明确返回失败。操作期间持续核对游戏与对局身份。[HTTP 路由](apps/launcher/bridge/src/api/http.rs) · [窗口响应检测](apps/launcher/game/src/platform/windows/input.rs)
+Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Cache-Control: no-store`。Windows 原生单位、建筑和玩家命令共用一个执行名额，镜头定位独立限为一次一个请求，繁忙时拒绝排队。原生对局按对象 ID 和世界坐标执行指令，不模拟鼠标或键盘。暂不支持的动作明确返回失败。操作期间持续核对游戏与对局身份。[HTTP 路由](apps/launcher/bridge/src/api/http.rs) · [窗口响应检测](apps/launcher/game/src/platform/windows/input.rs)
 
 | 接口 | 响应 |
 | --- | --- |
@@ -126,15 +126,15 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 | `GET /sound`、`PUT /sound` | 读取失焦音频状态，或使用当前 `sessionId` 更新后台声音设置。 |
 | `POST /v1/control` | 为当前对局申请、续期、释放或显式接管指挥权。Bridge 在同一把写锁内校验对局与租约。`control_busy` 返回本次冲突的 `conflictId`，只可用于确认接管。 |
 | `POST /v1/camera` | 预览功能。按 `matchId` 和 `target: {x, y}` 校验当前单机遭遇战的新鲜快照、地图和坐标。按游戏镜头边界限制中心，读取游戏计算出的视角中心后确认。成功回显请求，无法确认时返回 `command_unconfirmed`。不经过 Bot 指挥、选中或手动接管逻辑。[原生实现](apps/launcher/game/src/profiles/steam_tuc_112/camera.rs) |
-| `POST /v1/move` | 使用己方单位的 `nativeId`，指定绝对世界坐标 `target` 或通过 `direction` 微调 100 个世界单位。Bridge 使用同一份新鲜快照关联的地形对目标高度做双线性插值。Game 验证 Steam 1.12 的引擎入口和单机遭遇战模式。首次执行时安装命令回调，随游戏进程结束释放。回调在模拟线程重新核对单位归属，执行限时指令并确认引擎调用。 |
-| `POST /v1/unit-command` | 演示模式按单位实例执行坐标移动、方向微调、设置姿态或切换模式。回执提供等待后续快照的序号。 |
-| `POST /v1/native-unit-command` | 单机遭遇战按己方单位 ID 设置姿态、指定模式、攻击或使用已公布的技能。攻击和技能以敌军为目标时都要核对当前可见性。 |
-| `POST /v1/production` | 按建筑实例操作生产。支持的动作由数据来源和生产者能力决定。 |
-| `POST /v1/hud-action` | 原生模式根据己方单位 ID 查找支持卸载的容器并直接卸载。主动协议释放仅在 Demo 可用。 |
+| `POST /v1/unit-command` | 按字符串 `unitId` 操作单位。移动支持世界坐标和 100 单位微调，原生绝对移动按本局地形插值高度。攻击与技能核对敌方可见性。另支持姿态、设置目标模式及按乘员 ID 卸载。原生卸载影响整个容器。 |
+| `POST /v1/building-command` | 按 `buildingId` 训练、管理队首、建造、放置、维修、出售或升级许可。训练指定 `count` 为 1 或 5。 |
+| `POST /v1/player-command` | 原生盟军购买当前可选协议，Demo 释放已选主动协议。 |
 
-[实时会话](framework/runtime/src/live-session.ts)统一处理 Electron 和 Runner 的轮询、指挥权和发令队列。每个宿主可以独立观察。自动指挥和手动操作都必须取得当前对局的[租约](apps/launcher/bridge/src/state/control.rs)，上述五个单位、生产和 HUD 接口要求 `X-RA3-Control` 请求头。声音与镜头独立。租约在最后一次申请或续期的 5 秒后失效，正常轮询约每秒续期一次。暂停、退局、切换机器人或退出宿主时主动释放。显式接管必须匹配用户确认时的冲突，旧请求无法接管新持有人。原生发令在排队前和提交前检查指挥权。已提交的操作仍可能生效。
+[三类命令](apps/README.md#指挥和生产接口)共用 `matchId`、`action` 和 `200 {status, sequence}` 回执。Bridge 在 Demo 写入快照时再次核对租约，`applied` 携带已更新的序号。原生命令按本局快照校验后交给 Game，在模拟线程复核对象归属并提交。原生 `submitted` 携带后续观察的起始序号，游戏内实际效果另行确认。
 
-主进程和独立 Runner 并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 100 毫秒后发起下一轮，每个请求的超时为 1.25 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](framework/runtime/src/bridge-client.ts)
+[实时会话](framework/runtime/src/live-session.ts)统一处理 Electron 和 Runner 的轮询、指挥权和发令队列。每个宿主可以独立观察。自动指挥和手动操作都必须取得当前对局的[租约](apps/launcher/bridge/src/state/control.rs)，上述三个命令接口要求 `X-RA3-Control` 请求头。声音与镜头独立。租约在最后一次申请或续期的 5 秒后失效，正常轮询约每秒续期一次。暂停、退局、切换机器人或退出宿主时主动释放。显式接管必须匹配用户确认时的冲突，旧请求无法接管新持有人。原生发令在排队前和提交前检查指挥权。已提交的操作仍可能生效。
+
+主进程和独立 Runner 并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 100 毫秒后发起下一轮，每个轮询请求的超时为 1.25 秒，三类命令的请求超时为 4.5 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](framework/runtime/src/bridge-client.ts)
 
 地形就绪后，主进程随当前对局的下一次通知发送 `mapReady`。视图以数据来源和对局 ID 区分地图，在地形加载后重新计算坐标范围。进入回放、模拟或批量测试时会废弃已排队的实局操作，离线任务结束后也不会补发。
 

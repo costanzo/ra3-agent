@@ -1,6 +1,9 @@
 pub(crate) mod control;
 
-use crate::api::{sound, telemetry::*};
+use crate::{
+    api::{sound, telemetry::*},
+    commands::Reason,
+};
 use axum::body::Bytes;
 use std::{
     sync::RwLock,
@@ -270,25 +273,20 @@ impl GameState {
         Ok(read(sample, current.terrain.as_ref()))
     }
 
-    pub(crate) fn update_snapshot<E: From<SnapshotError>>(
+    // A controller can be replaced while a Demo order waits for the simulation lock.
+    // Check the lease and apply the mutation under the same state write lock.
+    pub(crate) fn update_telemetry(
         &self,
-        match_id: Uuid,
-        apply: impl FnOnce(&mut PlayerTelemetry) -> Result<(), E>,
-    ) -> Result<u64, E> {
-        self.update_telemetry(match_id, |telemetry| apply(&mut telemetry.local))
-    }
-
-    pub(crate) fn update_telemetry<E: From<SnapshotError>>(
-        &self,
-        match_id: Uuid,
-        apply: impl FnOnce(&mut Telemetry) -> Result<(), E>,
-    ) -> Result<u64, E> {
+        control: control::Control,
+        apply: impl FnOnce(&mut Telemetry) -> Result<(), Reason>,
+    ) -> Result<u64, Reason> {
         let mut state = self.0.write().expect("game state");
         let current = state
             .current_match
             .as_mut()
-            .filter(|current| current.id == match_id)
+            .filter(|current| current.id == control.match_id)
             .ok_or(SnapshotError::MatchChanged)?;
+        current.check_lease(control.lease_id)?;
         let (sample, accepted) = current
             .snapshot
             .as_mut()
@@ -565,6 +563,10 @@ mod tests {
         state.begin_match(1, 0, None);
         state.publish(1, sample());
         let id = state.status().match_id.unwrap();
+        let control = state
+            .change_control(control::Change::Acquire { match_id: id })
+            .unwrap()
+            .unwrap();
         state.invalidate_snapshot();
         state.set_capture_health(CaptureHealth {
             pid: Some(17),
@@ -581,8 +583,8 @@ mod tests {
             matches!(state.snapshot(), Ok(s) if s.match_id == id && s.sequence == 1 && matches!(s.freshness, SnapshotState::Stale))
         );
         assert!(matches!(
-            state.update_snapshot::<SnapshotError>(id, |_| panic!("invalid input")),
-            Err(SnapshotError::Unavailable)
+            state.update_telemetry(control, |_| panic!("invalid input")),
+            Err(Reason::SnapshotUnavailable)
         ));
         assert!(matches!(
             state.with_fresh_snapshot(id, |_, _| ()),
@@ -600,6 +602,10 @@ mod tests {
         state.begin_match(1, 0, None);
         state.publish(1, sample());
         let match_id = state.status().match_id.unwrap();
+        let control = state
+            .change_control(control::Change::Acquire { match_id })
+            .unwrap()
+            .unwrap();
         let accepted = {
             let mut inner = state.0.write().unwrap();
             let (_, accepted) = inner
@@ -613,8 +619,8 @@ mod tests {
             *accepted
         };
         let sequence = state
-            .update_snapshot::<SnapshotError>(match_id, |player| {
-                player.player.credits = Some(123);
+            .update_telemetry(control, |sample| {
+                sample.local.player.credits = Some(123);
                 Ok(())
             })
             .unwrap();
@@ -634,18 +640,18 @@ mod tests {
             *timestamp = Instant::now() - STALE_AFTER;
         }
         assert!(matches!(
-            state.update_snapshot::<SnapshotError>(match_id, |_| {
+            state.update_telemetry(control, |_| {
                 panic!("expired snapshot must not be modified")
             }),
-            Err(SnapshotError::Unavailable)
+            Err(Reason::SnapshotUnavailable)
         ));
         assert_eq!(state.snapshot().ok().unwrap().sequence, 2);
         state.begin_match(2, 0, None);
         assert!(matches!(
-            state.update_snapshot::<SnapshotError>(match_id, |_| {
+            state.update_telemetry(control, |_| {
                 panic!("previous match must not be modified")
             }),
-            Err(SnapshotError::MatchChanged)
+            Err(Reason::MatchChanged)
         ));
     }
 }

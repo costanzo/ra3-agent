@@ -1,12 +1,4 @@
-import type {
-  Feed,
-  MatchMap,
-  NativeUnitFailure,
-  HudOrderReason,
-  ProductionReason,
-  Snapshot,
-  UnitOrderReason,
-} from '../feed';
+import type { Feed, MatchMap, OrderReason, OrderResult, Snapshot, UnitOrder, BuildingOrder } from '../feed';
 import type { BridgeClient } from '../bridge-client';
 import { isConstructionYard, readConstruction } from './construction-adapter';
 import {
@@ -529,8 +521,8 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
 }
 
 export async function sendIntent(
-  client: Pick<BridgeClient, 'feed' | 'orderUnit' | 'orderNativeUnit' | 'orderProduction'> &
-    Partial<Pick<BridgeClient, 'orderHud' | 'matchMap'>>,
+  client: Pick<BridgeClient, 'feed' | 'orderUnit' | 'orderBuilding'> &
+    Partial<Pick<BridgeClient, 'orderPlayer' | 'matchMap'>>,
   intent: Intent,
   now: number,
   nativeAvailable: boolean,
@@ -542,35 +534,35 @@ export async function sendIntent(
   if (!frame.world || frame.world.sequence !== intent.sequence) {
     return { kind: 'busy', reason: !frame.world && frame.reason === 'stale' ? 'snapshot_stale' : 'snapshot_changed' };
   }
-  if ('protocolId' in intent) {
-    if (!client.orderHud || !protocolAllowed(frame.world, intent.action.type, intent.protocolId))
-      return { kind: 'unavailable', reason: 'protocol_unavailable' };
-    const result = await client.orderHud({
-      matchId: intent.matchId,
-      action: { type: intent.action.type, protocolId: intent.protocolId },
-    });
-    if (
-      result.ok &&
-      intent.action.type === 'activate_protocol' &&
-      (!Number.isSafeInteger(result.receipt.sequence) || result.receipt.sequence <= intent.sequence)
-    )
+  const expectedStatus = frame.world.source === 'demo' ? 'applied' : 'submitted';
+  async function submit(request: Promise<OrderResult>): Promise<Submission> {
+    const result = await request;
+    if (!result.ok) return failure(result.reason);
+    const { sequence, status } = result.receipt;
+    if (status !== expectedStatus || !Number.isSafeInteger(sequence) || sequence <= intent.sequence)
       return { kind: 'unknown', reason: 'command_unconfirmed' };
-    return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
+    return { kind: 'submitted', sequence };
+  }
+  if ('protocolId' in intent) {
+    if (!client.orderPlayer || !protocolAllowed(frame.world, intent.action.type, intent.protocolId))
+      return { kind: 'unavailable', reason: 'protocol_unavailable' };
+    return submit(
+      client.orderPlayer({
+        matchId: intent.matchId,
+        action: { type: intent.action.type, protocolId: intent.protocolId },
+      }),
+    );
   }
   if ('buildingId' in intent) {
     const { action, buildingId, matchId } = intent;
+    const send = (action: BuildingOrder['action']) => submit(client.orderBuilding({ matchId, buildingId, action }));
     const building = feed.snapshot?.buildings?.find(building => building.instanceId === buildingId);
     if ('itemId' in action) {
       if (frame.world.source !== 'demo' || feed.status.buildSupport !== 'supported' || !frame.canTrain)
         return { kind: 'unavailable', reason: 'production_unavailable' };
       if (!currentQueueTarget(frame.world, buildingId, action)) return { kind: 'busy', reason: 'queue_changed' };
       const { type, itemId } = action;
-      const result = await client.orderProduction({ matchId, buildingId, action: { type, itemId } });
-      if (!result.ok) return failure(result.reason);
-      const { sequence } = result.receipt;
-      if (!Number.isSafeInteger(sequence) || sequence <= intent.sequence)
-        return { kind: 'unknown', reason: 'command_unconfirmed' };
-      return { kind: 'submitted', sequence };
+      return send({ type, itemId });
     }
     if (action.type === 'sell' || action.type === 'repair') {
       if (
@@ -579,8 +571,7 @@ export async function sendIntent(
         maintenanceReason(frame.world.maintenance?.get(buildingId), action)
       )
         return { kind: 'unavailable', reason: 'maintenance_unavailable' };
-      const result = await client.orderProduction({ matchId, buildingId, action });
-      return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
+      return send(action);
     }
     if (action.type === 'upgrade_clearance') {
       const yard = frame.world.construction?.yards.get(buildingId);
@@ -594,8 +585,7 @@ export async function sendIntent(
         !canAfford(production, clearanceCost)
       )
         return { kind: 'busy', reason: 'queue_changed' };
-      const result = await client.orderProduction({ matchId, buildingId, action });
-      return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
+      return send(action);
     }
     const type = building?.trainable?.find(
       option =>
@@ -634,22 +624,19 @@ export async function sendIntent(
       )
         return { kind: 'busy', reason: 'queue_changed' };
     }
-    const result = await client.orderProduction({
-      matchId,
-      buildingId,
-      action:
-        action.type === 'place'
-          ? { type: action.type, typeId: type.typeId, position: action.position }
-          : { type: action.type === 'train' && action.count === 5 ? 'train_five' : action.type, typeId: type.typeId },
-    });
-    return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
+    const { typeId } = type;
+    if (action.type === 'place') {
+      const { x, y, z } = action.position;
+      return send({ type: 'place', typeId, position: { x, y, z } });
+    }
+    if (action.type === 'train') return send({ type: 'train', typeId, count: action.count ?? 1 });
+    return send({ type: 'build', typeId });
   }
   const { action, matchId, unitId } = intent;
+  const send = (action: UnitOrder['action']) => submit(client.orderUnit({ matchId, unitId, action }));
   if (action.type === 'evacuate') {
-    if (!client.orderHud || !sameEvacuation(frame.world, unitId, action))
-      return { kind: 'unavailable', reason: 'evacuation_unavailable' };
-    const result = await client.orderHud({ matchId, action: { type: 'evacuate', unitId } });
-    return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
+    if (!sameEvacuation(frame.world, unitId, action)) return { kind: 'unavailable', reason: 'evacuation_unavailable' };
+    return send({ type: 'unload' });
   }
   if (action.type === 'use_ability') {
     const reason = abilityReason(
@@ -662,51 +649,27 @@ export async function sendIntent(
     if (!frame.canControl || frame.world.source !== 'native' || reason)
       return { kind: 'unavailable', reason: reason ?? 'ability_unavailable' };
     const { target, abilityId } = action;
-    const result = await client.orderNativeUnit(
-      {
-        matchId,
-        unitId: Number(unitId),
-        action: {
-          type: 'use_ability',
-          abilityId,
-          target:
-            target.type === 'unit'
-              ? { type: 'unit', targetId: Number(target.targetId) }
-              : target.type === 'position'
-                ? { type: 'position', x: target.x, y: target.y, z: target.z }
-                : { type: 'none' },
-        },
-      },
-      new AbortController().signal,
-    );
-    return result.ok ? { kind: 'submitted' } : failure(result.reason);
+    return send({
+      type: 'use_ability',
+      abilityId,
+      target:
+        target.type === 'unit'
+          ? { type: 'unit', targetId: target.targetId }
+          : target.type === 'position'
+            ? { type: 'position', x: target.x, y: target.y, z: target.z }
+            : { type: 'none' },
+    });
   }
   if (action.type === 'deploy' || action.type === 'deploy_core') {
     if (!frame.canControl || !sameDeployment(frame.world, unitId, action))
       return { kind: 'unavailable', reason: 'deployment_unavailable' };
     const { x, y, z } = action.position;
-    const result = await client.orderNativeUnit(
-      {
-        matchId,
-        unitId: Number(unitId),
-        action: { type: 'use_ability', abilityId: 'deploy', target: { type: 'position', x, y, z } },
-      },
-      new AbortController().signal,
-    );
-    return result.ok ? { kind: 'submitted' } : failure(result.reason);
+    return send({ type: 'use_ability', abilityId: 'deploy', target: { type: 'position', x, y, z } });
   }
   if (action.type === 'return_to_base') {
     if (frame.world.source !== 'native' || !frame.world.aircraft?.get(unitId)?.canReturn)
       return { kind: 'unavailable', reason: 'return_unavailable' };
-    const result = await client.orderNativeUnit(
-      {
-        matchId,
-        unitId: Number(unitId),
-        action: { type: 'use_ability', abilityId: 'return', target: { type: 'none' } },
-      },
-      new AbortController().signal,
-    );
-    return result.ok ? { kind: 'submitted' } : failure(result.reason);
+    return send({ type: 'use_ability', abilityId: 'return', target: { type: 'none' } });
   }
   if (!frame.canControl) return { kind: 'unavailable', reason: 'command_unavailable' };
   if (action.type === 'attack') {
@@ -714,51 +677,19 @@ export async function sendIntent(
     if (reason === 'direct_attack_unsupported') return { kind: 'unavailable', reason: 'command_unavailable' };
     if (reason) return { kind: 'busy', reason };
     const { playerId, targetId, targetType = 'unit' } = action;
-    if (frame.world.source === 'native') {
-      const result = await client.orderNativeUnit(
-        {
-          matchId,
-          unitId: Number(unitId),
-          action: { type: 'attack', playerId, targetId: Number(targetId), targetType },
-        },
-        new AbortController().signal,
-      );
-      return result.ok ? { kind: 'submitted' } : failure(result.reason);
-    }
-    const result = await client.orderUnit({ matchId, unitId, action: { type: 'attack', playerId, targetId } });
-    return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
+    return send({ type: 'attack', playerId, targetId, targetType });
   }
-  const unit = controllableUnit(frame.world, intent.unitId);
+  const unit = controllableUnit(frame.world, unitId);
   if (!unit || (unit.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };
   if (action.type === 'set_mode') {
-    if (frame.world.source !== 'native' || typeof unit.alternateMode !== 'boolean') {
+    if (frame.world.source !== 'native' || typeof unit.alternateMode !== 'boolean')
       return { kind: 'unavailable', reason: 'mode_unavailable' };
-    }
     if (action.alternate === unit.alternateMode) return { kind: 'busy', reason: 'snapshot_changed' };
-    const result = await client.orderNativeUnit(
-      { matchId, unitId: Number(unitId), action },
-      new AbortController().signal,
-    );
-    return result.ok ? { kind: 'submitted' } : failure(result.reason);
   }
-  const stance = { type: 'set_stance', stance: action.type === 'set_stance' ? action.stance : 'hold_ground' } as const;
-  if (feed.status.source === 'demo') {
-    const result = await client.orderUnit({ matchId, unitId, action: action.type === 'move' ? action : stance });
-    return result.ok ? { kind: 'submitted', sequence: result.receipt.sequence } : failure(result.reason);
-  }
-  const id = Number(unitId);
-  const request =
-    action.type === 'move'
-      ? {
-          matchId,
-          unitMove: action.target ? { unitId: id, target: action.target } : { unitId: id, direction: action.direction },
-        }
-      : { matchId, unitId: id, action: stance };
-  const result = await client.orderNativeUnit(request, new AbortController().signal);
-  return result.ok ? { kind: 'submitted' } : failure(result.reason);
+  return send(action.type === 'hold_ground' ? { type: 'set_stance', stance: 'hold_ground' } : action);
 }
 
-function failure(reason: NativeUnitFailure | UnitOrderReason | ProductionReason | HudOrderReason): Submission {
+function failure(reason: OrderReason): Submission {
   switch (reason) {
     case 'input_busy':
     case 'queue_changed':

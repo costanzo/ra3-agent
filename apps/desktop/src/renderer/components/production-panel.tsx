@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ProductionOrder, ProductionReason, Snapshot } from '../../feed';
+import type { BuildingOrder, Snapshot } from '../../feed';
 import { ObjectPortrait } from '@/components/object-portrait';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
 
 type Building = NonNullable<Snapshot['buildings']>[number];
-type Action = ProductionOrder['action'];
+type Action = BuildingOrder['action'];
 type QueueItem = NonNullable<Building['production']>[number];
 type ProductionRow = {
   name: string;
@@ -15,26 +15,6 @@ type ProductionRow = {
 
 const number = new Intl.NumberFormat('zh-CN');
 const axes = ['x', 'y', 'z'] as const;
-const errors: Record<ProductionReason, string> = {
-  control_lost: '指挥权已失效，请重新接管。',
-  invalid_host: '无法连接本地建筑指令接口。',
-  invalid_request: '建筑指令无效。',
-  unsupported_source: '当前模式暂不支持这项建筑操作。',
-  match_changed: '对局已切换，操作未执行。',
-  snapshot_unavailable: '快照暂不可用，等待更新后再操作。',
-  building_unavailable: '这座建筑已不可操作。',
-  unit_unavailable: '这座建筑暂时无法生产该项目。',
-  queue_changed: '队列已变化，请查看当前项目。',
-  queue_full: '生产队列已满。',
-  tech_locked: '当前科技条件不满足，请查看生产项的前置要求。',
-  input_busy: '游戏正在处理上一条指令，请稍后重试。',
-  command_unavailable: '建筑指令暂不可用。',
-  command_unsupported_match: '建筑操作仅在单机遭遇战可用。',
-  command_rejected: '当前建筑无法执行这条指令。',
-  command_unconfirmed: '游戏未确认指令，请查看建筑状态后再操作。',
-  request_failed: '请求结果未确认，请查看建筑状态后再操作。',
-};
-
 export function ProductionPanel({
   id,
   building,
@@ -51,7 +31,7 @@ export function ProductionPanel({
   const [confirmSell, setConfirmSell] = useState(false);
   const placementTrigger = useRef<HTMLButtonElement | null>(null);
   const sellTrigger = useRef<HTMLButtonElement>(null);
-  const { blocked, feedback, submit } = useSnapshotOrder<ProductionReason>(snapshot, errors);
+  const { blocked, feedback, submit } = useSnapshotOrder(snapshot);
   const panel = useRef<HTMLDivElement>(null);
   const canManage = !!building.instanceId && !!building.trainable?.length;
   const maintenance = building.instanceId ? building.nativeControl : undefined;
@@ -69,7 +49,7 @@ export function ProductionPanel({
     if (!buildingId || blocked) return;
     setConfirmCancel(null);
     setConfirmSell(false);
-    void submit(() => window.ra3.orderProduction({ matchId: snapshot.matchId, buildingId, action }));
+    void submit(() => window.ra3.orderBuilding({ matchId: snapshot.matchId, buildingId, action }));
   }
 
   function closePlacement(): void {
@@ -222,7 +202,9 @@ export function ProductionPanel({
                           placementTrigger.current = event.currentTarget;
                           setPlacementType(placing ? null : typeId);
                         } else {
-                          order({ type: row.option?.structure ? 'build' : 'train', typeId });
+                          order(
+                            row.option?.structure ? { type: 'build', typeId } : { type: 'train', typeId, count: 1 },
+                          );
                         }
                       }}
                     >
@@ -235,7 +217,7 @@ export function ProductionPanel({
                         disabled={blocked || !!disabledReason}
                         aria-label={`排队生产 5 个${row.name}`}
                         title="一次排队 5 个"
-                        onClick={() => order({ type: 'train_five', typeId })}
+                        onClick={() => order({ type: 'train', typeId, count: 5 })}
                       >
                         +5
                       </button>

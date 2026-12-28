@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { NativeAbility, NativeAbilityTarget, Snapshot } from '../../feed';
+import type { NativeAbility, AbilityTarget, Snapshot } from '../../feed';
 
 const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0, useGrouping: false });
 const axes = ['x', 'y', 'z'] as const;
@@ -15,7 +15,7 @@ export function UnitAbilityControls({
   unit: Snapshot['units'][number];
   snapshot: Snapshot;
   disabled: boolean;
-  onUse: (abilityId: string, target: NativeAbilityTarget) => void;
+  onUse: (abilityId: string, target: AbilityTarget) => void;
 }) {
   const targetFormId = useId();
   const targetForm = useRef<HTMLFormElement>(null);
@@ -70,7 +70,7 @@ export function UnitAbilityControls({
     if (selected.target === 'position' && positionValid) {
       onUse(selected.id, { type: 'position', x: Number(position.x), y: Number(position.y), z: Number(position.z) });
     } else if (target !== undefined) {
-      onUse(selected.id, { type: 'unit', targetId: target });
+      onUse(selected.id, { type: 'unit', targetId: String(target) });
     }
   }
 

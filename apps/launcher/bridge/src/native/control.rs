@@ -72,12 +72,13 @@ pub(super) fn dispatch(
                     state.check_control(control)?;
                     let active = || !reply.is_closed() && state.check_control(control).is_ok();
                     match input {
-                        Input::Hud(crate::api::hud::Action::SelectProtocol { protocol_id }) => {
+                        Input::SelectProtocol { protocol_id } => {
                             validation::validate_protocol(&state, match_id, protocol_id)?;
                             game.select_protocol(&current, protocol_id, active)?;
                         }
-                        Input::Hud(action) => {
-                            let container = validation::prepare_hud(&state, match_id, action)?;
+                        Input::Unload { unit_id } => {
+                            let container =
+                                validation::unload_container(&state, match_id, unit_id)?;
                             let unload = UnitOrder::UseAbility {
                                 id: "unload".into(),
                                 target: AbilityTarget::None,

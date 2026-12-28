@@ -40,7 +40,12 @@ export function ProtocolPanel({
               {local && !native && protocol.state === 'active' && (
                 <HudActionControl
                   snapshot={snapshot}
-                  action={{ type: 'activate_protocol', protocolId: protocol.id }}
+                  request={() =>
+                    window.ra3.orderPlayer({
+                      matchId: snapshot.matchId,
+                      action: { type: 'activate_protocol', protocolId: protocol.id },
+                    })
+                  }
                   label="释放"
                 />
               )}

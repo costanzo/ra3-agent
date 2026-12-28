@@ -13,7 +13,7 @@ import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/act
 import { Scheduler } from '../../runtime/src/bot/scheduler';
 import { describe, describeAgent } from '../../runtime/src/command-labels';
 import { CommandExecutor, CommandGate } from '../../runtime/src/core/command-executor';
-import type { Feed, HudOrder, Protocol } from '../../runtime/src/feed';
+import type { Feed, PlayerOrder, Protocol } from '../../runtime/src/feed';
 
 const matchId = 'demo-protocol';
 const scan: Protocol = { id: 0x0a255943, name: '侦察扫描', state: 'active' };
@@ -57,8 +57,8 @@ function capture(feed: Feed) {
   return { frame, view, snapshot, intent };
 }
 
-function client(feed: Feed, orderHud?: Parameters<typeof sendIntent>[0]['orderHud']) {
-  return { feed, orderHud, orderProduction: unexpected, orderUnit: unexpected, orderNativeUnit: unexpected };
+function client(feed: Feed, orderPlayer?: Parameters<typeof sendIntent>[0]['orderPlayer']) {
+  return { feed, orderPlayer, orderBuilding: unexpected, orderUnit: unexpected };
 }
 
 test('Demo exposes the selected, ready active protocol separately from purchases', () => {
@@ -136,10 +136,10 @@ test('only the matching Demo cooldown at or after the receipt confirms activatio
   const feed = demo();
   const { intent, frame, view } = capture(feed);
   assert.ok(intent);
-  const sent: HudOrder[] = [];
+  const sent: PlayerOrder[] = [];
   const bridge = client(feed, async order => {
     sent.push(order);
-    return { ok: true, receipt: { sequence: 3 } };
+    return { ok: true, receipt: { status: 'applied', sequence: 3 } };
   });
   let world = frame.world;
   const states: string[] = [];

@@ -16,10 +16,28 @@ const TTL: Duration = Duration::from_secs(5);
     deny_unknown_fields
 )]
 pub(crate) enum Change {
-    Acquire { match_id: Uuid },
-    TakeOver { match_id: Uuid, conflict_id: Uuid },
-    Renew { match_id: Uuid, lease_id: Uuid },
-    Release { match_id: Uuid, lease_id: Uuid },
+    Acquire {
+        #[serde(with = "uuid::serde::hyphenated")]
+        match_id: Uuid,
+    },
+    TakeOver {
+        #[serde(with = "uuid::serde::hyphenated")]
+        match_id: Uuid,
+        #[serde(with = "uuid::serde::hyphenated")]
+        conflict_id: Uuid,
+    },
+    Renew {
+        #[serde(with = "uuid::serde::hyphenated")]
+        match_id: Uuid,
+        #[serde(with = "uuid::serde::hyphenated")]
+        lease_id: Uuid,
+    },
+    Release {
+        #[serde(with = "uuid::serde::hyphenated")]
+        match_id: Uuid,
+        #[serde(with = "uuid::serde::hyphenated")]
+        lease_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy, Serialize, Debug, PartialEq, Eq)]
@@ -92,10 +110,16 @@ impl GameState {
             .as_ref()
             .filter(|m| m.id == control.match_id)
             .ok_or(Reason::MatchChanged)?;
-        if current
+        current.check_lease(control.lease_id)
+    }
+}
+
+impl super::Match {
+    pub(super) fn check_lease(&self, lease_id: Uuid) -> Result<(), Reason> {
+        if self
             .lease
             .as_ref()
-            .is_some_and(|l| l.id == control.lease_id && l.expires > Instant::now())
+            .is_some_and(|l| l.id == lease_id && l.expires > Instant::now())
         {
             Ok(())
         } else {

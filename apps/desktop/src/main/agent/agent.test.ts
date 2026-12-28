@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test';
 import { LiveSession } from '@runtime/live-session';
 import { MatchControl } from '@runtime/control';
 import type { CommandHistoryChange } from '../../command-history';
-import type { Feed, ProductionOrder, Snapshot } from '../../feed';
+import type { Feed, BuildingOrder, Snapshot } from '../../feed';
 import { readFrame, sendIntent } from '@runtime/adapters/bridge-adapter';
 import { CommandGate } from '@runtime/core/command-executor';
 import { BotManager } from '@runtime/bot/manager';
@@ -11,6 +11,7 @@ import type { Submission } from '@runtime/core/contracts';
 import { CommandJournal, manualCommandResult } from '../command-journal';
 import { describeAgent, describeManual } from '../command-labels';
 import { MatchRoster } from '../match-roster';
+import { parseUnitOrder, unitOrderFailure } from '../unit-order';
 import { normalizeCallsign, spokenNumber, squadNames, unitNames } from '../roster-names';
 
 test('queued manual input gets the command slot before the agent', async () => {
@@ -36,6 +37,10 @@ test('queued manual input gets the command slot before the agent', async () => {
   assert.deepEqual(events, ['manual']);
 });
 
+const sessionMatch = '0d7939cb-63a0-4b8c-a743-c1fd75346b25';
+const sessionLease = '31192056-8410-4a2c-b716-3d64b0dfad4c';
+const conflictId = '9f3f2029-1d3c-4125-a35d-b65fe757e4da';
+
 function desktopSession(t: TestContext, confirmTakeover?: () => Promise<boolean>) {
   let offline = false;
   let sequence = 1;
@@ -56,7 +61,7 @@ function desktopSession(t: TestContext, confirmTakeover?: () => Promise<boolean>
     }),
   );
   t.mock.getter(live.client, 'feed', () =>
-    rosterFeed(rosterSnapshot(sequence, units, { capturedAt: new Date().toISOString() })),
+    rosterFeed(rosterSnapshot(sequence, units, { matchId: sessionMatch, capturedAt: new Date().toISOString() })),
   );
   live.agent.receive(live.frame());
   return {
@@ -101,31 +106,53 @@ test('an offline operation cancels queued manual input even if it finishes befor
     if (url.endsWith('/v1/control')) {
       requests.push(body.action);
       if (body.action === 'release') return new Response(null, { status: 204 });
-      return Response.json({ matchId: 'one', leaseId: 'active' });
+      return Response.json({ matchId: sessionMatch, leaseId: sessionLease });
     }
     requests.push(new Headers(options.headers).get('X-RA3-Control') ?? 'missing');
     return sending;
   });
-  const enabled = await live.enable('one', () => live.agent.setMode('control', 'one'));
+  const enabled = await live.enable(sessionMatch, () => live.agent.setMode('control', sessionMatch));
   assert.equal(enabled.mode, 'control');
   advance();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requests, ['acquire', 'active']);
+  assert.deepEqual(requests, ['acquire', sessionLease]);
   const run = async () => {
     requests.push('manual');
     return 'sent';
   };
-  const queued = live.manual('one', run, 'busy');
+  const queued = live.manual(sessionMatch, run, 'busy');
   setOffline(true);
-  assert.equal(await live.manual('one', run, 'busy'), 'busy');
+  assert.equal(await live.manual(sessionMatch, run, 'busy'), 'busy');
   setOffline(false);
-  finish(Response.json({ sequence: 2 }));
+  finish(Response.json({ status: 'applied', sequence: 3 }));
   assert.equal(await queued, 'busy');
-  assert.deepEqual(requests, ['acquire', 'active', 'release']);
+  assert.deepEqual(requests, ['acquire', sessionLease, 'release']);
   assert.equal(await live.manual('other', run, 'busy'), 'busy');
-  assert.equal(await live.manual('one', run, 'busy'), 'sent');
+  assert.equal(await live.manual(sessionMatch, run, 'busy'), 'sent');
   assert.deepEqual(requests.slice(3), ['acquire', 'manual', 'release']);
   assert.deepEqual(errors, []);
+});
+
+test('manual receipts must match the issuing source and advance the snapshot seen at send time', async t => {
+  const { live, advance } = desktopSession(t);
+  const order = { matchId: sessionMatch, unitId: 'lead', action: { type: 'set_stance', stance: 'guard' } } as const;
+  let receipt = { status: 'submitted', sequence: 2 };
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    if (url.endsWith('/v1/control')) {
+      if (JSON.parse(String(options.body)).action === 'release') return new Response(null, { status: 204 });
+      return Response.json({ matchId: sessionMatch, leaseId: sessionLease });
+    }
+    return Response.json(receipt);
+  });
+  assert.equal(await live.client.control.acquire(sessionMatch), undefined);
+  const unknown = { ok: false, reason: 'command_unconfirmed' };
+  assert.deepEqual(await live.client.orderUnit(order), unknown);
+  receipt = { status: 'applied', sequence: 1 };
+  assert.deepEqual(await live.client.orderUnit(order), unknown);
+  receipt = { status: 'applied', sequence: 2 };
+  const pending = live.client.orderUnit(order);
+  advance();
+  assert.deepEqual(await pending, { ok: true, receipt });
 });
 
 test('desktop takeover uses the confirmed conflict only and cancels pending consent on pause', async t => {
@@ -138,20 +165,19 @@ test('desktop takeover uses the confirmed conflict only and cancels pending cons
   t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
     const body = JSON.parse(String(options.body));
     requests.push(body);
-    if (body.action === 'acquire')
-      return Response.json({ reason: 'control_busy', conflictId: 'first' }, { status: 409 });
+    if (body.action === 'acquire') return Response.json({ reason: 'control_busy', conflictId }, { status: 409 });
     if (body.action === 'release') return new Response(null, { status: 204 });
-    return Response.json({ matchId: 'one', leaseId: 'new' });
+    return Response.json({ matchId: sessionMatch, leaseId: sessionLease });
   });
-  const run = async () => live.client.control.token('one') ?? 'missing';
-  assert.equal(await live.manual('one', run, 'busy'), 'new');
+  const run = async () => live.client.control.token(sessionMatch) ?? 'missing';
+  assert.equal(await live.manual(sessionMatch, run, 'busy'), sessionLease);
   assert.deepEqual(requests, [
-    { action: 'acquire', matchId: 'one' },
-    { action: 'take_over', matchId: 'one', conflictId: 'first' },
-    { action: 'release', matchId: 'one', leaseId: 'new' },
+    { action: 'acquire', matchId: sessionMatch },
+    { action: 'take_over', matchId: sessionMatch, conflictId },
+    { action: 'release', matchId: sessionMatch, leaseId: sessionLease },
   ]);
   pause = true;
-  assert.equal(await live.manual('one', run, 'busy'), 'busy');
+  assert.equal(await live.manual(sessionMatch, run, 'busy'), 'busy');
   assert.equal(requests.length, 4);
   assert.deepEqual(errors, []);
 });
@@ -167,16 +193,16 @@ test('an acquisition that completes after entering offline mode is returned with
     await new Promise<void>(resolve => {
       grant = resolve;
     });
-    return Response.json({ matchId: 'one', leaseId: 'late' });
+    return Response.json({ matchId: sessionMatch, leaseId: sessionLease });
   });
-  const enabling = live.enable('one', () => assert.fail('cancelled command gained control'));
+  const enabling = live.enable(sessionMatch, () => assert.fail('cancelled command gained control'));
   setOffline(true);
   setOffline(false);
   grant();
   assert.equal((await enabling).mode, 'paused');
   assert.deepEqual(requests, ['acquire', 'release']);
   assert.deepEqual(errors, []);
-  assert.equal(live.client.control.token('one'), undefined);
+  assert.equal(live.client.control.token(sessionMatch), undefined);
 });
 
 test('closing the live session waits for the last worker and surfaces its cleanup error', async () => {
@@ -291,12 +317,9 @@ test('Bridge adapter filters hidden enemies and rejects intents from superseded 
     feed,
     async orderUnit() {
       ++calls;
-      return { ok: true, receipt: { sequence: 3 } } as const;
+      return { ok: true, receipt: { status: 'applied', sequence: 3 } } as const;
     },
-    async orderNativeUnit() {
-      throw new Error('wrong source');
-    },
-    async orderProduction() {
+    async orderBuilding() {
       throw new Error('wrong action');
     },
   };
@@ -351,18 +374,15 @@ test('native training maps the infantry goal to the advertised template and pres
       matchId: 'one',
     },
   };
-  const orders: ProductionOrder[] = [];
+  const orders: BuildingOrder[] = [];
   const client = {
     feed,
     async orderUnit() {
       throw new Error('wrong action');
     },
-    async orderNativeUnit() {
-      throw new Error('wrong action');
-    },
-    async orderProduction(order: ProductionOrder) {
+    async orderBuilding(order: BuildingOrder) {
       orders.push(order);
-      return { ok: true, receipt: { sequence: 3 } } as const;
+      return { ok: true, receipt: { status: 'submitted', sequence: 3 } } as const;
     },
   };
   const intent = { matchId: 'one', sequence: 2, buildingId: '42', action: { type: 'train', kind: 'javelin' } } as const;
@@ -371,7 +391,9 @@ test('native training maps the infantry goal to the advertised template and pres
     reason: 'production_unavailable',
   });
   assert.deepEqual(await sendIntent(client, intent, 750, true), { kind: 'submitted', sequence: 3 });
-  assert.deepEqual(orders, [{ matchId: 'one', buildingId: '42', action: { type: 'train', typeId: '0x9C5D3BB8' } }]);
+  assert.deepEqual(orders, [
+    { matchId: 'one', buildingId: '42', action: { type: 'train', count: 1, typeId: '0x9C5D3BB8' } },
+  ]);
 });
 
 test('adapter translates native structure commands and submits placement only from a ready queue', async () => {
@@ -411,18 +433,15 @@ test('adapter translates native structure commands and submits placement only fr
       matchId: 'one',
     },
   };
-  const orders: ProductionOrder[] = [];
+  const orders: BuildingOrder[] = [];
   const client = {
     feed,
     async orderUnit() {
       throw new Error('wrong action');
     },
-    async orderNativeUnit() {
-      throw new Error('wrong action');
-    },
-    async orderProduction(order: ProductionOrder) {
+    async orderBuilding(order: BuildingOrder) {
       orders.push(order);
-      return { ok: true, receipt: { sequence: snapshot.sequence + 1 } } as const;
+      return { ok: true, receipt: { status: 'submitted', sequence: snapshot.sequence + 1 } } as const;
     },
   };
   const intent = {
@@ -506,7 +525,9 @@ test('command journal paginates matching records and isolates late updates acros
 });
 
 test('manual command history distinguishes a receipt, a blocked order and an ambiguous result', () => {
-  assert.deepEqual(manualCommandResult({ ok: true }, true), { state: 'submitted' });
+  for (const status of ['submitted', 'applied'] as const) {
+    assert.deepEqual(manualCommandResult({ ok: true, receipt: { status, sequence: 2 } }, true), { state: 'submitted' });
+  }
   assert.deepEqual(manualCommandResult({ ok: false, reason: 'input_busy' }, false), {
     state: 'not_sent',
     reason: 'input_busy',
@@ -519,7 +540,7 @@ test('manual command history distinguishes a receipt, a blocked order and an amb
     state: 'rejected',
     reason: 'command_rejected',
   });
-  for (const reason of ['command_unconfirmed', 'request_failed']) {
+  for (const reason of ['command_unconfirmed', 'request_failed'] as const) {
     assert.deepEqual(manualCommandResult({ ok: false, reason }, true), { state: 'unknown', reason });
   }
 });
@@ -559,6 +580,32 @@ function rosterFeed(snapshot: Snapshot, source: 'demo' | 'native' = 'demo'): Fee
     },
   };
 }
+
+test('manual orders use only the current source control ID and check containment before handoff', () => {
+  const matchId = 'one';
+  const demoUnit = rosterUnit('demo-row', { control: { instanceId: 'demo-id', stance: 'guard', alternate: false } });
+  const nativeUnit = rosterUnit('native-row', { nativeId: 12, nativeControl: { stance: 'guard' } });
+  const demo = rosterFeed(rosterSnapshot(1, [demoUnit]));
+  const native = rosterFeed(rosterSnapshot(1, [nativeUnit]), 'native');
+  const move = { matchId, unitId: '12', action: { type: 'move', direction: 'right' } } as const;
+  assert.deepEqual(parseUnitOrder(move), move);
+  assert.equal(parseUnitOrder({ ...move, unitId: 12 } as unknown as typeof move), undefined);
+  const ambiguous = { ...move, action: { ...move.action, target: { x: 5, y: 10 } } };
+  assert.equal(parseUnitOrder(ambiguous), undefined);
+  assert.equal(unitOrderFailure(native, move, true), undefined);
+  assert.equal(unitOrderFailure(native, move, false), 'unsupported_source');
+  assert.equal(unitOrderFailure(native, { ...move, unitId: 'native-row' }, true), 'unit_unavailable');
+  assert.equal(unitOrderFailure(demo, { ...move, unitId: 'demo-row' }, false), 'unit_unavailable');
+  assert.equal(unitOrderFailure(demo, { ...move, unitId: 'demo-id' }, false), undefined);
+  const unload = { ...move, action: { type: 'unload' } } as const;
+  assert.equal(unitOrderFailure(native, unload, true), 'not_contained');
+  nativeUnit.containment = 'garrisoned';
+  assert.equal(unitOrderFailure(native, move, true), 'unit_contained');
+  assert.equal(unitOrderFailure(native, unload, true), 'command_unavailable');
+  nativeUnit.unloadContainerId = 77;
+  assert.equal(unitOrderFailure(native, unload, true), undefined);
+  assert.equal(unitOrderFailure(native, { ...unload, matchId: 'old' }, true), 'match_changed');
+});
 
 test('each faction has 100 names with unique normalized names and aliases', () => {
   const known = new Set<string>();

@@ -11,7 +11,7 @@ use crate::{
 struct UnitState {
     position: Option<Position>,
     stance: Option<Stance>,
-    switched: bool,
+    alternate: Option<bool>,
 }
 
 #[derive(Default)]
@@ -32,8 +32,8 @@ impl DemoUnits {
             if let Some(stance) = state.stance {
                 control.stance = stance;
             }
-            if state.switched {
-                std::mem::swap(&mut unit.weapon_mode, &mut control.alternate_mode);
+            if let Some(alternate) = state.alternate {
+                set_mode(unit, alternate);
             }
         }
     }
@@ -47,9 +47,8 @@ impl DemoUnits {
                     .is_some_and(|control| control.instance_id == id)
             })
             .ok_or(Reason::UnitUnavailable)?;
-        let control = unit.control.as_mut().expect("found controlled unit");
-        if matches!(action, Action::SwitchMode) && control.alternate_mode.is_none() {
-            return Err(Reason::ModeUnavailable);
+        if unit.containment.is_some() {
+            return Err(Reason::UnitContained);
         }
         let state = self.0.entry(id).or_default();
         match action {
@@ -76,17 +75,36 @@ impl DemoUnits {
                 state.position = Some(position);
             }
             Action::SetStance { stance } => {
-                control.stance = stance;
+                unit.control.as_mut().expect("found controlled unit").stance = stance;
                 state.stance = Some(stance);
             }
-            Action::SwitchMode => {
-                std::mem::swap(&mut unit.weapon_mode, &mut control.alternate_mode);
-                state.switched = !state.switched;
+            Action::SetMode { alternate } => {
+                if !set_mode(unit, alternate) {
+                    return Err(Reason::ModeUnavailable);
+                }
+                state.alternate = Some(alternate);
             }
-            Action::Attack { .. } => return Err(Reason::InvalidRequest),
+            Action::Attack { .. } | Action::UseAbility { .. } | Action::Unload {} => {
+                return Err(Reason::InvalidRequest);
+            }
         }
         Ok(())
     }
+}
+
+fn set_mode(unit: &mut Unit, alternate: bool) -> bool {
+    let Some(control) = unit
+        .control
+        .as_mut()
+        .filter(|control| control.alternate.is_some())
+    else {
+        return false;
+    };
+    if control.alternate != Some(alternate) {
+        std::mem::swap(&mut unit.weapon_mode, &mut control.alternate_mode);
+        control.alternate = Some(alternate);
+    }
+    true
 }
 
 fn in_bounds(position: &Position) -> bool {
@@ -122,6 +140,7 @@ pub fn configure(unit: &mut Unit, id: String) {
     unit.control = Some(Capabilities {
         instance_id: id,
         stance: Stance::Guard,
+        alternate: modes.map(|(_, alternate)| unit.weapon_mode == Some(alternate)),
         alternate_mode: modes.map(|(default, alternate)| {
             if unit.weapon_mode == Some(alternate) {
                 default

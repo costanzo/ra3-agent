@@ -1,20 +1,16 @@
 import { MatchControl, type ControlError } from './control';
+import type { paths } from '../../../contracts/generated/openapi';
 import type { DesktopMatchMap, MatchMap } from './feed';
 import { validTerrain } from '../../sdk/src/terrain';
 import type {
   CameraFailure,
   CameraFocus,
   Feed,
-  HudOrder,
-  HudOrderReason,
-  HudOrderResult,
-  NativeUnitFailure,
-  NativeUnitRequest,
-  NativeUnitResult,
+  BuildingOrder,
+  PlayerOrder,
+  OrderReason,
+  OrderReceipt,
   OrderResult,
-  ProductionOrder,
-  ProductionReason,
-  ProductionResult,
   Snapshot,
   SnapshotReason,
   SoundFailure,
@@ -22,14 +18,48 @@ import type {
   SoundStatus,
   Status,
   UnitOrder,
-  UnitOrderReason,
-  UnitOrderResult,
 } from './feed';
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
 const POLL_INTERVAL_MS = 100;
 const REQUEST_TIMEOUT_MS = 1250;
 const COMMAND_TIMEOUT_MS = 4500;
+const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+type OrderPath = Extract<keyof paths, `/v1/${string}-command`>;
+type OrderBody<Path extends OrderPath> = paths[Path]['post']['requestBody']['content']['application/json'];
+type FailureReason = Exclude<OrderReason, 'request_failed'>;
+
+// A malformed error is ambiguous. Only a documented response can reject a command
+// or revoke the lease that sent it.
+const failureStatus: Record<FailureReason, Exclude<keyof paths['/v1/unit-command']['post']['responses'], 200>> = {
+  invalid_request: 400,
+  invalid_point: 400,
+  invalid_host: 403,
+  control_lost: 409,
+  match_changed: 409,
+  snapshot_unavailable: 409,
+  unit_unavailable: 409,
+  unit_contained: 409,
+  not_contained: 409,
+  mode_unavailable: 409,
+  building_unavailable: 409,
+  queue_changed: 409,
+  queue_full: 409,
+  tech_locked: 409,
+  protocol_unavailable: 409,
+  input_busy: 409,
+  command_unsupported_match: 409,
+  command_rejected: 409,
+  target_unavailable: 422,
+  unsupported_source: 501,
+  command_unconfirmed: 502,
+  input_unavailable: 503,
+  command_unavailable: 503,
+};
+
+function isJson(response: Response) {
+  return response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json';
+}
 
 export class BridgeClient {
   private current: Feed = { connection: 'connecting' };
@@ -48,6 +78,7 @@ export class BridgeClient {
     onLost: (reason: ControlError) => void = () => {},
   ) {
     this.control = new MatchControl(async body => {
+      if (!uuid.test(body.matchId)) return { ok: false, reason: 'invalid_request' };
       try {
         const response = await fetch(BRIDGE_URL + '/v1/control', {
           method: 'POST',
@@ -58,23 +89,33 @@ export class BridgeClient {
         });
         if (body.action === 'release' && response.status === 204)
           return { ok: true, lease: { matchId: body.matchId, leaseId: body.leaseId } };
+        if (!isJson(response)) return { ok: false, reason: 'request_failed' };
         const result = await response.json();
         if (!response.ok) {
-          if (result?.reason === 'control_busy' && typeof result.conflictId === 'string' && result.conflictId)
+          if (
+            response.status === 409 &&
+            result?.reason === 'control_busy' &&
+            Object.keys(result).length === 2 &&
+            typeof result.conflictId === 'string' &&
+            uuid.test(result.conflictId)
+          )
             return { ok: false, reason: 'control_busy', conflictId: result.conflictId };
           if (
-            result?.reason === 'control_lost' ||
-            result?.reason === 'match_changed' ||
-            result?.reason === 'invalid_request' ||
-            result?.reason === 'invalid_host'
+            result &&
+            Object.keys(result).length === 1 &&
+            ((response.status === 409 && (result.reason === 'control_lost' || result.reason === 'match_changed')) ||
+              (response.status === 400 && result.reason === 'invalid_request') ||
+              (response.status === 403 && result.reason === 'invalid_host'))
           )
             return { ok: false, reason: result.reason };
         }
         if (
           response.status === 200 &&
+          body.action !== 'release' &&
           result?.matchId === body.matchId &&
+          Object.keys(result).length === 2 &&
           typeof result.leaseId === 'string' &&
-          result.leaseId &&
+          uuid.test(result.leaseId) &&
           (body.action !== 'renew' || body.leaseId === result.leaseId)
         ) {
           return { ok: true, lease: { matchId: body.matchId, leaseId: result.leaseId } };
@@ -188,16 +229,16 @@ export class BridgeClient {
     return 'request_failed';
   }
 
-  async orderProduction(order: ProductionOrder): Promise<ProductionResult> {
-    return this.sendOrder<ProductionReason>('/v1/production', order, COMMAND_TIMEOUT_MS);
+  orderBuilding(order: BuildingOrder): Promise<OrderResult> {
+    return this.sendOrder('/v1/building-command', order);
   }
 
-  async orderHud(order: HudOrder): Promise<HudOrderResult> {
-    return this.sendOrder<HudOrderReason>('/v1/hud-action', order, COMMAND_TIMEOUT_MS);
+  orderPlayer(order: PlayerOrder): Promise<OrderResult> {
+    return this.sendOrder('/v1/player-command', order);
   }
 
-  async orderUnit(order: UnitOrder): Promise<UnitOrderResult> {
-    return this.sendOrder<UnitOrderReason>('/v1/unit-command', order);
+  orderUnit(order: UnitOrder, signal?: AbortSignal): Promise<OrderResult> {
+    return this.sendOrder('/v1/unit-command', order, signal);
   }
 
   // A bot can start before the game does. Consume the request on the first
@@ -257,57 +298,59 @@ export class BridgeClient {
     return 'request_failed';
   }
 
-  async orderNativeUnit(order: NativeUnitRequest, signal: AbortSignal): Promise<NativeUnitResult> {
-    const path = 'unitMove' in order ? '/v1/move' : '/v1/native-unit-command';
+  private async sendOrder<Path extends OrderPath>(
+    path: Path,
+    order: OrderBody<Path>,
+    signal?: AbortSignal,
+  ): Promise<OrderResult> {
     const token = this.control.token(order.matchId);
     if (!token) return { ok: false, reason: 'control_lost' };
+    // Polling can advance the feed before this request completes.
+    const feed = this.feed;
+    const before = feed.connection === 'connected' && feed.status.matchId === order.matchId ? feed : undefined;
+    const timeout = AbortSignal.timeout(COMMAND_TIMEOUT_MS);
     try {
       const response = await fetch(`${BRIDGE_URL}${path}`, {
         method: 'POST',
         redirect: 'error',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-RA3-Control': token },
         body: JSON.stringify(order),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(COMMAND_TIMEOUT_MS)]),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
-      if (response.status === 204) return { ok: true };
-      if (response.headers.get('content-type')?.startsWith('application/json')) {
-        const { reason } = (await response.json()) as { reason?: NativeUnitFailure };
-        if (reason === 'control_lost') this.control.reject(token, reason);
-        if (reason) return { ok: false, reason };
-      }
-    } catch {
-      // The game may have accepted the command before its receipt was lost.
-    }
-    return { ok: false, reason: 'request_failed' };
-  }
-
-  private async sendOrder<Reason extends string>(
-    path: '/v1/production' | '/v1/unit-command' | '/v1/hud-action',
-    order: ProductionOrder | UnitOrder | HudOrder,
-    timeout = REQUEST_TIMEOUT_MS,
-  ): Promise<OrderResult<Reason | 'control_lost'>> {
-    const token = this.control.token(order.matchId);
-    if (!token) return { ok: false, reason: 'control_lost' };
-    try {
-      const response = await fetch(`${BRIDGE_URL}${path}`, {
-        method: 'POST',
-        redirect: 'error',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-RA3-Control': token },
-        body: JSON.stringify(order),
-        signal: AbortSignal.timeout(timeout),
-      });
-      if (response.headers.get('content-type')?.startsWith('application/json')) {
-        if (response.ok) {
-          const receipt = (await response.json()) as { sequence: number };
-          if (Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0) return { ok: true, receipt };
-        } else {
-          const failure = (await response.json()) as { reason?: Reason };
-          if (failure.reason === 'control_lost') this.control.reject(token, 'control_lost');
-          if (failure.reason) return { ok: false, reason: failure.reason };
+      if (isJson(response)) {
+        if (response.status === 200) {
+          const receipt = (await response.json()) as OrderReceipt;
+          if (
+            (receipt?.status === 'submitted' || receipt?.status === 'applied') &&
+            Object.keys(receipt).length === 2 &&
+            Number.isSafeInteger(receipt.sequence) &&
+            receipt.sequence > 0
+          ) {
+            if (
+              before &&
+              (receipt.status !== (before.status.source === 'demo' ? 'applied' : 'submitted') ||
+                receipt.sequence <= (before.snapshot?.sequence ?? 0))
+            )
+              return { ok: false, reason: 'command_unconfirmed' };
+            return { ok: true, receipt };
+          }
+        } else if (!response.ok) {
+          const failure = (await response.json()) as { reason?: FailureReason };
+          const reason = failure?.reason;
+          if (
+            typeof reason === 'string' &&
+            Object.keys(failure).length === 1 &&
+            Object.hasOwn(failureStatus, reason) &&
+            failureStatus[reason] === response.status &&
+            (response.status !== 422 || path === '/v1/unit-command')
+          ) {
+            if (reason === 'control_lost') this.control.reject(token, reason);
+            return { ok: false, reason };
+          }
         }
       }
     } catch {
-      // The snapshot remains authoritative when delivery is uncertain.
+      // An aborted request or a missing receipt does not exclude prior submission.
     }
     return { ok: false, reason: 'request_failed' };
   }

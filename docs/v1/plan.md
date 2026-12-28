@@ -319,6 +319,7 @@
 - [x] **HOST01** 2026-12-21 已修复 Electron 与 Bot Runner 复审的 13 项问题，完成[离线测试和隔离演示](verification.md#host01)。两端共用实时会话、指挥权、录制与子进程收尾逻辑。Bridge 按局限制发令，HTTP 客户端与启动器需同步更新。
 - [ ] **HOST02** [Windows 预览包](verification.md#layout01-preview)已通过隔离演示。结合 LAUNCH02、UI02，在已获授权的单机遭遇战核对桌面与独立 Runner 并行观察、显式接管、延迟生产确认、离线切换、控制台 Ctrl+C、异常退出与下一局。另核对真实地形晚到和同局重连记录。
 - [x] **HOST03** 2026-12-28 [移除 Runtime 内置策略与旧调度管线](verification.md#host03)。两端统一执行 SDK 机器人，迁移同局接管、切局、移动、训练、建造与侦察回归。实机接续 HOST02、UI02。
+- [x] **HOST04** 2026-12-28 [统一对局命令接口并复核契约](verification.md#host04)。保留指挥权租约，按单位、建筑和玩家统一请求、回执与失败原因。同步迁移 Bridge、Runtime、Electron、Runner 和测试，独立演示直接按 OpenAPI 校验。实机接续 HOST02、LAUNCH02、UI02。
 
 ## 工程目录
 

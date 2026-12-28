@@ -21,6 +21,92 @@ import { replay } from '../../runtime/src/bot/replay';
 import type { Decision, Step } from '../../runtime/src/bot/protocol';
 import type { Action } from '../../sdk/src';
 
+test('Bridge orders share lease headers, require full receipts and never resend ambiguous commands', async t => {
+  const matchId = '3a091702-f334-4d24-b418-1661ef700176';
+  const leaseId = '8a661431-ccc1-4a4d-80d8-7fa303b5cdfb';
+  const writes: { path: string; token: string | null; body: unknown }[] = [];
+  const lost: string[] = [];
+  const client = new BridgeClient(
+    () => {},
+    reason => lost.push(reason),
+  );
+  t.after(() => client.stop());
+  const unit = { matchId, unitId: '123', action: { type: 'move', direction: 'up' } } as const;
+  const building = { matchId, buildingId: '10', action: { type: 'train', typeId: 'Peacekeeper', count: 5 } } as const;
+  const player = { matchId, action: { type: 'activate_protocol', protocolId: 123 } } as const;
+  const receipt = { status: 'submitted', sequence: 2 };
+  let response = Response.json(receipt);
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    const body = JSON.parse(String(init.body));
+    if (path === '/v1/control') {
+      if (body.action === 'release') return new Response(null, { status: 204 });
+      return Response.json({ matchId, leaseId });
+    }
+    writes.push({ path, token: new Headers(init.headers).get('X-RA3-Control'), body });
+    return response;
+  });
+  assert.deepEqual(await client.orderUnit(unit), { ok: false, reason: 'control_lost' });
+  assert.equal(await client.control.acquire(matchId), undefined);
+  assert.deepEqual(await client.orderUnit(unit), { ok: true, receipt });
+  const applied = { status: 'applied', sequence: 3 };
+  response = Response.json(applied);
+  assert.deepEqual(await client.orderBuilding(building), { ok: true, receipt: applied });
+  response = Response.json({ reason: 'protocol_unavailable' }, { status: 409 });
+  assert.deepEqual(await client.orderPlayer(player), { ok: false, reason: 'protocol_unavailable' });
+  assert.deepEqual(writes, [
+    { path: '/v1/unit-command', token: leaseId, body: unit },
+    { path: '/v1/building-command', token: leaseId, body: building },
+    { path: '/v1/player-command', token: leaseId, body: player },
+  ]);
+  for (const invalid of [
+    new Response(null, { status: 204 }),
+    Response.json({ sequence: 2 }),
+    Response.json({ ...receipt, sequence: 0 }),
+    Response.json({ ...receipt, status: 'done' }),
+    Response.json({ ...receipt, reason: 'control_lost' }),
+    Response.json({ reason: 'unknown' }, { status: 409 }),
+    Response.json({ reason: 'control_lost' }, { status: 500 }),
+    Response.json({ reason: 'control_lost', sequence: 1 }, { status: 409 }),
+    Response.json({ reason: 'target_unavailable' }, { status: 422 }),
+  ]) {
+    response = invalid;
+    const count: number = writes.length;
+    assert.deepEqual(await client.orderBuilding(building), { ok: false, reason: 'request_failed' });
+    assert.equal(writes.length, count + 1);
+  }
+  assert.equal(client.control.token(matchId), leaseId);
+  response = Response.json({ reason: 'target_unavailable' }, { status: 422 });
+  assert.deepEqual(await client.orderUnit(unit), { ok: false, reason: 'target_unavailable' });
+  response = Response.json({ reason: 'control_lost' }, { status: 409 });
+  assert.deepEqual(await client.orderPlayer(player), { ok: false, reason: 'control_lost' });
+  assert.deepEqual(lost, ['control_lost']);
+  assert.equal(client.control.token(matchId), undefined);
+});
+
+test('Bridge accepts only control responses for the requested lease operation', async t => {
+  const matchId = '3a091702-f334-4d24-b418-1661ef700176';
+  const leaseId = '8a661431-ccc1-4a4d-80d8-7fa303b5cdfb';
+  const client = new BridgeClient(() => {});
+  let response = Response.json({ matchId, leaseId });
+  t.mock.method(globalThis, 'fetch', async () => response);
+  for (const invalid of [
+    new Response(null, { status: 204 }),
+    Response.json({ matchId, leaseId: leaseId.replaceAll('-', '') }),
+    Response.json({ matchId, leaseId, status: 'applied' }),
+    Response.json({ reason: 'control_busy', conflictId: 'invalid' }, { status: 409 }),
+    Response.json({ reason: 'control_lost' }, { status: 403 }),
+  ]) {
+    response = invalid;
+    assert.equal(await client.control.acquire(matchId), 'request_failed');
+    assert.equal(client.control.token(matchId), undefined);
+  }
+  response = Response.json({ matchId, leaseId });
+  assert.equal(await client.control.acquire(matchId), undefined);
+  response = Response.json({ matchId, leaseId });
+  assert.deepEqual(await client.control.release(), { ok: false, reason: 'request_failed' });
+});
+
 test('bot sound waits for audio, respects cancellation and only enables once per request', async t => {
   let sound: SoundStatus = { state: 'unavailable', reason: 'waiting_for_game' };
   const writes: SoundSettings[] = [];
@@ -486,7 +572,7 @@ test('live CLI handles first-frame control, group interruption and recording fai
       }
       if (path === '/v1/control') {
         const request = JSON.parse(options.body)
-        if (fault === 'busy' && request.action === 'acquire') return Response.json({reason: 'control_busy', conflictId: 'conflict'}, {status: 409})
+        if (fault === 'busy' && request.action === 'acquire') return Response.json({reason: 'control_busy', conflictId: 'de970a50-56ae-4ec0-9d3c-2aea600ff7ca'}, {status: 409})
         if (request.action === 'release') return new Response(null, { status: 204 })
         return Response.json({matchId, leaseId})
       }
@@ -498,7 +584,7 @@ test('live CLI handles first-frame control, group interruption and recording fai
       if (path === '/v1/unit-command') {
         if (new Headers(options.headers).get('X-RA3-Control') !== leaseId) throw Error('missing control lease')
         fs.appendFileSync('trail', 'sent\\n')
-        return Response.json({sequence: 1})
+        return Response.json({status: 'applied', sequence: 2})
       }
       throw Error('unexpected request ' + path)
     }

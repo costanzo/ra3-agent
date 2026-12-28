@@ -1,11 +1,15 @@
+pub use super::orders::Position;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Order {
+    #[serde(with = "uuid::serde::hyphenated")]
     pub match_id: Uuid,
+    #[serde(deserialize_with = "super::orders::nonempty_id")]
     pub building_id: String,
+    #[serde(deserialize_with = "super::orders::object")]
     pub action: Action,
 }
 
@@ -17,24 +21,57 @@ pub struct Order {
     deny_unknown_fields
 )]
 pub enum Action {
-    UpgradeClearance,
-    Sell,
-    Repair { enabled: bool },
-    Train { type_id: String },
-    TrainFive { type_id: String },
-    Build { type_id: String },
-    Place { type_id: String, position: Position },
-    Pause { item_id: Uuid },
-    Resume { item_id: Uuid },
-    Cancel { item_id: Uuid },
+    UpgradeClearance {},
+    Sell {},
+    Repair {
+        enabled: bool,
+    },
+    Train {
+        #[serde(deserialize_with = "super::orders::nonempty_id")]
+        type_id: String,
+        #[serde(deserialize_with = "super::orders::integer")]
+        count: TrainCount,
+    },
+    Build {
+        #[serde(deserialize_with = "super::orders::nonempty_id")]
+        type_id: String,
+    },
+    Place {
+        #[serde(deserialize_with = "super::orders::nonempty_id")]
+        type_id: String,
+        #[serde(deserialize_with = "super::orders::object")]
+        position: Position,
+    },
+    Pause {
+        #[serde(with = "uuid::serde::hyphenated")]
+        item_id: Uuid,
+    },
+    Resume {
+        #[serde(with = "uuid::serde::hyphenated")]
+        item_id: Uuid,
+    },
+    Cancel {
+        #[serde(with = "uuid::serde::hyphenated")]
+        item_id: Uuid,
+    },
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Position {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
+#[derive(Debug, PartialEq)]
+pub enum TrainCount {
+    One,
+    Five,
+}
+
+impl TryFrom<u32> for TrainCount {
+    type Error = &'static str;
+
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        match value {
+            1 => Ok(Self::One),
+            5 => Ok(Self::Five),
+            _ => Err("count must be 1 or 5"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Serialize)]

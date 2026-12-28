@@ -2,15 +2,7 @@ import type { Action } from '../../sdk/src';
 import { productName, gameCatalog, gameObject } from '../../sdk/src/catalog';
 import { protocolName } from '../../sdk/src/protocols';
 import type { CommandDraft } from './command-history';
-import type {
-  HudOrder,
-  NativeMoveRequest,
-  NativeUnitOrder,
-  NativeUnitRequest,
-  ProductionOrder,
-  Snapshot,
-  UnitOrder,
-} from './feed';
+import type { BuildingOrder, Order, Snapshot, UnitOrder } from './feed';
 import type { Intent } from './core/contracts';
 
 export const unitActionLabels = {
@@ -31,7 +23,7 @@ function trainLabel(name: string, count?: number) {
 }
 
 type Unit = Snapshot['units'][number];
-type UnitAction = UnitOrder['action'] | NativeUnitOrder['action'];
+type UnitAction = UnitOrder['action'];
 type LabelForUnit = (matchId: string, unitId: string) => string | undefined;
 
 export const directions = {
@@ -53,7 +45,7 @@ function findUnit(snapshot: Snapshot | null, id: string) {
   return snapshot?.units.find(unit => unit.control?.instanceId === id || unit.nativeId?.toString() === id);
 }
 
-function move(order: NativeMoveRequest['unitMove'] | Extract<UnitAction, { type: 'move' }>) {
+function move(order: Extract<UnitAction, { type: 'move' }>) {
   if ('target' in order) return { action: '移动', details: [`目标坐标 ${point(order.target)}`] };
   return { action: directions[order.direction] ? `向${directions[order.direction]}移动` : '移动' };
 }
@@ -66,7 +58,8 @@ function unitAction(action: UnitAction, unit?: Unit): Pick<CommandDraft, 'action
       return { action: '攻击', details: [`目标编号 ${action.targetId}`] };
     case 'set_stance':
       return { action: stances[action.stance] ?? '设置姿态' };
-    case 'switch_mode':
+    case 'unload':
+      return { action: unit?.unloadContainerId ? unitActionLabels.evacuate : '撤出' };
     case 'set_mode': {
       const label = unit?.nativeControl?.mode?.nextLabel ?? unit?.control?.alternateMode;
       return { action: label ? `切换至${label}` : '切换模式' };
@@ -88,14 +81,13 @@ function unitAction(action: UnitAction, unit?: Unit): Pick<CommandDraft, 'action
 }
 
 function productionAction(
-  action: ProductionOrder['action'],
+  action: BuildingOrder['action'],
   building: NonNullable<Snapshot['buildings']>[number] | undefined,
 ): Pick<CommandDraft, 'action' | 'details'> {
   switch (action?.type) {
     case 'upgrade_clearance':
       return { action: '升级二级盟军许可' };
     case 'train':
-    case 'train_five':
     case 'build':
     case 'place': {
       const name =
@@ -106,7 +98,7 @@ function productionAction(
         return { action: `放置${name}`, details: action.position ? [`世界坐标 ${point(action.position)}`] : undefined };
       }
       return {
-        action: action.type === 'build' ? `建造${name}` : trainLabel(name, action.type === 'train_five' ? 5 : 1),
+        action: action.type === 'build' ? `建造${name}` : trainLabel(name, action.count),
       };
     }
     case 'pause':
@@ -125,11 +117,7 @@ function productionAction(
   }
 }
 
-export function describeManual(
-  order: ProductionOrder | HudOrder | UnitOrder | NativeUnitRequest,
-  snapshot: Snapshot | null,
-  labelForUnit?: LabelForUnit,
-): CommandDraft {
+export function describeManual(order: Order, snapshot: Snapshot | null, labelForUnit?: LabelForUnit): CommandDraft {
   const { matchId } = order;
   if (snapshot?.matchId !== matchId) snapshot = null;
   const base = { matchId, source: 'manual' } as const;
@@ -142,18 +130,8 @@ export function describeManual(
       ...productionAction(order.action, building),
     };
   }
-  if ('unitMove' in order) {
-    const targetId = String(order.unitMove.unitId);
-    const unit = findUnit(snapshot, targetId);
-    return {
-      ...base,
-      target: labelForUnit?.(matchId, targetId) ?? unit?.name ?? '单位',
-      targetId,
-      ...move(order.unitMove),
-    };
-  }
   if ('unitId' in order) {
-    const targetId = String(order.unitId);
+    const targetId = order.unitId;
     const unit = findUnit(snapshot, targetId);
     return {
       ...base,
@@ -163,15 +141,6 @@ export function describeManual(
     };
   }
   const { action } = order;
-  if (action?.type === 'evacuate') {
-    const unit = findUnit(snapshot, action.unitId);
-    return {
-      ...base,
-      target: labelForUnit?.(matchId, action.unitId) ?? unit?.name ?? '驻军单位',
-      targetId: action.unitId,
-      action: unit?.unloadContainerId ? unitActionLabels.evacuate : '撤出',
-    };
-  }
   if (action?.type === 'select_protocol')
     return {
       ...base,
@@ -255,15 +224,8 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
       details: [task, '乘员编号 ' + order.passengers.map(p => p.id).join('、')],
     };
   const action =
-    order.type === 'use_ability'
-      ? unitAction(
-          {
-            ...order,
-            target:
-              order.target.type === 'unit' ? { type: 'unit', targetId: Number(order.target.targetId) } : order.target,
-          },
-          unit,
-        )
+    order.type === 'attack'
+      ? unitAction({ ...order, targetType: order.targetType ?? 'unit' }, unit)
       : order.type === 'return_to_base'
         ? { action: '返航' }
         : order.type === 'deploy_core'

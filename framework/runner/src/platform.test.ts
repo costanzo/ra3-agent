@@ -88,14 +88,13 @@ async function send(feed: Feed, order: Intent, expected?: unknown) {
   const result = await sendIntent(
     {
       feed,
-      orderUnit: async () => assert.fail('no demo order'),
-      orderNativeUnit: async request => {
+      orderUnit: async request => {
         sent.push(request);
-        return { ok: true };
+        return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
       },
-      orderProduction: async request => {
+      orderBuilding: async request => {
         sent.push(request);
-        return { ok: true, receipt: { sequence: 2 } };
+        return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
       },
     },
     order,
@@ -123,7 +122,7 @@ test('all catalog production options reach the Bridge with their producer-specif
       await send(feed, intent(action), {
         matchId,
         buildingId: '10',
-        action: { type: structure ? 'build' : 'train', typeId },
+        action: structure ? { type: 'build', typeId } : { type: 'train', typeId, count: 1 },
       });
       if (structure) {
         const ready = structuredClone(feed);
@@ -131,7 +130,9 @@ test('all catalog production options reach the Bridge with their producer-specif
           { typeId, name: item.name, state: 'ready_to_place', progress: 100 },
         ];
         const current = capture(ready);
-        await send(ready, current.intent(current.building.construct(item.kind, site)), {
+        // A bot may reuse a location carrying SDK-only fields, such as an ore node's angle.
+        const location = { ...site, angle: 1 };
+        await send(ready, current.intent(current.building.construct(item.kind, location)), {
           matchId,
           buildingId: '10',
           action: { type: 'place', typeId, position: site },
@@ -358,20 +359,20 @@ test('native abilities require a controlled actor, advertised skill and compatib
   const back = fighter.useAbility('return')!;
   await send(feed, intent(back), {
     matchId,
-    unitId: 30,
+    unitId: '30',
     action: { type: 'use_ability', abilityId: 'return', target: { type: 'none' } },
   });
   await send(feed, intent(fighter.setStance('hold_fire')), {
     matchId,
-    unitId: 30,
+    unitId: '30',
     action: { type: 'set_stance', stance: 'hold_fire' },
   });
   const shrink = cryo.useAbility('shrink_ray', target)!;
   const order = intent(shrink);
   await send(feed, order, {
     matchId,
-    unitId: 31,
-    action: { type: 'use_ability', abilityId: 'shrink_ray', target: { type: 'unit', targetId: 50 } },
+    unitId: '31',
+    action: { type: 'use_ability', abilityId: 'shrink_ray', target: { type: 'unit', targetId: '50' } },
   });
   const manual = capture(feed, new Set(['30']));
   assert.equal(manual.world.self.units.ofType(plane).first!.useAbility('return'), undefined);
@@ -452,8 +453,8 @@ test('Apollo uses the actor API without joining the bomber roster, and only reco
   const order = intent(attack);
   await send(feed, order, {
     matchId,
-    unitId: 30,
-    action: { type: 'attack', targetId: 50, playerId: 2, targetType: 'unit' },
+    unitId: '30',
+    action: { type: 'attack', targetId: '50', playerId: 2, targetType: 'unit' },
   });
   const states: string[] = [];
   const executor = new CommandExecutor(
@@ -539,8 +540,8 @@ test('air-only attacks track transforming vehicles and Burst Drones', async () =
     const order = intent(action);
     await send(feed, order, {
       matchId,
-      unitId: 30,
-      action: { type: 'attack', targetId: 50, playerId: 2, targetType: 'unit' },
+      unitId: '30',
+      action: { type: 'attack', targetId: '50', playerId: 2, targetType: 'unit' },
     });
     if (mode === 'drone') continue;
     target.weaponMode = '地面形态';
@@ -576,7 +577,7 @@ test('Allied naval MCV binds its deployment position and respects existing yards
   const order = intent(action);
   await send(feed, order, {
     matchId,
-    unitId: 33,
+    unitId: '33',
     action: { type: 'use_ability', abilityId: 'deploy', target: { type: 'position', ...position } },
   });
   for (const reason of ['moved', 'ability', 'yard', 'incomplete', 'wrong faction']) {
@@ -635,8 +636,8 @@ test('disguise accepts identified local, allied and visible enemy infantry only'
     const order = intent(agent.useAbility('disguise', { ...target, playerId, targetId }));
     await send(feed, order, {
       matchId,
-      unitId: 34,
-      action: { type: 'use_ability', abilityId: 'disguise', target: { type: 'unit', targetId: Number(targetId) } },
+      unitId: '34',
+      action: { type: 'use_ability', abilityId: 'disguise', target: { type: 'unit', targetId } },
     });
   }
   const action = agent.useAbility('disguise', target)!;
@@ -685,7 +686,7 @@ function mobile(template: string) {
 
 const deployRequest = {
   matchId,
-  unitId: 42,
+  unitId: '42',
   action: { type: 'use_ability', abilityId: 'deploy', target: { type: 'position', ...position } },
 };
 
@@ -829,11 +830,10 @@ test('naval core keeps its observed Z, rejects known land and out-of-map destina
       {
         feed,
         matchMap,
-        orderUnit: async () => assert.fail(),
-        orderProduction: async () => assert.fail(),
-        orderNativeUnit: async request => {
+        orderBuilding: async () => assert.fail(),
+        orderUnit: async request => {
           assert.deepEqual(request, deployRequest);
-          return { ok: true };
+          return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
         },
       },
       order,

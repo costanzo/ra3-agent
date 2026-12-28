@@ -1,0 +1,94 @@
+import { nativeId } from '../../../../framework/sdk/src/deployment';
+import { readFrame } from '@runtime/adapters/bridge-adapter';
+import { checkAttack } from '@runtime/core/attack';
+import type { AbilityTarget, Feed, OrderReason, UnitOrder } from '../feed';
+
+// IPC input is untrusted. Rebuild only the fields the Bridge accepts before taking over a unit.
+export function parseUnitOrder(order?: UnitOrder): UnitOrder | undefined {
+  if (!order || typeof order.matchId !== 'string' || typeof order.unitId !== 'string' || !order.unitId) return;
+  const { matchId, unitId, action } = order;
+  if (action?.type === 'move') {
+    if ('target' in action) {
+      if ('direction' in action || !action.target) return;
+      const { x, y } = action.target;
+      if (![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 65536)) return;
+      return { matchId, unitId, action: { type: 'move', target: { x, y } } };
+    }
+    if (['up', 'down', 'left', 'right'].includes(action.direction))
+      return { matchId, unitId, action: { type: 'move', direction: action.direction } };
+    return;
+  }
+  if (action?.type === 'attack') {
+    const { playerId, targetId, targetType } = action;
+    if (
+      Number.isInteger(playerId) &&
+      playerId >= 0 &&
+      playerId <= 0xffffffff &&
+      typeof targetId === 'string' &&
+      targetId &&
+      targetId !== unitId &&
+      (targetType === 'unit' || targetType === 'building')
+    )
+      return { matchId, unitId, action: { type: 'attack', playerId, targetId, targetType } };
+    return;
+  }
+  if (action?.type === 'set_stance' && ['aggressive', 'guard', 'hold_ground', 'hold_fire'].includes(action.stance))
+    return { matchId, unitId, action: { type: action.type, stance: action.stance } };
+  if (action?.type === 'set_mode' && typeof action.alternate === 'boolean')
+    return { matchId, unitId, action: { type: action.type, alternate: action.alternate } };
+  if (action?.type === 'unload') return { matchId, unitId, action: { type: 'unload' } };
+  if (action?.type === 'use_ability' && typeof action.abilityId === 'string' && action.abilityId) {
+    const target = parseAbilityTarget(action.target);
+    if (target) return { matchId, unitId, action: { type: action.type, abilityId: action.abilityId, target } };
+  }
+}
+
+function parseAbilityTarget(target?: AbilityTarget): AbilityTarget | undefined {
+  if (target?.type === 'none') return { type: 'none' };
+  if (target?.type === 'unit' && typeof target.targetId === 'string' && target.targetId)
+    return { type: 'unit', targetId: target.targetId };
+  if (target?.type === 'position') {
+    const { x, y, z } = target;
+    if ([x, y, z].every(value => Number.isFinite(value) && Math.abs(value) <= 65536))
+      return { type: 'position', x, y, z };
+  }
+}
+
+export function unitOrderFailure(feed: Feed, order: UnitOrder, nativeAvailable: boolean): OrderReason | undefined {
+  if (feed.connection !== 'connected' || feed.status.buildSupport !== 'supported') return 'unsupported_source';
+  const native = feed.status.source === 'native';
+  if (native && !nativeAvailable) return 'unsupported_source';
+  if (feed.status.matchId !== order.matchId) return 'match_changed';
+  if (feed.snapshot?.freshness !== 'fresh' || feed.snapshot.matchId !== order.matchId) return 'snapshot_unavailable';
+  const { unitId, action } = order;
+  const unit = feed.snapshot.units.find(unit =>
+    native ? unit.nativeId?.toString() === unitId : unit.control?.instanceId === unitId,
+  );
+  if (!unit) return 'unit_unavailable';
+  if (action.type === 'unload') {
+    if (!unit.containment) return 'not_contained';
+    if (native && !unit.unloadContainerId) return 'command_unavailable';
+    return;
+  }
+  if (unit.containment) return 'unit_contained';
+  if (action.type === 'move') return;
+  if (action.type === 'attack') {
+    if (native && !unit.nativeControl?.directAttack) return 'command_rejected';
+    const frame = readFrame(feed, Date.now(), nativeAvailable);
+    if (!frame.world) return 'snapshot_unavailable';
+    if (checkAttack(frame, unitId, action)) return 'target_unavailable';
+    return;
+  }
+  if (action.type === 'set_stance') {
+    if (!(native ? unit.nativeControl?.stance : unit.control?.stance)) return 'command_rejected';
+    return;
+  }
+  if (action.type === 'set_mode') {
+    if (typeof (native ? unit.nativeControl?.mode?.alternate : unit.control?.alternate) !== 'boolean')
+      return 'mode_unavailable';
+    return;
+  }
+  if (!native) return 'unsupported_source';
+  if (action.target.type === 'unit' && !nativeId(action.target.targetId)) return 'invalid_request';
+  if (!unit.nativeControl?.abilities?.some(ability => ability.id === action.abilityId)) return 'command_rejected';
+}

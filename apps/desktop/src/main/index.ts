@@ -21,22 +21,16 @@ import {
   joinedMatchId,
   type CameraFocus,
   type Feed,
-  type HudOrder,
-  type HudOrderResult,
-  type NativeAbilityTarget,
-  type NativeUnitFailure,
-  type NativeUnitRequest,
-  type NativeUnitResult,
-  type ProductionOrder,
-  type ProductionResult,
+  type BuildingOrder,
+  type PlayerOrder,
+  type Order,
+  type OrderResult,
   type SoundFailure,
   type SoundSettings,
   type UnitOrder,
-  type UnitOrderResult,
 } from '../feed';
 import { LiveSession } from '@runtime/live-session';
-import { readFrame } from '@runtime/adapters/bridge-adapter';
-import { checkAttack } from '@runtime/core/attack';
+import { parseUnitOrder, unitOrderFailure } from './unit-order';
 import { scriptBotFactory } from '@runtime/bot/manager';
 import type { Intent } from '@runtime/core/contracts';
 import { CommandJournal, manualCommandResult } from './command-journal';
@@ -165,21 +159,18 @@ function currentSnapshot() {
   return client.feed.connection === 'connected' ? client.feed.snapshot : null;
 }
 
-type ManualOrder = ProductionOrder | HudOrder | UnitOrder | NativeUnitRequest;
-type ManualResult = ProductionResult | HudOrderResult | UnitOrderResult | NativeUnitResult;
-
-async function recordManual<T extends ManualResult>(
-  order: ManualOrder,
-  run: () => Promise<T>,
-  busy: T,
+async function recordManual(
+  order: Order,
+  run: () => Promise<OrderResult>,
   takeOver?: () => void,
-  preflight?: () => T | undefined,
-): Promise<T> {
+  preflight?: () => OrderResult | undefined,
+): Promise<OrderResult> {
+  const busy = { ok: false, reason: 'input_busy' } as const;
   if (bots?.offline) return busy;
   const id = journal.add(describeManual(order, currentSnapshot(), unitLabel), { state: 'queued' });
   let started = false;
   try {
-    const result = await live.manual<T>(
+    const result = await live.manual<OrderResult>(
       order.matchId,
       () => {
         const blocked = preflight?.();
@@ -199,113 +190,6 @@ async function recordManual<T extends ManualResult>(
   } catch (error) {
     journal.update(id, manualCommandResult({ ok: false, reason: 'request_failed' }, started));
     throw error;
-  }
-}
-
-function parseNativeOrder(order?: NativeUnitRequest): NativeUnitRequest | undefined {
-  if (!order || typeof order !== 'object' || typeof order.matchId !== 'string') return;
-  const { matchId } = order;
-  if ('unitMove' in order) {
-    const move = order.unitMove;
-    if (
-      !move ||
-      typeof move !== 'object' ||
-      !Number.isInteger(move.unitId) ||
-      move.unitId <= 0 ||
-      move.unitId >= 0xffffffff
-    )
-      return;
-    if ('target' in move) {
-      if ('direction' in move || !move.target) return;
-      const { x, y } = move.target;
-      if (![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 65536)) return;
-      return { matchId, unitMove: { unitId: move.unitId, target: { x, y } } };
-    }
-    if (['up', 'down', 'left', 'right'].includes(move.direction)) {
-      return { matchId, unitMove: { unitId: move.unitId, direction: move.direction } };
-    }
-    return;
-  }
-  const { unitId, action } = order;
-  if (!Number.isInteger(unitId)) return;
-  if (action?.type === 'attack') {
-    const { playerId, targetId, targetType } = action;
-    if (
-      unitId > 0 &&
-      unitId < 0xffffffff &&
-      Number.isInteger(playerId) &&
-      playerId >= 0 &&
-      playerId <= 0xffffffff &&
-      Number.isInteger(targetId) &&
-      targetId > 0 &&
-      targetId < 0xffffffff &&
-      targetId !== unitId &&
-      (targetType === 'unit' || targetType === 'building')
-    ) {
-      return { matchId, unitId, action: { type: 'attack', playerId, targetId, targetType } };
-    }
-    return;
-  }
-  if (action?.type === 'set_stance' && ['aggressive', 'guard', 'hold_ground', 'hold_fire'].includes(action.stance)) {
-    return { matchId, unitId, action: { type: action.type, stance: action.stance } };
-  }
-  if (action?.type === 'set_mode' && typeof action.alternate === 'boolean') {
-    return { matchId, unitId, action: { type: action.type, alternate: action.alternate } };
-  }
-  if (action?.type === 'use_ability' && typeof action.abilityId === 'string') {
-    const target = parseAbilityTarget(action.target);
-    if (target) return { matchId, unitId, action: { type: action.type, abilityId: action.abilityId, target } };
-  }
-}
-
-function parseAbilityTarget(target?: NativeAbilityTarget): NativeAbilityTarget | undefined {
-  if (target?.type === 'none') return { type: 'none' };
-  if (
-    target?.type === 'unit' &&
-    Number.isInteger(target.targetId) &&
-    target.targetId > 0 &&
-    target.targetId < 0xffffffff
-  ) {
-    return { type: 'unit', targetId: target.targetId };
-  }
-  if (target?.type === 'position') {
-    const { x, y, z } = target;
-    if ([x, y, z].every(value => Number.isFinite(value) && Math.abs(value) <= 65536)) {
-      return { type: 'position', x, y, z };
-    }
-  }
-}
-
-function nativeOrderFailure(feed: Feed, order: NativeUnitRequest, unitId: number): NativeUnitFailure | undefined {
-  if (
-    !nativeAvailable ||
-    feed.connection !== 'connected' ||
-    feed.status.source !== 'native' ||
-    feed.status.buildSupport !== 'supported'
-  )
-    return 'unsupported_source';
-  if (feed.status.matchId !== order.matchId) return 'match_changed';
-  if (feed.snapshot?.freshness !== 'fresh') return 'snapshot_unavailable';
-  const unit = feed.snapshot.units.find(unit => unit.nativeId === unitId);
-  if (!unit) return 'unit_unavailable';
-  if ('action' in order) {
-    const control = unit.nativeControl;
-    const action = order.action;
-    if (action.type === 'attack') {
-      if (!control?.directAttack) return 'command_rejected';
-      const frame = readFrame(feed, Date.now(), nativeAvailable);
-      if (!frame.world) return 'snapshot_unavailable';
-      if (checkAttack(frame, String(unitId), { ...action, targetId: String(action.targetId) }))
-        return 'target_unavailable';
-      return;
-    }
-    const supported =
-      action.type === 'set_stance'
-        ? control?.stance
-        : action.type === 'set_mode'
-          ? control?.mode
-          : control?.abilities?.some(ability => ability.id === action.abilityId);
-    if (!supported) return 'command_rejected';
   }
 }
 
@@ -580,58 +464,39 @@ void app.whenReady().then(async () => {
     }
     return client.setBackgroundSound({ sessionId: settings.sessionId, backgroundEnabled: settings.backgroundEnabled });
   });
-  ipcMain.handle(
-    feedChannels.production,
-    (event, order: ProductionOrder): Promise<ProductionResult> | ProductionResult => {
-      if (
-        event.sender !== window?.webContents ||
-        event.senderFrame !== event.sender.mainFrame ||
-        typeof order?.matchId !== 'string' ||
-        typeof order.buildingId !== 'string'
-      ) {
-        return { ok: false, reason: 'invalid_request' };
-      }
-      return recordManual<ProductionResult>(
-        order,
-        () => client.orderProduction(order),
-        { ok: false, reason: 'input_busy' },
-        () => agent.takeOverProduction(order.matchId, order.buildingId),
-      );
-    },
-  );
-  ipcMain.handle(feedChannels.hud, (event, order?: HudOrder): Promise<HudOrderResult> | HudOrderResult => {
+  ipcMain.handle(feedChannels.buildingOrder, (event, order: BuildingOrder): Promise<OrderResult> | OrderResult => {
     if (
       event.sender !== window?.webContents ||
       event.senderFrame !== event.sender.mainFrame ||
-      typeof order?.matchId !== 'string'
-    ) {
+      typeof order?.matchId !== 'string' ||
+      typeof order.buildingId !== 'string' ||
+      !order.buildingId
+    )
       return { ok: false, reason: 'invalid_request' };
-    }
-    return recordManual<HudOrderResult>(order, () => client.orderHud(order), { ok: false, reason: 'input_busy' });
-  });
-  ipcMain.handle(feedChannels.unitOrder, (event, order: UnitOrder): Promise<UnitOrderResult> | UnitOrderResult => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
-      return { ok: false, reason: 'invalid_request' };
-    }
-    if (typeof order?.matchId !== 'string' || typeof order.unitId !== 'string') {
-      return { ok: false, reason: 'invalid_request' };
-    }
-    return recordManual<UnitOrderResult>(
+    return recordManual(
       order,
-      () => client.orderUnit(order),
-      { ok: false, reason: 'input_busy' },
-      () => takeOverUnit(order.matchId, order.unitId),
+      () => client.orderBuilding(order),
+      () => agent.takeOverProduction(order.matchId, order.buildingId),
     );
   });
-  ipcMain.handle(feedChannels.nativeOrder, async (event, payload?: NativeUnitRequest): Promise<NativeUnitResult> => {
+  ipcMain.handle(feedChannels.playerOrder, (event, order: PlayerOrder): Promise<OrderResult> | OrderResult => {
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof order?.matchId !== 'string' ||
+      (order.action?.type !== 'activate_protocol' && order.action?.type !== 'select_protocol')
+    )
+      return { ok: false, reason: 'invalid_request' };
+    return recordManual(order, () => client.orderPlayer(order));
+  });
+  ipcMain.handle(feedChannels.unitOrder, async (event, payload?: UnitOrder): Promise<OrderResult> => {
     const current = window;
     if (!current || event.sender !== current.webContents || event.senderFrame !== event.sender.mainFrame) {
       return { ok: false, reason: 'invalid_request' };
     }
-    const order = parseNativeOrder(payload);
+    const order = parseUnitOrder(payload);
     if (!order) return { ok: false, reason: 'invalid_request' };
-    const unitId = 'unitMove' in order ? order.unitMove.unitId : order.unitId;
-    const reason = nativeOrderFailure(client.feed, order, unitId);
+    const reason = unitOrderFailure(client.feed, order, nativeAvailable);
     if (reason) {
       journal.add(describeManual(order, currentSnapshot(), unitLabel), {
         state: 'not_sent',
@@ -644,14 +509,13 @@ void app.whenReady().then(async () => {
     const cancelOrder = () => controller.abort();
     current.once('closed', cancelOrder);
     try {
-      return await recordManual<NativeUnitResult>(
+      return await recordManual(
         order,
-        () => client.orderNativeUnit(order, controller.signal),
-        { ok: false, reason: 'input_busy' },
-        () => takeOverUnit(order.matchId, unitId.toString()),
+        () => client.orderUnit(order, controller.signal),
+        () => takeOverUnit(order.matchId, order.unitId),
         () => {
           if (controller.signal.aborted) return { ok: false, reason: 'request_failed' };
-          const reason = nativeOrderFailure(client.feed, order, unitId);
+          const reason = unitOrderFailure(client.feed, order, nativeAvailable);
           if (reason) return { ok: false, reason };
         },
       );

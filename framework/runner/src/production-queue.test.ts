@@ -10,7 +10,7 @@ import { Scheduler } from '../../runtime/src/bot/scheduler';
 import { describeAgent } from '../../runtime/src/command-labels';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
 import type { Intent } from '../../runtime/src/core/contracts';
-import type { Feed, ProductionOrder, ProductionResult, Snapshot as Sample } from '../../runtime/src/feed';
+import type { Feed, BuildingOrder, OrderResult, Snapshot as Sample } from '../../runtime/src/feed';
 
 const matchId = 'queue';
 const buildingId = 'demo-barracks-west';
@@ -77,15 +77,15 @@ async function send(
   feed: Feed,
   order: Intent,
   expected?: QueueOrder['type'],
-  result: ProductionResult = { ok: true, receipt: { sequence: 2 } },
+  result: OrderResult = { ok: true, receipt: { status: 'applied', sequence: 2 } },
 ) {
-  const sent: ProductionOrder[] = [];
+  const sent: BuildingOrder[] = [];
   const submission = await sendIntent(
     {
       feed,
       orderUnit: async () => assert.fail(),
-      orderNativeUnit: async () => assert.fail(),
-      orderProduction: async request => {
+
+      orderBuilding: async request => {
         sent.push(request);
         return result;
       },
@@ -233,7 +233,14 @@ test('binding and submission recheck queue identity, status, completeness, match
     kind: 'busy',
     reason: 'queue_changed',
   });
-  assert.equal((await send(feed, order, 'pause', { ok: true, receipt: { sequence: 1 } })).kind, 'unknown');
+  assert.equal(
+    (await send(feed, order, 'pause', { ok: true, receipt: { status: 'applied', sequence: 1 } })).kind,
+    'unknown',
+  );
+  assert.equal(
+    (await send(feed, order, 'pause', { ok: true, receipt: { status: 'submitted', sequence: 2 } })).kind,
+    'unknown',
+  );
 });
 
 test('only the original job changing state confirms pause and resume, cancellation remains submission-only', async () => {

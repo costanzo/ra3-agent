@@ -5,7 +5,11 @@ use super::{Input, Reason};
 use crate::state::GameState;
 use crate::state::control::Control;
 use crate::{
-    api::{control::CameraFocus, hud, orders::Receipt, production, sound, unit_command},
+    api::{
+        control::CameraFocus,
+        orders::{Order, Receipt, Status},
+        player, sound,
+    },
     demo::DemoBackend,
 };
 use std::sync::Arc;
@@ -37,24 +41,6 @@ impl CommandService {
         Self::Unavailable
     }
 
-    pub(crate) async fn execute(&self, control: Control, input: Input) -> Result<(), Reason> {
-        match (self, control, input) {
-            #[cfg(any(windows, test))]
-            (Self::Native { controls, state }, control, input) => {
-                // Game reports an inactive pre-submit guard as MatchChanged. Only
-                // clarify that case, preserving any uncertain delivery after submission.
-                let result = controls.execute(control, input).await;
-                if result == Err(Reason::MatchChanged)
-                    && state.check_control(control) == Err(Reason::ControlLost)
-                {
-                    return Err(Reason::ControlLost);
-                }
-                result
-            }
-            _ => Err(Reason::UnsupportedSource),
-        }
-    }
-
     pub(crate) async fn focus_camera(&self, focus: CameraFocus) -> Result<CameraFocus, Reason> {
         match (self, focus) {
             #[cfg(any(windows, test))]
@@ -79,49 +65,50 @@ impl CommandService {
         }
     }
 
-    pub(crate) fn order_unit(&self, order: unit_command::Order) -> Result<Receipt, Reason> {
-        match self {
-            Self::Demo(demo) => demo.order_unit(order),
-            _ => Err(Reason::UnsupportedSource),
-        }
-    }
-
-    pub(crate) async fn order_production(
-        &self,
-        control: Control,
-        order: production::Order,
-    ) -> Result<Receipt, Reason> {
+    pub(crate) async fn submit(&self, control: Control, order: Order) -> Result<Receipt, Reason> {
         if let Self::Demo(demo) = self {
-            return demo.order_production(order);
+            return Ok(Receipt {
+                status: Status::Applied,
+                sequence: demo.apply(control, order)?,
+            });
         }
-        self.native_order(
-            control,
-            Input::Production {
+        let input = match order {
+            Order::Unit(order) => order.into_input()?,
+            Order::Building(order) => Input::Production {
                 building_id: order.building_id,
                 action: order.action,
             },
-        )
-        .await
+            Order::Player(order) => match order.action {
+                player::Action::SelectProtocol { protocol_id } => Input::SelectProtocol {
+                    protocol_id: protocol_id.get(),
+                },
+                player::Action::ActivateProtocol { .. } => {
+                    return Err(Reason::UnsupportedSource);
+                }
+            },
+        };
+        self.execute(control, input).await
     }
 
-    pub(crate) async fn order_hud(
-        &self,
-        control: Control,
-        order: hud::Order,
-    ) -> Result<Receipt, Reason> {
-        if let Self::Demo(demo) = self {
-            return demo.order_hud(order);
-        }
-        self.native_order(control, Input::Hud(order.action)).await
-    }
-
-    async fn native_order(&self, control: Control, input: Input) -> Result<Receipt, Reason> {
+    pub(crate) async fn execute(&self, control: Control, input: Input) -> Result<Receipt, Reason> {
         match (self, control, input) {
             #[cfg(any(windows, test))]
-            (Self::Native { state, .. }, control, input) => {
-                self.execute(control, input).await.map_err(order_reason)?;
+            (Self::Native { controls, state }, control, input) => {
+                let unit = matches!(input, Input::Unit { .. });
+                // Only clarify a pre-submit abort. Preserve uncertain delivery after submission.
+                let result = controls.execute(control, input).await;
+                if result == Err(Reason::MatchChanged)
+                    && state.check_control(control) == Err(Reason::ControlLost)
+                {
+                    return Err(Reason::ControlLost);
+                }
+                result.map_err(|reason| if unit { reason } else { order_reason(reason) })?;
                 Ok(Receipt {
-                    sequence: state.next_sequence(control.match_id)?,
+                    status: Status::Submitted,
+                    // Once submitted, losing the match cannot prove the order was never sent.
+                    sequence: state
+                        .next_sequence(control.match_id)
+                        .map_err(|_| Reason::CommandUnconfirmed)?,
                 })
             }
             _ => Err(Reason::UnsupportedSource),

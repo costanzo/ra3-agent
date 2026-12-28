@@ -121,11 +121,10 @@ test('world unit and squad orders use real destinations, discard Z and reject il
   const result = await sendIntent(
     {
       feed: native.feed,
-      orderUnit: reject,
-      orderProduction: reject,
-      async orderNativeUnit(request) {
-        assert.deepEqual(request, { matchId: 'first', unitMove: { unitId: 42, target: goal } });
-        return { ok: true } as const;
+      orderBuilding: reject,
+      async orderUnit(request) {
+        assert.deepEqual(request, { matchId: 'first', unitId: '42', action: { type: 'move', target: goal } });
+        return { ok: true, receipt: { status: 'submitted', sequence: 2 } } as const;
       },
     },
     { ...intent, unitId: '42' },
@@ -264,7 +263,7 @@ test('target visibility, life, owner and range are checked on both frames and ag
     assert.equal(toIntent(attack, snapshot, changed.frame, 'test'), undefined);
     assert.equal(toIntent(attack, changed.snapshot, frame, 'test'), undefined);
     const result = await sendIntent(
-      { feed: changed.feed, orderUnit: reject, orderNativeUnit: reject, orderProduction: reject },
+      { feed: changed.feed, orderUnit: reject, orderBuilding: reject },
       intent,
       1000,
       false,
@@ -413,20 +412,19 @@ test('native attacks require both actor and target handles and send a typed nati
     const result = await sendIntent(
       {
         feed,
-        orderProduction: reject,
-        orderUnit: reject,
-        async orderNativeUnit(request) {
+        orderBuilding: reject,
+        async orderUnit(request) {
           assert.deepEqual(request, {
             matchId: 'first',
-            unitId: 42,
+            unitId: '42',
             action: {
               type: 'attack',
               playerId: 2,
-              targetId: Number(action.targetId),
+              targetId: action.targetId,
               targetType: action === siege ? 'building' : 'unit',
             },
           });
-          return { ok: true };
+          return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
         },
       },
       intent,
@@ -470,7 +468,7 @@ test('native attacks require both actor and target handles and send a typed nati
       assert.equal(toIntent(action, snapshot, changed.frame, 'test'), undefined);
       assert.equal(toIntent(action, changed.snapshot, frame, 'test'), undefined);
       const invalid = await sendIntent(
-        { feed: changed.feed, orderProduction: reject, orderUnit: reject, orderNativeUnit: reject },
+        { feed: changed.feed, orderBuilding: reject, orderUnit: reject },
         intent,
         1000,
         true,
@@ -589,7 +587,7 @@ test('weapon mode requires native support, an unchanged switch and a boolean des
   const reject = async (): Promise<never> => {
     throw Error('unexpected send');
   };
-  const client = { orderProduction: reject, orderUnit: reject, orderNativeUnit: reject };
+  const client = { orderBuilding: reject, orderUnit: reject };
   for (const { feed } of [missing, changed]) {
     assert.notEqual((await sendIntent({ feed, ...client }, intent, 1000, true)).kind, 'submitted');
   }
@@ -597,9 +595,9 @@ test('weapon mode requires native support, an unchanged switch and a boolean des
     {
       ...client,
       feed: start.feed,
-      async orderNativeUnit(request) {
-        assert.deepEqual(request, { matchId: 'first', unitId: 42, action: { type: 'set_mode', alternate: true } });
-        return { ok: true } as const;
+      async orderUnit(request) {
+        assert.deepEqual(request, { matchId: 'first', unitId: '42', action: { type: 'set_mode', alternate: true } });
+        return { ok: true, receipt: { status: 'submitted', sequence: 2 } } as const;
       },
     },
     intent,
@@ -628,16 +626,15 @@ test('only an eligible MCV can deploy and the host binds the position', async ()
   const result = await sendIntent(
     {
       feed,
-      orderUnit: reject,
-      orderProduction: reject,
-      async orderNativeUnit(request) {
+      orderBuilding: reject,
+      async orderUnit(request) {
         assert.ok('action' in request);
         assert.deepEqual(request.action, {
           type: 'use_ability',
           abilityId: 'deploy',
           target: { type: 'position', ...position },
         });
-        return { ok: true } as const;
+        return { ok: true, receipt: { status: 'submitted', sequence: 2 } } as const;
       },
     },
     intent,

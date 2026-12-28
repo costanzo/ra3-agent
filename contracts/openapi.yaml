@@ -219,159 +219,110 @@ paths:
           $ref: '#/components/responses/ControlFailure'
         '409':
           $ref: '#/components/responses/ControlFailure'
-  /v1/move:
-    post:
-      parameters:
-        - $ref: '#/components/parameters/ControlHeader'
-      operationId: moveNativeUnit
-      summary: Send a world-coordinate movement command for a local unit.
-      description: Requires a Steam 1.12 offline skirmish. The Launcher submits a player order on the simulation thread. A concurrent selection change can return input_busy before submission.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NativeUnitMoveRequest'
-      responses:
-        '204':
-          description: Submitted to the player command stream. Movement is observed separately.
-        '400':
-          $ref: '#/components/responses/InputFailure'
-        '403':
-          $ref: '#/components/responses/InputFailure'
-        '409':
-          $ref: '#/components/responses/InputFailure'
-        '422':
-          $ref: '#/components/responses/InputFailure'
-        '501':
-          $ref: '#/components/responses/InputFailure'
-        '502':
-          $ref: '#/components/responses/InputFailure'
-        '503':
-          $ref: '#/components/responses/InputFailure'
-  /v1/native-unit-command:
-    post:
-      parameters:
-        - $ref: '#/components/parameters/ControlHeader'
-      operationId: orderNativeUnit
-      summary: Order a local unit to attack, change stance or weapon mode, or use an ability.
-      description: Requires a fresh snapshot of a Steam 1.12 offline skirmish. An ability targeting an enemy requires that enemy to be visible in the current snapshot. A direct attack requires nativeControl.directAttack on the attacker and a visible, living enemy in range. Acknowledgement does not establish that the unit fired or damaged its target.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NativeUnitOrder'
-      responses:
-        '204':
-          description: Submitted to the player command stream or the requested state was already active. A native attack ends at submission.
-        '400':
-          $ref: '#/components/responses/InputFailure'
-        '403':
-          $ref: '#/components/responses/InputFailure'
-        '409':
-          $ref: '#/components/responses/InputFailure'
-        '422':
-          $ref: '#/components/responses/InputFailure'
-        '501':
-          $ref: '#/components/responses/InputFailure'
-        '502':
-          $ref: '#/components/responses/InputFailure'
-        '503':
-          $ref: '#/components/responses/InputFailure'
-  /v1/production:
-    post:
-      parameters:
-        - $ref: '#/components/parameters/ControlHeader'
-      operationId: manageProduction
-      summary: Control production, placement, self-repair, or sale for a local building.
-      description: Building identifiers are scoped to a match. Steam 1.12 skirmishes support training, construction, and placement for local producers. An idle local Allied yard with available clearance can request tier two for 1500 credits. Demo mode supports training and queue management. The train_five action queues up to five units of the same type, subject to available queue space. Placing an Allied refinery requires loaded terrain to check the ore node orientation.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ProductionOrder'
-      responses:
-        '200':
-          description: The minimum snapshot sequence to wait for after an accepted order.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProductionReceipt'
-        '400':
-          $ref: '#/components/responses/ProductionFailure'
-        '403':
-          $ref: '#/components/responses/ProductionFailure'
-        '409':
-          $ref: '#/components/responses/ProductionFailure'
-        '502':
-          $ref: '#/components/responses/ProductionFailure'
-        '503':
-          $ref: '#/components/responses/ProductionFailure'
-        '501':
-          $ref: '#/components/responses/ProductionFailure'
-  /v1/hud-action:
-    post:
-      parameters:
-        - $ref: '#/components/parameters/ControlHeader'
-      operationId: orderHudAction
-      summary: Purchase a protocol, activate a selected protocol or evacuate a contained local unit.
-      description: Native select_protocol spends one point on a listed Allied opening choice. Check player.protocols in a later snapshot for confirmation. Native evacuation requires a local unit with an unloadContainerId. Protocol activation is Demo-only. No pixel coordinates are accepted.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/HudOrder'
-      responses:
-        '200':
-          description: The minimum snapshot sequence after dispatch or demo application.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OrderReceipt'
-        default:
-          description: The HUD action could not be applied.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HudFailure'
   /v1/unit-command:
     post:
       parameters:
         - $ref: '#/components/parameters/ControlHeader'
       operationId: orderUnit
-      summary: Move, attack, set stance, or switch mode by unit instance ID in demo mode.
-      description: Demo mode accepts a world destination or a 100-unit directional step.
+      summary: Order one local unit in the current match.
+      description: Move, attack, set stance, set mode or unload in Demo or a Steam 1.12 offline skirmish. Native moves to absolute coordinates require loaded terrain. Attacks require a visible, living enemy in range, and directAttack in native play. An unavailable or out-of-range enemy returns 422 target_unavailable. Native abilities must be advertised in the current snapshot. Demo attacks only support units. Unload takes a passenger ID and can unload the entire carrier or garrison in native play.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/UnitOrder'
+            example:
+              matchId: b776aece-85bd-40af-8943-3340bfa2f080
+              unitId: '123'
+              action: { type: move, target: { x: 1800, y: 2100 } }
       responses:
         '200':
-          description: The snapshot sequence that first contains the result.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OrderReceipt'
+          $ref: '#/components/responses/OrderAccepted'
         '400':
-          $ref: '#/components/responses/UnitOrderFailure'
+          $ref: '#/components/responses/OrderFailure'
         '403':
-          $ref: '#/components/responses/UnitOrderFailure'
+          $ref: '#/components/responses/OrderFailure'
         '409':
-          $ref: '#/components/responses/UnitOrderFailure'
+          $ref: '#/components/responses/OrderFailure'
+        '422':
+          $ref: '#/components/responses/OrderFailure'
         '501':
-          $ref: '#/components/responses/UnitOrderFailure'
+          $ref: '#/components/responses/OrderFailure'
+        '502':
+          $ref: '#/components/responses/OrderFailure'
+        '503':
+          $ref: '#/components/responses/OrderFailure'
+  /v1/building-command:
+    post:
+      parameters:
+        - $ref: '#/components/parameters/ControlHeader'
+      operationId: orderBuilding
+      summary: Order one local building in the current match.
+      description: Both sources support training. A batch of five is subject to available queue space. Pause, resume and cancel require the current Demo queue head. Build, place, repair, sell and upgrade_clearance require a supported native skirmish. Allied clearance costs 1500 credits at an idle eligible yard. Allied refinery placement requires loaded terrain.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildingOrder'
+            example:
+              matchId: b776aece-85bd-40af-8943-3340bfa2f080
+              buildingId: '237'
+              action: { type: train, typeId: '0x139CBC97', count: 5 }
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderAccepted'
+        '400':
+          $ref: '#/components/responses/OrderFailure'
+        '403':
+          $ref: '#/components/responses/OrderFailure'
+        '409':
+          $ref: '#/components/responses/OrderFailure'
+        '501':
+          $ref: '#/components/responses/OrderFailure'
+        '502':
+          $ref: '#/components/responses/OrderFailure'
+        '503':
+          $ref: '#/components/responses/OrderFailure'
+  /v1/player-command:
+    post:
+      parameters:
+        - $ref: '#/components/parameters/ControlHeader'
+      operationId: orderPlayer
+      summary: Choose or activate a player protocol.
+      description: In a native skirmish select_protocol spends one point on a listed Allied opening choice. Check player.protocols in a later snapshot. Demo supports activate_protocol for a selected, ready protocol.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerOrder'
+            example:
+              matchId: b776aece-85bd-40af-8943-3340bfa2f080
+              action: { type: select_protocol, protocolId: 3714862171 }
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderAccepted'
+        '400':
+          $ref: '#/components/responses/OrderFailure'
+        '403':
+          $ref: '#/components/responses/OrderFailure'
+        '409':
+          $ref: '#/components/responses/OrderFailure'
+        '501':
+          $ref: '#/components/responses/OrderFailure'
+        '502':
+          $ref: '#/components/responses/OrderFailure'
+        '503':
+          $ref: '#/components/responses/OrderFailure'
 components:
   parameters:
     ControlHeader:
       name: X-RA3-Control
       in: header
       required: true
-      description: Current match lease from /v1/control. Missing, expired or superseded IDs return 409 control_lost.
+      description: Current match lease from /v1/control, in hyphenated UUID format. Missing, malformed, expired or superseded IDs return 409 control_lost.
       schema: { type: string, format: uuid }
   responses:
     ControlFailure:
@@ -392,24 +343,23 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/SoundFailure'
-    UnitOrderFailure:
-      description: The unit command could not be applied.
+    OrderAccepted:
+      description: The command was accepted or its requested state was already active. Check later snapshots for native effects such as movement, damage or queue changes.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/UnitOrderFailure'
-    ProductionFailure:
-      description: The production order could not be applied.
+            $ref: '#/components/schemas/OrderReceipt'
+          examples:
+            native:
+              value: { status: submitted, sequence: 125 }
+            demo:
+              value: { status: applied, sequence: 125 }
+    OrderFailure:
+      description: Invalid input returns 400, invalid host 403, state conflicts or busy input 409, unavailable targets 422, unsupported sources 501, uncertain delivery 502 and unavailable command channels 503. Check the snapshot before resubmitting an unconfirmed order.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ProductionFailure'
-    InputFailure:
-      description: Invalid requests and coordinates return 400. State conflicts, busy input and rejected orders return 409. An unavailable target returns 422.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/InputFailure'
+            $ref: '#/components/schemas/OrderFailure'
   schemas:
     ControlRequest:
       oneOf:
@@ -507,7 +457,10 @@ components:
       required: [matchId, unitId, action]
       properties:
         matchId: { type: string, format: uuid }
-        unitId: { type: string }
+        unitId:
+          type: string
+          minLength: 1
+          description: Local nativeId in decimal or Demo control.instanceId from the current fresh snapshot.
         action:
           oneOf:
             - type: object
@@ -515,7 +468,10 @@ components:
               required: [type, direction]
               properties:
                 type: { type: string, const: move }
-                direction: { type: string, enum: [up, down, left, right] }
+                direction:
+                  type: string
+                  enum: [up, down, left, right]
+                  description: Move 100 world units. Up increases Y and right increases X.
             - type: object
               additionalProperties: false
               required: [type, target]
@@ -524,68 +480,20 @@ components:
                 target: { $ref: '#/components/schemas/MoveTarget' }
             - type: object
               additionalProperties: false
-              required: [type, playerId, targetId]
+              required: [type, playerId, targetId, targetType]
               properties:
                 type: { type: string, const: attack }
-                playerId: { type: integer, minimum: 0 }
+                playerId: { type: integer, minimum: 0, maximum: 4294967295 }
                 targetId:
                   type: string
                   minLength: 1
-                  description: Observed enemy unit identifier from the current demo snapshot.
+                  description: Visible enemy unit targetId in decimal, building instanceId, or Demo enemy unit observationId.
+                targetType: { type: string, enum: [unit, building] }
             - type: object
               additionalProperties: false
               required: [type, stance]
               properties:
                 type: { type: string, const: set_stance }
-                stance:
-                  $ref: '#/components/schemas/UnitStance'
-            - type: object
-              additionalProperties: false
-              required: [type]
-              properties:
-                type: { type: string, const: switch_mode }
-    UnitStance:
-      type: string
-      enum: [aggressive, guard, hold_ground, hold_fire]
-    NativeUnitOrder:
-      type: object
-      additionalProperties: false
-      required: [matchId, unitId, action]
-      properties:
-        matchId:
-          type: string
-          format: uuid
-        unitId:
-          type: integer
-          minimum: 1
-          maximum: 4294967294
-          description: The local unit's nativeId from the current fresh snapshot.
-        action:
-          oneOf:
-            - type: object
-              additionalProperties: false
-              required: [type, playerId, targetId, targetType]
-              properties:
-                type: { type: string, const: attack }
-                playerId:
-                  type: integer
-                  minimum: 0
-                  maximum: 4294967295
-                  description: Enemy owner in the current snapshot.
-                targetId:
-                  type: integer
-                  minimum: 1
-                  maximum: 4294967294
-                  description: The enemy unit's targetId or the numeric value of the enemy building's instanceId.
-                targetType:
-                  type: string
-                  enum: [unit, building]
-            - type: object
-              additionalProperties: false
-              required: [type, stance]
-              properties:
-                type:
-                  const: set_stance
                 stance:
                   $ref: '#/components/schemas/UnitStance'
             - type: object
@@ -605,10 +513,19 @@ components:
                   const: use_ability
                 abilityId:
                   type: string
+                  minLength: 1
                   description: An ability advertised on the selected unit in the fresh snapshot.
                 target:
-                  $ref: '#/components/schemas/NativeAbilityTarget'
-    NativeAbilityTarget:
+                  $ref: '#/components/schemas/AbilityTarget'
+            - type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: { type: string, const: unload }
+    UnitStance:
+      type: string
+      enum: [aggressive, guard, hold_ground, hold_fire]
+    AbilityTarget:
       oneOf:
         - type: object
           additionalProperties: false
@@ -641,9 +558,9 @@ components:
             type:
               const: unit
             targetId:
-              type: integer
-              minimum: 1
-              maximum: 4294967294
+              type: string
+              minLength: 1
+              description: Decimal targetId of a unit allowed by the advertised ability. Enemy targets must be visible.
     NativeUnitControl:
       type: object
       additionalProperties: false
@@ -690,16 +607,11 @@ components:
           $ref: '#/components/schemas/UnitStance'
         alternateMode:
           type: string
-          description: Mode the supported switch command would select.
-    UnitOrderFailure:
-      type: object
-      additionalProperties: false
-      required: [reason]
-      properties:
-        reason:
-          type: string
-          enum: [control_lost, invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, unit_unavailable, mode_unavailable]
-    HudOrder:
+          description: Label of the opposite mode.
+        alternate:
+          type: boolean
+          description: Current Demo mode when set_mode is supported.
+    PlayerOrder:
       type: object
       additionalProperties: false
       required: [matchId, action]
@@ -719,43 +631,36 @@ components:
               properties:
                 type: { type: string, const: activate_protocol }
                 protocolId: { type: integer, minimum: 1, maximum: 4294967295 }
-            - type: object
-              additionalProperties: false
-              required: [type, unitId]
-              properties:
-                type: { type: string, const: evacuate }
-                unitId: { type: string }
-    HudFailure:
-      type: object
-      additionalProperties: false
-      required: [reason]
-      properties:
-        reason:
-          type: string
-          enum: [control_lost, invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, protocol_unavailable, not_contained, building_unavailable, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
-    ProductionOrder:
+    BuildingOrder:
       type: object
       additionalProperties: false
       required: [matchId, buildingId, action]
       properties:
         matchId: { type: string, format: uuid }
-        buildingId: { type: string }
+        buildingId: { type: string, minLength: 1, description: Local building instanceId in this match. }
         action:
           oneOf:
             - type: object
               additionalProperties: false
+              required: [type, typeId, count]
+              properties:
+                type: { type: string, const: train }
+                typeId: { type: string, minLength: 1 }
+                count: { type: integer, enum: [1, 5] }
+            - type: object
+              additionalProperties: false
               required: [type, typeId]
               properties:
-                type: { type: string, enum: [train, train_five, build] }
-                typeId: { type: string }
+                type: { type: string, const: build }
+                typeId: { type: string, minLength: 1 }
             - type: object
               additionalProperties: false
               required: [type, typeId, position]
               properties:
                 type: { type: string, const: place }
-                typeId: { type: string }
+                typeId: { type: string, minLength: 1 }
                 position:
-                  $ref: '#/components/schemas/Position'
+                  $ref: '#/components/schemas/CommandPosition'
             - type: object
               additionalProperties: false
               required: [type, itemId]
@@ -773,22 +678,35 @@ components:
               properties:
                 type: { type: string, const: repair }
                 enabled: { type: boolean }
-    ProductionReceipt:
-      $ref: '#/components/schemas/OrderReceipt'
+    CommandPosition:
+      type: object
+      additionalProperties: false
+      required: [x, y, z]
+      properties:
+        x: { type: number, minimum: -65536, maximum: 65536 }
+        y: { type: number, minimum: -65536, maximum: 65536 }
+        z: { type: number, minimum: -65536, maximum: 65536 }
     OrderReceipt:
       type: object
       additionalProperties: false
-      required: [sequence]
+      required: [status, sequence]
       properties:
-        sequence: { type: integer, minimum: 1 }
-    ProductionFailure:
+        status:
+          type: string
+          enum: [submitted, applied]
+          description: Native submission or an already active state returns submitted. Demo updates the snapshot synchronously and returns applied.
+        sequence:
+          type: integer
+          minimum: 1
+          description: Minimum snapshot sequence to inspect in the same match. A native effect may appear later or never occur.
+    OrderFailure:
       type: object
       additionalProperties: false
       required: [reason]
       properties:
         reason:
           type: string
-          enum: [control_lost, invalid_host, invalid_request, unsupported_source, match_changed, snapshot_unavailable, building_unavailable, unit_unavailable, queue_changed, queue_full, tech_locked, input_busy, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
+          enum: [control_lost, invalid_host, invalid_request, invalid_point, unsupported_source, match_changed, snapshot_unavailable, unit_unavailable, unit_contained, not_contained, target_unavailable, mode_unavailable, building_unavailable, queue_changed, queue_full, tech_locked, protocol_unavailable, input_busy, input_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     CameraFocus:
       type: object
       additionalProperties: false
@@ -819,37 +737,6 @@ components:
       properties:
         x: { type: number, minimum: 0, maximum: 65536 }
         y: { type: number, minimum: 0, maximum: 65536 }
-    NativeUnitMoveRequest:
-      type: object
-      additionalProperties: false
-      required: [matchId, unitMove]
-      properties:
-        matchId: { type: string, format: uuid }
-        unitMove:
-          oneOf:
-            - type: object
-              additionalProperties: false
-              required: [unitId, target]
-              properties:
-                unitId: { type: integer, minimum: 1, maximum: 4294967294 }
-                target: { $ref: '#/components/schemas/MoveTarget' }
-            - type: object
-              additionalProperties: false
-              required: [unitId, direction]
-              properties:
-                unitId: { type: integer, minimum: 1, maximum: 4294967294 }
-                direction:
-                  type: string
-                  enum: [up, down, left, right]
-                  description: World-coordinate step of 100. Up increases Y, down decreases Y, left decreases X, and right increases X.
-    InputFailure:
-      type: object
-      additionalProperties: false
-      required: [reason]
-      properties:
-        reason:
-          type: string
-          enum: [control_lost, invalid_request, invalid_host, unsupported_source, match_changed, invalid_point, input_busy, input_unavailable, snapshot_unavailable, unit_unavailable, unit_contained, target_unavailable, command_unavailable, command_unsupported_match, command_rejected, command_unconfirmed]
     Status:
       type: object
       additionalProperties: false
@@ -1181,7 +1068,7 @@ components:
         observationId:
           type: string
           minLength: 1
-          description: Read-only unit identity within the match. It grants no control or targeting capability.
+          description: Observation identity within this match. Demo attacks may use it to target a visible enemy. Native commands require the published control or target ID.
         faction:
           $ref: '#/components/schemas/Faction'
           description: Faction of the unit template, independent of its current owner.

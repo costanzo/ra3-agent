@@ -121,10 +121,11 @@ async fn a_full_queue_is_retryable_and_a_closed_queue_is_unavailable() {
         background_enabled: true,
     };
     let movement = || async {
-        let body =
-            format!(r#"{{"matchId":"{match_id}","unitMove":{{"unitId":42,"direction":"up"}}}}"#);
+        let body = format!(
+            r#"{{"matchId":"{match_id}","unitId":"42","action":{{"type":"move","direction":"up"}}}}"#
+        );
         read_response(
-            move_unit(
+            order_unit(
                 State(state.clone()),
                 headers.clone(),
                 Json::from_bytes(body.as_bytes()),
@@ -137,7 +138,7 @@ async fn a_full_queue_is_retryable_and_a_closed_queue_is_unavailable() {
         let body =
             format!(r#"{{"matchId":"{match_id}","buildingId":"55","action":{{"type":"sell"}}}}"#);
         read_response(
-            order_production(
+            order_building(
                 State(state.clone()),
                 headers.clone(),
                 Json::from_bytes(body.as_bytes()),
@@ -220,7 +221,7 @@ async fn command_failures_use_the_same_body_and_status_across_backends() {
 }
 
 #[tokio::test]
-async fn native_movement_and_production_acknowledge_their_own_success_types() {
+async fn native_orders_share_the_submitted_receipt() {
     let game = Arc::new(GameState::new(Source::Native));
     game.begin_match(1, 2, None);
     game.publish(1, crate::demo::capture::demo_sample(5000));
@@ -231,13 +232,14 @@ async fn native_movement_and_production_acknowledge_their_own_success_types() {
         game,
     };
     let headers = authorized(&state.game, match_id);
-    let move_body =
-        format!(r#"{{"matchId":"{match_id}","unitMove":{{"unitId":12,"direction":"up"}}}}"#);
+    let move_body = format!(
+        r#"{{"matchId":"{match_id}","unitId":"12","action":{{"type":"move","direction":"up"}}}}"#
+    );
     let production_body =
         format!(r#"{{"matchId":"{match_id}","buildingId":"24","action":{{"type":"sell"}}}}"#);
     let ((), ()) = tokio::join!(
         async {
-            let response = move_unit(
+            let response = order_unit(
                 State(state.clone()),
                 headers.clone(),
                 Json::from_bytes(move_body.as_bytes()),
@@ -245,9 +247,12 @@ async fn native_movement_and_production_acknowledge_their_own_success_types() {
             .await;
             assert_eq!(
                 read_response(response).await,
-                (StatusCode::NO_CONTENT, String::new())
+                (
+                    StatusCode::OK,
+                    r#"{"status":"submitted","sequence":2}"#.into()
+                )
             );
-            let response = order_production(
+            let response = order_building(
                 State(state.clone()),
                 headers.clone(),
                 Json::from_bytes(production_body.as_bytes()),
@@ -255,11 +260,30 @@ async fn native_movement_and_production_acknowledge_their_own_success_types() {
             .await;
             assert_eq!(
                 read_response(response).await,
-                (StatusCode::OK, r#"{"sequence":2}"#.into())
+                (
+                    StatusCode::OK,
+                    r#"{"status":"submitted","sequence":2}"#.into()
+                )
+            );
+            let protocol = format!(
+                r#"{{"matchId":"{match_id}","action":{{"type":"select_protocol","protocolId":3714862171}}}}"#
+            );
+            let response = order_player(
+                State(state.clone()),
+                headers.clone(),
+                Json::from_bytes(protocol.as_bytes()),
+            )
+            .await;
+            assert_eq!(
+                read_response(response).await,
+                (
+                    StatusCode::OK,
+                    r#"{"status":"submitted","sequence":2}"#.into()
+                )
             );
         },
         async {
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let Request::Input(request) = requests.recv().await.unwrap() else {
                     panic!()
                 };
@@ -268,10 +292,27 @@ async fn native_movement_and_production_acknowledge_their_own_success_types() {
             }
         }
     );
+    drop(requests);
+    let activation = format!(
+        r#"{{"matchId":"{match_id}","action":{{"type":"activate_protocol","protocolId":1}}}}"#
+    );
+    let response = order_player(
+        State(state),
+        headers,
+        Json::from_bytes(activation.as_bytes()),
+    )
+    .await;
+    assert_eq!(
+        read_response(response).await,
+        (
+            StatusCode::NOT_IMPLEMENTED,
+            r#"{"reason":"unsupported_source"}"#.into()
+        )
+    );
 }
 
 #[tokio::test]
-async fn native_pre_submit_abort_distinguishes_control_loss_from_match_change() {
+async fn native_orders_distinguish_pre_submit_aborts_from_uncertain_delivery() {
     use Reason::{CommandUnconfirmed, ControlLost, MatchChanged};
     enum Transition {
         Keep,
@@ -279,10 +320,15 @@ async fn native_pre_submit_abort_distinguishes_control_loss_from_match_change() 
         Switch,
     }
     for (transition, reported, expected) in [
-        (Transition::Keep, MatchChanged, MatchChanged),
-        (Transition::Release, MatchChanged, ControlLost),
-        (Transition::Switch, MatchChanged, MatchChanged),
-        (Transition::Release, CommandUnconfirmed, CommandUnconfirmed),
+        (Transition::Keep, Err(MatchChanged), MatchChanged),
+        (Transition::Release, Err(MatchChanged), ControlLost),
+        (Transition::Switch, Err(MatchChanged), MatchChanged),
+        (
+            Transition::Release,
+            Err(CommandUnconfirmed),
+            CommandUnconfirmed,
+        ),
+        (Transition::Switch, Ok(()), CommandUnconfirmed),
     ] {
         let game = Arc::new(GameState::new(Source::Native));
         game.begin_match(1, 1, None);
@@ -312,7 +358,7 @@ async fn native_pre_submit_abort_distinguishes_control_loss_from_match_change() 
                 }
                 Transition::Switch => game.begin_match(2, 1, None),
             }
-            request.reply.send(Err(reported)).unwrap();
+            request.reply.send(reported).unwrap();
         });
         assert_eq!(result, Err(expected));
     }
@@ -464,7 +510,7 @@ async fn control_has_one_owner_and_stale_or_missing_headers_cannot_order() {
     );
     assert_eq!(issue(old.clone()).await.status(), StatusCode::OK);
     let missing = format!(r#"{{"action":"take_over","matchId":"{match_id}"}}"#);
-    assert!(Json::<Change>::from_bytes(missing.as_bytes()).is_err());
+    assert!(Json::<Body<Change>>::from_bytes(missing.as_bytes()).is_err());
     let body =
         format!(r#"{{"action":"take_over","matchId":"{match_id}","conflictId":"{conflict_id}"}}"#);
     let takeover = || {
@@ -475,6 +521,16 @@ async fn control_has_one_owner_and_stale_or_missing_headers_cannot_order() {
         )
     };
     assert_eq!(takeover().await.status(), StatusCode::OK);
+    let previous = Control {
+        match_id,
+        lease_id: old["x-ra3-control"].to_str().unwrap().parse().unwrap(),
+    };
+    assert_eq!(
+        state
+            .game
+            .update_telemetry(previous, |_| panic!("a queued Demo order lost its lease")),
+        Err(Reason::ControlLost)
+    );
     assert_eq!(
         read_response(takeover().await).await,
         (StatusCode::CONFLICT, r#"{"reason":"control_lost"}"#.into())
@@ -493,4 +549,125 @@ async fn control_has_one_owner_and_stale_or_missing_headers_cannot_order() {
             .snapshot()
             .is_ok_and(|snapshot| snapshot.sequence == 2)
     );
+}
+
+#[tokio::test]
+async fn demo_commands_share_applied_receipts_and_do_not_toggle_repeated_mode_requests() {
+    let game = Arc::new(GameState::new(Source::Demo));
+    let demo = Arc::new(DemoBackend::new(game.clone()));
+    game.begin_match(1, 2, None);
+    demo.publish(1, crate::demo::capture::demo_sample(5000));
+    let id = game.match_id().unwrap();
+    let state = HttpState {
+        game,
+        commands: CommandService::demo(demo.clone()),
+    };
+    let headers = authorized(&state.game, id);
+    let unit = |body: &str| {
+        let json = format!(r#"{{"matchId":"{id}",{body}}}"#);
+        order_unit(
+            State(state.clone()),
+            headers.clone(),
+            Json::from_bytes(json.as_bytes()),
+        )
+    };
+    let applied = |n| {
+        (
+            StatusCode::OK,
+            format!(r#"{{"status":"applied","sequence":{n}}}"#),
+        )
+    };
+
+    for n in 2..=3 {
+        let response =
+            unit(r#""unitId":"starting-0","action":{"type":"set_mode","alternate":true}"#).await;
+        assert_eq!(read_response(response).await, applied(n));
+        assert_eq!(
+            state.game.snapshot().ok().unwrap().telemetry.local.units[0].weapon_mode,
+            Some("盾牌")
+        );
+    }
+    let response = unit(r#""unitId":"starting-1","action":{"type":"unload"}"#).await;
+    assert_eq!(read_response(response).await, applied(4));
+    let response =
+        unit(r#""unitId":"starting-1","action":{"type":"set_mode","alternate":false}"#).await;
+    assert_eq!(read_response(response).await, applied(5));
+    let train = format!(
+        r#"{{"matchId":"{id}","buildingId":"demo-barracks-east","action":{{"type":"train","typeId":"Peacekeeper","count":5}}}}"#
+    );
+    let response = order_building(
+        State(state.clone()),
+        headers.clone(),
+        Json::from_bytes(train.as_bytes()),
+    )
+    .await;
+    assert_eq!(read_response(response).await, applied(6));
+    let scan = format!(
+        r#"{{"matchId":"{id}","action":{{"type":"activate_protocol","protocolId":{}}}}}"#,
+        0x0A255943
+    );
+    let response = order_player(
+        State(state.clone()),
+        headers.clone(),
+        Json::from_bytes(scan.as_bytes()),
+    )
+    .await;
+    assert_eq!(read_response(response).await, applied(7));
+
+    for body in [
+        r#""unitId":"starting-0","action":{"type":"use_ability","abilityId":"return","target":{"type":"none"}}"#,
+        r#""unitId":"starting-0","action":{"type":"attack","targetId":"enemy","targetType":"building","playerId":5}"#,
+    ] {
+        assert_eq!(
+            read_response(unit(body).await).await,
+            (
+                StatusCode::NOT_IMPLEMENTED,
+                r#"{"reason":"unsupported_source"}"#.into()
+            )
+        );
+    }
+    demo.publish(1, crate::demo::capture::demo_sample(5100));
+    let snapshot = state.game.snapshot().ok().unwrap();
+    assert_eq!(snapshot.sequence, 8);
+    let units = &snapshot.telemetry.local.units;
+    assert_eq!(units[0].weapon_mode, Some("盾牌"));
+    assert_eq!(units[1].weapon_mode, Some("霰弹枪"));
+    assert!(units[1].containment.is_none());
+}
+
+#[test]
+fn strict_command_bodies_reject_old_shapes_and_bad_counts() {
+    let id = Uuid::nil();
+    for action in [
+        r#"{"type":"train_five","typeId":"Peacekeeper"}"#,
+        r#"{"type":"train","typeId":"Peacekeeper"}"#,
+        r#"{"type":"train","typeId":"Peacekeeper","count":2}"#,
+        r#"{"type":"train","typeId":"Peacekeeper","count":"5"}"#,
+        r#"{"type":"train","typeId":"","count":5}"#,
+        r#"{"type":"place","typeId":"wall","position":[1,2,3]}"#,
+        r#"{"type":"place","typeId":"wall","position":{"x":1,"y":2,"z":65536.001}}"#,
+        r#"{"type":"resume","itemId":"00000000000000000000000000000000"}"#,
+        r#"{"type":"sell","count":1}"#,
+        r#"{"type":"build","typeId":"x","button":{"x":10,"y":20}}"#,
+    ] {
+        let json = format!(r#"{{"matchId":"{id}","buildingId":"1","action":{action}}}"#);
+        assert!(
+            Json::<Body<production::Order>>::from_bytes(json.as_bytes()).is_err(),
+            "{action}"
+        );
+    }
+    for fields in [
+        r#""unitMove":{"unitId":42,"direction":"up"}"#,
+        r#""unitId":42,"action":{"type":"move","direction":"up"}"#,
+        r#""unitId":"","action":{"type":"move","direction":"up"}"#,
+        r#""unitId":"42","action":["set_stance","guard"]"#,
+        r#""unitId":"42","action":{"type":"set_stance","stance":{"guard":null}}"#,
+        r#""unitId":"42","action":{"type":"activate_protocol","protocolId":1}"#,
+    ] {
+        let json = format!(r#"{{"matchId":"{id}",{fields}}}"#);
+        assert!(
+            Json::<Body<unit_command::Order>>::from_bytes(json.as_bytes()).is_err(),
+            "{fields}"
+        );
+    }
 }

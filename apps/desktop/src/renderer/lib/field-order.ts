@@ -9,7 +9,7 @@ import { canTakeControl } from './use-battle';
 export const tasks = ['回防基地', '坚守阵地', '侵略姿态', '停止开火'] as const;
 const stances = { 坚守阵地: 'hold_ground', 侵略姿态: 'aggressive', 停止开火: 'hold_fire', 警戒: 'guard' } as const;
 type Action = Extract<UnitOrder['action'], { type: 'set_stance' } | { type: 'move'; target: unknown }>;
-type Member = { id: string; typeId: string; handle: string | number };
+type Member = { id: string; typeId: string; handle: string };
 export type OrderContext = { feed: Feed; agent: AgentStatus; groups: BattleGroup[] };
 // Match the runtime's readFrame age limit even if a busy renderer misses feed changes.
 const sampleAgeLimit = 2500;
@@ -54,7 +54,7 @@ function members(snapshot: Snapshot, group: BattleGroup, native: boolean, action
   for (const unit of snapshot.units) {
     const id = unitObservationId(unit);
     if (!id || !ids.delete(id) || unit.containment || unit.health?.current === 0) continue;
-    const handle = native ? unit.nativeId : unit.control?.instanceId;
+    const handle = native ? unit.nativeId?.toString() : unit.control?.instanceId;
     if (!handle) continue;
     const stance = native ? unit.nativeControl?.stance : unit.control?.stance;
     if (action.type === 'set_stance' && (!stance || action.stance === stance)) continue;
@@ -143,14 +143,7 @@ export async function executeOrder(order: FieldOrder, read: () => OrderContext |
     }
     const unitId = member.handle;
     try {
-      const result =
-        typeof unitId === 'string'
-          ? await window.ra3.orderUnit({ matchId, unitId, action })
-          : await window.ra3.orderNativeUnit(
-              action.type === 'move'
-                ? { matchId, unitMove: { unitId, target: action.target } }
-                : { matchId, unitId, action },
-            );
+      const result = await window.ra3.orderUnit({ matchId, unitId, action });
       if (!result.ok) return report('已停止发送。未受理的单位也可能已转为手动，请核对单位状态和运行日志。');
       accepted++;
     } catch {

@@ -444,12 +444,11 @@ test('native adapter maps airfield, queues, visible targets and aircraft. Attack
       sendIntent(
         {
           feed,
-          orderNativeUnit: async request => {
+          orderUnit: async request => {
             requests.push(request);
-            return { ok: true };
+            return { ok: true, receipt: { status: 'submitted', sequence: intent.sequence + 1 } };
           },
-          orderUnit: async () => assert.fail('demo order'),
-          orderProduction: async () => assert.fail('production order'),
+          orderBuilding: async () => assert.fail('production order'),
         },
         intent,
         1000,
@@ -471,8 +470,8 @@ test('native adapter maps airfield, queues, visible targets and aircraft. Attack
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(executor.unitBusy, false);
   assert.deepEqual(requests, [
-    { matchId: 'air', unitId: 40, action: { type: 'attack', playerId: 2, targetId: 201, targetType: 'unit' } },
-    { matchId: 'air', unitId: 40, action: { type: 'use_ability', abilityId: 'return', target: { type: 'none' } } },
+    { matchId: 'air', unitId: '40', action: { type: 'attack', playerId: 2, targetId: '201', targetType: 'unit' } },
+    { matchId: 'air', unitId: '40', action: { type: 'use_ability', abilityId: 'return', target: { type: 'none' } } },
   ]);
   manualUnits.add('40');
   assert.equal(snapshotForBot({ frame, mode: 'control', manualUnits }).aircraft?.[0].available, false);
@@ -732,13 +731,13 @@ test('a purchase uses a separate player order, rechecks eligibility, and confirm
   const requests: unknown[] = [];
   const client: Parameters<typeof sendIntent>[0] = {
     feed,
-    orderHud: async req => {
+    orderPlayer: async req => {
       requests.push(req);
-      return { ok: true, receipt: { sequence: 2 } };
+      return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
     },
-    orderNativeUnit: async () => assert.fail('native unit order'),
+
     orderUnit: async () => assert.fail('demo unit order'),
-    orderProduction: async () => assert.fail('production order'),
+    orderBuilding: async () => assert.fail('production order'),
   };
   const original = feed.snapshot!;
   const player = original.player;

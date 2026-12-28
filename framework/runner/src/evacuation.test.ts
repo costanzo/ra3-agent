@@ -86,19 +86,18 @@ async function send(feed: Feed, order: Intent, expected = false) {
   const result = await sendIntent(
     {
       feed,
-      orderUnit: fail,
-      orderNativeUnit: fail,
-      orderProduction: fail,
-      orderHud: async request => {
+
+      orderBuilding: fail,
+      orderUnit: async request => {
         sent.push(request);
-        return { ok: true, receipt: { sequence: 2 } };
+        return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
       },
     },
     order,
     1000,
     true,
   );
-  assert.deepEqual(sent, expected ? [{ matchId, action }] : []);
+  assert.deepEqual(sent, expected ? [{ matchId, unitId: action.unitId, action: { type: 'unload' } }] : []);
   assert.equal(result.kind === 'submitted', expected);
 }
 
