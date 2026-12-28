@@ -336,11 +336,48 @@ export default class RallyBot extends Bot {
 
 可用 `compose(...behaviors)` 组合行为，前面的行为有较高优先级。内置行为包括 `sentry()`、`rally(point)`、`scout(route)`、`baseDefense(radius)`、`autoReinforcement(targets, reserve)` 和 `opening(steps)`。用 `nearby(items, center, radius)` 查询附近对象，用 `nextStep(from, target, world.navigationGrid)` 查询下一步。返回的状态为 `move`、`arrived` 或 `unreachable`。
 
+### 路径点、巡逻和多单位计划
+
+在对局中，先从 `createWorld(frame).self.units.available` 选择单位。以下函数返回一个候选动作。由 Bot 在需要开始路线的那一帧返回它，避免每帧重置队列。
+
+```ts
+import { moveTo, patrol, plan, waypoints, type AttackOrder, type Point } from '@ra3-agent/sdk';
+
+function flank(lead: string, wing: string, via: Point, end: Point) {
+  return plan([moveTo(lead, via), moveTo(wing, end, 'attack'), moveTo(lead, end, 'force')]);
+}
+
+function focus(unitId: string, via: Point, shot: AttackOrder) {
+  return waypoints(unitId, [{ type: 'move', target: via }, shot]);
+}
+
+function watch(unitId: string, posts: Point[]) {
+  return patrol(unitId, posts, 'attack');
+}
+```
+
+| 操作 | World 或 SDK 调用 | 约束 |
+| --- | --- | --- |
+| 移动 | `unit.moveTo(point, mode)`、`moveTo(id, point, mode)` | 省略模式为普通移动。行进攻击用 `attack`，突击移动用 `assault`，强制移动用 `force`，倒退用 `reverse`。倒退限适用载具 |
+| 路径点 | `unit.waypoints(steps)` | 本单位按顺序移动或指定攻击。可将 `unit.attack(enemy)` 返回的有效动作作为一步 |
+| 循环巡逻 | `unit.patrol(points, mode)` | 自动追加提交时的原位，只接受移动。Demo 和离线演练循环，原生是否自动重复待验证 |
+| 协同计划 | `plan([moveTo(idA, a), moveTo(idB, b)])` | 每步自带控制 ID。多个单位一起接收计划，各自按先后顺序执行。没有跨单位的到达等待 |
+| 队形移动 | `unit.formation([otherId], point, 2, Math.PI / 2)` | 其他成员不含主单位，合计 2 至 32 个不同单位。列数从 1 到总人数，角度为负 π 到正 π 的弧度，默认 0 |
+| 停止、散开 | `unit.stop()`、`unit.scatter()` | 对单个单位下达即时命令 |
+| 建筑集结点 | `building.rally(point)` | 只作用于能生产单位的本地建筑。原有 `rally(point)` 行为负责调动现有部队 |
+
+路线最多 31 步。使用控制 ID，不能传队名。宿主和 Bridge 会复核每一位执行者和每个目标。任一成员被手动接管、进入载具或失效时，不发送整个自动计划。指定攻击仍要求提交时可见、可打且在当前射程内。接近远处敌人可先用行进攻击，观察到进入射程后再下达指定攻击。战斗中停留也可能触发移动停滞判定。
+
+原生模式限 Steam TUC 1.12 的单机遭遇战。玩家已进入路径点或计划模式时，依赖当前选择的命令会返回忙。命令流部分写入后失去确认时，先核对游戏状态，避免整组重发。Demo 与离线演练按采样推进路线，队形间隔按 60 个世界单位估算，移动模式只模拟位置变化。离线演练没有攻击结算。
+
 ### 动作能力表
 
 | SDK 动作 | 演示 | Windows 原生盟军 | 确认证据 |
 | --- | --- | --- | --- |
 | `move` + `target` | 校验终点 | 有地形时可提交，无限岛实测通过 | 观测到起步或已在目标范围 |
+| `move` + `target` + `mode` | 校验终点、倒退对象 | 已接入，待实机 | 观测起步，交战或朝向需另核对 |
+| `route`、`formation`、`stop`、`scatter` | 支持 | 已接入，待实机 | 宿主只报告提交状态，不能据此推断整条路线已完成 |
+| `rally` | 新兵按集结点出厂 | 已接入，待实机 | 宿主只报告提交状态，观察后续新兵位置 |
 | `set_stance` | 支持 | 有姿态读数时支持 | 后续快照姿态与请求一致 |
 | `set_mode` | 不支持 | 有 `alternateMode` 读数的单位 | 后续快照中同一单位的模式与 `alternate` 一致 |
 | `attack` | 仅可见、存活、在范围内的单位 | 支持在范围内指定可见敌军或敌方建筑，待实机验证 | 演示观察同玩家同 ID 目标生命降低。原生成功提交后以 `submitted` 结束，无法据此判断命中 |

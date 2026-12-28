@@ -494,6 +494,20 @@ p.placement-hint { margin-top: 10px; }
 .unit-control legend { margin: 0 0 7px; padding: 0; font-weight: 600; font-size: 13px; }
 .unit-control-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .unit-destination { display: flex; flex-wrap: wrap; gap: 8px; }
+.tactical-orders { display: grid; gap: 9px; flex: 1 0 100%; font-size: 13px; white-space: normal; }
+.unit-destination select { width: min(210px, 100%); font-size: 13px; }
+.unit-destination > label { min-width: 0; white-space: nowrap; }
+.unit-destination label select { width: min(210px, 58vw); }
+form.unit-destination > select { width: 110px; }
+.unit-destination :is(input, select) { box-sizing: border-box; }
+.tactical-orders .unit-destination input { width: 80px; }
+.building-production > .unit-destination { margin-block: 10px; }
+.route-steps, .formation-members { max-height: 132px; overflow: auto; font-variant-numeric: tabular-nums; }
+.route-steps { list-style: decimal; padding-left: 26px; margin: 0; line-height: 1.8; }
+.route-steps li::marker { color: var(--muted); }
+.formation-members { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.formation-members label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.formation-members input { accent-color: var(--accent); }
 .unit-destination label { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); }
 .unit-destination input { width: 88px; }
 .unit-destination button:enabled { color: var(--accent); border-color: var(--accent); }
@@ -503,7 +517,7 @@ p.placement-hint { margin-top: 10px; }
 .unit-ability-target { display: grid; gap: 8px; margin-top: 8px; }
 .unit-ability-coordinates { display: flex; flex-wrap: wrap; gap: 6px; }
 .unit-ability-target label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
-.unit-ability-target input, .unit-ability-target select, .unit-destination input {
+.unit-ability-target input, .unit-ability-target select, .unit-destination :is(input,select) {
   min-height: 32px;
   max-width: 100%;
   padding-inline: 6px;
@@ -516,7 +530,7 @@ p.placement-hint { margin-top: 10px; }
 }
 .unit-ability-coordinates input { width: 66px; }
 .unit-ability-select select { width: 238px; }
-.unit-ability-target :is(input, select):focus-visible, .unit-destination input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.unit-ability-target :is(input, select):focus-visible, .unit-destination :is(input,select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .units td.building-name-cell { padding: 0; }
 .units tr[data-expanded="true"] { background: var(--row-hover); }

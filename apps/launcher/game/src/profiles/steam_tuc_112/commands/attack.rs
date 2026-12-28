@@ -201,6 +201,7 @@ mod tests {
             address: OBJECT as u32,
             expected: &local,
             thing: &thing,
+            planned: false,
             target: Some(TARGET as u32),
         };
         arguments(&mut read, BASE, &actor, 4, 261, building)

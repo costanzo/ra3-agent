@@ -14,11 +14,12 @@ mod session;
 pub use catalogs::buildings::ALLIED_REFINERY;
 pub use model::{
     ATTACK_DOG, AbilityTarget, Building, BuildingControl, Clearance, Containment, EnemyUnits,
-    Faction, Health, InputError, LocalMatch, MapLandmarks, MapTerrain, MatchUnits,
+    Faction, Health, InputError, LocalMatch, MapLandmarks, MapTerrain, MatchUnits, MoveMode,
     NativeCapabilities, Observation, Power, ProductionItem, ProductionOffer, ProductionOption,
-    ProductionOrder, Protocol, ProtocolState, SoundOutput, SoundStatus, Stance, StructuresSnapshot,
-    TargetKind, TargetUnitKind, Unit, UnitOrder, UnitSnapshot, UpgradeRequirement, Visibility,
-    WeaponState, WorldObject, alternate_weapon_label, attack_range, attack_target_range,
+    ProductionOrder, Protocol, ProtocolState, RouteMode, SoundOutput, SoundStatus, Stance,
+    StructuresSnapshot, TargetKind, TargetUnitKind, Unit, UnitOrder, UnitSnapshot,
+    UpgradeRequirement, Visibility, WeaponState, WorldObject, alternate_weapon_label, attack_range,
+    attack_target_range,
 };
 #[cfg(windows)]
 pub use platform::windows::{

@@ -4,7 +4,16 @@ import { isTrainableKind, isStructure } from '../../../sdk/src/catalog';
 import { abilityReason, maintenanceReason, validAbility } from '../../../sdk/src/capabilities';
 import { protocolAllowed } from '../core/protocols';
 import { validTask } from '../../../sdk/src/action-manager';
-import { stances, unitActionReason, validDestination } from '../../../sdk/src/unit-actions';
+import {
+  validRoute,
+  routeActors,
+  routeSteps,
+  moveModes,
+  validFormation,
+  stances,
+  unitActionReason,
+  validDestination,
+} from '../../../sdk/src/unit-actions';
 import { currentDeployment } from '../core/deployment';
 import { checkAttack } from '../core/attack';
 import { evacuationIds, sameEvacuation } from '../core/evacuation';
@@ -184,10 +193,27 @@ export function validAction(action: Action): boolean {
     case 'evacuate':
     case 'return_to_base':
       return 'unitId' in action;
+    case 'rally':
+      return (
+        !('unitId' in action) &&
+        typeof action.buildingId === 'string' &&
+        !!action.buildingId &&
+        !!action.target &&
+        Number.isFinite(action.target.x) &&
+        Number.isFinite(action.target.y)
+      );
+    case 'route':
+      return 'unitId' in action && validRoute(action.unitId, action);
+    case 'formation':
+      return 'unitId' in action && validFormation(action.unitId, action);
+    case 'stop':
+    case 'scatter':
+      return 'unitId' in action && Object.keys(action).every(key => ['unitId', 'type', 'task'].includes(key));
     case 'move':
       return (
         'unitId' in action &&
         !('direction' in action) &&
+        (action.mode === undefined || moveModes.includes(action.mode)) &&
         !!action.target &&
         Number.isFinite(action.target.x) &&
         Number.isFinite(action.target.y)
@@ -249,6 +275,27 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     const { unitId } = action;
     if (unitActionReason(source, action)) return;
     const base = { matchId, sequence, unitId, label };
+    if (action.type === 'route' || action.type === 'formation') {
+      if (!frame.canControl || source.source !== world.source || source.roster?.self.id !== world.roster?.self.id)
+        return;
+      for (const id of routeActors(action)) {
+        const actor = source.actors?.find(a => a.id === id);
+        if (actor && world.actors?.get(id)?.typeId !== actor.typeId) return;
+        const prior = source.units.find(u => u.id === id) ?? source.vehicles?.find(u => u.id === id);
+        if (prior && controllableUnit(world, id)?.kind !== prior.kind) return;
+      }
+    }
+    if (action.type === 'route') {
+      for (const step of action.steps) {
+        if (step.type === 'attack') {
+          if (checkAttack(frame, step.unitId, step)) return;
+        } else {
+          const current = controllableUnit(world, step.unitId);
+          if (!current || (current.health?.current ?? 1) <= 0 || !validDestination(world, step.target)) return;
+        }
+      }
+      return { ...base, action: { type: 'route', mode: action.mode, steps: routeSteps(action.steps) } };
+    }
     if (action.type === 'evacuate') {
       const before = source.evacuations?.find(group => group.passengers.some(p => p.id === unitId));
       const group = before && sameEvacuation(world, unitId, before);
@@ -257,7 +304,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     }
     const original = source.actors?.find(u => u.id === unitId);
     const current = world.actors?.get(unitId);
-    if (original && (current?.typeId !== original.typeId || world.source !== 'native')) return;
+    if (original && (current?.typeId !== original.typeId || world.source !== source.source)) return;
     if (action.type === 'deploy' || action.type === 'deploy_core') {
       if (!frame.canControl || source.roster?.self.id !== world.roster?.self.id) return;
       const before = action.type === 'deploy' ? source.deployment?.find(mcv => mcv.id === unitId) : original;
@@ -326,15 +373,45 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       if (world.source !== 'native' || unit.alternateMode !== before.alternateMode) return;
       return { ...base, action: { type: 'set_mode', alternate: action.alternate } };
     }
+    if (action.type === 'stop' || action.type === 'scatter') return { ...base, action: { type: action.type } };
+    if (action.type === 'formation') {
+      const {
+        members,
+        columns,
+        angle,
+        target: { x, y },
+      } = action;
+      if (
+        !validDestination(world, { x, y }) ||
+        members.some(id => {
+          const current = controllableUnit(world, id);
+          return !current || (current.health?.current ?? 1) <= 0;
+        })
+      )
+        return;
+      return { ...base, action: { type: 'formation', members: [...members], columns, angle, target: { x, y } } };
+    }
     if (action.type === 'move') {
       if (!validDestination(world, action.target)) return;
       const { x, y } = action.target;
-      return { ...base, action: { type: 'move', target: { x, y } } };
+      return { ...base, action: { type: 'move', target: { x, y }, ...(action.mode && { mode: action.mode }) } };
     }
     if (action.type === 'set_stance') return { ...base, action: { type: 'set_stance', stance: action.stance } };
     return;
   }
   const { buildingId } = action;
+  if (action.type === 'rally') {
+    if (
+      !source.producers.some(p => p.id === buildingId && p.available) ||
+      !frame.canTrain ||
+      !world.production?.producers.has(buildingId) ||
+      !validDestination(source, action.target) ||
+      !validDestination(world, action.target)
+    )
+      return;
+    const { x, y } = action.target;
+    return { matchId, sequence, buildingId, label, action: { type: 'rally', target: { x, y } } };
+  }
   if ('itemId' in action) {
     const before = availableQueueTarget(source, buildingId, action);
     if (!before || !frame.canTrain || world.roster?.self.id !== source.roster?.self.id) return;

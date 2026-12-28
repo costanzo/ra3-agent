@@ -7,6 +7,10 @@ import type { Intent } from './core/contracts';
 
 export const unitActionLabels = {
   move: '移动',
+  route: '路径点',
+  stop: '停止',
+  scatter: '散开',
+  formation: '队形移动',
   attack: '攻击',
   set_stance: '切换姿态',
   set_mode: '切换模式',
@@ -25,6 +29,8 @@ type Unit = Snapshot['units'][number];
 type UnitAction = UnitOrder['action'];
 type LabelForUnit = (matchId: string, unitId: string) => string | undefined;
 
+export const routeLabels = { waypoints: '路径点', patrol: '循环巡逻', plan: '协同计划' } as const;
+export const moveLabels = { attack: '行进攻击', assault: '突击移动', force: '强制移动', reverse: '倒退移动' } as const;
 const directions = {
   up: '上',
   down: '下',
@@ -45,7 +51,8 @@ function findUnit(snapshot: Snapshot | null, id: string) {
 }
 
 function move(order: Extract<UnitAction, { type: 'move' }>) {
-  if ('target' in order) return { action: '移动', details: [`目标坐标 ${point(order.target)}`] };
+  if ('target' in order)
+    return { action: order.mode ? moveLabels[order.mode] : '移动', details: [`目标坐标 ${point(order.target)}`] };
   return { action: directions[order.direction] ? `向${directions[order.direction]}移动` : '移动' };
 }
 
@@ -53,6 +60,26 @@ function unitAction(action: UnitAction, unit?: Unit): Pick<CommandDraft, 'action
   switch (action?.type) {
     case 'move':
       return move(action);
+    case 'stop':
+    case 'scatter':
+      return { action: unitActionLabels[action.type] };
+    case 'route':
+      return {
+        action: routeLabels[action.mode],
+        details: action.steps.map(
+          step =>
+            step.unitId +
+            ' ' +
+            (step.type === 'move'
+              ? (step.mode ? moveLabels[step.mode] : '移动') + ' ' + point(step.target)
+              : '攻击 ' + step.targetId),
+        ),
+      };
+    case 'formation':
+      return {
+        action: '队形移动',
+        details: [action.members.length + 1 + ' 人 · ' + action.columns + ' 列 · ' + point(action.target)],
+      };
     case 'attack':
       return { action: '攻击', details: [`目标编号 ${action.targetId}`] };
     case 'set_stance':
@@ -84,6 +111,8 @@ function productionAction(
   building: NonNullable<Snapshot['buildings']>[number] | undefined,
 ): Pick<CommandDraft, 'action' | 'details'> {
   switch (action?.type) {
+    case 'rally':
+      return { action: '设置集结点', details: [point(action.target)] };
     case 'upgrade_clearance':
       return { action: '升级二级盟军许可' };
     case 'train':
@@ -173,7 +202,7 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
   if ('buildingId' in intent) {
     const { action } = intent;
     const building = snapshot?.buildings?.find(building => building.instanceId === intent.buildingId);
-    if (action.type === 'sell' || action.type === 'repair' || 'itemId' in action)
+    if (action.type === 'sell' || action.type === 'repair' || action.type === 'rally' || 'itemId' in action)
       return {
         ...base,
         target: building?.name ?? '建筑',
@@ -258,7 +287,25 @@ export function describe(action: Action): string {
     case 'activate_protocol':
       return '释放协议 ' + protocolName(action.protocolId);
     case 'move':
-      return action.unitId + ' 移动至 (' + action.target.x + ', ' + action.target.y + ')';
+      return (
+        action.unitId +
+        ' ' +
+        (action.mode ? moveLabels[action.mode] : '移动') +
+        '至 (' +
+        action.target.x +
+        ', ' +
+        action.target.y +
+        ')'
+      );
+    case 'rally':
+      return action.buildingId + ' 设置集结点 (' + point(action.target) + ')';
+    case 'route':
+      return action.unitId + ' ' + routeLabels[action.mode] + ' · ' + action.steps.length + ' 步';
+    case 'formation':
+      return action.unitId + ' 等 ' + (action.members.length + 1) + ' 个单位队形移动至 (' + point(action.target) + ')';
+    case 'stop':
+    case 'scatter':
+      return action.unitId + ' ' + unitActionLabels[action.type];
     case 'evacuate':
       return action.unitId + ' 所在载具或建筑' + unitActionLabels.evacuate;
     case 'set_stance':

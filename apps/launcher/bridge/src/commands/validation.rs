@@ -78,6 +78,37 @@ pub(crate) fn prepare_production(
 ) -> Result<(u32, ProductionOrder), Reason> {
     state
         .with_fresh_snapshot(match_id, |sample, terrain| {
+            if let Action::Rally { target } = action {
+                let site = sample
+                    .telemetry
+                    .local
+                    .buildings
+                    .iter()
+                    .find(|site| site.instance_id.as_deref() == Some(building_id))
+                    .ok_or(Reason::BuildingUnavailable)?;
+                if !alive(&site.object)
+                    || !site
+                        .trainable
+                        .iter()
+                        .flatten()
+                        .any(|o| o.structure != Some(true))
+                {
+                    return Err(Reason::CommandRejected);
+                }
+                let id = building_id
+                    .parse::<u32>()
+                    .map_err(|_| Reason::BuildingUnavailable)?;
+                if matches!(id, 0 | u32::MAX) || id.to_string() != building_id {
+                    return Err(Reason::InvalidRequest);
+                }
+                let z = elevation_at(
+                    terrain.ok_or(Reason::SnapshotUnavailable)?,
+                    target.x,
+                    target.y,
+                )
+                .ok_or(Reason::InvalidPoint)?;
+                return Ok((id, ProductionOrder::Rally([target.x, target.y, z])));
+            }
             if matches!(action, Action::UpgradeClearance {}) {
                 let player = &sample.telemetry.local.player;
                 if !matches!(player.faction, Some(crate::api::telemetry::Faction::Allies))
@@ -276,14 +307,45 @@ pub(crate) fn validate_unit(
 ) -> Result<(), Reason> {
     state
         .with_fresh_snapshot(match_id, |sample, terrain| {
-            unit_order(sample, unit_id, order, terrain)?;
-            if let ra3_agent_game::UnitOrder::MoveTo([x, y, z]) = order {
-                let map = terrain.ok_or(Reason::SnapshotUnavailable)?;
-                *z = elevation_at(map, *x, *y).ok_or(Reason::InvalidPoint)?;
+            if let ra3_agent_game::UnitOrder::Route { steps, .. } = order {
+                for (id, step) in steps {
+                    prepare_step(sample, *id, step, terrain)?;
+                }
+            } else {
+                prepare_step(sample, unit_id, order, terrain)?;
             }
             Ok(())
         })
         .map_err(Reason::from)?
+}
+
+fn prepare_step(
+    sample: &Snapshot,
+    unit_id: u32,
+    order: &mut ra3_agent_game::UnitOrder,
+    terrain: Option<&Terrain>,
+) -> Result<(), Reason> {
+    unit_order(sample, unit_id, order, terrain)?;
+    use ra3_agent_game::UnitOrder;
+    if let UnitOrder::Formation { members, .. } = order {
+        for id in members {
+            unit_order(sample, *id, &UnitOrder::Stop, terrain)?;
+        }
+    }
+    if let UnitOrder::MoveTo([x, y, z])
+    | UnitOrder::TacticalMove {
+        position: [x, y, z],
+        ..
+    }
+    | UnitOrder::Formation {
+        position: [x, y, z],
+        ..
+    } = order
+    {
+        let map = terrain.ok_or(Reason::SnapshotUnavailable)?;
+        *z = elevation_at(map, *x, *y).ok_or(Reason::InvalidPoint)?;
+    }
+    Ok(())
 }
 
 fn unit_order(
@@ -301,6 +363,29 @@ fn unit_order(
         .ok_or(Reason::UnitUnavailable)?;
     if unit.containment.is_some() {
         return Err(Reason::UnitContained);
+    }
+    use ra3_agent_game::{MoveMode, UnitOrder};
+    if matches!(
+        order,
+        UnitOrder::Formation { .. }
+            | UnitOrder::Stop
+            | UnitOrder::Scatter
+            | UnitOrder::TacticalMove { .. }
+    ) && !alive(&unit.object)
+    {
+        return Err(Reason::UnitUnavailable);
+    }
+    if matches!(
+        order,
+        UnitOrder::TacticalMove {
+            mode: MoveMode::Reverse,
+            ..
+        }
+    ) && matches!(
+        unit.target_kind,
+        Some(TargetUnitKind::Infantry | TargetUnitKind::Aircraft)
+    ) {
+        return Err(Reason::CommandRejected);
     }
     if let ra3_agent_game::UnitOrder::Attack {
         player_id,

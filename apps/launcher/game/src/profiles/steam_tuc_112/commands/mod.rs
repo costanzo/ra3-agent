@@ -4,6 +4,7 @@ mod encoding;
 mod player_commands;
 mod profile;
 mod protocol;
+mod route;
 mod selection;
 
 use super::{
@@ -61,6 +62,19 @@ pub(crate) fn dispatch(
     {
         return Err(InputError::CommandUnavailable);
     }
+    let mut followers = [0; MAX_FOLLOWERS];
+    let mut batch = route::Batch::default();
+    if let Order::Unit(UnitOrder::Formation { members, .. }) = &order {
+        if members.is_empty()
+            || members.len() > MAX_FOLLOWERS
+            || members.iter().enumerate().any(|(i, id)| {
+                matches!(*id, 0 | u32::MAX) || *id == object_id || members[..i].contains(id)
+            })
+        {
+            return Err(InputError::CommandRejected);
+        }
+        followers[..members.len()].copy_from_slice(members);
+    }
     let (address, action, args) = if let Order::SelectProtocol(id) = order {
         // Player orders have no unit, producer or selection. Validate against
         // current game data independently of the previously published snapshot.
@@ -81,6 +95,9 @@ pub(crate) fn dispatch(
             return Err(InputError::CommandRejected);
         }
         (0, SELECT_PROTOCOL, [id, points.unwrap_or(0), 0, 0, 0, 0])
+    } else if let Order::Unit(UnitOrder::Route { mode, steps }) = order {
+        batch = route::prepare(&mut read, base, expected, &profile, object_id, mode, steps)?;
+        (0, ROUTE, [0; 6])
     } else {
         let mut object = None;
         let target_id = match &order {
@@ -116,11 +133,16 @@ pub(crate) fn dispatch(
             thing: &thing,
             expected,
             target,
+            planned: false,
         };
         let (action, args) = encoding::encode(&mut read, base, &actor, &profile, order)?;
         (address, action, args)
     };
-    let message = player_commands::encode(object_id, action, args)?;
+    let message = if action == ROUTE {
+        batch.header()
+    } else {
+        player_commands::encode(object_id, action, args)?
+    };
     let selection = selection::capture(&mut read, expected.player, action)?;
     check_match(&mut read)?;
     let frame = read_value(&mut read, expected.game_logic, GAME_FRAME)
@@ -137,7 +159,13 @@ pub(crate) fn dispatch(
     write_memory(
         process,
         record + callback::MESSAGE_OFFSET,
-        &words(message.into_iter().chain(selection)),
+        &words(
+            message
+                .into_iter()
+                .chain(batch.data.into_iter().flatten())
+                .chain(followers)
+                .chain(selection),
+        ),
     )
     .map_err(|_| InputError::CommandUnavailable)?;
     write_memory(

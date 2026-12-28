@@ -14,7 +14,11 @@ export type WorldUnit = Observation &
     readonly abilities?: Actor['abilities'];
     readonly healthPercentage?: number;
   } & (
-    | { readonly available: true; readonly control: Controller; moveTo(target: Point): ReturnType<typeof moveTo> }
+    | {
+        readonly available: true;
+        readonly control: Controller;
+        moveTo(target: Point, mode?: import('./index').MoveMode): ReturnType<typeof moveTo>;
+      }
     | { readonly available: false; readonly control?: Controller }
   );
 
@@ -94,7 +98,10 @@ function worldUnits(snapshot: Snapshot): WorldUnit[] {
     }
     return withOrders(
       { ...unit, available: true as const, control },
-      { ...unitOrders(snapshot, control.id), moveTo: (target: Point) => moveTo(control.id, target) },
+      {
+        ...unitOrders(snapshot, control.id),
+        moveTo: (target: Point, mode?: import('./index').MoveMode) => moveTo(control.id, target, mode),
+      },
     );
   });
 }

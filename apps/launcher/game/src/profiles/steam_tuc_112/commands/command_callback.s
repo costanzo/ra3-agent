@@ -34,6 +34,40 @@
     mov edx, dword ptr [ebx + {owner}]
     cmp dword ptr [eax + {local_player}], edx
     jne 7f
+    cmp dword ptr [ebx + {action}], {route_action}
+    jne .Lsingle
+    // Header words 2..4 hold requested order mode, length and cursor.
+    mov eax, dword ptr [ebx + {message} + 8]
+    dec eax
+    cmp eax, 1
+    ja 7f
+    mov eax, dword ptr [ebx + {message} + 12]
+    dec eax
+    cmp eax, {route_limit}
+    jae 7f
+    mov dword ptr [ebx + {message} + 16], 0
+.Lroute_validate:
+    imul ebp, dword ptr [ebx + {message} + 16], {step_bytes}
+    lea ebp, [ebx + ebp + {route_steps}]
+    mov eax, dword ptr [ebp]
+    mov dword ptr [ebx + {thing}], eax
+    mov eax, dword ptr [ebp + 4]
+    mov dword ptr [ebx + {id}], eax
+    lea esi, [ebp + 8]
+    lea edi, [ebx + {args}]
+    mov ecx, 6
+    cld
+    rep movsd
+    mov esi, dword ptr [ebx + {logic}]
+    mov edx, dword ptr [ebx + {owner}]
+    jmp .Lfind_actor
+.Lroute_checked:
+    inc dword ptr [ebx + {message} + 16]
+    mov eax, dword ptr [ebx + {message} + 16]
+    cmp eax, dword ptr [ebx + {message} + 12]
+    jb .Lroute_validate
+    jmp .Lvalidated
+.Lsingle:
     // A protocol purchase belongs to the local player. Reject a raced point
     // expenditure before the normal player stream takes the order.
     cmp dword ptr [ebx + {action}], {select_protocol}
@@ -68,6 +102,8 @@
     jne 7f
     cmp dword ptr [eax + {object_owner}], edx
     jne 7f
+    cmp dword ptr [ebx + {action}], {rally}
+    je .Lbuilding_control
     cmp dword ptr [ebx + {action}], {sell_action}
     je .Lbuilding_control
     cmp dword ptr [ebx + {action}], {repair_action}
@@ -86,6 +122,12 @@
     cmp ecx, -1
     jne 7f
 .Lunit_order:
+    cmp dword ptr [ebx + {action}], {route_action}
+    jne .Lsingle_unit
+    cmp dword ptr [ebp + 32], 525
+    je .Lattack
+    jmp .Lmobile
+.Lsingle_unit:
     cmp dword ptr [ebx + {action}], {attack_action}
     je .Lattack
     cmp dword ptr [ebx + {action}], {stance_action}
@@ -100,8 +142,45 @@
     je .Lpower
     cmp dword ptr [ebx + {action}], {unload_action}
     je .Lunload
-    cmp dword ptr [ebx + {action}], {move_action}
+    cmp dword ptr [ebx + {action}], {formation}
+    jne .Lordinary_move
+    // Resolve every extra member again at the same simulation step. Never
+    // select a recycled, foreign, garrisoned or immobile object.
+    mov edi, dword ptr [ebx + {args} + 20]
+    test edi, edi
+    jz 7f
+    cmp edi, {max_followers}
+    ja 7f
+    mov ebp, eax
+.Lformation_next:
+    dec edi
+    mov edx, dword ptr [ebx + edi * 4 + {followers}]
+    mov eax, dword ptr [esi + {thing_list}]
+    mov ecx, {max_things}
+.Lformation_find:
+    test eax, eax
+    jz 7f
+    cmp dword ptr [eax + {object_id}], edx
+    je .Lformation_member
+    mov eax, dword ptr [eax + {next}]
+    dec ecx
+    jnz .Lformation_find
+    jmp 7f
+.Lformation_member:
+    mov edx, dword ptr [ebx + {thing_vtable}]
+    cmp dword ptr [eax], edx
     jne 7f
+    mov edx, dword ptr [ebx + {owner}]
+    cmp dword ptr [eax + {object_owner}], edx
+    jne 7f
+    test dword ptr [eax + {garrison_word}], {garrison_mask}
+    jnz 7f
+    mov ecx, dword ptr [eax + {container_id}]
+    test ecx, ecx
+    jz .Lformation_mobile
+    cmp ecx, -1
+    jne 7f
+.Lformation_mobile:
     mov ecx, dword ptr [eax + {ai}]
     test ecx, ecx
     jz 7f
@@ -111,6 +190,25 @@
     mov edx, dword ptr [ebx + {move_function}]
     cmp dword ptr [eax + {move_slot}], edx
     jne 7f
+    test edi, edi
+    jnz .Lformation_next
+    mov eax, ebp
+    jmp .Lmobile
+.Lordinary_move:
+    cmp dword ptr [ebx + {action}], {move_action}
+    jne 7f
+.Lmobile:
+    mov ecx, dword ptr [eax + {ai}]
+    test ecx, ecx
+    jz 7f
+    cmp dword ptr [ecx + {ai_state}], 0
+    je 7f
+    mov eax, dword ptr [ecx]
+    mov edx, dword ptr [ebx + {move_function}]
+    cmp dword ptr [eax + {move_slot}], edx
+    jne 7f
+    cmp dword ptr [ebx + {action}], {route_action}
+    je .Lroute_checked
 .Lvalidated:
     mov edi, esp
     and esp, -16
@@ -231,6 +329,8 @@
     mov edx, dword ptr [ebx + {thing_vtable}]
     cmp dword ptr [eax], edx
     jne .Lrestore_rejected
+    cmp dword ptr [ebx + {action}], {route_action}
+    je .Lattack_object
     cmp dword ptr [ebx + {action}], {attack_action}
     je .Lattack_object
     push 1
@@ -329,7 +429,11 @@
     mov edx, dword ptr [edx]
     cmp edx, dword ptr [ebx + {order_dispatch}]
     jne .Lrestore_rejected
-    jmp .Lsubmit
+    cmp dword ptr [ebx + {action}], {route_action}
+    jne .Lsubmit
+    fxrstor [esp]
+    mov esp, edi
+    jmp .Lroute_checked
 
 .Lpower_location:
     lea eax, [ebx + {args} + 8]
@@ -461,6 +565,8 @@
     jnz 7f
     test dword ptr [eax + {building_flags}], {unavailable_building_mask}
     jnz 7f
+    cmp dword ptr [ebx + {action}], {rally}
+    je .Lvalidated
     cmp dword ptr [ebx + {action}], {upgrade_clearance}
     jne .Lmaintenance
     mov ecx, dword ptr [ebx + {args} + 4]
@@ -517,12 +623,19 @@
     cmp dword ptr [ebx + {message} + 4], {max_args}
     ja .Lrestore_rejected
     mov dword ptr [esp + 516], 0
+    cmp dword ptr [ebx + {action}], {route_action}
+    je .Lcheck_selection
+    cmp dword ptr [ebx + {action}], {formation}
+    je .Lcheck_selection
     cmp dword ptr [ebx + {action}], {move_action}
     je .Lcheck_selection
     cmp dword ptr [ebx + {action}], {attack_action}
     jne .Lsend_order
 
 .Lcheck_selection:
+    mov eax, dword ptr [ebx + {owner}]
+    cmp dword ptr [eax + {player_order_mode}], 0
+    jne .Lbusy
     // A pending player selection would make the sampled group obsolete.
     // Follow the stream's tail towards its head, without modifying it.
     mov eax, dword ptr [ecx + 0x28]
@@ -533,6 +646,8 @@
     dec edx
     jz .Lbusy
     mov esi, dword ptr [eax + 0x0c]
+    cmp esi, 559
+    je .Lbusy
     cmp esi, 554
     je .Lbusy
     sub esi, 501
@@ -566,6 +681,8 @@
     jmp .Lcompare_ids
 
 .Lselect_actor:
+    cmp dword ptr [ebx + {action}], {route_action}
+    je .Lroute_send
     // 502 replaces the simulation group silently, including when restoring
     // an empty selection. No mouse input, focus change or team hotkey.
     call .Lbegin_selection
@@ -575,6 +692,16 @@
     mov ecx, esi
     call dword ptr [ebx + {append_object_id}]
     mov dword ptr [esp + 516], 1
+    cmp dword ptr [ebx + {action}], {formation}
+    jne .Lsend_order
+    xor ebp, ebp
+.Lselect_followers:
+    push dword ptr [ebx + ebp * 4 + {followers}]
+    mov ecx, esi
+    call dword ptr [ebx + {append_object_id}]
+    inc ebp
+    cmp ebp, dword ptr [ebx + {args} + 20]
+    jb .Lselect_followers
 
 .Lsend_order:
     mov ecx, dword ptr [ebx + {player_messages}]
@@ -651,6 +778,81 @@
     cmp dword ptr [esp + 516], 2
     je .Luncertain
     jmp .Lrestore
+
+// 559 takes (new mode, expected mode). No yield to another producer
+// between entering the mode, supplying each typed order and releasing it.
+.Lroute_send:
+    mov ebp, dword ptr [ebx + {message} + 8]
+    call .Lroute_mode
+    test esi, esi
+    jz .Lrestore_rejected
+    mov dword ptr [esp + 516], 1
+    mov dword ptr [esp + 520], 0
+    mov dword ptr [esp + 524], 0
+.Lroute_item:
+    imul ebp, dword ptr [esp + 520], {step_bytes}
+    lea ebp, [ebx + ebp + {route_steps}]
+    mov eax, dword ptr [ebp + 4]
+    cmp eax, dword ptr [esp + 524]
+    je .Lroute_order
+    mov dword ptr [esp + 524], eax
+    call .Lbegin_selection
+    test esi, esi
+    jz .Lroute_partial
+    push dword ptr [ebp + 4]
+    mov ecx, esi
+    call dword ptr [ebx + {append_object_id}]
+.Lroute_order:
+    mov ecx, dword ptr [ebx + {player_messages}]
+    mov ecx, dword ptr [ecx]
+    push dword ptr [ebp + 32]
+    call dword ptr [ebx + {append_message}]
+    test eax, eax
+    jz .Lroute_partial
+    mov ecx, eax
+    cmp dword ptr [ebp + 32], 525
+    je .Lroute_attack
+    lea eax, [ebp + 8]
+    push eax
+    call dword ptr [ebx + {append_position}]
+    jmp .Lroute_next
+.Lroute_attack:
+    push dword ptr [ebp + 16]
+    call dword ptr [ebx + {append_object_id}]
+.Lroute_next:
+    inc dword ptr [esp + 520]
+    mov eax, dword ptr [esp + 520]
+    cmp eax, dword ptr [ebx + {message} + 12]
+    jb .Lroute_item
+    jmp .Lroute_close
+.Lroute_partial:
+    mov dword ptr [esp + 516], 2
+.Lroute_close:
+    xor ebp, ebp
+    call .Lroute_mode
+    test esi, esi
+    jnz .Lsent
+    // No end message was allocated. Try once to release our mode before
+    // restoring the selection. Even on recovery, report an uncertain result.
+    call .Lroute_mode
+    jmp .Lorder_failed
+.Lroute_mode:
+    mov ecx, dword ptr [ebx + {player_messages}]
+    mov ecx, dword ptr [ecx]
+    push 559
+    call dword ptr [ebx + {append_message}]
+    mov esi, eax
+    test esi, esi
+    jz .Lselection_done
+    push ebp
+    mov ecx, esi
+    call dword ptr [ebx + {append_integer}]
+    mov eax, dword ptr [ebx + {message} + 8]
+    sub eax, ebp
+    push eax
+    mov ecx, esi
+    call dword ptr [ebx + {append_integer}]
+    ret
 
 .Lbegin_selection:
     mov ecx, dword ptr [ebx + {player_messages}]

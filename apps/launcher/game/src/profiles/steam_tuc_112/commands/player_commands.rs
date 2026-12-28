@@ -72,7 +72,41 @@ pub(super) fn encode(
         {
             message(590, &[Int(a)])
         }
-        MOVE => message(532, &[Position([a, b, c])]),
+        // 1.12 UI calls the shared position writer at RVA 0x616960.
+        // Attack/assault use 533 + (forced ? 35 : 0). Never accept a raw ID.
+        MOVE => match d {
+            0 => message(532, &[Position([a, b, c])]),
+            ATTACK_MOVE => message(533, &[Position([a, b, c])]),
+            ASSAULT_MOVE => message(568, &[Position([a, b, c])]),
+            FORCE_MOVE => message(534, &[Position([a, b, c])]),
+            REVERSE_MOVE => message(566, &[Position([a, b, c])]),
+            STOP => message(538, &[]),
+            SCATTER => message(539, &[]),
+            _ => return Err(InputError::CommandRejected),
+        },
+        // Formation preview (0x628fe4): anchor, heading, width in units, two modifiers.
+        FORMATION
+            if e > 0
+                && f > 0
+                && f <= MAX_FOLLOWERS as u32
+                && e <= f + 1
+                && f32::from_bits(d).is_finite() =>
+        {
+            message(
+                556,
+                &[
+                    Position([a, b, c]),
+                    Float(d),
+                    Int(e),
+                    Bool(false),
+                    Bool(false),
+                ],
+            )
+        }
+        // Ground rally point. Both object targets are empty (0x61ab31).
+        RALLY if !matches!(actor, 0 | u32::MAX) => {
+            message(514, &[unit, none, Position([a, b, c]), Bool(false), none])
+        }
         ATTACK => message(525, &[Object(c)]),
         SET_STANCE if a <= 3 => message(558, &[Int(a), one, unit]),
         SET_MODE | POWER_ON_SELF => message(510, &[Int(a), flags, one, unit, none]),
@@ -171,6 +205,50 @@ mod tests {
             );
         }
         assert!(encode(237, QUEUE_PRODUCTION, [1, 2, 1, 1, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn tactical_recipes_have_exact_argument_shapes() {
+        for (mode, id) in [
+            (ATTACK_MOVE, 533),
+            (ASSAULT_MOVE, 568),
+            (FORCE_MOVE, 534),
+            (REVERSE_MOVE, 566),
+        ] {
+            assert_eq!(
+                fields(MOVE, [10, 20, 30, mode, 0, 0]),
+                (id, vec![[7, 10, 20, 30]])
+            );
+        }
+        assert_eq!(fields(MOVE, [0, 0, 0, STOP, 0, 0]), (538, vec![]));
+        assert_eq!(fields(MOVE, [0, 0, 0, SCATTER, 0, 0]), (539, vec![]));
+        assert!(encode(237, MOVE, [0, 0, 0, 535, 0, 0]).is_err());
+        assert_eq!(
+            fields(RALLY, [10, 20, 30, 0, 0, 0]),
+            (
+                514,
+                vec![
+                    [4, 237, 0, 0],
+                    [4, 0, 0, 0],
+                    [7, 10, 20, 30],
+                    [2, 0, 0, 0],
+                    [4, 0, 0, 0]
+                ]
+            )
+        );
+        assert_eq!(
+            fields(FORMATION, [10, 20, 30, 0, 2, 1]),
+            (
+                556,
+                vec![
+                    [7, 10, 20, 30],
+                    [1, 0, 0, 0],
+                    [0, 2, 0, 0],
+                    [2, 0, 0, 0],
+                    [2, 0, 0, 0]
+                ]
+            )
+        );
     }
 
     #[test]

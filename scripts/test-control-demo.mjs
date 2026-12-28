@@ -250,6 +250,26 @@ try {
   const move = { type: 'move', target: { x: position.x, y: position.y } };
   await request('unit-command', { ...order, action: move }, 200, lease.leaseId);
   await request('unit-command', { ...order, action: attack }, 200, lease.leaseId);
+  const tactical = (action, actor = unitId) =>
+    request('unit-command', { matchId, unitId: actor, action }, 200, lease.leaseId);
+  const target = { x: 3350, y: 2850 };
+  for (const mode of ['attack', 'assault', 'force', 'reverse']) {
+    await tactical({ type: 'move', mode, target }, 'starting-3');
+  }
+  const step = { type: 'move', unitId, target };
+  await tactical({
+    type: 'route', mode: 'waypoints',
+    steps: [{ ...attack, unitId }, step, { ...step, mode: 'attack', target: move.target }],
+  });
+  await tactical({ type: 'route', mode: 'patrol', steps: [{ ...step, target: move.target }] });
+  await tactical({ type: 'stop' });
+  await tactical({ type: 'scatter' });
+  await tactical({ type: 'route', mode: 'plan', steps: [step, { ...step, unitId: 'starting-2' }] });
+  await tactical({ type: 'formation', members: ['starting-2'], columns: 2, angle: 0, target });
+  const group = (await request('snapshot')).units;
+  assert.equal(group.find(u => u.control?.instanceId === unitId).position.y, 2820);
+  assert.equal(group.find(u => u.control?.instanceId === 'starting-2').position.y, 2880);
+  await request('building-command', { ...building, action: { type: 'rally', target } }, 200, lease.leaseId);
   const receipt = await request('unit-command', order, 200, lease.leaseId);
   assert.equal(receipt.status, 'applied');
   assert.ok(Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0);
@@ -275,7 +295,7 @@ try {
   assert.equal(
     snapshot.enemies.find(e => e.playerId === attack.playerId).units.find(u => u.observationId === attack.targetId)
       .health.current,
-    126,
+    102,
   );
   assert.deepEqual(snapshot.buildings.find(b => b.instanceId === building.buildingId).production, []);
   await until('observer to follow the takeover', () => observing() >= activation.sequence);

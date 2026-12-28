@@ -1,4 +1,4 @@
-import type { AbilityTarget, Action, Contact, Location, Snapshot, Stance } from './index';
+import type { AbilityTarget, Action, Contact, Location, Point, Snapshot, Stance } from './index';
 import { maintenanceReason } from './capabilities';
 import { deployCore } from './deployment';
 import { evacuate } from './evacuation';
@@ -6,7 +6,7 @@ import { gameObject, isStructure, isTrainableKind } from './catalog';
 import { canAfford, clearanceCost, trainingCost, type TrainingCount } from './economy';
 import { availableQueueTarget, type QueueOrder } from './production-queue';
 import { findProductionOption, productionReason, type ProductionOption } from './technology';
-import { unitActionReason, type UnitAction } from './unit-actions';
+import { moveTo, routeSteps, validDestination, unitActionReason, type UnitAction } from './unit-actions';
 
 type Target = Contact & { readonly constructionYard?: boolean; readonly ownership?: string };
 
@@ -23,9 +23,34 @@ export function unitOrders(frame: Snapshot, id: string | undefined, passengerId?
       targetType: 'constructionYard' in target ? 'building' : 'unit',
     });
   };
+  function route(
+    mode: 'waypoints' | 'patrol',
+    steps: readonly (import('./index').MoveOrder | import('./index').AttackOrder)[],
+  ) {
+    if (!id || !steps.length || steps.length > 31) return;
+    const action = check({
+      type: 'route' as const,
+      unitId: id,
+      mode,
+      steps: steps.map(step => ({ ...step, unitId: id })),
+    });
+    return action ? { ...action, steps: routeSteps(action.steps) } : undefined;
+  }
   return {
     canAttack: (target: Target) => !!attack(target),
+    stop: () => (id ? check({ type: 'stop', unitId: id }) : undefined),
+    scatter: () => (id ? check({ type: 'scatter', unitId: id }) : undefined),
+    formation: (members: readonly string[], target: Point, columns: number, angle = 0) =>
+      id ? check({ type: 'formation', unitId: id, members: [...members], target, columns, angle }) : undefined,
     attack,
+    waypoints: (steps: Parameters<typeof route>[1]) => route('waypoints', steps),
+    patrol: (points: readonly Point[], mode?: import('./index').MoveMode) =>
+      id && points.length <= 31
+        ? route(
+            'patrol',
+            points.map(target => moveTo(id, target, mode)),
+          )
+        : undefined,
     deployCore: () => (id ? deployCore(frame, id) : undefined),
     deploy: () => (id ? check({ type: 'deploy', unitId: id }) : undefined),
     /** The entire transport or garrison is unloaded. */
@@ -87,6 +112,10 @@ export function buildingOrders(frame: Snapshot, id: string | undefined, options?
     yard,
     maintenance,
     productionOption,
+    rally: (target: Point) =>
+      id && producer?.available && frame.capabilities.canTrain && validDestination(frame, target)
+        ? { type: 'rally' as const, buildingId: id, target }
+        : undefined,
     upgradeClearance: (): Extract<Action, { type: 'upgrade_clearance' }> | undefined =>
       id &&
       frame.source === 'native' &&

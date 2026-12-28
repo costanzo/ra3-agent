@@ -1,3 +1,4 @@
+import { moveModes, validFormation, validRoute, routeSteps } from '../../../../framework/sdk/src/unit-actions';
 import { nativeId } from '../../../../framework/sdk/src/deployment';
 import { readFrame } from '@runtime/adapters/bridge-adapter';
 import { checkAttack } from '@runtime/core/attack';
@@ -7,13 +8,30 @@ import type { AbilityTarget, Feed, OrderReason, UnitOrder } from '../feed';
 export function parseUnitOrder(order?: UnitOrder): UnitOrder | undefined {
   if (!order || typeof order.matchId !== 'string' || typeof order.unitId !== 'string' || !order.unitId) return;
   const { matchId, unitId, action } = order;
+  if (action?.type === 'stop' || action?.type === 'scatter') return { matchId, unitId, action: { type: action.type } };
+  if (action?.type === 'formation') {
+    if (!validFormation(unitId, action)) return;
+    const {
+      members,
+      angle,
+      columns,
+      target: { x, y },
+    } = action;
+    return { matchId, unitId, action: { type: 'formation', members: [...members], angle, columns, target: { x, y } } };
+  }
+  if (action?.type === 'route') {
+    if (!validRoute(unitId, action)) return;
+    return { matchId, unitId, action: { type: 'route', mode: action.mode, steps: routeSteps(action.steps) } };
+  }
   if (action?.type === 'move') {
     if ('target' in action) {
       if ('direction' in action || !action.target) return;
       const { x, y } = action.target;
       if (![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 65536)) return;
-      return { matchId, unitId, action: { type: 'move', target: { x, y } } };
+      if (action.mode !== undefined && !moveModes.includes(action.mode)) return;
+      return { matchId, unitId, action: { type: 'move', target: { x, y }, ...(action.mode && { mode: action.mode }) } };
     }
+    if ('mode' in action) return;
     if (['up', 'down', 'left', 'right'].includes(action.direction))
       return { matchId, unitId, action: { type: 'move', direction: action.direction } };
     return;
@@ -64,14 +82,43 @@ export function unitOrderFailure(feed: Feed, order: UnitOrder, nativeAvailable: 
   const unit = feed.snapshot.units.find(unit =>
     native ? unit.nativeId?.toString() === unitId : unit.control?.instanceId === unitId,
   );
-  if (!unit) return 'unit_unavailable';
+  if (!unit || (unit.health?.current ?? 1) <= 0) return 'unit_unavailable';
   if (action.type === 'unload') {
     if (!unit.containment) return 'not_contained';
     if (native && !unit.unloadContainerId) return 'command_unavailable';
     return;
   }
   if (unit.containment) return 'unit_contained';
-  if (action.type === 'move') return;
+  if (action.type === 'route') {
+    for (const step of action.steps) {
+      const reason = unitOrderFailure(
+        feed,
+        { matchId: order.matchId, unitId: step.unitId, action: step },
+        nativeAvailable,
+      );
+      if (reason) return reason;
+    }
+    return;
+  }
+  if (action.type === 'formation') {
+    for (const member of action.members) {
+      const reason = unitOrderFailure(
+        feed,
+        { matchId: order.matchId, unitId: member, action: { type: 'stop' } },
+        nativeAvailable,
+      );
+      if (reason) return reason;
+    }
+    return;
+  }
+  if (
+    action.type === 'move' &&
+    'target' in action &&
+    action.mode === 'reverse' &&
+    (unit.targetKind === 'infantry' || unit.targetKind === 'aircraft')
+  )
+    return 'command_rejected';
+  if (action.type === 'stop' || action.type === 'scatter' || action.type === 'move') return;
   if (action.type === 'attack') {
     if (native && !unit.nativeControl?.directAttack) return 'command_rejected';
     const frame = readFrame(feed, Date.now(), nativeAvailable);

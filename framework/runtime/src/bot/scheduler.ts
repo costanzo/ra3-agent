@@ -30,8 +30,25 @@ function commandKey(action: Action) {
     case 'select_protocol':
     case 'activate_protocol':
       return JSON.stringify([action.type, action.protocolId]);
+    case 'rally':
+      return JSON.stringify([action.type, action.buildingId, action.target.x, action.target.y]);
+    case 'stop':
+    case 'scatter':
+      return JSON.stringify([action.type, action.unitId]);
+    case 'route':
+      return JSON.stringify([action.type, action.unitId, action.mode, action.steps]);
+    case 'formation':
+      return JSON.stringify([
+        action.type,
+        action.unitId,
+        action.members,
+        action.target.x,
+        action.target.y,
+        action.columns,
+        action.angle,
+      ]);
     case 'move':
-      return JSON.stringify([action.type, action.unitId, action.target.x, action.target.y]);
+      return JSON.stringify([action.type, action.unitId, action.target.x, action.target.y, action.mode]);
     case 'set_stance':
       return JSON.stringify(['stance', action.unitId, action.stance]);
     case 'set_mode':

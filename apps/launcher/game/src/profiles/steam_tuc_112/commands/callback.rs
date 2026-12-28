@@ -62,6 +62,8 @@ struct Record {
     order_dispatch: u32,
     append_bool: u32,
     message: [u32; MESSAGE_WORDS],
+    route_steps: [[u32; STEP_WORDS]; ROUTE_LIMIT],
+    followers: [u32; MAX_FOLLOWERS],
     selection_group: u32,
     selection_start: u32,
     selection_count: u32,
@@ -121,6 +123,15 @@ global_asm!(
     append_float = const offset_of!(Record, append_float),
     append_bool = const offset_of!(Record, append_bool),
     message = const MESSAGE_OFFSET,
+    route_action = const ROUTE,
+    route_steps = const offset_of!(Record, route_steps),
+    step_bytes = const STEP_WORDS * 4,
+    route_limit = const ROUTE_LIMIT,
+    player_order_mode = const PLAYER_ORDER_MODE,
+    followers = const offset_of!(Record, followers),
+    max_followers = const MAX_FOLLOWERS,
+    formation = const FORMATION,
+    rally = const RALLY,
     max_args = const MAX_ARGS,
     arg_bytes = const ARG_WORDS * 4,
     arg_object = const ARG_OBJECT,
@@ -406,7 +417,7 @@ mod tests {
         assert_eq!(offset_of!(Record, thing_vtable), 14 * 4);
         assert_eq!(
             offset_of!(Record, selection_group),
-            MESSAGE_OFFSET + 4 * MESSAGE_WORDS
+            MESSAGE_OFFSET + 4 * (MESSAGE_WORDS + MAX_FOLLOWERS + STEP_WORDS * ROUTE_LIMIT)
         );
         assert_eq!(&code[..3], &[0x9c, 0x60, 0xbb]);
         assert_eq!(word(&code, 3), command);

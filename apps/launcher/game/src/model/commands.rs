@@ -61,10 +61,42 @@ pub fn attack_range(id: u32) -> Option<f64> {
     Some(f64::from(weapon_limits(id, false)?.ground.0))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveMode {
+    Attack,
+    Assault,
+    Force,
+    Reverse,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouteMode {
+    Waypoints,
+    Patrol,
+    Plan,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnitOrder {
+    /// Closed batch, one explicit local actor per move or attack.
+    Route {
+        mode: RouteMode,
+        steps: Vec<(u32, UnitOrder)>,
+    },
     Move([i32; 2]),
     MoveTo([f32; 3]),
+    TacticalMove {
+        mode: MoveMode,
+        position: [f32; 3],
+    },
+    Stop,
+    Scatter,
+    Formation {
+        members: Vec<u32>,
+        position: [f32; 3],
+        angle: f32,
+        columns: u32,
+    },
     Attack {
         player_id: u32,
         target_id: u32,
@@ -82,6 +114,7 @@ pub enum UnitOrder {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ProductionOrder {
+    Rally([f32; 3]),
     UpgradeClearance,
     Sell,
     Repair {

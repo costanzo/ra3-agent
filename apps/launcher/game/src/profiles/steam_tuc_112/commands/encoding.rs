@@ -23,6 +23,7 @@ pub(super) struct Actor<'a> {
     pub thing: &'a [u8],
     pub expected: &'a LocalMatch,
     pub target: Option<u32>,
+    pub planned: bool,
 }
 
 pub(super) fn encode(
@@ -35,7 +36,9 @@ pub(super) fn encode(
     let (address, thing) = (actor.address, actor.thing);
     let object_id = word(thing, OBJECT_ID);
     Ok(match order {
-        Order::SelectProtocol(_) => return Err(InputError::CommandRejected),
+        Order::SelectProtocol(_) | Order::Unit(UnitOrder::Route { .. }) => {
+            return Err(InputError::CommandRejected);
+        }
         Order::Unit(UnitOrder::Attack {
             player_id,
             target_id,
@@ -44,7 +47,14 @@ pub(super) fn encode(
             ATTACK,
             super::attack::arguments(read, base, actor, player_id, target_id, building)?,
         ),
-        Order::Unit(movement @ (UnitOrder::Move(_) | UnitOrder::MoveTo(_))) => {
+        Order::Unit(
+            movement @ (UnitOrder::Move(_)
+            | UnitOrder::MoveTo(_)
+            | UnitOrder::TacticalMove { .. }
+            | UnitOrder::Formation { .. }
+            | UnitOrder::Stop
+            | UnitOrder::Scatter),
+        ) => {
             let ai = word(thing, unit_orders::AI) as usize;
             let vtable = read_value(read, ai, 0).map_err(|_| InputError::CommandRejected)?;
             if read_value(read, vtable as usize, MOVE_SLOT).ok() != Some(profile.move_function) {
@@ -52,20 +62,48 @@ pub(super) fn encode(
             }
             let origin = units::position(thing);
             let [x, y, z] = origin;
-            let target = match movement {
-                UnitOrder::Move([dx, dy]) => [x + dx as f32, y + dy as f32, z],
-                UnitOrder::MoveTo(point) => point,
+            use crate::MoveMode;
+            let (target, mode) = match &movement {
+                UnitOrder::Stop => return Ok((MOVE, [0, 0, 0, STOP, 0, 0])),
+                UnitOrder::Scatter => return Ok((MOVE, [0, 0, 0, SCATTER, 0, 0])),
+                UnitOrder::Move([dx, dy]) => ([x + *dx as f32, y + *dy as f32, z], 0),
+                UnitOrder::MoveTo(point) => (*point, 0),
+                UnitOrder::Formation { position, .. } => (*position, 0),
+                UnitOrder::TacticalMove { mode, position } => (
+                    *position,
+                    match mode {
+                        MoveMode::Attack => ATTACK_MOVE,
+                        MoveMode::Assault => ASSAULT_MOVE,
+                        MoveMode::Force => FORCE_MOVE,
+                        MoveMode::Reverse => REVERSE_MOVE,
+                    },
+                ),
                 _ => unreachable!(),
             };
             if !target
                 .into_iter()
                 .all(|v| v.is_finite() && v.abs() <= 65_536.0)
-                || origin[..2] == target[..2]
+                || (!actor.planned
+                    && origin[..2] == target[..2]
+                    && !matches!(movement, UnitOrder::Formation { .. }))
             {
                 return Err(InputError::TargetUnavailable);
             }
             let [x, y, z] = target.map(f32::to_bits);
-            (MOVE, [x, y, z, 0, 0, 0])
+            if let UnitOrder::Formation {
+                angle,
+                columns,
+                members,
+                ..
+            } = movement
+            {
+                (
+                    FORMATION,
+                    [x, y, z, angle.to_bits(), columns, members.len() as u32],
+                )
+            } else {
+                (MOVE, [x, y, z, mode, 0, 0])
+            }
         }
         Order::Unit(UnitOrder::SetStance(stance)) => {
             unit_orders::read_stance(read, base, address, thing)
@@ -133,6 +171,19 @@ pub(super) fn encode(
                 }
                 _ => return Err(InputError::TargetUnavailable),
             }
+        }
+        Order::Production(ProductionOrder::Rally(position)) => {
+            let hash = read_value(read, word(thing, TEMPLATE) as usize, TEMPLATE_HASH as usize)
+                .map_err(|_| InputError::UnitUnavailable)?;
+            if !production_catalog::options(hash)
+                .iter()
+                .any(|o| !o.structure)
+                || !position.iter().all(|v| v.is_finite() && v.abs() <= 65_536.)
+            {
+                return Err(InputError::CommandRejected);
+            }
+            let [x, y, z] = position.map(f32::to_bits);
+            (RALLY, [x, y, z, 0, 0, 0])
         }
         Order::Production(ProductionOrder::UpgradeClearance) => {
             let hash = read_value(read, word(thing, TEMPLATE) as usize, TEMPLATE_HASH as usize)

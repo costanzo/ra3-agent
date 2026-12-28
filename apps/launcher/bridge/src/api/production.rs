@@ -21,6 +21,10 @@ pub struct Order {
     deny_unknown_fields
 )]
 pub enum Action {
+    Rally {
+        #[serde(deserialize_with = "super::unit_command::destination")]
+        target: super::unit_command::MoveTarget,
+    },
     UpgradeClearance {},
     Sell {},
     Repair {

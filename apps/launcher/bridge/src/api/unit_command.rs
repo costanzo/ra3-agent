@@ -22,6 +22,21 @@ pub struct Order {
 )]
 pub enum Action {
     Move(Movement),
+    Stop {},
+    Scatter {},
+    Route {
+        #[serde(deserialize_with = "variant")]
+        mode: RouteMode,
+        steps: Vec<RouteStep>,
+    },
+    Formation {
+        members: Vec<String>,
+        #[serde(deserialize_with = "destination")]
+        target: MoveTarget,
+        angle: f32,
+        #[serde(deserialize_with = "super::orders::integer")]
+        columns: u32,
+    },
     Unload {},
     Attack {
         #[serde(deserialize_with = "super::orders::integer")]
@@ -46,12 +61,87 @@ pub enum Action {
     },
 }
 
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteMode {
+    Waypoints,
+    Patrol,
+    Plan,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum RouteStep {
+    Move {
+        #[serde(deserialize_with = "super::orders::nonempty_id")]
+        unit_id: String,
+        #[serde(deserialize_with = "destination")]
+        target: MoveTarget,
+        #[serde(default, deserialize_with = "optional_mode")]
+        mode: Option<MoveMode>,
+    },
+    Attack {
+        #[serde(deserialize_with = "super::orders::nonempty_id")]
+        unit_id: String,
+        #[serde(deserialize_with = "super::orders::integer")]
+        player_id: u32,
+        #[serde(deserialize_with = "super::orders::nonempty_id")]
+        target_id: String,
+        #[serde(deserialize_with = "variant")]
+        target_type: AttackTarget,
+    },
+}
+
+fn optional_mode<'de, D: Deserializer<'de>>(input: D) -> Result<Option<MoveMode>, D::Error> {
+    variant(input).map(Some)
+}
+
+impl RouteStep {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Move { unit_id, .. } | Self::Attack { unit_id, .. } => unit_id,
+        }
+    }
+    pub fn action(self) -> Action {
+        match self {
+            Self::Move { target, mode, .. } => Action::Move(match mode {
+                None => Movement::Destination { target },
+                Some(mode) => Movement::Tactical { target, mode },
+            }),
+            Self::Attack {
+                player_id,
+                target_id,
+                target_type,
+                ..
+            } => Action::Attack {
+                player_id,
+                target_id,
+                target_type,
+            },
+        }
+    }
+}
+
+pub(crate) fn valid_route(id: &str, mode: RouteMode, steps: &[RouteStep]) -> bool {
+    (1..=31).contains(&steps.len())
+        && steps[0].id() == id
+        && steps.iter().all(|step| {
+            (mode == RouteMode::Plan || step.id() == id)
+                && (mode != RouteMode::Patrol || matches!(step, RouteStep::Move { .. }))
+        })
+}
+
 // Only a string is a valid enum value. Serde also accepts {"guard":null} by default.
 fn variant<'de, D: Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<T, D::Error> {
     T::deserialize(String::deserialize(input)?.into_deserializer())
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AttackTarget {
     Unit,
@@ -81,13 +171,28 @@ pub enum Movement {
         #[serde(deserialize_with = "variant")]
         direction: Direction,
     },
+    Tactical {
+        #[serde(deserialize_with = "destination")]
+        target: MoveTarget,
+        #[serde(deserialize_with = "variant")]
+        mode: MoveMode,
+    },
     Destination {
         #[serde(deserialize_with = "destination")]
         target: MoveTarget,
     },
 }
 
-fn destination<'de, D: Deserializer<'de>>(input: D) -> Result<MoveTarget, D::Error> {
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveMode {
+    Attack,
+    Assault,
+    Force,
+    Reverse,
+}
+
+pub(super) fn destination<'de, D: Deserializer<'de>>(input: D) -> Result<MoveTarget, D::Error> {
     let point: MoveTarget<f64> = object(input)?;
     if !(0.0..=65_536.0).contains(&point.x) || !(0.0..=65_536.0).contains(&point.y) {
         return Err(serde::de::Error::custom("move destination out of bounds"));
@@ -211,6 +316,17 @@ fn native_id(id: &str) -> Result<u32, crate::commands::Reason> {
         .ok_or(crate::commands::Reason::InvalidRequest)
 }
 
+pub(crate) fn valid_formation(leader: &str, members: &[String], angle: f32, columns: u32) -> bool {
+    (1..=31).contains(&members.len())
+        && (1..=members.len() + 1).contains(&(columns as usize))
+        && angle.is_finite()
+        && angle.abs() <= std::f32::consts::PI
+        && members
+            .iter()
+            .enumerate()
+            .all(|(i, id)| !id.is_empty() && id != leader && !members[..i].contains(id))
+}
+
 impl Order {
     pub fn into_input(self) -> Result<crate::commands::Input, crate::commands::Reason> {
         use crate::commands::Input;
@@ -221,6 +337,62 @@ impl Order {
             // Validation samples the destination height from this match's terrain.
             Action::Move(Movement::Destination { target }) => {
                 UnitOrder::MoveTo([target.x, target.y, 0.0])
+            }
+            Action::Move(Movement::Tactical { target, mode }) => UnitOrder::TacticalMove {
+                position: [target.x, target.y, 0.],
+                mode: match mode {
+                    MoveMode::Attack => ra3_agent_game::MoveMode::Attack,
+                    MoveMode::Assault => ra3_agent_game::MoveMode::Assault,
+                    MoveMode::Force => ra3_agent_game::MoveMode::Force,
+                    MoveMode::Reverse => ra3_agent_game::MoveMode::Reverse,
+                },
+            },
+            Action::Route { mode, steps } => {
+                use crate::commands::Reason;
+                if !valid_route(&self.unit_id, mode, &steps) {
+                    return Err(Reason::InvalidRequest);
+                }
+                let mut items = Vec::with_capacity(steps.len());
+                for step in steps {
+                    let order = Order {
+                        match_id: self.match_id,
+                        unit_id: step.id().to_owned(),
+                        action: step.action(),
+                    };
+                    let Input::Unit { unit_id, order } = order.into_input()? else {
+                        return Err(Reason::InvalidRequest);
+                    };
+                    items.push((unit_id, order));
+                }
+                UnitOrder::Route {
+                    mode: match mode {
+                        RouteMode::Waypoints => ra3_agent_game::RouteMode::Waypoints,
+                        RouteMode::Plan => ra3_agent_game::RouteMode::Plan,
+                        RouteMode::Patrol => ra3_agent_game::RouteMode::Patrol,
+                    },
+                    steps: items,
+                }
+            }
+            Action::Stop {} => UnitOrder::Stop,
+            Action::Scatter {} => UnitOrder::Scatter,
+            Action::Formation {
+                members,
+                target,
+                angle,
+                columns,
+            } => {
+                if !valid_formation(&self.unit_id, &members, angle, columns) {
+                    return Err(crate::commands::Reason::InvalidRequest);
+                }
+                UnitOrder::Formation {
+                    members: members
+                        .iter()
+                        .map(|id| native_id(id))
+                        .collect::<Result<_, _>>()?,
+                    position: [target.x, target.y, 0.],
+                    angle,
+                    columns,
+                }
             }
             Action::Unload {} => return Ok(Input::Unload { unit_id }),
             Action::Attack {
@@ -355,6 +527,60 @@ mod tests {
         ] {
             assert!(parse(&format!(r#"{{"type":"attack",{invalid}}}"#)).is_err());
         }
+    }
+
+    #[test]
+    fn tactical_actions_only_accept_bounded_typed_orders() {
+        for invalid in [
+            r#"{"type":"stop","target":{"x":1,"y":2}}"#,
+            r#"{"type":"move","mode":"force","direction":"up"}"#,
+            r#"{"type":"move","mode":"unknown","target":{"x":1,"y":2}}"#,
+            r#"{"type":"route","mode":"plan","steps":[{"type":"move","unitId":"42","mode":null,"target":{"x":1,"y":2}}]}"#,
+            r#"{"type":"route","mode":"plan","steps":[{"type":"stop","unitId":"42"}]}"#,
+        ] {
+            assert!(parse(invalid).is_err(), "{invalid}");
+        }
+        let first = r#"{"type":"move","unitId":"42","mode":"assault","target":{"x":1,"y":2}}"#;
+        let second =
+            r#"{"type":"attack","unitId":"43","playerId":3,"targetType":"unit","targetId":"55"}"#;
+        let route = |mode: &str, steps: &str| {
+            parse(&format!(
+                r#"{{"type":"route","mode":"{mode}","steps":[{steps}]}}"#
+            ))
+            .unwrap()
+            .into_input()
+        };
+        let mixed = format!("{first},{second}");
+        let Ok(Input::Unit {
+            unit_id: 42,
+            order: UnitOrder::Route { steps, .. },
+        }) = route("plan", &mixed)
+        else {
+            panic!()
+        };
+        assert!(matches!(
+            &steps[..],
+            [
+                (
+                    42,
+                    UnitOrder::TacticalMove {
+                        mode: ra3_agent_game::MoveMode::Assault,
+                        ..
+                    }
+                ),
+                (43, UnitOrder::Attack { target_id: 55, .. })
+            ]
+        ));
+        assert!(route("waypoints", &mixed).is_err());
+        assert!(route("waypoints", &mixed.replace("43", "42")).is_ok());
+        assert!(route("patrol", &mixed.replace("43", "42")).is_err());
+        assert!(route("plan", second).is_err());
+        assert!(route("plan", "").is_err());
+        assert!(route("plan", &[first; 32].join(",")).is_err());
+        assert!(route("patrol", &[first; 31].join(",")).is_ok());
+        assert!(!valid_formation("42", &["42".into()], 0., 2));
+        assert!(!valid_formation("42", &["43".into(), "43".into()], 0., 2));
+        assert!(!valid_formation("42", &["43".into()], 0., 3));
     }
 
     #[test]

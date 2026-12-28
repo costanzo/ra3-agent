@@ -8,6 +8,10 @@ import type {
   AbilityOrder,
   AttackOrder,
   MoveOrder,
+  ImmediateOrder,
+  FormationOrder,
+  RallyOrder,
+  RouteOrder,
   Stance,
   TrainableKind,
   TrainingCount,
@@ -31,7 +35,7 @@ export interface ConstructionIntent {
 }
 
 export interface MaintenanceIntent extends Omit<ConstructionIntent, 'action'> {
-  action: MaintenanceOrder;
+  action: MaintenanceOrder | RallyOrder;
 }
 export interface QueueIntent extends Omit<ConstructionIntent, 'action'> {
   action: QueueOrder & Pick<ProductionItem, 'typeId' | 'state'>;
@@ -46,6 +50,9 @@ export interface UnitIntent {
   unitId: string;
   action:
     | MoveOrder
+    | ImmediateOrder
+    | FormationOrder
+    | RouteOrder
     | { type: 'set_stance'; stance: Stance }
     | { type: 'set_mode'; alternate: boolean }
     | ({ type: 'evacuate' } & EvacuationGroup)

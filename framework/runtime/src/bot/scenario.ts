@@ -8,7 +8,14 @@ import type {
   Unit,
   UnitKind,
 } from '../../../sdk/src';
-import { canAfford, inspectSite, trainingCost, unitActionReason } from '../../../sdk/src';
+import {
+  canAfford,
+  formationSlots,
+  validDestination,
+  inspectSite,
+  trainingCost,
+  unitActionReason,
+} from '../../../sdk/src';
 import { validAction } from './actions';
 import { BotProcess } from './process';
 import type { Recording } from './protocol';
@@ -55,7 +62,35 @@ interface Recovery {
   recoveredAt?: number;
 }
 
-class Scenario {
+export class Scenario {
+  private readonly rally = new Map<string, Point>();
+  private readonly routes = new Map<string, { points: Point[]; index: number; loop: boolean }>();
+
+  private relocate(id: string, target?: Point) {
+    this.routes.delete(id);
+    this.units = this.units.map(unit =>
+      unit.id !== id
+        ? unit
+        : {
+            ...unit,
+            position: target ?? unit.position,
+            movement: target ? { state: 'arrived', target } : undefined,
+          },
+    );
+  }
+
+  private scatter(id: string) {
+    const unit = this.units.find(u => u.id === id);
+    if (!unit) return;
+    const { x, y } = unit.position;
+    const start = Array.from(id).reduce((a, ch) => a + ch.charCodeAt(0), 0) % 8;
+    for (let i = start; i < start + 8; i++) {
+      const angle = (i * Math.PI) / 4;
+      const point = { x: x + 100 * Math.cos(angle), y: y + 100 * Math.sin(angle) };
+      if (validDestination(this.map, point)) return point;
+    }
+  }
+
   readonly map;
   readonly events: Recovery[] = [];
   credits: number;
@@ -176,13 +211,26 @@ class Scenario {
 
   advance(matchId: string, sequence: number): Snapshot {
     const { origin, terrain } = this.map;
+    for (const [id, route] of this.routes) {
+      const unit = this.units.find(u => u.id === id);
+      if (!unit) {
+        this.routes.delete(id);
+        continue;
+      }
+      const position = route.points[route.index++];
+      this.units = this.units.map(u => (u !== unit ? u : { ...u, position, movement: undefined }));
+      if (route.index === route.points.length) {
+        if (route.loop) route.index = 0;
+        else this.routes.delete(id);
+      }
+    }
     for (const [id, job] of this.training) {
       if (sequence < job.finish) continue;
       this.units.push({
         id: 'unit-' + this.nextId++,
         kind: job.kind,
         available: true,
-        position: origin,
+        position: this.rally.get(id) ?? origin,
         stance: 'guard',
       });
       if (--job.remaining === 0) this.training.delete(id);
@@ -292,6 +340,13 @@ class Scenario {
       } else if (this.build?.kind !== action.kind || this.build.finish > snapshot.sequence) return 'not_ready';
       return inspectSite(snapshot, this.map.origin, action.kind, action.position);
     }
+    if (action.type === 'rally')
+      return snapshot.producers.some(p => p.id === action.buildingId) && validDestination(snapshot, action.target)
+        ? undefined
+        : 'rally_unavailable';
+    if (action.type === 'formation' && !formationSlots(action).every(p => validDestination(snapshot, p)))
+      return 'invalid_point';
+    if (action.type === 'scatter' && !this.scatter(action.unitId)) return 'invalid_point';
     if (action.type === 'train') {
       const price = snapshot.producers.find(p => p.id === action.buildingId)?.costs[action.kind];
       const total = trainingCost(price, action.count);
@@ -314,7 +369,7 @@ class Scenario {
       action.type === 'deploy'
     )
       return 'unsupported';
-    if (action.type === 'set_mode' || action.type === 'move') return unitActionReason(snapshot, action);
+    if (action.type !== 'set_stance') return unitActionReason(snapshot, action);
   }
 
   apply(action: Action, sequence: number) {
@@ -338,12 +393,46 @@ class Scenario {
         this.training.set(action.buildingId, { kind, finish: sequence + duration, duration, remaining });
         break;
       }
+      case 'rally':
+        this.rally.set(action.buildingId, action.target);
+        break;
+      case 'route': {
+        const grouped = new Map<string, Point[]>();
+        for (const step of action.steps) {
+          if (step.type !== 'move') return; // This scenario has no combat model.
+          const list = grouped.get(step.unitId) ?? [];
+          list.push(step.target);
+          grouped.set(step.unitId, list);
+        }
+        for (const [id, points] of grouped) {
+          const loop = action.mode === 'patrol';
+          const unit = this.units.find(u => u.id === id)!;
+          if (loop) points.push(unit.position);
+          this.relocate(id);
+          this.routes.set(id, { points, index: 0, loop });
+        }
+        break;
+      }
+      case 'formation': {
+        const slots = formationSlots(action);
+        [action.unitId, ...action.members].forEach((id, i) => this.relocate(id, slots[i]));
+        break;
+      }
+      case 'scatter':
+      case 'stop':
+        this.relocate(action.unitId, action.type === 'scatter' ? this.scatter(action.unitId) : undefined);
+        break;
       case 'move':
+        this.routes.delete(action.unitId);
       case 'set_stance':
         this.units = this.units.map(unit => {
           if (unit.id !== action.unitId) return unit;
           if (action.type === 'set_stance') return { ...unit, movement: undefined, stance: action.stance };
-          return { ...unit, position: action.target, movement: { state: 'arrived', target: action.target } };
+          return {
+            ...unit,
+            position: action.target,
+            movement: { state: 'arrived', target: action.target, ...(action.mode && { mode: action.mode }) },
+          };
         });
     }
   }

@@ -1,3 +1,4 @@
+import { validDestination, validFormation, validRoute } from '../../../sdk/src/unit-actions';
 import type { Feed, MatchMap, OrderReason, OrderResult, Snapshot, UnitOrder, BuildingOrder } from '../feed';
 import type { BridgeClient } from '../bridge-client';
 import { isConstructionYard, readConstruction } from './construction-adapter';
@@ -322,6 +323,28 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
   let directAttack = demo,
     directBuildingAttack = false;
   for (const unit of snapshot.units) {
+    // Demo non-infantry can receive movement orders without joining the
+    // existing infantry list or advertising native weapons and abilities.
+    if (
+      demo &&
+      unit.control &&
+      !unit.containment &&
+      unit.health &&
+      unit.health.current > 0 &&
+      (unit.targetKind === 'vehicle' || unit.targetKind === 'aircraft')
+    ) {
+      const id = unit.control.instanceId;
+      handles.set(unit, id);
+      actors.set(id, {
+        id,
+        typeId: unit.typeId,
+        health: unit.health,
+        position: unit.position,
+        abilities: [],
+        stance: unit.control.stance,
+      });
+      continue;
+    }
     const definition = gameObject(unit.typeId);
     const weapon = weaponState(unit);
     const attackEnabled = unit.nativeControl?.directAttack === true && !unit.noAttack;
@@ -550,6 +573,15 @@ export async function sendIntent(
     const { action, buildingId, matchId } = intent;
     const send = (action: BuildingOrder['action']) => submit(client.orderBuilding({ matchId, buildingId, action }));
     const building = feed.snapshot?.buildings?.find(building => building.instanceId === buildingId);
+    if (action.type === 'rally') {
+      if (
+        !frame.canTrain ||
+        !frame.world.production?.producers.has(buildingId) ||
+        !validDestination(frame.world, action.target)
+      )
+        return { kind: 'unavailable', reason: 'production_unavailable' };
+      return send(action);
+    }
     if ('itemId' in action) {
       if (frame.world.source !== 'demo' || feed.status.buildSupport !== 'supported' || !frame.canTrain)
         return { kind: 'unavailable', reason: 'production_unavailable' };
@@ -665,6 +697,18 @@ export async function sendIntent(
     return send({ type: 'use_ability', abilityId: 'return', target: { type: 'none' } });
   }
   if (!frame.canControl) return { kind: 'unavailable', reason: 'command_unavailable' };
+  if (action.type === 'route') {
+    if (!validRoute(unitId, action)) return { kind: 'rejected', reason: 'invalid_request' };
+    for (const step of action.steps) {
+      if (
+        step.type === 'attack'
+          ? checkAttack(frame, step.unitId, step)
+          : !controllableUnit(frame.world, step.unitId) || !validDestination(frame.world, step.target)
+      )
+        return { kind: 'busy', reason: 'target_unavailable' };
+    }
+    return send(action);
+  }
   if (action.type === 'attack') {
     const reason = checkAttack(frame, unitId, action);
     if (reason === 'direct_attack_unsupported') return { kind: 'unavailable', reason: 'command_unavailable' };
@@ -673,6 +717,14 @@ export async function sendIntent(
   }
   const unit = controllableUnit(frame.world, unitId);
   if (!unit || (unit.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };
+  if (action.type === 'formation') {
+    if (!validFormation(unitId, action) || !validDestination(frame.world, action.target))
+      return { kind: 'rejected', reason: 'invalid_request' };
+    for (const id of action.members) {
+      const member = controllableUnit(frame.world, id);
+      if (!member || (member.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };
+    }
+  }
   if (action.type === 'set_mode') {
     if (frame.world.source !== 'native' || typeof unit.alternateMode !== 'boolean')
       return { kind: 'unavailable', reason: 'mode_unavailable' };

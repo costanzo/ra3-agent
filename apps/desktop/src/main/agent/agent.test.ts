@@ -593,6 +593,34 @@ function rosterFeed(snapshot: Snapshot, source: 'demo' | 'native' = 'demo'): Fee
   };
 }
 
+test('manual tactical orders preserve modes and recheck every actor before handoff', () => {
+  const matchId = 'one',
+    unitId = '12',
+    target = { x: 3300, y: 2800 };
+  const lead = rosterUnit('lead', { nativeId: 12, nativeControl: { stance: 'guard' } });
+  const wing = rosterUnit('wing', { nativeId: 13, nativeControl: { stance: 'guard' } });
+  const feed = rosterFeed(rosterSnapshot(1, [lead, wing]), 'native');
+  const move = { type: 'move', mode: 'force', target } as const;
+  const first = { ...move, unitId };
+  const steps = [first, { ...first, unitId: '13' }];
+  const route = { matchId, unitId, action: { type: 'route' as const, mode: 'plan' as const, steps } };
+  const group = {
+    matchId,
+    unitId,
+    action: { type: 'formation' as const, members: ['13'], target, columns: 2, angle: 1 },
+  };
+  for (const order of [group, route, { matchId, unitId, action: move }]) {
+    assert.deepEqual(parseUnitOrder(order), order);
+    assert.equal(unitOrderFailure(feed, order, true), undefined);
+  }
+  assert.equal(parseUnitOrder({ ...route, action: { ...route.action, mode: 'waypoints' } }), undefined);
+  assert.equal(parseUnitOrder({ ...group, action: { ...group.action, members: ['13', '13'] } }), undefined);
+  const ambiguous = { ...move, direction: 'up' };
+  assert.equal(parseUnitOrder({ matchId, unitId, action: ambiguous }), undefined);
+  wing.containment = 'garrisoned';
+  for (const order of [route, group]) assert.equal(unitOrderFailure(feed, order, true), 'unit_contained');
+});
+
 test('manual orders use only the current source control ID and check containment before handoff', () => {
   const matchId = 'one';
   const demoUnit = rosterUnit('demo-row', { control: { instanceId: 'demo-id', stance: 'guard', alternate: false } });

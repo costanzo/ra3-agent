@@ -26,9 +26,16 @@ struct Simulation {
     match_id: Option<Uuid>,
     production: DemoProduction,
     units: DemoUnits,
+    routes: HashMap<String, DemoRoute>,
     protocol_cooldowns: HashMap<u32, Instant>,
     evacuated: HashSet<String>,
     enemy_health: HashMap<(u32, String), f32>,
+}
+
+struct DemoRoute {
+    steps: Vec<unit_command::RouteStep>,
+    next: usize,
+    repeat: bool,
 }
 
 pub(crate) struct DemoBackend {
@@ -58,6 +65,9 @@ impl DemoBackend {
                 simulation.units.apply(&mut telemetry.local.units);
                 simulation.apply_hud_state(&mut telemetry.local);
                 simulation.apply_enemy_health(telemetry);
+                if advance {
+                    simulation.advance_routes(telemetry);
+                }
             });
     }
 
@@ -125,14 +135,118 @@ impl Simulation {
         telemetry: &mut Telemetry,
         order: unit_command::Order,
     ) -> Result<(), Reason> {
-        use unit_command::{Action, AttackTarget};
+        use unit_command::Action;
         let unit_id = order.unit_id;
-        match order.action {
+        if let Action::Route { mode, steps } = order.action {
+            return self.start_route(telemetry, unit_id, mode, steps);
+        }
+        let others = match &order.action {
+            Action::Formation { members, .. } => members.clone(),
+            _ => vec![],
+        };
+        let clear = !matches!(
+            &order.action,
+            Action::SetStance { .. } | Action::SetMode { .. }
+        );
+        self.execute_step(telemetry, &unit_id, order.action)?;
+        if clear {
+            self.routes.remove(&unit_id);
+            for id in others {
+                self.routes.remove(&id);
+            }
+        }
+        Ok(())
+    }
+
+    fn start_route(
+        &mut self,
+        telemetry: &mut Telemetry,
+        leader: String,
+        mode: unit_command::RouteMode,
+        mut steps: Vec<unit_command::RouteStep>,
+    ) -> Result<(), Reason> {
+        use unit_command::{MoveTarget, RouteMode, RouteStep};
+        if !unit_command::valid_route(&leader, mode, &steps) {
+            return Err(Reason::InvalidRequest);
+        }
+        let repeat = mode == RouteMode::Patrol;
+        if repeat {
+            let start = &telemetry
+                .local
+                .units
+                .iter()
+                .find(|u| u.control.as_ref().is_some_and(|c| c.instance_id == leader))
+                .ok_or(Reason::UnitUnavailable)?
+                .object
+                .position;
+            steps.push(RouteStep::Move {
+                unit_id: leader,
+                mode: None,
+                target: MoveTarget {
+                    x: start.x as f32,
+                    y: start.y as f32,
+                },
+            });
+        }
+        // Dry-run the entire plan against disposable state. A bad last point
+        // must never move the first actor or replace an existing route.
+        let mut preview = Simulation {
+            units: self.units.clone(),
+            ..Default::default()
+        };
+        let mut sample = telemetry.clone();
+        for step in &steps {
+            preview.execute_step(&mut sample, step.id(), step.clone().action())?;
+        }
+        let mut routes = HashMap::new();
+        for step in steps {
+            routes
+                .entry(step.id().to_owned())
+                .or_insert_with(|| DemoRoute {
+                    steps: Vec::new(),
+                    next: 0,
+                    repeat,
+                })
+                .steps
+                .push(step);
+        }
+        for (id, route) in routes {
+            self.routes.remove(&id);
+            self.advance_route(telemetry, id, route);
+        }
+        Ok(())
+    }
+
+    fn advance_routes(&mut self, telemetry: &mut Telemetry) {
+        for (id, route) in std::mem::take(&mut self.routes) {
+            self.advance_route(telemetry, id, route);
+        }
+    }
+
+    fn advance_route(&mut self, telemetry: &mut Telemetry, id: String, mut route: DemoRoute) {
+        let step = route.steps[route.next].clone();
+        if self.execute_step(telemetry, &id, step.action()).is_err() {
+            return;
+        }
+        route.next = (route.next + 1) % route.steps.len();
+        if route.repeat || route.next != 0 {
+            self.routes.insert(id, route);
+        }
+    }
+
+    fn execute_step(
+        &mut self,
+        telemetry: &mut Telemetry,
+        unit_id: &str,
+        action: unit_command::Action,
+    ) -> Result<(), Reason> {
+        use unit_command::{Action, AttackTarget};
+        match action {
             Action::Attack {
                 player_id,
                 target_id,
                 target_type: AttackTarget::Unit,
-            } => self.attack(telemetry, &unit_id, player_id, &target_id),
+            } => self.attack(telemetry, unit_id, player_id, &target_id),
             Action::Attack { .. } | Action::UseAbility { .. } => Err(Reason::UnsupportedSource),
             Action::Unload {} => {
                 let contained = telemetry.local.units.iter().any(|unit| {
@@ -145,13 +259,13 @@ impl Simulation {
                 if !contained {
                     return Err(Reason::NotContained);
                 }
-                self.evacuated.insert(unit_id);
+                self.evacuated.insert(unit_id.to_owned());
                 self.apply_hud_state(&mut telemetry.local);
                 Ok(())
             }
             action => self
                 .units
-                .order(&mut telemetry.local.units, unit_id, action),
+                .order(&mut telemetry.local.units, unit_id.to_owned(), action),
         }
     }
 
@@ -262,6 +376,96 @@ mod tests {
         unit_command::{Action, AttackTarget, Direction, Movement},
     };
     use std::{sync::Barrier, thread};
+
+    #[test]
+    fn patrol_loops_until_stop_and_a_bad_plan_cannot_cancel_it() {
+        use unit_command::{MoveTarget, RouteMode, RouteStep};
+        let mut sample = capture::demo_sample(5000);
+        let mut sim = Simulation::default();
+        let id = "starting-0".to_owned();
+        let point = |unit_id: &str, x| RouteStep::Move {
+            unit_id: unit_id.into(),
+            target: MoveTarget { x, y: 2850. },
+            mode: None,
+        };
+        let x = |s: &Telemetry| s.local.units[0].object.position.x;
+        let origin = x(&sample);
+        sim.start_route(
+            &mut sample,
+            id.clone(),
+            RouteMode::Patrol,
+            vec![point(&id, 3350.)],
+        )
+        .unwrap();
+        assert_eq!(x(&sample), 3350.);
+        assert!(
+            sim.start_route(
+                &mut sample,
+                id.clone(),
+                RouteMode::Plan,
+                vec![point(&id, 3500.), point("starting-2", 2850.)]
+            )
+            .is_err()
+        );
+        assert_eq!(x(&sample), 3350.);
+        sim.advance_routes(&mut sample);
+        assert!((x(&sample) - origin).abs() < 0.01);
+        sim.advance_routes(&mut sample);
+        assert_eq!(x(&sample), 3350.);
+        sim.unit_order(
+            &mut sample,
+            unit_command::Order {
+                match_id: Uuid::nil(),
+                unit_id: id.clone(),
+                action: Action::Stop {},
+            },
+        )
+        .unwrap();
+        sim.advance_routes(&mut sample);
+        assert_eq!(x(&sample), 3350.);
+        assert!(sim.routes.is_empty());
+        sim.start_route(
+            &mut sample,
+            id.clone(),
+            RouteMode::Plan,
+            vec![
+                point(&id, 3500.),
+                point("starting-2", 3550.),
+                point(&id, 3600.),
+            ],
+        )
+        .unwrap();
+        assert_eq!(x(&sample), 3500.);
+        assert_eq!(sample.local.units[2].object.position.x, 3550.);
+        sim.advance_routes(&mut sample);
+        assert_eq!(x(&sample), 3600.);
+        assert!(sim.routes.is_empty());
+    }
+
+    #[test]
+    fn formation_checks_every_member_and_slot_before_moving() {
+        let mut sample = capture::demo_sample(5000);
+        let units = &mut sample.local.units;
+        let mut control = DemoUnits::default();
+        let order = |id: &str| Action::Formation {
+            members: vec![id.into()],
+            target: unit_command::MoveTarget { x: 3350., y: 2850. },
+            columns: 2,
+            angle: 0.,
+        };
+        let origin = units[0].object.position.y;
+        assert!(
+            control
+                .order(units, "starting-0".into(), order("starting-1"))
+                .is_err()
+        );
+        assert_eq!(units[0].object.position.y, origin);
+        control
+            .order(units, "starting-0".into(), order("starting-2"))
+            .unwrap();
+        assert_eq!(units[0].object.position.y, 2820.);
+        assert_eq!(units[2].object.position.y, 2880.);
+    }
 
     #[test]
     fn destination_move_checks_the_demo_map() {

@@ -4,6 +4,11 @@ import type {
   Aircraft,
   AttackOrder,
   Movement,
+  MoveMode,
+  MoveOrder,
+  FormationOrder,
+  RouteOrder,
+  RouteStep,
   Point,
   Snapshot,
   Stance,
@@ -23,16 +28,129 @@ import { attackProfile } from './weapons';
 export { attackProfile };
 export { arrivalRadius };
 
-export function destinationReason(position: Point, target: Point, previous?: Movement) {
+export function destinationReason(position: Point, target: Point, previous?: Movement, mode?: MoveMode) {
   if (Math.hypot(position.x - target.x, position.y - target.y) <= arrivalRadius) return 'already_arrived';
-  if (!previous || Math.hypot(previous.target.x - target.x, previous.target.y - target.y) > arrivalRadius) return;
+  if (
+    !previous ||
+    previous.mode !== mode ||
+    Math.hypot(previous.target.x - target.x, previous.target.y - target.y) > arrivalRadius
+  )
+    return;
   if (previous.state === 'submitted' || previous.state === 'moving') return 'already_moving';
   if (previous.state === 'failed') return 'movement_failed';
 }
 
 /** Absolute world destination. Terrain height is resolved by the host. */
-export function moveTo(unit: Pick<Unit, 'id'> | string, { x, y }: Point) {
-  return { type: 'move', unitId: typeof unit === 'string' ? unit : unit.id, target: { x, y } } as const;
+export function moveTo(unit: Pick<Unit, 'id'> | string, { x, y }: Point, mode?: MoveMode) {
+  return {
+    type: 'move',
+    unitId: typeof unit === 'string' ? unit : unit.id,
+    target: { x, y },
+    ...(mode !== undefined && { mode }),
+  } as const;
+}
+
+export const moveModes: readonly MoveMode[] = ['attack', 'assault', 'force', 'reverse'];
+
+/** Reserve one slot for the return to the starting position on a patrol. */
+export function validRoute(leader: string, order: RouteOrder) {
+  const { mode, steps } = order;
+  return (
+    ['waypoints', 'plan', 'patrol'].includes(mode) &&
+    Array.isArray(steps) &&
+    steps.length >= 1 &&
+    steps.length <= 31 &&
+    steps[0]?.unitId === leader &&
+    Array.from(steps).every(step => {
+      if (!step || typeof step.unitId !== 'string' || !step.unitId || (mode !== 'plan' && step.unitId !== leader))
+        return false;
+      if (step.type === 'move')
+        return (
+          !('direction' in step) &&
+          (step.mode === undefined || moveModes.includes(step.mode)) &&
+          !!step.target &&
+          [step.target.x, step.target.y].every(v => Number.isFinite(v) && v >= 0 && v <= 65536)
+        );
+      return (
+        mode !== 'patrol' &&
+        step.type === 'attack' &&
+        !('mode' in step) &&
+        !('direction' in step) &&
+        typeof step.targetId === 'string' &&
+        !!step.targetId &&
+        step.targetId !== step.unitId &&
+        ['unit', 'building'].includes(step.targetType) &&
+        Number.isSafeInteger(step.playerId) &&
+        step.playerId >= 0 &&
+        step.playerId <= 0xffffffff
+      );
+    })
+  );
+}
+
+export function routeActors(order: RouteOrder | FormationOrder): string[] {
+  return order.type === 'route' ? [...new Set(order.steps.map(step => step.unitId))] : order.members;
+}
+
+export function routeSteps(steps: readonly RouteStep[]): RouteStep[] {
+  return steps.map(step => {
+    const { unitId, type } = step;
+    if (type === 'move') {
+      const { x, y } = step.target;
+      return { unitId, type, target: { x, y }, ...(step.mode && { mode: step.mode }) };
+    }
+    const { playerId, targetId, targetType } = step;
+    return { unitId, type, playerId, targetId, targetType };
+  });
+}
+
+/** Draft a coordinated group of move and attack orders. Nothing is sent until returned by the Bot. */
+export function plan(steps: readonly RouteStep[], mode: RouteOrder['mode'] = 'plan'): RouteOrder & { unitId: string } {
+  const unitId = steps[0]?.unitId;
+  const order = { type: 'route' as const, mode, unitId, steps: [...steps] };
+  if (!validRoute(unitId, order)) throw new RangeError('Invalid route or actors');
+  return { ...order, steps: routeSteps(steps) };
+}
+export function waypoints(unitId: string, steps: readonly (MoveOrder | AttackOrder)[]) {
+  return plan(
+    steps.map(step => ({ ...step, unitId })),
+    'waypoints',
+  );
+}
+export function patrol(unitId: string, points: readonly Point[], mode?: MoveMode) {
+  return plan(
+    points.map(target => moveTo(unitId, target, mode)),
+    'patrol',
+  );
+}
+
+export function validFormation(leader: string, order: FormationOrder) {
+  const { members, columns, angle, target } = order;
+  return (
+    Array.isArray(members) &&
+    members.length >= 1 &&
+    members.length <= 31 &&
+    Array.from(members).every(id => typeof id === 'string' && !!id && id !== leader) &&
+    new Set(members).size === members.length &&
+    Number.isSafeInteger(columns) &&
+    columns >= 1 &&
+    columns <= members.length + 1 &&
+    Number.isFinite(angle) &&
+    Math.abs(angle) <= Math.PI &&
+    !!target &&
+    [target.x, target.y].every(v => Number.isFinite(v) && v >= 0 && v <= 65536)
+  );
+}
+
+export function formationSlots(order: FormationOrder) {
+  const { members, target, columns, angle } = order;
+  const sin = Math.sin(angle),
+    cos = Math.cos(angle);
+  return Array.from({ length: members.length + 1 }, (_, i) => {
+    const row = Math.floor(i / columns);
+    const offset = (i % columns) - (Math.min(columns, members.length + 1 - row * columns) - 1) / 2;
+    return { x: target.x - 60 * (row * cos + offset * sin), y: target.y + 60 * (offset * cos - row * sin) };
+  });
 }
 
 export function validDestination(map: Pick<Snapshot, 'terrain' | 'navigationGrid'>, point: Point) {
@@ -156,6 +274,14 @@ export function attackOrderReason(
 
 /** The host repeats these checks using the latest frame. */
 export function unitActionReason(snapshot: Snapshot, action: UnitAction): string | undefined {
+  if (action.type === 'route') {
+    if (!validRoute(action.unitId, action)) return 'invalid_route';
+    for (const step of action.steps) {
+      const reason = unitActionReason(snapshot, step);
+      if (reason && !['already_arrived', 'already_moving', 'movement_failed'].includes(reason)) return reason;
+    }
+    return;
+  }
   if (action.type === 'evacuate') return evacuate(snapshot, action.unitId) ? undefined : 'evacuation_unavailable';
   if (action.type === 'deploy_core') return deployCore(snapshot, action.unitId) ? undefined : 'deployment_unavailable';
   if (action.type === 'deploy') {
@@ -196,7 +322,7 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
   const vehicle = snapshot.vehicles?.find(item => item.id === action.unitId);
   if (vehicle && snapshot.source !== 'native') return 'unit_unavailable';
   const known = snapshot.units.find(item => item.id === action.unitId) ?? vehicle;
-  const unit = known ?? (snapshot.source === 'native' ? actor : undefined);
+  const unit = known ?? actor;
   if (action.type === 'attack') {
     const attacker = known ?? plane ?? actor;
     return attackOrderReason(
@@ -216,10 +342,33 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
     if (snapshot.source !== 'native' || typeof unit.alternateMode !== 'boolean') return 'mode_unavailable';
     if (unit.alternateMode === action.alternate) return 'mode_already_set';
   }
+  if (action.type === 'formation') {
+    if (
+      !snapshot.capabilities.moveTo ||
+      !validFormation(action.unitId, action) ||
+      !validDestination(snapshot, action.target)
+    )
+      return 'invalid_formation';
+    for (const unitId of action.members) {
+      if (unitActionReason(snapshot, { type: 'stop', unitId })) return 'unit_unavailable';
+    }
+  }
   if (action.type === 'move') {
     if (!snapshot.capabilities.moveTo) return 'move_to_unsupported';
     if (!validDestination(snapshot, action.target)) return 'invalid_point';
-    return destinationReason(unit.position, action.target, unit.movement);
+    if (action.mode !== undefined && !moveModes.includes(action.mode)) return 'invalid_move_mode';
+    if (action.mode === 'reverse') {
+      const observed = snapshot.observedUnits.find(row => row.ownership === 'local' && row.controlId === action.unitId);
+      if (
+        snapshot.units.some(u => u.id === action.unitId) ||
+        plane ||
+        observed?.targetKind === 'infantry' ||
+        observed?.targetKind === 'aircraft' ||
+        observed?.airborne
+      )
+        return 'reverse_unavailable';
+    }
+    return destinationReason(unit.position, action.target, unit.movement, action.mode);
   }
   if (action.type === 'set_stance') {
     if (!unit.stance) return 'stance_unavailable';

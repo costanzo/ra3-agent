@@ -225,7 +225,7 @@ paths:
         - $ref: '#/components/parameters/ControlHeader'
       operationId: orderUnit
       summary: Order one local unit in the current match.
-      description: Move, attack, set stance, set mode or unload in Demo or a Steam 1.12 offline skirmish. Native moves to absolute coordinates require loaded terrain. Attacks require a visible, living enemy in range, and directAttack in native play. An unavailable or out-of-range enemy returns 422 target_unavailable. Native abilities must be advertised in the current snapshot. Demo attacks only support units. Unload takes a passenger ID and can unload the entire carrier or garrison in native play.
+      description: Move (including tactical modes), stop, scatter, plan routes, move in formation, attack, set stance, set mode or unload in Demo or a Steam 1.12 offline skirmish. Native moves to absolute coordinates require loaded terrain. Attacks require a visible, living enemy in range, and directAttack in native play. An unavailable or out-of-range enemy returns 422 target_unavailable. Native abilities must be advertised in the current snapshot. Demo attacks only support units. Unload takes a passenger ID and can unload the entire carrier or garrison in native play.
       requestBody:
         required: true
         content:
@@ -259,7 +259,7 @@ paths:
         - $ref: '#/components/parameters/ControlHeader'
       operationId: orderBuilding
       summary: Order one local building in the current match.
-      description: Both sources support training. A batch of five is subject to available queue space. Pause, resume and cancel require the current Demo queue head. Build, place, repair, sell and upgrade_clearance require a supported native skirmish. Allied clearance costs 1500 credits at an idle eligible yard. Allied refinery placement requires loaded terrain.
+      description: Both sources support training and ground rally points at local unit producers. Native rally points require loaded terrain. A batch of five is subject to available queue space. Pause, resume and cancel require the current Demo queue head. Build, place, repair, sell and upgrade_clearance require a supported native skirmish. Allied clearance costs 1500 credits at an idle eligible yard. Allied refinery placement requires loaded terrain.
       requestBody:
         required: true
         content:
@@ -478,6 +478,44 @@ components:
               properties:
                 type: { type: string, const: move }
                 target: { $ref: '#/components/schemas/MoveTarget' }
+                mode: { type: string, enum: [attack, assault, force, reverse], description: Omit for ordinary movement. }
+            - type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: { type: string, const: stop }
+            - type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: { type: string, const: scatter }
+            - type: object
+              additionalProperties: false
+              required: [type, mode, steps]
+              properties:
+                type: { type: string, const: route }
+                mode: { type: string, enum: [waypoints, patrol, plan] }
+                steps:
+                  type: array
+                  description: First actor must equal unitId. Only plan can mix local actors. Patrol takes moves only and closes at the actor's starting position.
+                  minItems: 1
+                  maxItems: 31
+                  items: { $ref: '#/components/schemas/RouteStep' }
+            - type: object
+              additionalProperties: false
+              required: [type, members, target, angle, columns]
+              properties:
+                type: { type: string, const: formation }
+                members:
+                  description: Other local units in this formation. Excludes unitId. Columns cannot exceed total membership.
+                  type: array
+                  minItems: 1
+                  maxItems: 31
+                  uniqueItems: true
+                  items: { type: string, minLength: 1 }
+                target: { $ref: '#/components/schemas/MoveTarget' }
+                angle: { type: number, minimum: -3.141592653589793, maximum: 3.141592653589793, description: Heading in radians. }
+                columns: { type: integer, minimum: 1, maximum: 32 }
             - type: object
               additionalProperties: false
               required: [type, playerId, targetId, targetType]
@@ -522,6 +560,25 @@ components:
               required: [type]
               properties:
                 type: { type: string, const: unload }
+    RouteStep:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, unitId, target]
+          properties:
+            type: { type: string, const: move }
+            unitId: { type: string, minLength: 1 }
+            target: { $ref: '#/components/schemas/MoveTarget' }
+            mode: { type: string, enum: [attack, assault, force, reverse] }
+        - type: object
+          additionalProperties: false
+          required: [type, unitId, playerId, targetId, targetType]
+          properties:
+            type: { type: string, const: attack }
+            unitId: { type: string, minLength: 1 }
+            playerId: { type: integer, minimum: 0, maximum: 4294967295 }
+            targetId: { type: string, minLength: 1 }
+            targetType: { type: string, enum: [unit, building] }
     UnitStance:
       type: string
       enum: [aggressive, guard, hold_ground, hold_fire]
@@ -640,6 +697,12 @@ components:
         buildingId: { type: string, minLength: 1, description: Local building instanceId in this match. }
         action:
           oneOf:
+            - type: object
+              additionalProperties: false
+              required: [type, target]
+              properties:
+                type: { type: string, const: rally }
+                target: { $ref: '#/components/schemas/MoveTarget' }
             - type: object
               additionalProperties: false
               required: [type, typeId, count]

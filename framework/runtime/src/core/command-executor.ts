@@ -1,3 +1,4 @@
+import { routeActors } from '../../../sdk/src/unit-actions';
 import type { CommandUpdate } from '../command-history';
 import type { AttackOrder, Commitment } from '../../../sdk/src';
 import { canAfford, clearanceCost, trainingCost } from '../../../sdk/src/economy';
@@ -55,6 +56,7 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
   }
   if ('buildingId' in intent) {
     const { buildingId, action } = intent;
+    if (action.type === 'rally') return { intent, submissionOnly: true, confirms: () => false };
     if ('itemId' in action) {
       if (!currentQueueTarget(world, buildingId, action)) return;
       // A job can disappear because it finished before the cancellation reached the game.
@@ -156,6 +158,8 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
     if (!sameDeployment(world, intent.unitId, action)) return;
     return { intent, confirms: deploymentObserver(world, intent.unitId, action) };
   }
+  if (action.type === 'stop' || action.type === 'scatter' || action.type === 'formation' || action.type === 'route')
+    return before ? { intent, submissionOnly: true, confirms: () => false } : undefined;
   // Neither the attacker nor the return command has attributable execution telemetry.
   if (
     action.type === 'use_ability' ||
@@ -273,6 +277,8 @@ export class CommandExecutor {
     const targets = new Set(this.uncertainTargets);
     for (const { intent } of this.pending.values()) {
       targets.add(this.target(intent));
+      if (intent.action.type === 'formation' || intent.action.type === 'route')
+        for (const id of routeActors(intent.action)) targets.add('unit:' + id);
       if (intent.action.type === 'evacuate') {
         for (const id of evacuationIds(intent.action)) targets.add('unit:' + id);
       }
@@ -288,6 +294,13 @@ export class CommandExecutor {
     if (intent.matchId !== frame.matchId || intent.sequence !== frame.world.sequence) return false;
     if (intent.sequence === this.submittedSequence) return false;
     if (this.uncertainTargets.has(this.target(intent))) return false;
+    if ('buildingId' in intent && intent.action.type === 'rally')
+      return (
+        !this.productionBusy &&
+        frame.canTrain &&
+        !!frame.world.production?.producers.has(intent.buildingId) &&
+        validDestination(frame.world, intent.action.target)
+      );
     if ('buildingId' in intent && intent.action.type === 'upgrade_clearance') {
       const { construction, production, source } = frame.world;
       const yard = construction?.yards.get(intent.buildingId);
@@ -325,11 +338,31 @@ export class CommandExecutor {
         evacuationIds(intent.action).every(id => !blocked.has('unit:' + id))
       );
     }
+    if (intent.action.type === 'route')
+      return (
+        frame.canControl &&
+        intent.action.steps.every(
+          step =>
+            !this.uncertainTargets.has('unit:' + step.unitId) &&
+            (step.type === 'attack'
+              ? !checkAttack(frame, step.unitId, step)
+              : !!controllableUnit(frame.world, step.unitId) && validDestination(frame.world, step.target)),
+        )
+      );
+    if (intent.action.type === 'formation')
+      return (
+        frame.canControl &&
+        !!controllableUnit(frame.world, intent.unitId) &&
+        validDestination(frame.world, intent.action.target) &&
+        intent.action.members.every(
+          id => !this.uncertainTargets.has('unit:' + id) && !!controllableUnit(frame.world, id),
+        )
+      );
     if (intent.action.type === 'move') {
       return (
         frame.canControl &&
         validDestination(frame.world, intent.action.target) &&
-        this.moves.canStart(intent.unitId, intent.action.target, frame.world)
+        this.moves.canStart(intent.unitId, intent.action.target, frame.world, intent.action.mode)
       );
     }
     if (intent.action.type === 'use_ability')
@@ -424,6 +457,11 @@ export class CommandExecutor {
           });
         } else this.lastAttacks.delete(intent.unitId);
         if (outcome.kind === 'submitted') this.moves.interrupt(intent.unitId);
+        if ((intent.action.type === 'formation' || intent.action.type === 'route') && outcome.kind === 'submitted')
+          for (const id of routeActors(intent.action)) {
+            this.moves.interrupt(id);
+            this.lastAttacks.delete(id);
+          }
       }
       this.onCommand?.(
         intent,

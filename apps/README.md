@@ -303,6 +303,36 @@ Steam TUC 1.12 单机遭遇战的机器人和桌面手动指令共用本地玩�
 
 失败时返回 `{"reason":"…"}`。无效请求或坐标返回 400，Host 错误返回 403，状态冲突、拒绝或忙返回 409，攻击目标不可用或超出射程返回 `422 target_unavailable`，当前来源不支持的操作返回 501，命令通道不可用返回 503。地图未就绪时，原生绝对坐标移动、镜头定位和盟军精炼厂放置返回 `409 snapshot_unavailable`。`input_busy` 可稍后重试。收到 `502 command_unconfirmed`、异常回执或请求超时时，先核对快照，避免重复发令。
 
+### 路径与编队
+
+桌面端在「战场数据 → 单位」展开己方单位，点击「操作」。在「移动与编队」添加路径点和指定攻击，协同计划从第二步起可以切换执行单位。执行后如需换模式，先清空草稿。清空草稿不会打断已发出的指令，停止请用「停止」。在「建筑」页展开己方生产建筑，用「设置集结点」指定新兵去向。
+
+以下示例是 `POST /v1/unit-command` 请求体，沿用当前指挥权凭据。两名单位分别接收指令，其中 123 号单位有两步。
+
+```json
+{
+  "matchId": "b776aece-85bd-40af-8943-3340bfa2f080",
+  "unitId": "123",
+  "action": {
+    "type": "route", "mode": "plan",
+    "steps": [
+      {"unitId":"123","type":"move","target":{"x":1800,"y":2100}},
+      {"unitId":"124","type":"move","mode":"attack","target":{"x":1920,"y":2100}},
+      {"unitId":"123","type":"attack","playerId":4,"targetType":"unit","targetId":"261"}
+    ]
+  }
+}
+```
+
+| 接口 | 可替换的 `action` | 说明 |
+| --- | --- | --- |
+| 单位 | `{"type":"move","mode":"reverse","target":{"x":1800,"y":2100}}` | 普通移动省略模式。行进攻击、突击移动、强制移动和倒退分别用 `attack`、`assault`、`force`、`reverse`。方向微调不带模式 |
+| 单位 | `{"type":"stop"}`、`{"type":"scatter"}` | 单个单位停止或散开 |
+| 单位 | `{"type":"formation","members":["124"],"target":{"x":1800,"y":2100},"columns":2,"angle":0}` | 主单位加 1 至 31 名其他成员，禁止重复。桌面端输入角度，API 使用弧度 |
+| 建筑 | `{"type":"rally","target":{"x":1800,"y":2100}}` | `POST /v1/building-command` 使用 `buildingId`，指定本地生产建筑 |
+
+`route.mode` 可取 `waypoints`、`patrol`、`plan`。每条路线 1 至 31 步，首步执行者必须与外层一致，仅 `plan` 允许多个执行者。巡逻只接受移动，系统自动追加原位。指定攻击沿用原有可见性和射程检查。原生坐标操作需要本局地形，玩家选择或规划冲突时会返回忙。Demo 的循环和队形布局为模拟效果。[实机验证范围](../docs/v1/verification.md#tactics)
+
 ### 旧 HTTP 客户端迁移
 
 启动器、桌面端和 Runner 需配套更新。直接调用旧 HTTP 接口的客户端按下表迁移。旧路由已移除。

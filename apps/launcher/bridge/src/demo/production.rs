@@ -61,7 +61,12 @@ impl Job {
 
 pub struct DemoProduction {
     queues: [VecDeque<Job>; 2],
-    trained: Vec<(usize, TrainingOption)>,
+    rallies: [Option<crate::api::unit_command::MoveTarget>; 2],
+    trained: Vec<(
+        usize,
+        TrainingOption,
+        Option<crate::api::unit_command::MoveTarget>,
+    )>,
     spent: i32,
 }
 
@@ -72,6 +77,7 @@ impl Default for DemoProduction {
                 OPTIONS.iter().take(2).cloned().map(Job::new).collect(),
                 VecDeque::new(),
             ],
+            rallies: [None; 2],
             trained: Vec::new(),
             spent: 0,
         }
@@ -94,7 +100,7 @@ impl DemoProduction {
                     job.ticks += 1;
                     if job.ticks == TICKS_TO_TRAIN {
                         let job = queue.pop_front().expect("active production job");
-                        self.trained.push((index, job.unit));
+                        self.trained.push((index, job.unit, self.rallies[index]));
                     }
                 }
             }
@@ -109,7 +115,7 @@ impl DemoProduction {
                 self.write_queue(index, building);
             }
         }
-        for (instance, (index, unit)) in self.trained.iter().enumerate() {
+        for (instance, (index, unit, rally)) in self.trained.iter().enumerate() {
             let Some(building) = sample
                 .local
                 .buildings
@@ -120,6 +126,10 @@ impl DemoProduction {
             };
             let mut position = building.object.position.clone();
             position.x += 45.0;
+            if let Some(target) = rally {
+                position.x = target.x.into();
+                position.y = target.y.into();
+            }
             let mut trained = Unit {
                 object: WorldObject {
                     type_id: unit.type_id.to_string(),
@@ -155,6 +165,15 @@ impl DemoProduction {
         let index = barracks_index(building).ok_or(Reason::BuildingUnavailable)?;
         let queue = &mut self.queues[index];
         match action {
+            Action::Rally { target } => {
+                let mut point = building.object.position.clone();
+                point.x = target.x.into();
+                point.y = target.y.into();
+                if !demo_units::passable(&point) {
+                    return Err(Reason::InvalidPoint);
+                }
+                self.rallies[index] = Some(target);
+            }
             Action::Train { type_id, count } => {
                 if building.trainable.iter().flatten().any(|option| {
                     option.type_id == type_id.as_str() && option.disabled_reason.is_some()
@@ -255,6 +274,45 @@ fn barracks_index(building: &Building) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::api::telemetry::Position;
+
+    #[test]
+    fn new_rally_only_affects_future_exits() {
+        let mut demo = DemoProduction::default();
+        for x in [3350., 3500.] {
+            let mut sample = super::super::capture::demo_sample(5000);
+            let barracks = sample
+                .local
+                .buildings
+                .iter_mut()
+                .find(|b| b.instance_id.as_deref() == Some(BARRACKS_IDS[0]))
+                .unwrap();
+            demo.order(
+                barracks,
+                Action::Rally {
+                    target: crate::api::unit_command::MoveTarget { x, y: 2850. },
+                },
+            )
+            .unwrap();
+            demo.queues[0].front_mut().unwrap().ticks = TICKS_TO_TRAIN - 1;
+            demo.tick(&mut sample, true);
+            assert_eq!(
+                sample.local.units.last().unwrap().object.position.x,
+                f64::from(x)
+            );
+            assert_eq!(
+                sample
+                    .local
+                    .units
+                    .iter()
+                    .find(|u| u.observation_id.as_deref() == Some("trained-0"))
+                    .unwrap()
+                    .object
+                    .position
+                    .x,
+                3350.
+            );
+        }
+    }
 
     #[test]
     fn trains_five_with_distinct_queue_items_and_respects_capacity() {

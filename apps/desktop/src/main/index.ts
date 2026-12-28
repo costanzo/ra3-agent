@@ -28,6 +28,7 @@ import {
   type UnitOrder,
 } from '../feed';
 import { LiveSession } from '@runtime/live-session';
+import { routeActors } from '../../../../framework/sdk/src/unit-actions';
 import { parseUnitOrder, unitOrderFailure } from './unit-order';
 import { scriptBotFactory } from '@runtime/bot/manager';
 import type { Intent } from '@runtime/core/contracts';
@@ -494,7 +495,11 @@ void app.whenReady().then(async () => {
       return await recordManual(
         order,
         () => client.orderUnit(order, controller.signal),
-        () => takeOverUnit(order.matchId, order.unitId),
+        () => {
+          const { action, unitId } = order;
+          const ids = action.type === 'route' || action.type === 'formation' ? routeActors(action) : [];
+          for (const id of new Set([unitId, ...ids])) takeOverUnit(order.matchId, id);
+        },
         () => {
           if (controller.signal.aborted) return { ok: false, reason: 'request_failed' };
           const reason = unitOrderFailure(client.feed, order, nativeAvailable);

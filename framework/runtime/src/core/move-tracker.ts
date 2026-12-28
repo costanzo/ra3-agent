@@ -32,9 +32,9 @@ export class MoveTracker {
     if (entry) entry.movement = { ...entry.movement, state: 'interrupted' };
   }
 
-  canStart(id: string, target: Point, world: WorldView) {
+  canStart(id: string, target: Point, world: WorldView, mode?: Movement['mode']) {
     const unit = controllableUnit(world, id);
-    return !!unit && !destinationReason(unit.position, target, this.active.get(id)?.movement);
+    return !!unit && !destinationReason(unit.position, target, this.active.get(id)?.movement, mode);
   }
 
   start(intent: Intent, world: WorldView) {
@@ -43,11 +43,14 @@ export class MoveTracker {
     if (!unit) return;
     const target = intent.action.target;
     const previous = this.active.get(unit.id);
-    const retry = previous?.movement.state === 'stuck' && distance(previous.movement.target, target) <= arrivalRadius;
+    const retry =
+      previous?.movement.state === 'stuck' &&
+      previous.movement.mode === intent.action.mode &&
+      distance(previous.movement.target, target) <= arrivalRadius;
     this.active.set(unit.id, {
       intent,
       previous,
-      movement: { target, state: 'submitted' },
+      movement: { target, state: 'submitted', ...(intent.action.mode && { mode: intent.action.mode }) },
       last: unit.position,
       changedAt: world.capturedAt,
       retries: retry ? 1 : 0,
@@ -83,18 +86,18 @@ export class MoveTracker {
       const { state, target } = entry.movement;
       if (state !== 'submitted' && state !== 'moving' && state !== 'stuck') continue;
       if (distance(unit.position, target) <= arrivalRadius) {
-        entry.movement = { target, state: 'arrived' };
+        entry.movement = { ...entry.movement, state: 'arrived' };
         continue;
       }
       // Starting a detour only takes a small displacement. After that, small
       // oscillations around a blocked point must not reset the stall timer.
       const threshold = state === 'submitted' ? startDistance : arrivalRadius;
       if (distance(unit.position, entry.last) >= threshold) {
-        entry.movement = { target, state: 'moving' };
+        entry.movement = { ...entry.movement, state: 'moving' };
         entry.last = unit.position;
         entry.changedAt = world.capturedAt;
       } else if (world.capturedAt - entry.changedAt >= stallMs) {
-        entry.movement = { target, state: entry.retries ? 'failed' : 'stuck' };
+        entry.movement = { ...entry.movement, state: entry.retries ? 'failed' : 'stuck' };
       }
     }
   }

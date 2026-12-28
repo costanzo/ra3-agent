@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BuildingOrder, Snapshot } from '../../feed';
+import { DestinationForm } from './tactical-orders';
 import { ObjectPortrait } from '@/components/object-portrait';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
 
@@ -31,7 +32,7 @@ export function ProductionPanel({
   const [confirmSell, setConfirmSell] = useState(false);
   const placementTrigger = useRef<HTMLButtonElement | null>(null);
   const sellTrigger = useRef<HTMLButtonElement>(null);
-  const { blocked, feedback, submit } = useSnapshotOrder(snapshot);
+  const { blocked, feedback, submit } = useSnapshotOrder(snapshot, '建筑指令已提交。');
   const panel = useRef<HTMLDivElement>(null);
   const canManage = !!building.instanceId && !!building.trainable?.length;
   const maintenance = building.instanceId ? building.nativeControl : undefined;
@@ -122,6 +123,9 @@ export function ProductionPanel({
             </div>
           )}
         </div>
+      )}
+      {canManage && building.trainable?.some(option => !option.structure) && (
+        <DestinationForm label="设置集结点" disabled={blocked} onPoint={target => order({ type: 'rally', target })} />
       )}
       {(rows.size > 0 || building.production) && <h3 id={`${id}-list`}>{canManage ? '生产' : '生产队列'}</h3>}
       {rows.size > 0 ? (

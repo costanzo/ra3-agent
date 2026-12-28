@@ -42,8 +42,15 @@ export {
   type AbilityTargetKind,
 } from './catalog';
 export type Point = Readonly<{ x: number; y: number }>;
-export type MoveOrder = { type: 'move'; target: Point };
+export type MoveMode = 'attack' | 'assault' | 'force' | 'reverse';
+export type MoveOrder = { type: 'move'; target: Point; mode?: MoveMode };
+export type FormationOrder = { type: 'formation'; members: string[]; target: Point; angle: number; columns: number };
+export type ImmediateOrder = { type: 'stop' } | { type: 'scatter' };
+export type RallyOrder = { type: 'rally'; target: Point };
+export type RouteStep = (MoveOrder | AttackOrder) & { unitId: string };
+export type RouteOrder = { type: 'route'; mode: 'waypoints' | 'patrol' | 'plan'; steps: RouteStep[] };
 export interface Movement {
+  readonly mode?: MoveMode;
   readonly target: Point;
   readonly state: 'submitted' | 'moving' | 'arrived' | 'stuck' | 'interrupted' | 'failed';
 }
@@ -95,7 +102,7 @@ export interface Aircraft extends WeaponState {
   readonly canReturn: boolean;
 }
 
-/** Native commands advertised on a live, local, uncontained actor. */
+/** Controls advertised on a live, local, uncontained actor. */
 export interface Actor extends WeaponState {
   readonly id: string;
   readonly typeId: string;
@@ -247,6 +254,8 @@ export type Action = { readonly task?: Task } & (
   | (MaintenanceOrder & { buildingId: string })
   | (AbilityOrder & { unitId: string })
   | (MoveOrder & { unitId: string })
+  | ((ImmediateOrder | FormationOrder | RouteOrder) & { unitId: string })
+  | (RallyOrder & { buildingId: string })
   | { type: 'evacuate'; unitId: string }
   | { type: 'set_stance'; unitId: string; stance: Stance }
   | { type: 'set_mode'; unitId: string; alternate: boolean }

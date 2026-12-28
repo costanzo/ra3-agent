@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Snapshot, UnitOrder } from '../../feed';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
+import { TacticalOrders } from './tactical-orders';
 import { UnitAbilityControls } from './unit-ability-controls';
 import { HudActionControl } from './hud-action-control';
 
@@ -34,13 +35,7 @@ export function UnitControlPanel({
   onClose: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const { blocked, feedback, submit } = useSnapshotOrder(snapshot, native ? '游戏已收到指令。' : '');
-  const [destination, setDestination] = useState({ x: '', y: '' });
-  const target = { x: Number(destination.x), y: Number(destination.y) };
-  const validTarget =
-    destination.x !== '' &&
-    destination.y !== '' &&
-    [target.x, target.y].every(value => Number.isFinite(value) && value >= 0 && value <= 65536);
+  const { blocked, feedback, submit } = useSnapshotOrder(snapshot, native ? '游戏已收到指令。' : '演示指令已提交。');
   const control = native ? undefined : unit.control;
   const nativeControl = native ? unit.nativeControl : undefined;
   const stance = nativeControl?.stance ?? control?.stance;
@@ -97,36 +92,26 @@ export function UnitControlPanel({
         )
       ) : (
         <div className="unit-control-groups">
+          {identifier && (
+            <TacticalOrders
+              key={snapshot.matchId + '-' + identifier}
+              unitId={identifier}
+              native={native}
+              snapshot={snapshot}
+              disabled={disabled}
+              order={order}
+            />
+          )}
           <fieldset disabled={disabled}>
-            <legend>目标坐标</legend>
-            <form
-              className="unit-destination"
-              onSubmit={event => {
-                event.preventDefault();
-                if (!disabled && validTarget) order({ type: 'move', target });
-              }}
-            >
-              {(['x', 'y'] as const).map(axis => (
-                <label key={axis}>
-                  {axis.toUpperCase()}
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    max="65536"
-                    required
-                    value={destination[axis]}
-                    onChange={event => {
-                      const value = event.currentTarget.value;
-                      setDestination(current => ({ ...current, [axis]: value }));
-                    }}
-                  />
-                </label>
-              ))}
-              <button className="unit-action-button" type="submit" disabled={!validTarget}>
-                移动到
+            <legend>即时指令</legend>
+            <div className="unit-control-buttons">
+              <button type="button" className="unit-action-button" onClick={() => order({ type: 'stop' })}>
+                停止
               </button>
-            </form>
+              <button type="button" className="unit-action-button" onClick={() => order({ type: 'scatter' })}>
+                散开
+              </button>
+            </div>
           </fieldset>
           <fieldset disabled={disabled}>
             <legend>微调 100</legend>
