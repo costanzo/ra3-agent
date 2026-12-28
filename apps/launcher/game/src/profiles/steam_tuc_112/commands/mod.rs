@@ -125,13 +125,9 @@ pub(crate) fn dispatch(
     check_match(&mut read)?;
     let frame = read_value(&mut read, expected.game_logic, GAME_FRAME)
         .map_err(|_| InputError::CommandUnavailable)?;
-    let record = profile.record(process).map_err(|error| {
-        if error.kind() == io::ErrorKind::WouldBlock {
-            InputError::InputBusy
-        } else {
-            InputError::CommandUnavailable
-        }
-    })?;
+    let record = profile
+        .record(process)
+        .map_err(|_| InputError::CommandUnavailable)?;
     match read_value(&mut read, record, 0).map_err(|_| InputError::CommandUnavailable)? {
         IDLE | ACCEPTED | REJECTED | EXPIRED | BUSY => {}
         READY | RUNNING => return Err(InputError::InputBusy),

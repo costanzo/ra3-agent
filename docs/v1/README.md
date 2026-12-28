@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| Windows 启动器 | 2026-12-28 [HOST07](verification.md#host07) 已移除八种历史回调的识别和替换逻辑。升级或回退启动器前须完全退出游戏。当前版本仍可重连。优先按 [CMD08](plan.md#player-commands) 在 Windows 实机验证同版本重连、旧回调拒绝和重启后恢复。 |
 | 宿主清理 | 2026-12-28 [HOST05](verification.md#host05) 已移除未使用的代码、旧桌面 IPC 和旧版发布分支。桌面通过 `prepare` 启动机器人，命令行保留 `--bot`。历史五件归档的复验方法见[发布流程](release.md)。实机接续 HOST02、LAUNCH02、UI02。 |
 | 机器人接口与录制 | 2026-12-28 [HOST06](verification.md#host06) 已切换到 Bot API v2。八个模板、CLI 和桌面端使用同一套动作、项目信息与录制规则。升级前查看[开发指南](developer.md)和[数据目录说明](../../apps/README.md#用户目录)。Windows 实机接续 HOST02、LAUNCH02、UI02。 |
 | 对局命令接口 | 2026-12-28 [HOST04](verification.md#host04) 已将发令相关接口归为指挥权、单位、建筑和玩家四类。旧路由已移除，启动器、桌面与 Runner 需配套升级。[HTTP 迁移说明](../../apps/README.md#旧-http-客户端迁移)。独立演示已按 OpenAPI 校验请求及回执，下一步按 [HOST02](plan.md#hosts)、LAUNCH02、UI02 在 Windows 实机对照回执和实际效果。 |

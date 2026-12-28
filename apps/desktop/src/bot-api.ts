@@ -19,7 +19,6 @@ import type { ReplayBattle } from './replay-battle';
 
 export interface Versions {
   host: number;
-  declared?: string;
   declared: string;
   compatible: boolean;
   rows: { name: string; current?: string; target: string; managed: boolean; changed: boolean }[];

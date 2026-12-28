@@ -240,6 +240,8 @@ npm --prefix apps/desktop run test:agent
 
 ## Windows 原生检测
 
+**升级或回退启动器时，请先完全退出游戏和旧启动器，再使用配套版本。** 只退回游戏菜单不会清除上个版本的回调。同一版本的启动器可以在游戏仍运行时重启。若游戏进程保留了不匹配的回调，原生对局指令会返回 `503 command_unavailable`，请保存进度并重启游戏。
+
 在 Windows 上通过 Steam 启动红色警戒 3 的 1.12 版本，再运行 RA3 Agent Launcher。若 Steam 默认启动 1.13，在游戏属性的启动选项中填入 `-runver 1.12`。Launcher 默认模式等同于 `--native`。
 
 ```powershell

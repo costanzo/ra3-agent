@@ -1,7 +1,7 @@
 use super::super::{
     capabilities as unit_orders, layout::THING_VTABLE_RVA, object_details, observation as steam,
 };
-use crate::memory::{checked_address, read_value};
+use crate::memory::{checked_address, matches_bytes, read_value};
 use std::io;
 
 pub(super) const TICK_SLOT: usize = 0x7f2cfc;
@@ -37,7 +37,6 @@ const APPEND_INTEGER: usize = 0x23f0c0;
 const APPEND_POSITION: usize = 0x241ea0;
 const APPEND_BOOL: usize = 0x23f100;
 const APPEND_FLOAT: usize = 0x23f0e0;
-pub(super) const EMPTY_GAME_STRING: usize = 0x8d7e04;
 pub(super) const REPAIR_START: usize = 0x3c8040;
 pub(super) const REPAIR_STOP: usize = 0x3966d0;
 pub(super) const SELL_MANAGER: usize = 0x8e0d6c;
@@ -52,6 +51,8 @@ pub(super) const CAN_POWER_ENTRY: &[u8] = &[0x8b, 0x44, 0x24, 0x08, 0x85, 0xc0, 
 pub(super) const POWER_ENTRY: &[u8] = &[0x55, 0x56, 0x8b, 0x74, 0x24, 0x0c, 0x57, 0x56];
 pub(super) const GAME_FRAME: usize = 0x50;
 pub(super) const MOVE_SLOT: usize = 0x5c;
+
+#[cfg_attr(test, derive(Default))]
 pub(super) struct Profile {
     pub(super) slot: usize,
     pub(super) original_tick: u32,
@@ -59,10 +60,8 @@ pub(super) struct Profile {
     pub(super) thing_vtable: u32,
     pub(super) context: u32,
     pub(super) clock: u32,
-    pub(super) stance_function: u32,
     pub(super) stance_vtable: u32,
     pub(super) can_power_function: u32,
-    pub(super) power_function: u32,
     pub(super) power_lookup: u32,
     pub(super) find_unit_power: u32,
     pub(super) power_registry: u32,
@@ -76,13 +75,9 @@ pub(super) struct Profile {
     pub(super) template_lookup: u32,
     pub(super) get_producer: u32,
     pub(super) production_interface: u32,
-    pub(super) empty_game_string: u32,
-    pub(super) repair_start: u32,
-    pub(super) repair_stop: u32,
     pub(super) repair_vtable: u32,
     pub(super) sell_manager: u32,
     pub(super) sell_vtable: u32,
-    pub(super) sell_function: u32,
     pub(super) player_messages: u32,
     pub(super) append_message: u32,
     pub(super) append_object_id: u32,
@@ -91,7 +86,6 @@ pub(super) struct Profile {
     pub(super) append_float: u32,
     pub(super) append_bool: u32,
     pub(super) attack_function: u32,
-    pub(super) order_attack: u32,
     pub(super) order_dispatch: u32,
 }
 
@@ -153,9 +147,7 @@ impl Profile {
                 &[0x51, 0x56, 0x8b, 0xf1, 0x83, 0xbe, 0x10, 0x03],
             ),
         ] {
-            let mut entry = vec![0; expected.len()];
-            read(checked_address(base, rva)?, &mut entry)?;
-            if entry != expected {
+            if !matches_bytes(read, checked_address(base, rva)?, expected)? {
                 return Err(io::Error::other("unexpected Steam command entry"));
             }
         }
@@ -175,10 +167,8 @@ impl Profile {
             thing_vtable: checked_address(base, THING_VTABLE_RVA)? as u32,
             context: checked_address(base, steam::PLAYER_CONTEXT)? as u32,
             clock,
-            stance_function: checked_address(base, STANCE_FUNCTION)? as u32,
             stance_vtable: checked_address(base, unit_orders::STANCES_VTABLE)? as u32,
             can_power_function: checked_address(base, CAN_POWER_FUNCTION)? as u32,
-            power_function: checked_address(base, POWER_FUNCTION)? as u32,
             power_lookup: checked_address(base, POWER_LOOKUP)? as u32,
             find_unit_power: checked_address(base, FIND_UNIT_POWER)? as u32,
             power_registry: checked_address(base, POWER_REGISTRY)? as u32,
@@ -192,13 +182,9 @@ impl Profile {
             template_lookup: checked_address(base, TEMPLATE_LOOKUP)? as u32,
             get_producer: checked_address(base, GET_PRODUCER)? as u32,
             production_interface: checked_address(base, PRODUCTION_INTERFACE)? as u32,
-            empty_game_string: checked_address(base, EMPTY_GAME_STRING)? as u32,
-            repair_start: checked_address(base, REPAIR_START)? as u32,
-            repair_stop: checked_address(base, REPAIR_STOP)? as u32,
             repair_vtable: checked_address(base, object_details::REPAIR_VTABLE)? as u32,
             sell_manager: checked_address(base, SELL_MANAGER)? as u32,
             sell_vtable: checked_address(base, SELL_VTABLE)? as u32,
-            sell_function: checked_address(base, SELL_FUNCTION)? as u32,
             player_messages: checked_address(base, unit_orders::PLAYER_MESSAGES)? as u32,
             append_message: checked_address(base, APPEND_MESSAGE)? as u32,
             append_object_id: checked_address(base, APPEND_OBJECT_ID)? as u32,
@@ -207,7 +193,6 @@ impl Profile {
             append_bool: checked_address(base, APPEND_BOOL)? as u32,
             append_float: checked_address(base, APPEND_FLOAT)? as u32,
             attack_function: checked_address(base, unit_orders::ATTACK_FUNCTION)? as u32,
-            order_attack: checked_address(base, unit_orders::ORDER_ATTACK)? as u32,
             order_dispatch: checked_address(base, unit_orders::ORDER_DISPATCH)? as u32,
         })
     }

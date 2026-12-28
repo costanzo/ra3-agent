@@ -5,10 +5,9 @@ use super::super::{
 };
 use super::{player_commands::*, profile::*, protocol::*, selection::*};
 use crate::{
-    memory::{checked_address, read_value},
+    memory::{checked_address, matches_bytes, read_value},
     platform::windows::process::{OwnedHandle, read_memory, replace_image_bytes, write_memory},
 };
-use sha2::{Digest, Sha256};
 use std::{arch::global_asm, io, mem::offset_of};
 use windows_sys::Win32::System::{
     Diagnostics::Debug::FlushInstructionCache,
@@ -17,41 +16,6 @@ use windows_sys::Win32::System::{
         VirtualFreeEx, VirtualProtectEx,
     },
 };
-
-// Previous Steam callback used a fixed single-unit argument. The fingerprint
-// covers that entire callback with the two process-specific addresses zeroed.
-pub(super) const SINGLE_QUEUE_CALLBACK_SIZE: usize = 1224;
-pub(super) const SINGLE_QUEUE_CALLBACK_SHA256: [u8; 32] = [
-    0x05, 0x8f, 0xd2, 0xdd, 0xa0, 0xcc, 0xcd, 0xa9, 0xd4, 0x82, 0x3b, 0xa2, 0xee, 0x73, 0x4f, 0xd7,
-    0x1b, 0xc1, 0x9e, 0x9a, 0xcd, 0x82, 0x94, 0x47, 0x11, 0xd6, 0x7f, 0x44, 0xe2, 0x67, 0x39, 0xf2,
-];
-pub(super) const BATCH_QUEUE_CALLBACK_SIZE: usize = 1229;
-pub(super) const BATCH_QUEUE_CALLBACK_SHA256: [u8; 32] = [
-    0xe8, 0xf4, 0xb5, 0x88, 0xd1, 0x67, 0x67, 0x85, 0xc5, 0x5a, 0xc6, 0x98, 0xaa, 0x94, 0x9d, 0x96,
-    0x0e, 0xa8, 0x34, 0x00, 0x5f, 0x6c, 0x94, 0xb6, 0xcc, 0x59, 0xc4, 0x3e, 0xf5, 0x0e, 0x4a, 0x4e,
-];
-
-// The last pre-message-stream build (including the manual RC) also had
-// repair and sell constants. Check its complete earlier constant prefix.
-const DIRECT_PLACE_CALLBACK_SIZE: usize = 1555;
-const DIRECT_PLACE_CALLBACK_SHA256: [u8; 32] = [
-    0xca, 0x37, 0x32, 0x87, 0xac, 0xb2, 0x96, 0x43, 0x7f, 0xf0, 0x8d, 0x8c, 0xce, 0xfe, 0x1e, 0x48,
-    0x50, 0xe7, 0x42, 0xcd, 0x37, 0x5b, 0x00, 0x07, 0xd0, 0x81, 0x16, 0x2b, 0x1f, 0xd2, 0x7a, 0x23,
-];
-
-// Previous release with player-message placement, before targeted attacks.
-const PLACEMENT_CALLBACK_SIZE: usize = 1661;
-const PLACEMENT_CALLBACK_SHA256: [u8; 32] = [
-    0xfd, 0x26, 0x98, 0x0e, 0xc6, 0xb7, 0x4b, 0x68, 0xe0, 0xf9, 0x7b, 0xe2, 0xf0, 0xf0, 0x2e, 0x69,
-    0xd2, 0x20, 0xd2, 0x78, 0x56, 0x90, 0xde, 0xbc, 0x39, 0xcc, 0xb5, 0xee, 0xdd, 0x94, 0x21, 0x8e,
-];
-
-// Last build with direct unit orders and a special case for refinery placement.
-const DIRECT_ORDERS_SIZE: usize = 2037;
-const DIRECT_ORDERS_SHA256: [u8; 32] = [
-    0xc5, 0xc7, 0xe3, 0xcb, 0xfe, 0x88, 0xbb, 0x73, 0xa6, 0xf9, 0xc6, 0x76, 0x22, 0x14, 0xa0, 0x3f,
-    0x71, 0x59, 0x4d, 0x79, 0x7c, 0x10, 0x02, 0x61, 0xc8, 0x02, 0xc1, 0x3d, 0xf8, 0x29, 0x57, 0x0d,
-];
 
 // The code and record have separate page protections. Addresses after the
 // payload are fixed when the callback is installed.
@@ -70,10 +34,8 @@ struct Record {
     context: u32,
     clock: u32,
     move_function: u32,
-    stance_function: u32,
     stance_vtable: u32,
     can_power_function: u32,
-    power_function: u32,
     power_lookup: u32,
     find_unit_power: u32,
     power_registry: u32,
@@ -87,13 +49,9 @@ struct Record {
     template_lookup: u32,
     get_producer: u32,
     production_interface: u32,
-    empty_game_string: u32,
-    repair_start: u32,
-    repair_stop: u32,
     repair_vtable: u32,
     sell_manager: u32,
     sell_vtable: u32,
-    sell_function: u32,
     player_messages: u32,
     append_message: u32,
     append_object_id: u32,
@@ -101,7 +59,6 @@ struct Record {
     append_position: u32,
     append_float: u32,
     attack_function: u32,
-    order_attack: u32,
     order_dispatch: u32,
     append_bool: u32,
     message: [u32; MESSAGE_WORDS],
@@ -262,110 +219,43 @@ global_asm!(
 
 impl Profile {
     pub(super) fn record(&self, process: &OwnedHandle) -> io::Result<usize> {
-        let read = &mut |address, bytes: &mut [u8]| read_memory(process, address, bytes);
+        match self.installed_record(&mut |address, bytes| read_memory(process, address, bytes))? {
+            Some(record) => Ok(record),
+            None => self.install(process),
+        }
+    }
+
+    // Only the game's original handler permits a fresh install. An unrecognized
+    // handler must remain untouched until the game process exits.
+    fn installed_record(
+        &self,
+        read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    ) -> io::Result<Option<usize>> {
         let callback = read_value(read, self.slot, 0)?;
         if callback == self.original_tick {
-            return self.install(process, callback);
+            return Ok(None);
         }
-        // A Launcher restart can reuse this game's already installed callback.
         let record = checked_address(callback as usize, PAGE)?;
-        let expected = callback_image(callback, record as u32, self.original_tick);
-        let mut actual = vec![0; expected.len().max(DIRECT_ORDERS_SIZE)];
-        read(callback as usize, &mut actual)?;
-        let expected_constants = self.constants();
-        let mut constants = vec![0; expected_constants.len()];
-        read(record + offset_of!(Record, thing_vtable), &mut constants)?;
-        if constants == expected_constants && actual.starts_with(&expected) {
-            return Ok(record);
+        let constants = checked_address(record, offset_of!(Record, thing_vtable))?;
+        let code = callback_image(callback, record as u32, self.original_tick);
+        if !matches_bytes(read, callback as usize, &code)?
+            || !matches_bytes(read, constants, &self.constants())?
+        {
+            return Err(io::Error::other(
+                "unknown handler in Steam simulation callback",
+            ));
         }
-        let old_end = offset_of!(Record, repair_start);
-        for (size, hash, end) in [
-            // Previous attack guard checked only the maximum distance.
-            (
-                2384,
-                [
-                    0x3b, 0xfd, 0x2b, 0xef, 0xdd, 0x8b, 0xab, 0x93, 0xa1, 0x6b, 0xb7, 0x28, 0x28,
-                    0xcf, 0x9b, 0x7d, 0x00, 0xe9, 0x19, 0x30, 0xb7, 0x7b, 0x6f, 0xe9, 0xa5, 0xd5,
-                    0x33, 0xe2, 0x05, 0xef, 0x40, 0x1f,
-                ],
-                MESSAGE_OFFSET,
-            ),
-            // AIR02–04 player stream before the Allied yard upgrade.
-            (
-                2351,
-                [
-                    0x31, 0x21, 0x59, 0x71, 0x21, 0x2c, 0xbf, 0x78, 0x31, 0x5e, 0x76, 0x8c, 0x62,
-                    0xff, 0x6a, 0x8e, 0xc7, 0x50, 0x01, 0x6b, 0x62, 0x4e, 0x3f, 0x9b, 0xd9, 0x6d,
-                    0x68, 0x76, 0x7b, 0xb0, 0x39, 0x52,
-                ],
-                MESSAGE_OFFSET,
-            ),
-            // First player-stream release, before player-tech purchases.
-            (
-                2306,
-                [
-                    0xcc, 0x11, 0x5d, 0x1e, 0x96, 0x1d, 0xf8, 0x80, 0xd4, 0x50, 0x5b, 0x1e, 0x4d,
-                    0x49, 0x09, 0xa5, 0x1d, 0x52, 0x4e, 0x48, 0x67, 0x60, 0x67, 0x91, 0xf8, 0x34,
-                    0xc8, 0xe7, 0xfe, 0x60, 0x70, 0x8a,
-                ],
-                MESSAGE_OFFSET,
-            ),
-            (
-                SINGLE_QUEUE_CALLBACK_SIZE,
-                SINGLE_QUEUE_CALLBACK_SHA256,
-                old_end,
-            ),
-            (
-                BATCH_QUEUE_CALLBACK_SIZE,
-                BATCH_QUEUE_CALLBACK_SHA256,
-                old_end,
-            ),
-            (
-                DIRECT_PLACE_CALLBACK_SIZE,
-                DIRECT_PLACE_CALLBACK_SHA256,
-                offset_of!(Record, player_messages),
-            ),
-            (
-                PLACEMENT_CALLBACK_SIZE,
-                PLACEMENT_CALLBACK_SHA256,
-                offset_of!(Record, attack_function),
-            ),
-            (
-                DIRECT_ORDERS_SIZE,
-                DIRECT_ORDERS_SHA256,
-                offset_of!(Record, append_bool),
-            ),
-        ] {
-            let len = end - offset_of!(Record, thing_vtable);
-            if constants[..len] == expected_constants[..len]
-                && is_previous_callback(
-                    &actual[..size],
-                    callback,
-                    record as u32,
-                    self.original_tick,
-                    &hash,
-                )
-            {
-                return self.install(process, callback);
-            }
-        }
-        Err(io::Error::other(
-            "unknown handler in Steam simulation callback",
-        ))
+        Ok(Some(record))
     }
 
     fn constants(&self) -> Vec<u8> {
-        // Keep the legacy prefix solely to recognize an already running
-        // Launcher build. The current callback never invokes old mutators.
         let values: [u32; (MESSAGE_OFFSET - offset_of!(Record, thing_vtable)) / 4] = [
             self.thing_vtable,
             self.context,
             self.clock,
             self.move_function,
-            self.stance_function,
             self.stance_vtable,
             self.can_power_function,
-            self.power_function,
             self.power_lookup,
             self.find_unit_power,
             self.power_registry,
@@ -379,13 +269,9 @@ impl Profile {
             self.template_lookup,
             self.get_producer,
             self.production_interface,
-            self.empty_game_string,
-            self.repair_start,
-            self.repair_stop,
             self.repair_vtable,
             self.sell_manager,
             self.sell_vtable,
-            self.sell_function,
             self.player_messages,
             self.append_message,
             self.append_object_id,
@@ -393,14 +279,13 @@ impl Profile {
             self.append_position,
             self.append_float,
             self.attack_function,
-            self.order_attack,
             self.order_dispatch,
             self.append_bool,
         ];
         words(values)
     }
 
-    fn install(&self, process: &OwnedHandle, previous_callback: u32) -> io::Result<usize> {
+    fn install(&self, process: &OwnedHandle) -> io::Result<usize> {
         let pages = unsafe {
             VirtualAllocEx(
                 process.0,
@@ -433,22 +318,10 @@ impl Profile {
             }
             let mut previous = [0; 4];
             read_memory(process, self.slot, &mut previous)?;
-            if u32::from_le_bytes(previous) != previous_callback {
+            if u32::from_le_bytes(previous) != self.original_tick {
                 return Err(io::Error::other(
                     "Steam simulation callback changed during setup",
                 ));
-            }
-            if previous_callback != self.original_tick {
-                let previous_record = checked_address(previous_callback as usize, PAGE)?;
-                match read_value(
-                    &mut |address, bytes| read_memory(process, address, bytes),
-                    previous_record,
-                    0,
-                )? {
-                    IDLE | ACCEPTED | REJECTED | EXPIRED => {}
-                    READY | RUNNING => return Err(io::ErrorKind::WouldBlock.into()),
-                    _ => return Err(io::Error::other("unexpected Steam command state")),
-                }
             }
             Ok(record)
         };
@@ -464,26 +337,6 @@ impl Profile {
         replace_image_bytes(process, self.slot, &(callback as u32).to_le_bytes())?;
         Ok(record)
     }
-}
-
-fn is_previous_callback(
-    code: &[u8],
-    callback: u32,
-    record: u32,
-    original: u32,
-    expected: &[u8; 32],
-) -> bool {
-    let tail = code.len() - 4;
-    let return_offset = original.wrapping_sub(callback.wrapping_add(code.len() as u32));
-    if code[3..7] != record.to_le_bytes() || code[tail..] != return_offset.to_le_bytes() {
-        return false;
-    }
-    let mut hash = Sha256::new();
-    hash.update(&code[..3]);
-    hash.update([0; 4]);
-    hash.update(&code[7..tail]);
-    hash.update([0; 4]);
-    hash.finalize()[..] == expected[..]
 }
 
 fn callback_image(callback: u32, record: u32, original: u32) -> Vec<u8> {
@@ -505,6 +358,43 @@ pub(super) fn words(values: impl IntoIterator<Item = u32>) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::memory::word;
+
+    #[test]
+    fn only_the_original_slot_or_a_complete_current_callback_is_accepted() {
+        let profile = Profile {
+            original_tick: 0x539b20,
+            thing_vtable: 1,
+            append_bool: 2,
+            ..Profile::default()
+        };
+        let inspect = |memory: &[u8]| {
+            profile.installed_record(&mut |address, dst| {
+                let bytes = memory
+                    .get(address..address + dst.len())
+                    .ok_or(io::ErrorKind::UnexpectedEof)?;
+                dst.copy_from_slice(bytes);
+                Ok(())
+            })
+        };
+        assert_eq!(inspect(&profile.original_tick.to_le_bytes()).unwrap(), None);
+
+        let entry = PAGE;
+        let record = entry + PAGE;
+        let code = callback_image(entry as u32, record as u32, profile.original_tick);
+        let mut memory = vec![0; record + MESSAGE_OFFSET];
+        memory[..4].copy_from_slice(&(entry as u32).to_le_bytes());
+        memory[entry..entry + code.len()].copy_from_slice(&code);
+        memory[record + offset_of!(Record, thing_vtable)..].copy_from_slice(&profile.constants());
+        memory[record] = RUNNING as u8;
+        assert_eq!(inspect(&memory).unwrap(), Some(record));
+
+        memory[entry + code.len() - 1] ^= 1;
+        assert!(inspect(&memory).is_err());
+        memory[entry + code.len() - 1] ^= 1;
+        memory[record + MESSAGE_OFFSET - 1] ^= 1;
+        assert!(inspect(&memory).is_err());
+        assert!(inspect(&memory[..memory.len() - 1]).is_err());
+    }
 
     #[test]
     fn relocates_the_record_and_simulation_return() {

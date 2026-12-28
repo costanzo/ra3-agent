@@ -2591,3 +2591,27 @@ Windows 真实游戏待验证。接续 [HOST02](plan.md#hosts)、[LAUNCH02](plan
 - **隔离演示**通过[控制演示](../../scripts/test-control-demo.mjs)和[桌面双局演示](../../scripts/test-desktop-demo.mjs)，核对独占指挥、独立观察、手动控制、菜单和进退局、快照过期、停止录制、归档及回放。测试数据使用临时目录。
 
 本轮未改 Windows 原生回调。实机待验证，接续 [HOST02](plan.md#hosts)、[LAUNCH02](plan.md#launcher) 和 UI02，在 Steam TUC 1.12 单机遭遇战核对 v2 脚本下令、回执和录制回放。
+
+<a id="host07"></a>
+## 2026-12-28 · HOST07 · Windows 原生历史回调清理
+
+[指令回调](../../apps/launcher/game/src/profiles/steam_tuc_112/commands/callback.rs) 移除八种历史版本的指纹、识别和替换分支，以及七个当前回调不读取的固定字段。保留游戏构建与入口校验、安装前原始回调复核、当前回调完整比对和在途指令保护。遇到旧版或未知回调时拒绝发令，保留原处理器。切换启动器版本前须完全退出游戏。
+
+本机通过 Rust 格式和工作区检查、macOS 启动器发布构建、框架格式、桌面构建及[隔离控制演示](../../scripts/test-control-demo.mjs)。Rust 90 项、框架 349 项、桌面 Agent 20 项、对战 37 项、工作台 66 项和根目录脚本 30 项，共 592 项通过。Windows MSVC 全目标编译检查和 Game 库构建通过。Windows 回调测试仅通过编译检查，实机结果待补。
+
+### CMD08 · Windows 复核清单
+
+在 Windows 仓库根目录运行下列测试，使用模拟数据检查原始回调、完整匹配、代码或固定参数不符及读取不完整的情况。
+
+```powershell
+cargo test --locked --manifest-path apps/launcher/Cargo.toml -p ra3-agent-game commands::callback::tests
+```
+
+使用 Steam TUC 1.12 单机遭遇战，关闭自动指挥，分别记录启动器版本、指令回执和后续快照。
+
+1. 完全退出游戏后启动新版，进入测试局，确认手动移动、切换姿态和训练入队生效。
+2. 保持游戏运行，待上一条指令结束后退出桌面端和启动器。重开同一版本，重新取得指挥权，确认能继续下令。
+3. 另开测试局，用清理前的版本成功下令一次。仅为验证拒绝路径，保留游戏进程，退出旧桌面端与启动器后启动新版。确认可观察对局，取得指挥权后提交有效指令应返回 `503 command_unavailable`，游戏中没有对应动作。
+4. 完全退出游戏和启动器，重新使用新版开局。确认下令恢复，手动接管与退局再开正常。
+
+将实机结果记入 [CMD08](plan.md#player-commands)，并接续 [HOST02](plan.md#hosts)、[LAUNCH02](plan.md#launcher) 和 UI02。
