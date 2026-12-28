@@ -38,10 +38,8 @@ function validate(data) {
     meta.tags = data.tags.map(tag => text(tag, 'tags', 32));
     if (new Set(meta.tags).size !== meta.tags.length) invalid('tags');
   }
-  if (data.apiVersion !== undefined) {
-    if (!Number.isSafeInteger(data.apiVersion) || data.apiVersion < 1) invalid('apiVersion');
-    meta.apiVersion = data.apiVersion;
-  }
+  if (!Number.isSafeInteger(data.apiVersion) || data.apiVersion < 1) invalid('apiVersion');
+  meta.apiVersion = data.apiVersion;
   if (data.homepage !== undefined) {
     const url = text(data.homepage, 'homepage', 512);
     if (!/^https?:\/\//.test(url) || !URL.canParse(url)) invalid('homepage');
@@ -78,9 +76,9 @@ async function readPrefix(file) {
 
 export async function readProjectMetadata(root) {
   const bytes = await readPrefix(join(root, 'bot.json')).catch(error => {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code === 'ENOENT') throw new Error('项目缺少 bot.json，请使用当前模板补齐机器人信息。');
+    throw error;
   });
-  if (!bytes) return undefined;
   if (bytes.length > limit) throw new Error('bot.json 不能超过 16 KiB。');
   let data;
   try {
@@ -109,12 +107,14 @@ function header(source) {
 // Never import a script just to inspect its name. Only a leading metadata block counts.
 export async function readScriptMetadata(file) {
   const block = header((await readPrefix(file)).toString('utf8'));
-  if (!block) return undefined;
+  if (!block) throw new Error('脚本缺少 RA3Bot 文件头，请使用当前模板重新构建。');
+  let data;
   try {
-    return validate(JSON.parse(block.json));
+    data = JSON.parse(block.json);
   } catch {
-    return undefined;
+    throw new Error('RA3Bot 文件头不是有效的 JSON。');
   }
+  return validate(data);
 }
 
 export async function embedBotMetadata(root, file) {

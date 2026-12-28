@@ -33,7 +33,7 @@ description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编
 
 ## 维护机器人信息
 
-新项目在根目录的 `bot.json` 维护展示信息，按本地 `bot.schema.json` 校验。沿用生成的 `id`，同一机器人改名或升级时保持不变。填写 `name`、`description` 和策略版本 `version`，策略改变时同步描述。按需维护 `faction`、`tags`、`author`、`homepage`，避免沿用模板作者。仅在 SDK 接口迁移时调整 `apiVersion`。旧项目沿用原有构建和 `package.json` 配置，添加元数据时也要接入构建步骤。
+新项目在根目录的 `bot.json` 维护展示信息，按本地 `bot.schema.json` 校验。沿用生成的 `id`，同一机器人改名或升级时保持不变。填写 `name`、`description` 和策略版本 `version`，策略改变时同步描述。按需维护 `faction`、`tags`、`author`、`homepage`，避免沿用模板作者。当前必须声明 `apiVersion: 2`。保留 `package.json` 的 `ra3Bot.entry` 和构建步骤，确保导出脚本带有有效的 RA3Bot 文件头。
 
 构建会把信息写入入口的 `RA3Bot` 文件头。不要手改编译产物。用户需要可分享的单文件时，按[打包验证](references/testing.md#单文件打包)交付 `dist/bot.cjs`。
 

@@ -1,4 +1,4 @@
-import { nativeAttackRange, type Snapshot, type Unit } from '@ra3-agent/sdk';
+import { attackProfile, type Snapshot, type Unit } from '@ra3-agent/sdk';
 import { distance, harvester } from './config';
 
 type Enemy = Snapshot['enemies'][number];
@@ -6,6 +6,7 @@ type Enemy = Snapshot['enemies'][number];
 // Steam TUC 1.12 unit templates and their demo aliases. These are estimates
 // for an infantry force. A visible unit's actual weapon target is unknown.
 const melee = new Set(['0xDDFC28DE', 'AttackDog', '0x33026FA1', '0xA768E216']); // dog, bear, shinobi
+const meleeDistance = attackProfile({ kind: 'attack_dog' }, { targetKind: 'infantry' })?.orderRange ?? 0;
 const commandos = new Set(['0x53E0EB12', '0x174F874F', '0x6586A5A0']);
 const antiInfantry = new Set([
   '0x139CBC97',
@@ -26,7 +27,7 @@ const ids = new Intl.Collator('en', { numeric: true });
 
 function priority(e: Enemy, fighters: readonly Unit[]) {
   const type = e.typeId ?? '';
-  if (melee.has(type) && fighters.some(u => distance(u.position, e.position) <= nativeAttackRange.attack_dog)) return 0;
+  if (melee.has(type) && fighters.some(u => distance(u.position, e.position) <= meleeDistance)) return 0;
   if (commandos.has(type)) return 1;
   if (antiInfantry.has(type)) return 2;
   if (harvester(e) || melee.has(type)) return 3;

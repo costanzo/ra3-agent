@@ -1,10 +1,11 @@
+import { recorded } from './fixtures';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { createWorld, WorldDiffer, type Snapshot, type World } from '@ra3-agent/sdk';
+import { createWorld, productionCount, WorldDiffer, type Snapshot, type World } from '@ra3-agent/sdk';
 import { readFrame } from '../../runtime/src/adapters/bridge-adapter';
 import { snapshotForBot } from '../../runtime/src/bot/actions';
 import type { Snapshot as BridgeSnapshot } from '../../runtime/src/feed';
@@ -88,7 +89,7 @@ function capture(overrides: Partial<BridgeSnapshot> = {}, native = false, reserv
 
 test('the native roster can briefly retain a dead unit after a loss', () => {
   const snapshot = capture({ units: [unit, { ...unit, health: { current: 0, max: 80 } }] }, true);
-  assert.equal(snapshot.economy.owned.peacekeeper, 1);
+  assert.equal(productionCount(snapshot, 'peacekeeper').owned, 1);
   assert.equal(snapshot.roster?.self.unitCount, 2);
 });
 
@@ -209,16 +210,16 @@ test('only a newly observed completed demo job proves creation and production', 
   assert.equal(capture(next, true).observedUnits[2].produced, undefined);
 });
 
-test('legacy SDK input supports unknown identity, health, queue and absent player lists', () => {
-  const old: Snapshot = {
-    matchId: 'legacy',
+test('unlinked observations stay read-only with unknown identity, health, queue and player lists', () => {
+  const unlinked: Snapshot = {
+    matchId: 'partial',
     capturedAt: 0,
     sequence: 1,
     mode: 'observe',
     capabilities: { canControl: true, canTrain: false, canBuild: false },
-    units: [{ id: 'old', position, available: true, kind: 'peacekeeper' }],
+    units: [{ id: 'unlinked', position, available: true, kind: 'peacekeeper' }],
     observedUnits: [
-      { id: 'old', typeId: 'Peacekeeper', position, ownership: 'local', contained: false },
+      { id: 'unlinked', typeId: 'Peacekeeper', position, ownership: 'local', contained: false },
       { position, ownership: 'ally', contained: false, playerId: 6 },
     ],
     buildings: [],
@@ -230,19 +231,17 @@ test('legacy SDK input supports unknown identity, health, queue and absent playe
       credits: null,
       complete: false,
       remainingQueueCost: 0,
-      owned: { peacekeeper: 0, javelin: 0 },
-      queued: { peacekeeper: 0, javelin: 0 },
     },
   };
-  const world = createWorld(old);
-  assert.equal(world.self.units.available.first?.control.id, 'old');
+  const world = createWorld(unlinked);
+  assert.equal(world.self.units.available.count, 0);
   assert.equal(world.self.units.damaged.exists, false);
   assert.equal(world.player(6)?.units.first?.healthPercentage, undefined);
   assert.equal(world.allies.rosterKnown, false);
-  assert.equal(world.enemies.units.count, 1);
+  assert.equal(world.enemies.units.count, 0);
   assert.equal(world.self.production.producers[0].queue, null);
   assert.equal(world.self.mainBase, undefined);
-  assert.equal(createWorld({ ...old, observedUnits: [] }).self.units.count, 1);
+  assert.equal(createWorld({ ...unlinked, observedUnits: [] }).self.units.count, 0);
 });
 
 test('chainable unit and building queries preserve snapshot values, health and type aliases', () => {
@@ -295,15 +294,18 @@ test('spatial queries ignore invalid coordinates, include the boundary and prese
   assert.equal(units.first?.id, '0');
 });
 
-test('old and World examples load in the worker and return action handles, not observation IDs', async () => {
+test('SDK examples load in the worker and return action handles, not observation IDs', async () => {
   for (const [name, type] of [
     ['hello-bot', 'move'],
-    ['custom-manager', 'hold_ground'],
-    ['allied-baseline', 'hold_ground'],
+    ['custom-manager', 'set_stance'],
+    ['allied-baseline', 'set_stance'],
   ]) {
     const worker = new BotProcess(resolve('examples', name, 'dist/bot.cjs'));
     try {
-      const result = await worker.step({ snapshot: capture(), results: [] });
+      const result = await worker.step({
+        snapshot: capture({ ...sample, navigationGrid: { originX: 0, originY: 0, rows: ['....'] } }),
+        results: [],
+      });
       assert.ok(
         result.actions.some(action => action.type === type && 'unitId' in action && action.unitId === 'command'),
         name,
@@ -314,13 +316,13 @@ test('old and World examples load in the worker and return action handles, not o
   }
 });
 
-test('CLI replay uses the replacement enemy manager and supports pre-roster input', () => {
+test('CLI replay uses the replacement enemy manager without guessing control IDs', () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-world-'));
   try {
     const snapshot = capture();
-    const legacy: Snapshot = {
+    const unlinked: Snapshot = {
       ...snapshot,
-      matchId: 'legacy',
+      matchId: 'unlinked',
       roster: undefined,
       observedUnits: snapshot.observedUnits.map(({ controlId, ...row }) => ({ ...row, id: controlId ?? row.id })),
     };
@@ -338,7 +340,14 @@ test('CLI replay uses the replacement enemy manager and supports pre-roster inpu
     assert.equal(createWorld(defeated).enemies.units.withinDistance(position, 250).count, 1);
     writeFileSync(
       file,
-      [snapshot, defeated, legacy].map(snapshot => JSON.stringify({ snapshot, results: [] })).join('\n'),
+      [
+        ...recorded({ snapshot, results: [] }),
+        ...recorded({ snapshot: defeated, results: [] }),
+        { type: 'match_end', reason: 'match_changed', matchId: snapshot.matchId, results: [] },
+        ...recorded({ snapshot: unlinked, results: [] }),
+      ]
+        .map(row => JSON.stringify(row))
+        .join('\n'),
     );
     const output = execFileSync(
       process.execPath,
@@ -351,12 +360,12 @@ test('CLI replay uses the replacement enemy manager and supports pre-roster inpu
       .map(line => JSON.parse(line));
     assert.deepEqual(
       results.map(row => row.matchId),
-      ['one', 'one', 'legacy'],
+      ['one', 'one', 'unlinked'],
     );
-    const hold = [{ type: 'hold_ground', unitId: 'command' }];
+    const hold = [{ type: 'set_stance', stance: 'hold_ground', unitId: 'command' }];
     assert.deepEqual(
       results.map(row => row.actions),
-      [hold, [], hold],
+      [hold, [], []],
     );
   } finally {
     rmSync(dir, { recursive: true });

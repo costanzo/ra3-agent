@@ -2580,3 +2580,14 @@ Windows 真实游戏待验证。接续 [HOST02](plan.md#hosts)、[LAUNCH02](plan
 - **入口与界面。** [工作台](../../apps/desktop/src/main/workbench.test.ts) 覆盖命令行脚本启动。[桌面双局演示](../../scripts/test-desktop-demo.mjs) 验证预加载接口已去掉 `resolveOrderTarget`，拒绝 `start` 和对未运行机器人的 `reload`，覆盖正常准备、过期、退局、切局和回放。清理前后 1160 像素宽的首页截图一致，战场页在 1160 和 720 像素宽度下仅更新时间和资金数值不同。[独立 Runner 演示](../../scripts/test-control-demo.mjs) 通过控制权、并行观察和异常恢复检查。
 
 Windows 真实游戏待验证。接续 [HOST02](plan.md#hosts)、[LAUNCH02](plan.md#launcher) 和 UI02 的实机检查。
+
+<a id="host06"></a>
+## 2026-12-28 · HOST06 · Bot API v2 和项目、录制、配置清理
+
+- **第三轮**将八个官方示例和随包模板迁到 [Bot API v2](../../framework/sdk/README.md)。移动使用目的地，固守使用 `set_stance`，攻击和训练分别显式传入 `targetType`、`count`。开局步骤使用唯一 ID，射程按武器和目标查询。所有兵种都从本地观测、队列和在途请求统计，脚本改用 `productionCount`。桌面手动微调仍走启动器的方向指令。
+- **第四轮**要求 [项目元数据](../../contracts/bot.schema.json)、`ra3Bot.entry` 和独立脚本的 RA3Bot 文件头。World 只按 `controlId` 关联控制对象。每个录制快照后必须有对应的仲裁或失效记录，对局边界必须有原因。手动停止录制时将尚未完成的决策标为失效。保留 JSONL 和 Brotli 压缩文件。桌面不再导入浏览器旧列表，也不转换旧摘要、数组式参谋配置或本地模式。文件读取失败时阻止覆盖，当前格式的自定义模型仍可编辑。
+- **自动验证**通过 Rust 格式与工作区检查、Windows MSVC 全目标编译检查、框架格式、两端 TypeScript 未使用项检查和桌面构建。Rust 89 项、框架 349 项、桌面 Agent 20 项、对战 37 项、工作台 66 项、根目录脚本 30 项，合计 591 项通过。
+- **独立交付**在仓库外用空 npm 缓存离线安装、构建并打包。`dist/bot.js` 模拟两局均达标，`dist/bot.cjs` 复算压缩录制时全部 200 帧一致。离线项目和按 Windows 结构放置的桌面工具包各校验 15 个文档链接。
+- **隔离演示**通过[控制演示](../../scripts/test-control-demo.mjs)和[桌面双局演示](../../scripts/test-desktop-demo.mjs)，核对独占指挥、独立观察、手动控制、菜单和进退局、快照过期、停止录制、归档及回放。测试数据使用临时目录。
+
+本轮未改 Windows 原生回调。实机待验证，接续 [HOST02](plan.md#hosts)、[LAUNCH02](plan.md#launcher) 和 UI02，在 Steam TUC 1.12 单机遭遇战核对 v2 脚本下令、回执和录制回放。

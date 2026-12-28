@@ -41,7 +41,6 @@ export function generate({ objects, protocols, veterancy, shrinkRay }, weapons =
   const known = new Map(objects.map(o => [o.id, o]));
   const keys = new Map();
   const productIds = new Set();
-  const ranges = {};
   const opening = {};
   const validId = id => /^0x[A-F0-9]{8}$/.test(id);
   function register(id) {
@@ -98,7 +97,7 @@ export function generate({ objects, protocols, veterancy, shrinkRay }, weapons =
     }
     if (o.attack) {
       const validLimit = n => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff;
-      const { range, airOnly, alternate } = o.attack;
+      const { airOnly, alternate } = o.attack;
       if (o.category !== 'unit' || !!o.mode !== (alternate !== undefined))
         throw new Error('Invalid attack limits ' + o.id);
       for (const w of [o.attack, ...(alternate === undefined || alternate === null ? [] : [alternate])]) {
@@ -116,7 +115,6 @@ export function generate({ objects, protocols, veterancy, shrinkRay }, weapons =
         )
           throw new Error('Invalid attack limits ' + o.id);
       }
-      ranges[o.kind ?? o.template] = range;
     }
   }
   for (const p of protocols) {
@@ -152,7 +150,6 @@ export function generate({ objects, protocols, veterancy, shrinkRay }, weapons =
     'export type Structure = ' + union('building') + ';',
     'export const objects: readonly GameObjectDefinition[] = ' + JSON.stringify(entries) + ';',
     'export const protocols: readonly ProtocolDefinition[] = ' + JSON.stringify(protocols) + ';',
-    'export const ranges = ' + JSON.stringify(ranges) + ' as const;',
     'export const veterancy = ' + JSON.stringify(veterancy) + ' as const;',
     'export const shrinkRay = ' + JSON.stringify(shrinkRay) + ' as const;',
     'export const opening = ' + JSON.stringify(opening) + ' as const;',

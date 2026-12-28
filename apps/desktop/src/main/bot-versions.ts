@@ -18,7 +18,7 @@ const exists = async (file: string) =>
 export async function versions(root: string, kit: string): Promise<Versions> {
   const { declared, dependencies } = await describeProject(root);
   const artifacts = await json(join(kit, 'artifacts.json'));
-  const compatible = declared === undefined || declared === apiVersion;
+  const compatible = declared === apiVersion;
   const rows = await Promise.all(
     packages.map(async name => {
       const installed = await json(join(root, 'node_modules', name, 'package.json')).catch(() => undefined);
@@ -38,7 +38,7 @@ export async function versions(root: string, kit: string): Promise<Versions> {
   );
   return {
     host: apiVersion,
-    declared: declared === undefined ? undefined : String(declared),
+    declared: String(declared),
     compatible,
     rows,
     upgradable: compatible && rows.every(row => row.managed) && rows.some(row => row.changed),

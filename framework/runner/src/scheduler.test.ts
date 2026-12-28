@@ -15,9 +15,9 @@ import { Scheduler, unitLaneBusy } from '../../runtime/src/bot/scheduler';
 import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/actions';
 import type { Intent, ReadyFrame, Submission } from '../../runtime/src/core/contracts';
 
-const move: Action = { type: 'move', direction: 'right', unitId: 'one' };
-const hold: Action = { type: 'hold_ground', unitId: 'one' };
-const train: Action = { type: 'train', kind: 'peacekeeper', buildingId: 'p' };
+const move: Action = { type: 'move', target: { x: 200, y: 0 }, unitId: 'one' };
+const hold: Action = { type: 'set_stance', stance: 'hold_ground', unitId: 'one' };
+const train: Action = { type: 'train', count: 1, kind: 'peacekeeper', buildingId: 'p' };
 
 function frame(sequence: number, credits = 1000): ReadyFrame {
   return {
@@ -27,6 +27,8 @@ function frame(sequence: number, credits = 1000): ReadyFrame {
     canBuild: false,
     world: {
       matchId: 'm',
+      source: 'demo',
+      navigationGrid: { originX: -100, originY: 0, rows: ['.....'] },
       sequence,
       capturedAt: sequence * 100,
       visibleEnemies: [],
@@ -35,7 +37,6 @@ function frame(sequence: number, credits = 1000): ReadyFrame {
         credits,
         complete: true,
         remainingQueueCost: 100,
-        infantry: { peacekeeper: 1, javelin: 0 },
         producers: new Map([
           [
             'p',
@@ -68,7 +69,7 @@ function rank(scheduler: Scheduler, actions: Action[], time = sample.capturedAt)
 test('slow unit confirmations preserve turns across busy samples without delaying production', () => {
   const scheduler = new Scheduler();
   const actions = ['a', 'b', 'c'].map(unitId =>
-    propose(sample, 'team', { type: 'move', direction: 'left', unitId }, { priority: 80 }),
+    propose(sample, 'team', { type: 'move', target: { x: 0, y: 50 }, unitId }, { priority: 80 }),
   );
   for (const next of [0, 1, 2, 0]) {
     const round = rank(scheduler, actions);

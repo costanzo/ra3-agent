@@ -1,3 +1,4 @@
+import { botBanner, recorded } from './fixtures';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -159,21 +160,33 @@ function frame(sequence: number, matchId = 'a'): ReadyFrame {
       matchId,
       sequence,
       capturedAt: sequence * 100,
+      source: 'demo',
+      navigationGrid: { originX: 0, originY: 0, rows: ['......', '......', '......'] },
       visibleEnemies: [],
+      observedUnits: [
+        {
+          id: 'one',
+          controlId: 'one',
+          playerId: 1,
+          ownership: 'local',
+          contained: false,
+          typeId: 'peacekeeper',
+          position: { x: 0, y: 0 },
+        },
+      ],
       soldiers: new Map([['one', { id: 'one', kind: 'peacekeeper', position: { x: 0, y: 0 }, stance: 'guard' }]]),
       production: {
         credits: 1000,
         remainingQueueCost: 0,
         complete: true,
-        infantry: { peacekeeper: 1, javelin: 0 },
         producers: new Map([['yard', { id: 'yard', options: new Map([['javelin', 300]]), queue: [] }]]),
       },
     },
   };
 }
 
-const move: Action = { type: 'move', unitId: 'one', direction: 'right' };
-const train: Action = { type: 'train', buildingId: 'yard', kind: 'javelin' };
+const move: Action = { type: 'move', unitId: 'one', target: { x: 100, y: 50 } };
+const train: Action = { type: 'train', count: 1, buildingId: 'yard', kind: 'javelin' };
 
 function setup(outcome: 'submitted' | 'unknown' = 'submitted', autoControl = false, initial = frame(1)) {
   const steps: Step[] = [];
@@ -452,7 +465,7 @@ test('the hello template keeps the original destination and holds only after arr
   try {
     assert.deepEqual((await tick(1, 0, 0)).actions, [action]);
     assert.deepEqual((await tick(2, 45, 0)).actions, []);
-    assert.deepEqual((await tick(3, 95, 50)).actions, [{ type: 'hold_ground', unitId: 'one' }]);
+    assert.deepEqual((await tick(3, 95, 50)).actions, [{ type: 'set_stance', stance: 'hold_ground', unitId: 'one' }]);
   } finally {
     worker.end();
   }
@@ -472,9 +485,9 @@ test('external module loads, worker faults and incompatible versions are isolate
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-bot-'));
   try {
     for (const [code, message] of [
-      ['static apiVersion=2; onStep(){}', /SDK v1/],
-      ['static apiVersion=1; onStep(){throw Error("failed")}', /failed/],
-      ['static apiVersion=1; onStep(){while(true){}}', /超时/],
+      ['static apiVersion=1; onStep(){}', /Bot API v2/],
+      ['static apiVersion=2; onStep(){throw Error("failed")}', /failed/],
+      ['static apiVersion=2; onStep(){while(true){}}', /超时/],
     ] as const) {
       const entry = resolve(dir, 'entry.cjs');
       writeFileSync(entry, 'module.exports=class {' + code + '}');
@@ -504,7 +517,13 @@ test('a late discard from the previous Bot cannot enter a newly opened recording
   previous({ type: 'discarded', matchId: 'a', sequence: 1, reason: '已停止' });
   recorder.write?.(steps[0]);
   recorder.close();
-  assert.equal(readFileSync(next, 'utf8'), JSON.stringify(steps[0]) + '\n');
+  assert.deepEqual(
+    readFileSync(next, 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line)),
+    [JSON.parse(JSON.stringify(steps[0])), { type: 'discarded', matchId: 'a', sequence: 1, reason: '录制已停止' }],
+  );
 });
 
 test('live CLI handles first-frame control, group interruption and recording failures with a real worker', async t => {
@@ -514,15 +533,16 @@ test('live CLI handles first-frame control, group interruption and recording fai
   const mock = resolve(dir, 'bridge.cjs');
   writeFileSync(
     entry,
-    `
+    botBanner +
+      `
     const mark = line => require('node:fs').appendFileSync('trail', line + '\\n')
     module.exports = class {
-      static apiVersion = 1
+      static apiVersion = 2
       onStep(frame) {
         mark(frame.mode + '/' + frame.sequence)
         if (process.env.CASE === 'throw') throw Error('first-step-failed')
         if (process.env.CASE === 'control' && process.platform !== 'win32') process.kill(process.pid, 'SIGINT')
-        return { type: 'move', unitId: 'one', direction: 'right' }
+        return { type: 'move', unitId: 'one', target: { x: 100, y: 50 } }
       }
       onEnd() {
         mark('end')
@@ -579,6 +599,7 @@ test('live CLI handles first-frame control, group interruption and recording fai
       if (path === '/v1/snapshot') return Response.json({
         matchId, freshness: 'fresh', sequence: 1, capturedAt: new Date().toISOString(),
         player: {id: 1, credits: 1000}, unitCount: 1, buildings: [],
+        navigationGrid: {originX:0,originY:0,rows:['....']},
         units: [{typeId: 'Peacekeeper', position: {x: 1, y: 1}, control: {instanceId: 'one', stance: 'guard'}}]
       })
       if (path === '/v1/unit-command') {
@@ -615,14 +636,21 @@ test('live CLI handles first-frame control, group interruption and recording fai
   }
 });
 
-test('convert old recordings without overwriting files and replay the same input under a decoded size limit', async t => {
+test('compress recordings without overwriting files and replay the same input under a decoded size limit', async t => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-compress-'));
   t.after(() => rmSync(dir, { recursive: true }));
-  const file = resolve(dir, '旧录制.jsonl');
+  const file = resolve(dir, '录制.jsonl');
   const cli = (...args: string[]) => promisify(execFile)(process.execPath, [resolve(__dirname, 'cli.cjs'), ...args]);
-  const step = { snapshot: { matchId: 'test', sequence: 1, label: '维和步兵'.repeat(17000) }, results: [] };
-  const end = { type: 'match_end', matchId: 'test', results: [] };
-  const bytes = Buffer.from([step, end].map(row => JSON.stringify(row)).join('\r\n'));
+  const step = {
+    snapshot: { matchId: 'test', sequence: 1, observedUnits: [], buildings: [], label: '维和步兵'.repeat(17000) },
+    results: [],
+  };
+  const end = { type: 'match_end', matchId: 'test', reason: 'left_match', results: [] };
+  const bytes = Buffer.from(
+    [step, { type: 'discarded', matchId: 'test', sequence: 1, reason: 'paused' }, end]
+      .map(row => JSON.stringify(row))
+      .join('\r\n'),
+  );
   writeFileSync(file, bytes);
   await cli('--compress', file);
   const compressed = file + '.br';
@@ -659,11 +687,11 @@ test('convert old recordings without overwriting files and replay the same input
   );
   rmSync(compressed);
   await cli('--compress', file, '--replace');
-  assert.deepEqual(readdirSync(dir), ['旧录制.jsonl.br']);
+  assert.deepEqual(readdirSync(dir), ['录制.jsonl.br']);
   assert.deepEqual(brotliDecompressSync(readFileSync(compressed)), bytes);
 });
 
-test('replay awaits explicit ends, interruptions, implicit switches and EOF, and reports cleanup errors', async t => {
+test('replay awaits explicit ends, interruptions, explicit switches and EOF, and reports cleanup errors', async t => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-replay-'));
   t.after(() => rmSync(dir, { recursive: true }));
   const entry = resolve(dir, 'bot.cjs');
@@ -674,7 +702,7 @@ test('replay awaits explicit ends, interruptions, implicit switches and EOF, and
     `
     const mark = line => require('node:fs').appendFileSync('trail.txt', line + '\\n');
     module.exports = class {
-      static apiVersion = 1
+      static apiVersion = 2
       onStart({matchId}) { this.id = matchId; mark(matchId + '/start') }
       onStep() {}
       onGameEnd({reason}) {
@@ -700,7 +728,21 @@ test('replay awaits explicit ends, interruptions, implicit switches and EOF, and
     writeFileSync(file, rows.map(row => JSON.stringify(row)).join('\n'));
     return replay(entry, file, () => {}, dir);
   };
-  await run(step('a'), end('a'), step('b'), interrupted('b'), step('c'), step('d'));
+  const frame = (matchId: string) => recorded(step(matchId));
+  await assert.rejects(run(step('a')), /缺少仲裁/);
+  await assert.rejects(run(...frame('a'), step('b')), /切局前缺少对局边界/);
+  await assert.rejects(run(...frame('a'), { ...end('a'), reason: undefined }), /无效的退局/);
+  await assert.rejects(run(...frame('a'), { ...interrupted('a'), reason: 'left_match' }), /无效的退局/);
+  writeFileSync(trail, '');
+  await run(
+    ...frame('a'),
+    end('a'),
+    ...frame('b'),
+    interrupted('b'),
+    ...frame('c'),
+    { ...end('c'), reason: 'match_changed' },
+    ...frame('d'),
+  );
   assert.deepEqual(readFileSync(trail, 'utf8').trim().split('\n'), [
     'a/start',
     'a/left_match',
@@ -713,11 +755,11 @@ test('replay awaits explicit ends, interruptions, implicit switches and EOF, and
     'd/start',
     'd/end',
   ]);
-  await assert.rejects(run(step('fail'), end('fail'), step('next')), /第 2 行.*对局 fail.*game-end-error/);
+  await assert.rejects(run(...frame('fail'), end('fail'), ...frame('next')), /第 3 行.*对局 fail.*game-end-error/);
   assert.doesNotMatch(readFileSync(trail, 'utf8'), /next/);
-  await assert.rejects(run(step('broken')), /第 1 行.*对局 broken.*cleanup-error/);
+  await assert.rejects(run(...frame('broken')), /第 2 行.*对局 broken.*cleanup-error/);
   await assert.rejects(run(step('broken'), null), /第 2 行.*无效的回放记录/);
-  await assert.rejects(run(step('timeout'), interrupted('timeout')), /第 2 行.*对局 timeout.*清理超时/);
+  await assert.rejects(run(...frame('timeout'), interrupted('timeout')), /第 3 行.*对局 timeout.*清理超时/);
 });
 
 test('only leaving or switching a match emits a recorded end, never disconnect or host shutdown', async () => {
@@ -845,7 +887,7 @@ test('native post-match loading ends the worker once and the next match starts c
     `
     const log = line => require('node:fs').appendFileSync(${JSON.stringify(trail)}, line + '\\n')
     module.exports = class {
-      static apiVersion = 1
+      static apiVersion = 2
       n = 0
       onStart({ matchId }) { this.id = matchId }
       onStep(frame) { log([this.id, ++this.n, frame.units[0].available].join('/')) }
@@ -960,21 +1002,21 @@ test('public behaviors account for queue and budget, preserve priority and route
   const { snapshot } = steps[0];
   const production = autoReinforcement({ peacekeeper: 1, javelin: 1 });
   const behaviors = compose(production, sentry());
-  assert.deepEqual(await behaviors.onStep(snapshot), [train, { type: 'hold_ground', unitId: 'one' }]);
+  assert.deepEqual(await behaviors.onStep(snapshot), [
+    train,
+    { type: 'set_stance', stance: 'hold_ground', unitId: 'one' },
+  ]);
   assert.equal(await production.onStep({ ...snapshot, economy: { ...snapshot.economy, credits: 799 } }), undefined);
   assert.equal(
     await production.onStep({
       ...snapshot,
-      economy: {
-        ...snapshot.economy,
-        queued: { peacekeeper: 0, javelin: 1 },
-      },
+      producers: snapshot.producers.map(p => ({ ...p, queue: ['javelin'] })),
     }),
     undefined,
   );
   assert.deepEqual(nextStep({ x: 0, y: 0 }, { x: 200, y: 0 }, { originX: 0, originY: 0, rows: ['.#.', '...'] }), {
     state: 'move',
-    direction: 'up',
+    target: { x: 50, y: 150 },
   });
 });
 
@@ -984,19 +1026,26 @@ test('opening waits for the selected yard to be ready and stops after placement'
   agent.close();
   const { snapshot } = steps[0];
   const plan = { kind: 'barracks', position: { x: 150, y: 200, z: 0 } } as const;
-  const behavior = opening([plan]);
+  // @ts-expect-error every build step now has a stable ID
+  assert.throws(() => opening([plan]), /无效的建造步骤/);
+  const behavior = opening([{ id: 'first', ...plan }]);
   const yard = { id: 'base', available: true, costs: { barracks: 500 }, queue: [] };
-  const world = { ...snapshot, yards: [yard], capabilities: { ...snapshot.capabilities, canBuild: true } };
+  const world = {
+    ...snapshot,
+    constructionComplete: true,
+    yards: [yard],
+    capabilities: { ...snapshot.capabilities, canBuild: true },
+  };
   assert.deepEqual(await behavior.onStep(world), { type: 'build', buildingId: 'base', ...plan });
   const queue = [{ kind: plan.kind, ready: false }];
-  assert.equal(await behavior.onStep({ ...world, yards: [{ ...yard, queue }] }), undefined);
+  assert.equal(await behavior.onStep({ ...world, sequence: 2, yards: [{ ...yard, queue }] }), undefined);
   queue[0].ready = true;
-  assert.deepEqual(await behavior.onStep({ ...world, yards: [{ ...yard, queue }] }), {
+  assert.deepEqual(await behavior.onStep({ ...world, sequence: 3, yards: [{ ...yard, queue }] }), {
     type: 'place',
     buildingId: 'base',
     ...plan,
   });
-  assert.equal(await behavior.onStep({ ...world, structures: [plan] }), undefined);
+  assert.equal(await behavior.onStep({ ...world, sequence: 4, structures: [plan] }), undefined);
 });
 
 test('invalid worker output pauses the Bot without sending commands', async () => {
@@ -1158,7 +1207,7 @@ test(
     await decide(() => agent.receive(frame(5)));
     assert.deepEqual(
       orders.map(i => i.action),
-      [{ type: 'hold_ground' }],
+      [{ type: 'set_stance', stance: 'hold_ground' }],
     );
     const fresh = await decide(() => agent.receive(frame(1, 'b')));
     assert.equal(fresh.mode, 'observe');
@@ -1174,8 +1223,9 @@ test('SDK move observed before its receipt is confirmed once, late feedback cann
   const agent = new AgentRuntime(
     () =>
       new BotManager('move', {
-        async step() {
-          return { type: 'decision', actions: [move], elapsedMs: 0, logs: [] };
+        async step({ snapshot }) {
+          const order = snapshot.sequence === 4 ? { ...move, target: { x: 300, y: 50 } } : move;
+          return { type: 'decision', actions: [order], elapsedMs: 0, logs: [] };
         },
         end() {},
       }),
@@ -1261,7 +1311,7 @@ test('SDK training waits for its own producer while sentry orders use the unit l
   assert.ok(pending.snapshot.producers.every(p => !p.available));
   assert.deepEqual(
     sent.map(i => i.action.type),
-    ['train', 'hold_ground'],
+    ['train', 'set_stance'],
   );
   const current = frame(3);
   current.world = {
@@ -1345,7 +1395,7 @@ test('taking over the SDK scout leaves sentries available and survives a pause',
   const { agent, advance, sent } = hostBehavior(compose(scout([{ x: 400, y: 0 }]), sentry()), patrol(1));
   t.after(() => agent.close());
   await advance();
-  assert.deepEqual(sent[0].action, { type: 'move', direction: 'right' });
+  assert.deepEqual(sent[0].action, { type: 'move', target: { x: 400, y: 0 } });
   agent.takeOver('a', 'dog');
   agent.setMode('paused', 'a');
   agent.receive(patrol(2, 100));
@@ -1360,5 +1410,5 @@ test('taking over the SDK scout leaves sentries available and survives a pause',
     sent.map(i => 'unitId' in i && i.unitId),
     ['dog', 'guard'],
   );
-  assert.equal(sent[1].action.type, 'hold_ground');
+  assert.equal(sent[1].action.type, 'set_stance');
 });

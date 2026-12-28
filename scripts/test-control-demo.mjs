@@ -1,3 +1,4 @@
+import { metadataBanner } from '../framework/scripts/bot-metadata.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -144,13 +145,13 @@ try {
   const unitId = 'starting-0';
   await writeFile(
     script,
-    `
+    metadataBanner({id:'control',name:'Control',version:'1.0.0',description:'Control demo',apiVersion:2}) + `
     module.exports = class {
-      static apiVersion = 1;
+      static apiVersion = 2;
       onStep(frame) {
         if (frame.source !== 'demo' || frame.matchId !== ${JSON.stringify(matchId)}) throw Error('Unexpected match');
         if (frame.mode === 'control' && frame.units.some(u => u.id === '${unitId}' && u.available && u.stance === 'guard')) {
-          return { type: 'hold_ground', unitId: '${unitId}' };
+          return { type: 'set_stance', stance: 'hold_ground', unitId: '${unitId}' };
         }
       }
     };

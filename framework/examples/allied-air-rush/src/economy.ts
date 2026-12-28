@@ -90,8 +90,8 @@ export class Base {
     const airfield = count('airfield') > 0;
     const hasAirTech = frame.yards.some(y => y.costs.airfield !== undefined) || airfield;
     if (frame.units.some(u => u.kind === 'attack_dog')) this.scouted = true;
-    const pk = frame.economy.owned.peacekeeper,
-      jav = frame.economy.owned.javelin;
+    const pk = productionCount(frame, 'peacekeeper').owned,
+      jav = productionCount(frame, 'javelin').owned;
     this.deployed ||= pk >= 5 && jav >= 4;
     for (const p of frame.aircraft ?? []) if (alive(p)) this.seenPlanes.add(p.id);
     if (frame.roster?.self.unitsComplete) {

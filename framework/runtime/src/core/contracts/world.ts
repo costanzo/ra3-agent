@@ -22,7 +22,6 @@ import type {
   Health,
 } from '../../../../sdk/src';
 
-export type InfantryKind = 'peacekeeper' | 'javelin';
 export type Faction = 'allies' | 'soviet' | 'japan';
 export type Ownership = 'local' | 'ally' | 'enemy';
 
@@ -103,7 +102,6 @@ export interface ProductionView {
   readonly credits: number | null;
   readonly remainingQueueCost: number;
   readonly complete: boolean;
-  readonly infantry: Readonly<Record<InfantryKind, number>>;
   readonly producers: ReadonlyMap<string, Producer>;
 }
 
@@ -146,7 +144,7 @@ export type Frame =
 export type ReadyFrame = Extract<Frame, { world: WorldView }>;
 
 export type SessionBoundary =
-  | { type: 'match_end'; reason: NonNullable<GameEnd['reason']> }
+  | { type: 'match_end'; reason: GameEnd['reason'] }
   | { type: 'match_interrupted'; reason: MatchInterruption };
 
 /** All hosted actions share the same readiness check, including a lone garrison. */

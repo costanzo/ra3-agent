@@ -2,11 +2,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { readObservations, recordingFilesForDeletion, saveObservation, type RecordRow } from '../match-history';
 import { ConfigFile } from './config-file';
 
-// Only legacy storage permits partial recovery. Never rewrite a damaged archive with a subset.
-function parseRows(value: unknown, recover = false) {
-  const valid = readObservations(value);
-  const rows = valid.filter((row, i) => valid.findIndex(r => r.id === row.id && r.source === row.source) === i);
-  if (!recover && (!Array.isArray(value) || value.length !== rows.length)) throw new Error('对战记录格式无效。');
+function parseRows(value: unknown) {
+  const rows = readObservations(value);
+  if (rows.some((row, i) => rows.findIndex(r => r.id === row.id && r.source === row.source) !== i))
+    throw new Error('对战记录重复。');
   return rows;
 }
 
@@ -15,10 +14,7 @@ export class MatchHistory {
   private rows?: RecordRow[];
   private pending = Promise.resolve();
 
-  constructor(
-    path: string,
-    private readonly importLegacy: boolean,
-  ) {
+  constructor(path: string) {
     this.file = new ConfigFile(path);
   }
 
@@ -35,25 +31,11 @@ export class MatchHistory {
     return this.pending;
   }
 
-  load(legacy: unknown) {
+  load() {
     return this.enqueue(async () => {
       this.rows = undefined;
-      const saved = await this.file.read(text => parseRows(JSON.parse(text)));
-      if (saved === undefined && this.importLegacy && typeof legacy === 'string') {
-        let source: unknown;
-        try {
-          source = JSON.parse(legacy);
-        } catch {
-          // Keep unreadable legacy data for recovery without blocking new matches.
-        }
-        const records = parseRows(source, true);
-        const migrated = Array.isArray(source) && records.length === source.length;
-        if (records.length || migrated) await this.commit(records);
-        else this.rows = [];
-        return { records, migrated, incomplete: !migrated };
-      }
-      this.rows = saved ?? [];
-      return { records: this.rows, migrated: false };
+      this.rows = (await this.file.read(text => parseRows(JSON.parse(text)))) ?? [];
+      return this.rows;
     });
   }
 

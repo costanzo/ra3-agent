@@ -61,7 +61,13 @@ function desktopSession(t: TestContext, confirmTakeover?: () => Promise<boolean>
     }),
   );
   t.mock.getter(live.client, 'feed', () =>
-    rosterFeed(rosterSnapshot(sequence, units, { matchId: sessionMatch, capturedAt: new Date().toISOString() })),
+    rosterFeed(
+      rosterSnapshot(sequence, units, {
+        matchId: sessionMatch,
+        capturedAt: new Date().toISOString(),
+        navigationGrid: { originX: 0, originY: 0, rows: ['....'] },
+      }),
+    ),
   );
   live.agent.receive(live.frame());
   return {
@@ -86,7 +92,7 @@ test('an offline operation cancels queued manual input even if it finishes befor
         async step({ snapshot }) {
           return {
             type: 'decision',
-            actions: [{ type: 'move', unitId: snapshot.units[0].id, direction: 'right' }],
+            actions: [{ type: 'move', unitId: snapshot.units[0].id, target: { x: 100, y: 50 } }],
             elapsedMs: 0,
             logs: [],
           };
@@ -327,7 +333,7 @@ test('Bridge adapter filters hidden enemies and rejects intents from superseded 
     matchId: 'one',
     sequence: 1,
     unitId: 'second',
-    action: { type: 'hold_ground' },
+    action: { type: 'set_stance', stance: 'hold_ground' },
     label: 'guard',
   } as const;
   assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'busy', reason: 'snapshot_changed' });
@@ -389,7 +395,7 @@ test('native training maps the infantry goal to the advertised template and pres
     sequence: 2,
     buildingId: '42',
     label: 'train',
-    action: { type: 'train', kind: 'javelin' },
+    action: { type: 'train', count: 1, kind: 'javelin' },
   } as const;
   assert.deepEqual(await sendIntent(client, intent, 750, false), {
     kind: 'unavailable',
@@ -717,7 +723,7 @@ test('roster uses faction names for visible units of each player and tracks acti
         sequence: 1,
         unitId: 'jack-unit',
         label: 'guard',
-        action: { type: 'hold_ground' },
+        action: { type: 'set_stance', stance: 'hold_ground' },
       },
       snapshot,
       label,
@@ -817,7 +823,7 @@ test('roster keeps departed names reserved until match end and tracks snapshot f
 test('building command history keeps the task label supplied by the bot', () => {
   const task = { matchId: 'one', sequence: 1, buildingId: '42', label: '基地防守' };
   const commands = [
-    describeAgent({ ...task, action: { type: 'train', kind: 'javelin' } }, null),
+    describeAgent({ ...task, action: { type: 'train', count: 1, kind: 'javelin' } }, null),
     describeAgent({ ...task, action: { type: 'build', kind: 'power_plant' } }, null),
     describeAgent({ ...task, action: { type: 'upgrade_clearance' } }, null),
   ];

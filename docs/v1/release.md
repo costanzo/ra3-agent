@@ -31,6 +31,8 @@ node scripts/stage-release.mjs --check docs/v1/v0.1.2.json artifacts/releases/v0
 
 ## R01 验收口径
 
+以下 R01 和 R02 记录 `b817bbd` 的历史验收口径。当前开发版按 [HOST06](verification.md#host06) 验证 Bot API v2、八个模板和新的录制要求。
+
 **版本边界（2026-12-16）** 用户将精炼厂全自动放置恢复为 V1.0 最高优先级。[DOCK02–03](plan.md#dock) 已通过。[全自动专项局](verification.md#dock03-auto)、[手放候选](verification.md#rc-manual)、[原候选](verification.md#move07)和[简单升阳专项](verification.md#dock03-manual)独立留档。全自动候选从 0/9 开始。
 
 | 项目 | 范围 |

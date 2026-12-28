@@ -56,15 +56,9 @@ export function useRecords(
   const [historyError, setHistoryError] = useState('');
   const previous = useRef<RecordRow | null>(null);
   useEffect(() => {
-    void window.ra3.getMatchHistory().then(
-      ({ records, incomplete }) => {
-        setRecords(records);
-        if (incomplete) setHistoryError('部分旧记录无法导入，已保留原始数据。可通过「打开录制」查看已有片段。');
-      },
-      () => {
-        setHistoryError('无法加载对战记录。请检查 history/matches.json 或从备份恢复后重启。');
-      },
-    );
+    void window.ra3.getMatchHistory().then(setRecords, () => {
+      setHistoryError('无法加载对战记录。请检查 history/matches.json 或从备份恢复后重启。');
+    });
   }, []);
   useEffect(() => {
     const current = previous.current;

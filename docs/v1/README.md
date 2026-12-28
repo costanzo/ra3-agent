@@ -7,6 +7,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 宿主清理 | 2026-12-28 [HOST05](verification.md#host05) 已移除未使用的代码、旧桌面 IPC 和旧版发布分支。桌面通过 `prepare` 启动机器人，命令行保留 `--bot`。历史五件归档的复验方法见[发布流程](release.md)。实机接续 HOST02、LAUNCH02、UI02。 |
+| 机器人接口与录制 | 2026-12-28 [HOST06](verification.md#host06) 已切换到 Bot API v2。八个模板、CLI 和桌面端使用同一套动作、项目信息与录制规则。升级前查看[开发指南](developer.md)和[数据目录说明](../../apps/README.md#用户目录)。Windows 实机接续 HOST02、LAUNCH02、UI02。 |
 | 对局命令接口 | 2026-12-28 [HOST04](verification.md#host04) 已将发令相关接口归为指挥权、单位、建筑和玩家四类。旧路由已移除，启动器、桌面与 Runner 需配套升级。[HTTP 迁移说明](../../apps/README.md#旧-http-客户端迁移)。独立演示已按 OpenAPI 校验请求及回执，下一步按 [HOST02](plan.md#hosts)、LAUNCH02、UI02 在 Windows 实机对照回执和实际效果。 |
 | 机器人执行路径 | 2026-12-28 [HOST03](verification.md#host03) 已移除 Runtime 内置策略。桌面与 Runner 统一加载 SDK 机器人。8 个示例构建产物与清理前一致，清理前录制的 200 帧决策复算一致。下一步按 [HOST02](plan.md#hosts)、UI02 用同一构建在 Windows 实机核对指挥权、停止重启、延迟回执与切局。保留以下发布和实机任务的恢复位置。 |
 | 最新内测版 | 2026-12-27 [v0.1.2](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.2) 已在 GitHub 预发布，标签指向 `f7fcb47`。从本版起[只上传 ZIP 和校验文件](release.md#pub01)，官网改用本版下载链接。[PUB04 验证](verification.md#pub04) · [发布说明](v0.1.2.md) · [版本清单](v0.1.2.json)。下一步用同包组件按 RANGE02、RANGE04 在 Steam TUC 1.12 单机遭遇战复核星级、切换武器与实际开火距离。保留 UI02、SITE02、GEN10、ARM01 等恢复位置。 |
@@ -67,7 +68,7 @@
 
 ## 里程碑
 
-版本号表示官方示例和框架联合验收的节点。当前 npm 包为 `0.1.0`，`Bot.apiVersion` 为 `1`，两者独立于里程碑编号。下表给出验收目标，实际进度只在[执行清单](plan.md)维护。
+版本号表示官方示例和框架联合验收的节点。当前 npm 包为 `0.1.0`，`Bot.apiVersion` 为 `2`，两者独立于里程碑编号。下表给出验收目标，实际进度只在[执行清单](plan.md)维护。
 
 | 节点 | 验收任务 | 开发者可验证的结果 |
 | --- | --- | --- |
@@ -88,7 +89,7 @@
 | --- | --- |
 | [Launcher](../../apps/launcher/) · [OpenAPI](../../contracts/openapi.yaml) | Rust 采集与本地 HTTP 服务。区分断开、未入局、等待快照、过期和切局。接口变更同步 Rust、契约、Runtime、Electron 和测试 |
 | [Runtime](../../framework/runtime/src/core/runtime.ts) · [BotManager](../../framework/runtime/src/bot/manager.ts) | 宿主管理对局、机器人生命周期、手动接管、候选校验、调度和命令反馈。策略与任务由 SDK 机器人实现。 |
-| [SDK](../../framework/sdk/README.md) · [外部 Bot 宿主](../../framework/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、地图与资源查询、自动建造和基础动作。保留旧脚本及录制兼容，新增能力通过公开入口提供。跨进程仅传可序列化数据 |
+| [SDK](../../framework/sdk/README.md) · [外部 Bot 宿主](../../framework/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、地图与资源查询、自动建造和基础动作。项目和脚本须声明 Bot API v2，录制需按帧配对决策结果。跨进程仅传可序列化数据 |
 | [SDK 示例](../../framework/examples/allied-baseline/src/bot.ts) · [执行路径回归](../../framework/runner/src/runner.test.ts) | 桌面的「盟军自动对战」直接运行该示例。停止后保留观测和手动接管。早期内置策略已于 [HOST03](verification.md#host03) 移除，历史结果仅供追溯。示例只依赖公开 SDK。 |
 | [Runner](../../framework/runner/src/cli.ts) · [项目模板](../../framework/scripts/create-bot.mjs) | 已有外部项目生成、录制、离线回放、[双局模拟](../../framework/sdk/README.md#offline)与[批量测试](../../benchmarks/README.md)。回放重算决策，历史反馈不会随新动作改变 |
 | [Electron](../../apps/desktop/src/renderer/components/bot-manager.tsx) · [运行说明](../../apps/README.md) | 已有图形化创建、导入、构建、版本管理、运行、决策及地图调试、录制与逐帧对比 |

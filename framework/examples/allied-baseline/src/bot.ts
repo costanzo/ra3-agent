@@ -59,7 +59,6 @@ export default class AlliedBot extends Bot {
   }
 
   configureManagers(managers: ManagerRegistry) {
-    const path = managers.get('path');
     this.squads = new AlliedSquads(
       managers.get('squad'),
       {
@@ -67,11 +66,6 @@ export default class AlliedBot extends Bot {
         launchSize: 4,
         retreatSize: 1,
         rallyRadius: 350,
-        // Keep the old terrain route for recordings without destination orders.
-        route: (unit, target, frame) =>
-          frame.capabilities.moveTo
-            ? undefined
-            : (path.nextGroundStep?.(unit.position, target) ?? path.nextStep(unit.position, target)),
       },
       line => this.context?.log(line),
     );

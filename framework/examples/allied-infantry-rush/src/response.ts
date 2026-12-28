@@ -1,6 +1,6 @@
-import { arrivalRadius, type PathManager, type Point, type Snapshot, type Unit, type UnitAction } from '@ra3-agent/sdk';
+import { arrivalRadius, type Point, type Snapshot, type Unit, type UnitAction } from '@ra3-agent/sdk';
 import { distance, rush } from './config';
-import { clearRetreat, maneuver, moveEnd, polar, underway } from './movement';
+import { clearRetreat, maneuver, polar, underway } from './movement';
 import { safeRoute, type Tower } from './towers';
 import { primaryRange, type UnderFire, type Weapons } from './weapons';
 
@@ -10,7 +10,6 @@ type Enemy = Snapshot['enemies'][number];
 // Prefer a visible infantry threat. Fall back to moving out of the siege position.
 export function respond(
   frame: Snapshot,
-  path: PathManager,
   u: Unit,
   fight: UnderFire,
   enemies: readonly Enemy[],
@@ -65,8 +64,8 @@ export function respond(
       };
       for (const offset of [0, 0.6, -0.6, 1.1, -1.1, Math.PI / 2, -Math.PI / 2]) {
         const p = polar(from, angle + offset, firing ? 80 : rush.underFire.fallBack);
-        const move = maneuver(frame, path, u, p, safe);
-        const target = moveEnd(from, move);
+        const move = maneuver(frame, u, p, safe);
+        const target = move?.target;
         if (!move || !target) continue;
         fight.move = { target, at: fight.lastHit, counter: firing };
         return move;

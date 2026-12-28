@@ -21,6 +21,6 @@ export default class WatchBot extends Bot {
     return units.available
       .filter(({ control }) => !!control.stance && control.stance !== 'hold_ground')
       .filter(unit => enemies.nearby(unit.position, 250).exists)
-      .map(({ control }) => ({ type: 'hold_ground', unitId: control.id }));
+      .map(({ control }) => ({ type: 'set_stance', stance: 'hold_ground', unitId: control.id }));
   }
 }

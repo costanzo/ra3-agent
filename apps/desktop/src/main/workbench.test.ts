@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 import { brotliDecompressSync } from 'node:zlib';
 import { createBot, listExamples } from '../../../../framework/scripts/bot-kit.mjs';
 import {
+  embedBotMetadata,
   metadataBanner,
   readProjectMetadata,
   readScriptMetadata,
@@ -33,6 +34,51 @@ import { stopLauncher } from './launcher-process';
 import type { ReplayFrame } from '@runtime/bot/replay';
 
 const kit = resolve('dist/kit');
+const testMeta = { id: 'workbench', name: 'workbench', version: '1.0.0', description: 'Local test', apiVersion: 2 };
+function scriptHeader(name: string, apiVersion = testMeta.apiVersion) {
+  return metadataBanner({ ...testMeta, name, apiVersion }) + '\n';
+}
+
+function trace(matchId: string, sequence: number) {
+  return {
+    type: 'arbitration' as const,
+    trace: {
+      matchId,
+      sequence,
+      validatedSequence: sequence,
+      validatedAt: sequence * 250,
+      mode: 'observe' as const,
+      elapsedMs: 1,
+      candidates: [],
+    },
+  };
+}
+
+function emptySnapshot(matchId: string, sequence = 1, source: 'native' | 'demo' = 'native'): BotSnapshot {
+  return {
+    source,
+    matchId,
+    sequence,
+    capturedAt: sequence * 250,
+    mode: 'observe',
+    capabilities: { canControl: false, canTrain: false, canBuild: false },
+    buildings: [],
+    observedUnits: [],
+    units: [],
+    enemies: [],
+    producers: [],
+    yards: [],
+    structures: [],
+    economy: { credits: null, remainingQueueCost: 0, complete: false },
+  };
+}
+
+function recordingText(rows: readonly Pick<BotSnapshot, 'matchId' | 'sequence'>[]) {
+  return rows
+    .flatMap(snapshot => [{ snapshot, results: [] }, trace(snapshot.matchId, snapshot.sequence)])
+    .map(row => JSON.stringify(row))
+    .join('\n');
+}
 process.env.npm_config_offline = 'true';
 const npm = (root: string, task: 'install' | 'build') => runNpm(root, task, console.log).result;
 
@@ -285,7 +331,11 @@ test('only a prepared bot can request automatic control in the selected game mod
 async function compressedClip(recorder: MatchRecorder, dir: string, file: string) {
   await recorder.whenIdle();
   const path = clipPath(dir, file + '.br');
-  return brotliDecompressSync(await readFile(path)).toString('utf8');
+  return brotliDecompressSync(await readFile(path))
+    .toString('utf8')
+    .trim()
+    .split('\n')
+    .map(line => JSON.parse(line));
 }
 
 test('history can open a finished game immediately and after compression while the bot stays ready', async t => {
@@ -295,12 +345,13 @@ test('history can open a finished game immediately and after compression while t
   recorder.reset({ directory: dir, botId: 'bot', mode: 'native' });
   const write = recorder.writer();
   const input = (matchId: string) => ({
-    snapshot: { matchId, sequence: 1, source: 'native' } as BotSnapshot,
+    snapshot: emptySnapshot(matchId),
     results: [],
   });
   write(input('first'));
+  write(trace('first', 1));
   const file = recorder.current!.file;
-  write({ type: 'match_end', matchId: 'first', results: [] });
+  write({ type: 'match_end', reason: 'left_match', matchId: 'first', results: [] });
   assert.equal(recorder.current, undefined);
   assert.equal(recorder.last?.file, file);
   const immediate = await readClip(dir, file);
@@ -335,7 +386,7 @@ test('prepared observation records the first input of each match, respecting man
   let match = 'first';
   const write = library.recorder.writer(matchId => matchId === match);
   const input = (matchId: string, sequence = 1) => ({
-    snapshot: { matchId, sequence, source: 'native', mode: 'observe' } as BotSnapshot,
+    snapshot: emptySnapshot(matchId, sequence),
     results: [],
   });
   write({ type: 'discarded', matchId: match, sequence: 0, reason: 'late' });
@@ -349,15 +400,19 @@ test('prepared observation records the first input of each match, respecting man
   assert.ok((await library.run({ type: 'finish-record', file: first.file })).ok);
   write(input(match, 2));
   assert.equal(library.state.recording, undefined);
-  assert.deepEqual(JSON.parse(await compressedClip(library.recorder, dir, first.file)), input(match));
-  write({ type: 'match_end', matchId: match, results: [] });
+  assert.deepEqual(await compressedClip(library.recorder, dir, first.file), [
+    input(match),
+    { type: 'discarded', matchId: match, sequence: 1, reason: '录制已停止' },
+  ]);
+  write({ type: 'match_end', reason: 'left_match', matchId: match, results: [] });
   match = 'second';
   write(input(match));
   const second = library.state.recording!;
   assert.notEqual(first.file, second.file);
   assert.equal(second.matchId, match);
   write(input('first', 3));
-  write({ type: 'match_end', matchId: match, results: [] });
+  write(trace(match, 1));
+  write({ type: 'match_end', reason: 'left_match', matchId: match, results: [] });
   assert.equal(library.state.recording, undefined);
   const replay = await readClip(dir, second.file);
   assert.ok(replay);
@@ -388,7 +443,19 @@ test('automatic recording resumes after interruption but does not retry a failed
   const auto = { directory: dir, botId: 'bot', mode: 'demo' } as const;
   recorder.reset(auto);
   const write = recorder.writer();
-  const snapshot = { matchId: 'first', source: 'demo', sequence: 1, terrain: { name: 'island' } } as BotSnapshot;
+  const snapshot = {
+    ...emptySnapshot('first', 1, 'demo'),
+    terrain: {
+      name: 'island',
+      width: 1,
+      height: 1,
+      columns: 2,
+      rows: 2,
+      waterHeight: 0,
+      elevations: [0, 0, 0, 0],
+      step: 1,
+    },
+  };
   write({ snapshot, results: [] });
   const first = recorder.current!;
   recorder.interrupt();
@@ -396,7 +463,7 @@ test('automatic recording resumes after interruption but does not retry a failed
   const resumed = recorder.current!;
   recorder.close();
   assert.notEqual(resumed.file, first.file);
-  assert.equal(JSON.parse(await compressedClip(recorder, dir, resumed.file)).snapshot.terrain.name, 'island');
+  assert.equal((await compressedClip(recorder, dir, resumed.file))[0].snapshot.terrain.name, 'island');
   recorder.reset({ ...auto, directory: join(dir, 'missing') });
   const failed = recorder.writer();
   failed({ snapshot, results: [] });
@@ -431,7 +498,19 @@ test('live recording starts on a full input without restarting the bot or changi
   assert.equal((await library.run(record, dir)).ok, false);
   assert.ok((await library.run({ type: 'prepare', id, mode: 'demo', autoControl: true })).ok);
   const write = library.recorder.writer();
-  const snapshot = { matchId: 'first', sequence: 1, terrain: { name: 'island' } } as BotSnapshot;
+  const snapshot = {
+    ...emptySnapshot('first', 1, 'demo'),
+    terrain: {
+      name: 'island',
+      width: 1,
+      height: 1,
+      columns: 2,
+      rows: 2,
+      waterHeight: 0,
+      elevations: [0, 0, 0, 0],
+      step: 1,
+    },
+  };
   write({ snapshot, results: [] });
   assert.ok((await library.run(record, dir)).ok);
   const file = library.state.recording!.file;
@@ -445,7 +524,8 @@ test('live recording starts on a full input without restarting the bot or changi
   assert.equal(step.snapshot.terrain, undefined);
   assert.equal(library.state.lastRecording?.file, file);
   assert.ok((await library.run({ type: 'finish-record', file })).ok);
-  const row = JSON.parse(await compressedClip(library.recorder, dir, file));
+  const [row, discarded] = await compressedClip(library.recorder, dir, file);
+  assert.equal(discarded.type, 'discarded');
   assert.equal(row.snapshot.sequence, 2);
   assert.equal(row.snapshot.terrain.name, 'island');
   assert.equal(row.reuseTerrain, undefined);
@@ -453,9 +533,10 @@ test('live recording starts on a full input without restarting the bot or changi
   assert.equal((await library.run({ type: 'finish-record', file })).ok, false);
   const second = library.state.recording!.file;
   write(step);
-  write({ type: 'match_end', matchId: 'first', results: [] });
+  write(trace('first', step.snapshot.sequence));
+  write({ type: 'match_end', reason: 'left_match', matchId: 'first', results: [] });
   assert.equal(library.state.recording, undefined);
-  assert.equal((await compressedClip(library.recorder, dir, second)).trim().split('\n').length, 2);
+  assert.equal((await compressedClip(library.recorder, dir, second)).length, 3);
   assert.equal(library.state.autoControl, 'demo');
   assert.equal(library.state.activeId, id);
   assert.equal(launches, 1);
@@ -474,7 +555,7 @@ test('compression failure keeps the original clip playable and shutdown drains t
   );
   const recorder = library.recorder;
   const write = recorder.writer();
-  const row = { snapshot: { matchId: 'm', sequence: 1 } as BotSnapshot, results: [] };
+  const row = { snapshot: emptySnapshot('m'), results: [] };
   recorder.start(dir, 'm', 'bot');
   write(row);
   const file = recorder.current!.file;
@@ -491,7 +572,7 @@ test('compression failure keeps the original clip playable and shutdown drains t
   assert.equal((await readClip(dir, file))?.file, raw);
   assert.equal((await readClip(dir, file))?.frames.length, 1);
   assert.equal(await readFile(raw + '.br', 'utf8'), 'existing');
-  assert.deepEqual(JSON.parse(await compressedClip(recorder, dir, next)), row);
+  assert.deepEqual((await compressedClip(recorder, dir, next))[0], row);
   assert.deepEqual((await readdir(dir)).sort(), [file, file + '.br', next + '.br'].sort());
   assert.equal(recorder.error, undefined);
   await assert.rejects(readClip(dir, '../' + next + '.br'), /文件名无效/);
@@ -499,31 +580,32 @@ test('compression failure keeps the original clip playable and shutdown drains t
   await assert.rejects(review('bot', join(dir, 'simulate.jsonl.br'), dir, true), /保存为 JSONL/);
 });
 
-test('history recycles only selected segments, including a pending archive and a legacy JSONL', async t => {
+test('history recycles only selected segments, including a pending archive and an uncompressed JSONL', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-history-'));
   t.after(() => rm(dir, { recursive: true }));
   const recorder = new MatchRecorder(() => {});
   const write = recorder.writer();
   recorder.start(dir, 'first', 'bot');
   const file = recorder.current!.file;
-  write({ snapshot: { matchId: 'first', sequence: 1 } as BotSnapshot, results: [] });
+  write({ snapshot: emptySnapshot('first'), results: [] });
   recorder.close();
-  const legacy = 'record-1798199076728-c069ed02-5efb-4cff-9c5f-496968c1dff9.jsonl';
+  const uncompressed = 'record-1798199076728-c069ed02-5efb-4cff-9c5f-496968c1dff9.jsonl';
   const unrelated = 'record-1798199076842-fb3896d8-9c6d-4383-bf03-acc5d92c336a.jsonl.br';
   const missing = 'record-1798198856432-2bce8209-e3c6-4c66-ae7c-50494b529ac4.jsonl';
-  for (const name of [legacy, unrelated, 'original.RA3Replay', 'simulate.jsonl']) await writeFile(join(dir, name), '');
+  for (const name of [uncompressed, unrelated, 'original.RA3Replay', 'simulate.jsonl'])
+    await writeFile(join(dir, name), '');
   const moved: string[] = [];
-  await recorder.trashClips(dir, [file, file + '.br', legacy, missing], async path => {
+  await recorder.trashClips(dir, [file, file + '.br', uncompressed, missing], async path => {
     moved.push(path);
   });
-  assert.deepEqual(moved, [join(dir, file + '.br'), join(dir, legacy)]);
+  assert.deepEqual(moved, [join(dir, file + '.br'), join(dir, uncompressed)]);
   await assert.rejects(
-    recorder.trashClips(dir, [legacy], async () => {
+    recorder.trashClips(dir, [uncompressed], async () => {
       throw new Error('busy');
     }),
     /busy/,
   );
-  assert.equal(await readFile(join(dir, legacy), 'utf8'), '');
+  assert.equal(await readFile(join(dir, uncompressed), 'utf8'), '');
 });
 
 test('history validates the full selection before recycling and protects active files', async t => {
@@ -555,11 +637,11 @@ test('recording rejects foreign paths and stale writers, skips empty clips and i
   const old = recorder.writer();
   const write = recorder.writer();
   const directory = join(tmpdir(), 'ra3-record-missing-' + Date.now(), 'missing');
-  const row = { snapshot: { matchId: 'match', sequence: 1 } as BotSnapshot, results: [] };
+  const row = { snapshot: emptySnapshot('match'), results: [] };
   recorder.start(directory, 'match', 'bot');
   old(row);
   assert.ok(recorder.current);
-  write({ type: 'match_end', matchId: 'match', results: [] });
+  write({ type: 'match_end', reason: 'left_match', matchId: 'match', results: [] });
   assert.equal(recorder.current, undefined);
   assert.equal(recorder.last, undefined);
   assert.equal(recorder.error, undefined);
@@ -684,17 +766,25 @@ test('visual replay aligns decisions, late terrain, observed targets and time wi
     step(first),
     { type: 'discarded', matchId: 'one', sequence: 1, reason: 'paused' },
     step(second),
-    { type: 'arbitration', trace: { matchId: 'one', sequence: 2, candidates: [] } },
+    trace('one', 2),
     step({ ...first, sequence: 3, capturedAt: 5350, observedUnits: [local, enemy, { ...enemy, id: 'next' }] }),
+    trace('one', 3),
     step({ ...first, sequence: 4, capturedAt: 5600, observedUnits: [local, killed] }),
+    trace('one', 4),
     step({ ...first, sequence: 5, capturedAt: 9000, observedUnits: [] }),
-    { type: 'match_end', matchId: 'one', results: [] },
+    trace('one', 5),
+    { type: 'match_end', reason: 'left_match', matchId: 'one', results: [] },
     step({
       matchId: 'two',
       sequence: 1,
       capturedAt: 1,
-      units: [{ id: 'legacy', kind: 'attack_dog', position: { x: 100, y: 200 } }],
+      buildings: [],
+      units: [{ id: 'unobserved', kind: 'attack_dog', position: { x: 100, y: 200 } }],
+      observedUnits: [
+        { id: 'scout', ownership: 'local', contained: false, typeId: 'attack_dog', position: { x: 100, y: 200 } },
+      ],
     }),
+    trace('two', 1),
   ];
   await writeFile(file, rows.map(row => JSON.stringify(row)).join('\n'));
   const { frames, battles } = await readRecording(file);
@@ -720,7 +810,7 @@ test('visual replay aligns decisions, late terrain, observed targets and time wi
     [0, 119, 120, 121, 4000, 5000].map(ms => sampleAt(one.samples, ms)),
     [0, 0, 1, 1, 4, 4],
   );
-  const attack = { type: 'attack', unitId: 'actor', targetId: 'target', playerId: 2 } as const;
+  const attack = { type: 'attack', targetType: 'unit', unitId: 'actor', targetId: 'target', playerId: 2 } as const;
   assert.equal(orderPoints(one, one.samples[0], attack).to, undefined);
   const points = orderPoints(one, one.samples[1], attack);
   assert.equal(points.from?.x, 10);
@@ -744,9 +834,10 @@ test('visual replay aligns decisions, late terrain, observed targets and time wi
   assert.equal(two.samples[0].time, 0);
   assert.equal(two.samples[0].credits, null);
   assert.equal(two.objects.length, 1);
-  assert.equal(two.objects[0].id, 'legacy');
-  const move = { type: 'move', unitId: 'legacy', target: { x: 100.4, y: 249.8 } } as const;
-  assert.equal(replayAction(move), 'legacy 移动至 (100, 250)');
+  assert.equal(two.objects.length, 1);
+  assert.equal(two.objects[0].id, 'scout');
+  const move = { type: 'move', unitId: 'scout', target: { x: 100.4, y: 249.8 } } as const;
+  assert.equal(replayAction(move), 'scout 移动至 (100, 250)');
   assert.equal(move.target.y, 249.8);
   assert.deepEqual(orderPoints(two, two.samples[0], move).to, move.target);
 });
@@ -806,7 +897,7 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   assert.equal(started[4], resolve('dist/main/allied-armored-push.cjs'));
   await second.run({ type: 'stop' });
   const script = join(dir, 'test.cjs');
-  await writeFile(script, '');
+  await writeFile(script, scriptHeader('test'));
   assert.ok((await second.add('script', script)).ok);
   const third = await load();
   assert.equal(third.state.selectedId, second.state.selectedId);
@@ -827,7 +918,7 @@ test('a command-line script starts without enabling automatic control or recordi
   const dir = await mkdtemp(join(tmpdir(), 'ra3-command-line-'));
   t.after(() => rm(dir, { recursive: true }));
   const script = join(dir, 'bot.cjs');
-  await writeFile(script, 'module.exports = {}');
+  await writeFile(script, scriptHeader('test') + 'module.exports = {}');
   const entries: string[] = [];
   const library = new LocalBotLibrary(
     join(dir, 'robots.json'),
@@ -839,6 +930,10 @@ test('a command-line script starts without enabling automatic control or recordi
     () => {},
   );
   t.after(() => library.close());
+  const invalid = join(dir, 'no-header.cjs');
+  await writeFile(invalid, 'module.exports = {}');
+  await assert.rejects(library.load(invalid), /RA3Bot/);
+  assert.deepEqual(entries, []);
   await library.load(script);
   assert.deepEqual(entries, [await realpath(script)]);
   assert.equal(library.state.activeId, library.state.selectedId);
@@ -867,7 +962,7 @@ test('script metadata refreshes on import, restart and reload without executing 
     await library.load();
     return library;
   };
-  const meta = { id: 'test.bot', name: '快速进攻', description: '双兵营', version: '1.0.0', apiVersion: 1 };
+  const meta = { id: 'test.bot', name: '快速进攻', description: '双兵营', version: '1.0.0', apiVersion: 2 };
   const source = () => metadataBanner(meta) + '\nthrow new Error("must never run in the desktop process");';
   await writeFile(script, source());
   await writeFile(copy, source());
@@ -912,12 +1007,14 @@ test('script metadata refreshes on import, restart and reload without executing 
   assert.ok(!incompatible.ok && incompatible.reason.includes('不兼容'));
   assert.equal(starts.length, 2);
   await writeFile(script, '/* ==RA3Bot== {bad} ==/RA3Bot== */');
-  assert.ok((await restored.run({ type: 'reload', id })).ok);
-  assert.equal(item().metadata, undefined);
-  assert.equal(starts.at(-1), '自定义.cjs · 训练');
+  const invalid = await restored.run({ type: 'reload', id });
+  assert.ok(!invalid.ok && invalid.reason.includes('RA3Bot'));
+  assert.equal(starts.length, 2);
+  await writeFile(copy, 'module.exports = {}');
+  assert.equal((await restored.add('script', copy)).ok, false);
 });
 
-test('projects prefer bot.json, detect incompatible APIs and fall back to legacy package fields', async t => {
+test('projects require bot.json, apiVersion and ra3Bot.entry and reject incompatible APIs before build', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-project-metadata-'));
   t.after(() => rm(dir, { recursive: true }));
   const config = join(dir, 'robots.json');
@@ -932,23 +1029,27 @@ test('projects prefer bot.json, detect incompatible APIs and fall back to legacy
     () => {},
   );
   t.after(() => library.close());
-  const legacy = {
-    name: 'legacy',
-    ra3Bot: { displayName: '旧名称', entry: 'bot.js', apiVersion: 99 },
-    scripts: { build: 'node build.cjs' },
-  };
-  await writeFile(join(dir, 'package.json'), JSON.stringify(legacy));
+  const pkg = join(dir, 'package.json');
+  const project = { name: 'test', main: 'bot.js', scripts: { build: 'node build.cjs' } };
+  const save = () => writeFile(pkg, JSON.stringify({ ...project, ra3Bot: { entry: 'bot.js' } }));
+  const file = join(dir, 'bot.json');
+  const meta = { ...testMeta, id: 'test.project', name: '新名称', version: '2.0.0', apiVersion: 1 };
+  await save();
+  assert.equal((await library.add('project', dir)).ok, false);
+  await writeFile(file, JSON.stringify({ ...meta, apiVersion: undefined }));
+  assert.equal((await library.add('project', dir)).ok, false);
+  await writeFile(file, JSON.stringify(meta));
+  await writeFile(pkg, JSON.stringify(project));
+  assert.equal((await library.add('project', dir)).ok, false);
+  await save();
   await writeFile(join(dir, 'build.cjs'), "require('node:fs').writeFileSync('bot.js', '');");
   assert.ok((await library.add('project', dir)).ok);
   const id = library.state.selectedId!;
   const item = () => library.state.items.find(item => item.id === id)!;
-  assert.equal(item().name, '旧名称');
   assert.equal((await versions(dir, kit)).compatible, false);
   assert.equal((await library.run(prepareBot(id))).ok, false);
-  const file = join(dir, 'bot.json');
-  await writeFile(file, '{}');
-  assert.equal((await library.add('project', dir)).ok, false);
-  const meta = { id: 'test.project', name: '新名称', description: '首次构建', version: '2.0.0', apiVersion: 1 };
+  assert.deepEqual(starts, []);
+  meta.apiVersion = 2;
   await writeFile(file, JSON.stringify(meta));
   assert.ok((await library.add('project', dir)).ok);
   assert.equal(library.state.selectedId, id);
@@ -989,7 +1090,9 @@ test('portable skill creates a project offline and its examples make the documen
   await assert.rejects(probe(), /EEXIST/);
   const replay = async (name: string): Promise<ReplayFrame[]> => {
     const runner = 'node_modules/@ra3-agent/runner/dist/cli.cjs';
-    const { stdout } = await node(root, runner, 'dist/' + name + '.js', '--replay', file);
+    const script = 'dist/' + name + '.js';
+    await embedBotMetadata(root, join(root, script));
+    const { stdout } = await node(root, runner, script, '--replay', file);
     return stdout
       .trim()
       .split('\n')
@@ -998,7 +1101,7 @@ test('portable skill creates a project offline and its examples make the documen
   const guard = await replay('tactics');
   assert.deepEqual(
     guard.flatMap(f => f.actions.map(action => [f.matchId, action])),
-    [['threat', { type: 'hold_ground', unitId: 'actor' }]],
+    [['threat', { type: 'set_stance', stance: 'hold_ground', unitId: 'actor' }]],
   );
   const plan = await replay('production');
   assert.deepEqual(
@@ -1024,7 +1127,7 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
     name: '独立空中巡逻',
     description: '测试两架阿波罗的补充计划',
     version: '1.0.0',
-    apiVersion: 1,
+    apiVersion: 2,
   };
   await writeFile(join(root, 'bot.json'), JSON.stringify(meta));
   const guide = (await readFile('../../framework/sdk/README.md', 'utf8')).replaceAll('\r\n', '\n');
@@ -1048,7 +1151,6 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
   await copyFile(join(root, 'dist/bot.cjs'), script);
   assert.deepEqual(await readScriptMetadata(script), meta);
   await node(cli, script, '--replay', 'match.jsonl');
-  const counts = { peacekeeper: 0, javelin: 0 };
   const frame: BotSnapshot = {
     source: 'native',
     mode: 'observe',
@@ -1065,7 +1167,7 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
       { id: '12', ownership: 'local', constructionYard: false, typeId: '0x5B3008B7', position: { x: 0, y: 0 } },
     ],
     producers: [{ id: '12', available: true, queue: [], costs: { AlliedFighterAircraft: 1000 } }],
-    economy: { credits: 1300, remainingQueueCost: 0, complete: true, owned: counts, queued: counts },
+    economy: { credits: 1300, remainingQueueCost: 0, complete: true },
   };
   const position = { x: 25, y: 40, z: 10 };
   const health = { current: 100, max: 100 };
@@ -1112,7 +1214,18 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
       enemies: [],
     },
   ].map((row, i) => ({ ...row, sequence: i + 1, capturedAt: 1000 + i * 250 }));
-  await writeFile(join(root, 'air.jsonl'), rows.map(snapshot => JSON.stringify({ snapshot, results: [] })).join('\n'));
+  await writeFile(
+    join(root, 'air.jsonl'),
+    recordingText(
+      rows.map(row => ({
+        ...row,
+        observedUnits: [
+          ...row.observedUnits,
+          ...row.enemies.map(enemy => ({ ...enemy, ownership: 'enemy' as const, contained: false })),
+        ],
+      })),
+    ),
+  );
   for (const entry of ['dist/bot.js', script]) {
     const { stdout } = await node(cli, entry, '--replay', 'air.jsonl');
     const actions = stdout
@@ -1120,9 +1233,9 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
       .split('\n')
       .map(row => JSON.parse(row).actions);
     assert.deepEqual(actions, [
-      [{ type: 'train', buildingId: '12', kind: 'AlliedFighterAircraft' }],
+      [{ type: 'train', count: 1, buildingId: '12', kind: 'AlliedFighterAircraft' }],
       [],
-      [{ type: 'attack', unitId: '21', targetId: '31', playerId: 2 }],
+      [{ type: 'attack', targetType: 'unit', unitId: '21', targetId: '31', playerId: 2 }],
       [],
       [],
       [],
@@ -1157,9 +1270,8 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
   assert.deepEqual(entries, [join(await realpath(root), 'dist/bot.js'), await realpath(script)]);
   const saved = JSON.parse(await readFile(path, 'utf8'));
   await writeFile(path, JSON.stringify({ ...saved, selectedId: 'retired-example' }));
-  await library.load();
-  assert.equal(library.state.items.filter(item => item.metadata?.id === meta.id).length, 2);
-  assert.equal(library.state.selectedId, library.state.items[0].id);
+  await assert.rejects(library.load(), /robots\.json/);
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).selectedId, 'retired-example');
 });
 
 test('the SDK core builder runs outside the repository with the packaged declarations and Runner', async t => {
@@ -1174,7 +1286,6 @@ test('the SDK core builder runs outside the repository with the packaged declara
   await npm(root, 'build');
   const position = { x: 120, y: 320, z: 5 };
   const health = { current: 100, max: 100 };
-  const counts = { peacekeeper: 0, javelin: 0 };
   const yard = {
     id: '12',
     ownership: 'local',
@@ -1210,7 +1321,7 @@ test('the SDK core builder runs outside the repository with the packaged declara
     structures: [],
     buildings: [yard],
     producers: [producer],
-    economy: { credits: 1000, remainingQueueCost: 0, complete: true, owned: counts, queued: counts },
+    economy: { credits: 1000, remainingQueueCost: 0, complete: true },
   };
   const actor = {
     id: '42',
@@ -1254,7 +1365,7 @@ test('the SDK core builder runs outside the repository with the packaged declara
     },
     { ...frame, source: 'demo' },
   ].map((row, i) => ({ ...row, sequence: i + 1, capturedAt: 1000 + i * 250 }));
-  await writeFile(join(root, 'core.jsonl'), rows.map(snapshot => JSON.stringify({ snapshot, results: [] })).join('\n'));
+  await writeFile(join(root, 'core.jsonl'), recordingText(rows));
   const cli = 'node_modules/@ra3-agent/runner/dist/cli.cjs';
   const { stdout } = await promisify(execFile)(process.execPath, [cli, 'dist/bot.js', '--replay', 'core.jsonl'], {
     cwd: root,
@@ -1264,7 +1375,7 @@ test('the SDK core builder runs outside the repository with the packaged declara
     .split('\n')
     .map(line => JSON.parse(line).actions);
   assert.deepEqual(actions, [
-    [{ type: 'train', kind: 'JapanPowerPlantEgg', buildingId: '12' }],
+    [{ type: 'train', count: 1, kind: 'JapanPowerPlantEgg', buildingId: '12' }],
     [],
     [],
     [],
@@ -1419,48 +1530,66 @@ test('standalone templates, offline installation, dependency updates, replay and
   }
 });
 
-test('standalone Runner handles legacy Bot and recording, API mismatch and offline suite without Electron', async t => {
+test('standalone Runner handles Bot metadata and recorded decisions, API mismatch and offline suite without Electron', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-sdk-'));
   t.after(() => rm(dir, { recursive: true }));
   const root = join(dir, '独立 Bot');
   await createBot(kit, root, 'allied-baseline');
-  const legacy = join(root, 'src/legacy.ts');
+  const source = join(root, 'src/example.ts');
   await writeFile(
-    legacy,
+    source,
     `import { Bot, type Snapshot } from '@ra3-agent/sdk';
-    export default class Legacy extends Bot {
+    export default class Example extends Bot {
       onStep(snapshot: Snapshot) {
         const first = snapshot.units[0];
-        if (first) return { type: 'hold_ground' as const, unitId: first.id };
+        if (first) return { type: 'set_stance' as const, stance:'hold_ground' as const, unitId: first.id };
       }
     }`,
   );
   await npm(root, 'install');
   await npm(root, 'build');
+  await embedBotMetadata(root, join(root, 'dist/example.js'));
   const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
   const run = (...args: string[]) => promisify(execFile)(process.execPath, [runner, ...args], { cwd: root });
-  const recording = join(root, 'old.jsonl');
-  const counts = { peacekeeper: 0, javelin: 0 };
+  const recording = join(root, 'example.jsonl');
   const snapshot: BotSnapshot = {
-    matchId: 'old',
+    matchId: 'example',
     sequence: 1,
     capturedAt: 250,
     mode: 'observe',
     capabilities: { canControl: true, canTrain: false, canBuild: false },
     units: [{ id: 'first', kind: 'peacekeeper', position: { x: 1, y: 2 }, available: true }],
     buildings: [],
-    observedUnits: [],
+    observedUnits: [
+      {
+        id: 'first',
+        controlId: 'first',
+        typeId: 'Peacekeeper',
+        ownership: 'local',
+        contained: false,
+        position: { x: 1, y: 2 },
+      },
+    ],
     enemies: [],
     producers: [],
     yards: [],
     structures: [],
-    economy: { credits: null, remainingQueueCost: 0, complete: false, owned: counts, queued: counts },
+    economy: { credits: null, remainingQueueCost: 0, complete: false },
   };
   await writeFile(recording, JSON.stringify({ snapshot, results: [] }));
-  const replayed = await run('dist/legacy.js', '--replay', recording);
-  assert.deepEqual(JSON.parse(replayed.stdout).actions, [{ type: 'hold_ground', unitId: 'first' }]);
-  await writeFile(join(root, 'incompatible.cjs'), 'module.exports = class { static apiVersion = 99; onStep() {} }');
-  await assert.rejects(run('incompatible.cjs', '--replay', recording), /SDK v1/);
+  await assert.rejects(run('dist/example.js', '--replay', recording), /缺少仲裁/);
+  await writeFile(recording, recordingText([snapshot]));
+  const replayed = await run('dist/example.js', '--replay', recording);
+  assert.deepEqual(JSON.parse(replayed.stdout).actions, [
+    { type: 'set_stance', stance: 'hold_ground', unitId: 'first' },
+  ]);
+  await writeFile(join(root, 'missing.cjs'), 'module.exports = {}');
+  await assert.rejects(run('missing.cjs', '--replay', recording), /RA3Bot/);
+  await writeFile(
+    join(root, 'incompatible.cjs'),
+    scriptHeader('bad', 99) + 'module.exports = class { static apiVersion = 99; onStep() {} }',
+  );
+  await assert.rejects(run('incompatible.cjs', '--replay', recording), /Bot API v99.*支持 v2/);
   const suite = join(root, 'smoke.json');
   await writeFile(suite, await readFile(resolve('../../benchmarks/smoke.json')));
   const result = await run('dist/bot.js', '--benchmark', suite, '--report', 'report');
@@ -1657,9 +1786,9 @@ test('desktop benchmarks run without a destination and the full report can be sa
   const metadata = join(dir, 'robots.json');
   const a = join(dir, 'candidate.cjs'),
     b = join(dir, 'baseline.cjs');
-  const script = 'module.exports = class { static apiVersion = 1; onStep() {} }';
-  await writeFile(a, script);
-  await writeFile(b, script);
+  const script = 'module.exports = class { static apiVersion = 2; onStep() {} }';
+  await writeFile(a, scriptHeader('candidate.cjs') + script);
+  await writeFile(b, scriptHeader('baseline.cjs') + script);
   const buildLibrary = () =>
     new LocalBotLibrary(
       metadata,
@@ -1679,7 +1808,7 @@ test('desktop benchmarks run without a destination and the full report can be sa
   t.after(() => reopened.close());
   await reopened.load();
   assert.equal(reopened.state.items.find(item => item.id === candidate)?.versionLabel, '新开局');
-  const published = { id: 'demo.baseline', name: '原版', description: '对照组', version: '1.0.0' };
+  const published = { apiVersion: 2, id: 'demo.baseline', name: '原版', description: '对照组', version: '1.0.0' };
   await writeFile(b, metadataBanner(published) + '\n' + script);
   const drafts = t.mock.method(BenchmarkDraft, 'create');
   const before = await readdir(dir);
@@ -1705,7 +1834,7 @@ test('desktop benchmarks run without a destination and the full report can be sa
   await assert.rejects(readdir(dirname(draft.directory)), { code: 'ENOENT' });
   assert.equal((await library.run(save, dir)).ok, false);
   const report = await readBenchmarkReport(saved.file);
-  assert.equal(report.versions?.candidate, 'candidate.cjs · 新开局');
+  assert.equal(report.versions?.candidate, 'candidate.cjs v1.0.0 · 新开局');
   assert.equal(report.versions?.baseline, '原版 v1.0.0');
   assert.deepEqual(report.scenarios, JSON.parse(JSON.stringify(result.report.scenarios)));
   assert.equal(library.state.benchmark, undefined);

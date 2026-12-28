@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "RA3 Agent 机器人",
   "type": "object",
-  "required": ["id", "name", "version", "description"],
+  "required": ["id", "name", "version", "description", "apiVersion"],
   "properties": {
     "$schema": { "type": "string" },
     "id": { "type": "string", "description": "稳定标识，更新版本时保持不变", "maxLength": 128, "pattern": "^[a-zA-Z0-9][\\w.-]*$" },
@@ -32,7 +32,7 @@
       },
       "additionalProperties": false
     },
-    "apiVersion": { "type": "integer", "minimum": 1, "description": "Bot API 版本，当前宿主支持 1" },
+    "apiVersion": { "type": "integer", "minimum": 1, "description": "Bot API 版本，当前宿主支持 2" },
     "homepage": { "type": "string", "format": "uri", "pattern": "^https?://", "maxLength": 512 }
   },
   "additionalProperties": false

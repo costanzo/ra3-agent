@@ -1,5 +1,5 @@
 import { isConstructionYard } from '@runtime/adapters/construction-adapter';
-import { MOVE_STEP } from '../../../../../framework/sdk/src/navigation';
+import { gridCellSize } from '../../../../../framework/sdk/src/terrain';
 import type { AgentStatus } from '../../agent-api';
 import type { Feed, Snapshot, UnitOrder } from '../../feed';
 import { unitObservationId } from '../../unit-roster';
@@ -29,8 +29,8 @@ function rallyPoint(snapshot: Snapshot) {
   const yards = snapshot.buildings?.filter(b => isConstructionYard(b.typeId) && b.health?.current !== 0);
   if (!grid || yards?.length !== 1) return;
   const { x, y } = yards[0].position;
-  const cellX = Math.floor((x - grid.originX) / MOVE_STEP);
-  const cellY = Math.floor((y - grid.originY) / MOVE_STEP);
+  const cellX = Math.floor((x - grid.originX) / gridCellSize);
+  const cellY = Math.floor((y - grid.originY) / gridCellSize);
   for (const [dx, dy] of [
     [2, 0],
     [0, 2],
@@ -39,8 +39,8 @@ function rallyPoint(snapshot: Snapshot) {
   ]) {
     if (grid.rows[cellY + dy]?.[cellX + dx] !== '.') continue;
     const target = {
-      x: grid.originX + (cellX + dx + 0.5) * MOVE_STEP,
-      y: grid.originY + (cellY + dy + 0.5) * MOVE_STEP,
+      x: grid.originX + (cellX + dx + 0.5) * gridCellSize,
+      y: grid.originY + (cellY + dy + 0.5) * gridCellSize,
     };
     if (![target.x, target.y].every(v => v >= 0 && v <= 65536)) continue;
     if (!snapshot.buildings?.some(b => Math.hypot(b.position.x - target.x, b.position.y - target.y) < 100))

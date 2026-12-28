@@ -1,16 +1,9 @@
-import { propose, type PathManager, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
+import { propose, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
 import { advance } from './movement';
 import { distance } from './config';
 import type { Weapons } from './weapons';
 
-export function scout(
-  frame: Snapshot,
-  path: PathManager,
-  weapons: Weapons,
-  enemies: Snapshot['enemies'],
-  dog?: Unit,
-  point?: Point,
-) {
+export function scout(frame: Snapshot, weapons: Weapons, enemies: Snapshot['enemies'], dog?: Unit, point?: Point) {
   if (!dog?.available) return;
   if (frame.source === 'native' && dog.directAttack) {
     for (const enemy of enemies) {
@@ -20,6 +13,6 @@ export function scout(
     }
   }
   if (!point || distance(dog.position, point) < 100) return;
-  const move = advance(frame, path, dog, point);
+  const move = advance(frame, dog, point);
   if (move) return propose(frame, 'scout', move, { priority: 75 });
 }

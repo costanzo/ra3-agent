@@ -89,7 +89,7 @@ test('归档保留最近 30 局，无录制的对局也只保留摘要', () => {
   assert.ok(records.every(r => !('events' in r)));
 });
 
-test('读取历史摘要时丢弃旧事件，保留录制入口，忽略跨局片段', () => {
+test('归档保留录制入口，拒绝旧事件和跨局片段', () => {
   const row = { id: 'm', source: 'native', started: 0, elapsed: 75, interrupted: false, bot: 'Bot', map: 'Map' };
   const clip = {
     file: 'record-1798199076728-c069ed02-5efb-4cff-9c5f-496968c1dff9.jsonl',
@@ -97,17 +97,15 @@ test('读取历史摘要时丢弃旧事件，保留录制入口，忽略跨局�
     started: 1,
     botId: 'a',
   };
-  const loaded = readObservations([
-    { ...row, clips: [clip], events: [{ id: 'e', text: '旧播报', time: 5 }] },
+  const rows = [
+    { ...row, clips: [clip] },
     { ...row, id: 'unrecorded' },
-    { ...row, id: 'other', clips: [clip] },
-    null,
-  ]);
-  assert.equal(loaded.length, 2);
-  assert.deepEqual(loaded[0], { ...row, clips: [clip] });
-  assert.equal(loaded[1].id, 'unrecorded');
-  assert.ok(loaded.every(r => !('events' in r)));
-  assert.deepEqual(readObservations({}), []);
+  ];
+  assert.deepEqual(readObservations(rows), rows);
+  for (const bad of [{ ...row, events: [] }, { ...row, id: 'other', clips: [clip] }, null]) {
+    assert.throws(() => readObservations([...rows, bad]), /格式无效/);
+  }
+  assert.throws(() => readObservations({}), /格式无效/);
 });
 
 function unit(observationId: string, x = 10): Snapshot['units'][number] {

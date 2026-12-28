@@ -1,5 +1,5 @@
 import { recordingLines } from '../../../scripts/recording-lines.mjs';
-import type { Recording } from '../../runtime/src/bot/protocol';
+import { isBoundary, type Recording } from '../../runtime/src/bot/protocol';
 import type { Snapshot } from '../../sdk/src';
 import { validTerrain } from '../../sdk/src/terrain';
 
@@ -47,7 +47,12 @@ export async function* readRecording(file: string): AsyncGenerator<RecordedObser
       if (!row || typeof row !== 'object') throw new RecordingError('无效记录');
       if ('type' in row && (row.type === 'arbitration' || row.type === 'discarded')) {
         const key = row.type === 'arbitration' ? row.trace : row;
-        if (!pending || key?.matchId !== matchId || key.sequence !== pending.snapshot.sequence) {
+        if (
+          !pending ||
+          key?.matchId !== matchId ||
+          key.sequence !== pending.snapshot.sequence ||
+          (row.type === 'discarded' ? typeof row.reason !== 'string' : !Array.isArray(row.trace.candidates))
+        ) {
           throw new RecordingError('仲裁或失效记录与快照不匹配');
         }
         if (row.type === 'discarded') pending.discarded = true;
@@ -55,11 +60,9 @@ export async function* readRecording(file: string): AsyncGenerator<RecordedObser
         pending = undefined;
         continue;
       }
-      // Legacy recordings can omit arbitration rows, including the last one.
-      if (pending) yield pending;
-      pending = undefined;
+      if (pending) throw new RecordingError('决策帧缺少仲裁或失效记录');
       if ('type' in row) {
-        if ((row.type !== 'match_end' && row.type !== 'match_interrupted') || !matchId || matchId !== row.matchId) {
+        if (!isBoundary(row, matchId)) {
           throw new RecordingError('无效的对局边界');
         }
         terrain = undefined;
@@ -68,7 +71,8 @@ export async function* readRecording(file: string): AsyncGenerator<RecordedObser
       }
       const { snapshot } = row;
       checkSnapshot(snapshot);
-      const start = matchId !== snapshot.matchId;
+      if (matchId && matchId !== snapshot.matchId) throw new RecordingError('切局前缺少对局边界');
+      const start = !matchId;
       if (start) terrain = undefined;
       matchId = snapshot.matchId;
       // Even a discarded decision can carry the only copy of this match's terrain.
@@ -80,7 +84,7 @@ export async function* readRecording(file: string): AsyncGenerator<RecordedObser
       }
       pending = { snapshot: { ...snapshot, terrain }, start, resetEvents: row.resetEvents };
     }
-    if (pending) yield pending;
+    if (pending) throw new RecordingError('决策帧缺少仲裁或失效记录');
   } catch (error) {
     // A parser error can contain a fragment of the user's recording or an absolute path.
     const reason = error instanceof RecordingError ? error.message : '无法读取记录';

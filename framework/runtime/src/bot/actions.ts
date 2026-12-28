@@ -1,4 +1,3 @@
-import { directions } from '../command-labels';
 export { describe } from '../command-labels';
 import type { Action, Snapshot } from '../../../sdk/src';
 import { isTrainableKind, isStructure } from '../../../sdk/src/catalog';
@@ -15,26 +14,6 @@ import { inspectSite } from '../../../sdk/src/placement';
 import { canAfford, clearanceCost, trainingCost, validTrainingCount } from '../../../sdk/src/economy';
 import { controllableUnit, type Intent, type ReadyFrame, type WorldView } from '../core/contracts';
 import { validWorldPoint } from '../core/placement';
-
-function productionInput(world: WorldView): Snapshot['economy'] {
-  const production = world.production;
-  const owned = production?.infantry ?? { peacekeeper: 0, javelin: 0 };
-  const queued = { peacekeeper: 0, javelin: 0 };
-  let complete = production?.complete ?? false;
-  for (const producer of production?.producers.values() ?? []) {
-    if (producer.queue === null) complete = false;
-    for (const kind of producer.queue ?? []) {
-      if (kind === 'peacekeeper' || kind === 'javelin') ++queued[kind];
-    }
-  }
-  return {
-    credits: production?.credits ?? null,
-    complete,
-    owned,
-    queued,
-    remainingQueueCost: production?.remainingQueueCost ?? 0,
-  };
-}
 
 function supportsDestination(world: WorldView) {
   return world.source === 'native' ? !!world.terrain : world.source === 'demo' && !!world.navigationGrid;
@@ -148,7 +127,13 @@ export function snapshotForBot({
     constructionComplete: world.construction?.complete,
     navigationGrid: world.navigationGrid,
     terrain: world.terrain,
-    economy: { ...productionInput(world), power: world.power, inFlight },
+    economy: {
+      credits: world.production?.credits ?? null,
+      complete: !!world.production?.complete && producers.every(p => p.queue !== null),
+      remainingQueueCost: world.production?.remainingQueueCost ?? 0,
+      power: world.power,
+      inFlight,
+    },
   };
 }
 
@@ -196,21 +181,17 @@ export function validAction(action: Action): boolean {
       return (
         'unitId' in action && Object.keys(action).every(key => key === 'unitId' || key === 'type' || key === 'task')
       );
-    case 'hold_ground':
     case 'evacuate':
     case 'return_to_base':
       return 'unitId' in action;
     case 'move':
-      if ('target' in action) {
-        return (
-          'unitId' in action &&
-          !('direction' in action) &&
-          !!action.target &&
-          Number.isFinite(action.target.x) &&
-          Number.isFinite(action.target.y)
-        );
-      }
-      return 'unitId' in action && typeof action.direction === 'string' && Object.hasOwn(directions, action.direction);
+      return (
+        'unitId' in action &&
+        !('direction' in action) &&
+        !!action.target &&
+        Number.isFinite(action.target.x) &&
+        Number.isFinite(action.target.y)
+      );
     case 'set_stance':
       return 'unitId' in action && stances.includes(action.stance);
     case 'set_mode':
@@ -219,7 +200,7 @@ export function validAction(action: Action): boolean {
       return (
         'unitId' in action &&
         typeof action.targetId === 'string' &&
-        (action.targetType === undefined || action.targetType === 'unit' || action.targetType === 'building') &&
+        (action.targetType === 'unit' || action.targetType === 'building') &&
         !!action.targetId &&
         Number.isSafeInteger(action.playerId) &&
         action.playerId >= 0 &&
@@ -257,12 +238,11 @@ export function validAction(action: Action): boolean {
 export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, label: string): Intent | undefined {
   const { world } = frame;
   const { matchId, sequence } = world;
-  if (matchId !== source.matchId || world.capturedAt - source.capturedAt > 1000) return;
+  if (matchId !== source.matchId || world.capturedAt - source.capturedAt > 1000 || !validAction(action)) return;
   if (action.type === 'select_protocol' || action.type === 'activate_protocol') {
     const { type, protocolId } = action;
     if (type === 'activate_protocol' && source.roster?.self.id !== world.roster?.self.id) return;
-    if (!validAction(action) || !protocolAllowed(source, type, protocolId) || !protocolAllowed(world, type, protocolId))
-      return;
+    if (!protocolAllowed(source, type, protocolId) || !protocolAllowed(world, type, protocolId)) return;
     return { matchId, sequence, protocolId, action: { type }, label };
   }
   if ('unitId' in action) {
@@ -279,7 +259,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     const current = world.actors?.get(unitId);
     if (original && (current?.typeId !== original.typeId || world.source !== 'native')) return;
     if (action.type === 'deploy' || action.type === 'deploy_core') {
-      if (!validAction(action) || !frame.canControl || source.roster?.self.id !== world.roster?.self.id) return;
+      if (!frame.canControl || source.roster?.self.id !== world.roster?.self.id) return;
       const before = action.type === 'deploy' ? source.deployment?.find(mcv => mcv.id === unitId) : original;
       const deployment = currentDeployment(world, unitId, action.type);
       if (
@@ -338,7 +318,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
           type: 'attack',
           targetId: action.targetId,
           playerId: action.playerId,
-          ...(action.targetType && { targetType: action.targetType }),
+          targetType: action.targetType,
         },
       };
     }
@@ -347,16 +327,12 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       return { ...base, action: { type: 'set_mode', alternate: action.alternate } };
     }
     if (action.type === 'move') {
-      if (action.target) {
-        if (!validDestination(world, action.target)) return;
-        const { x, y } = action.target;
-        return { ...base, action: { type: 'move', target: { x, y } } };
-      }
-      if (Math.hypot(before.position.x - unit.position.x, before.position.y - unit.position.y) > 10) return;
-      return { ...base, action: { type: 'move', direction: action.direction } };
+      if (!validDestination(world, action.target)) return;
+      const { x, y } = action.target;
+      return { ...base, action: { type: 'move', target: { x, y } } };
     }
     if (action.type === 'set_stance') return { ...base, action: { type: 'set_stance', stance: action.stance } };
-    return { ...base, action: { type: 'hold_ground' } };
+    return;
   }
   const { buildingId } = action;
   if ('itemId' in action) {
@@ -439,7 +415,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       buildingId,
       label,
       ...(reserve > 0 && { reserveCredits: reserve }),
-      action: { type: 'train', kind, ...(count !== undefined && { count }) },
+      action: { type: 'train', kind, count },
     };
   }
   const { kind, position } = action;

@@ -95,8 +95,7 @@ export class Front {
       frame.buildings.find(b => b.ownership === 'local' && b.constructionYard)?.position ??
       frame.structures[0]?.position);
     if (!home) return [];
-    const path = this.managers.get('path'),
-      squads = this.managers.get('squad');
+    const squads = this.managers.get('squad');
     squads.reinforce('scout');
     squads.reinforce('front');
     const live = frame.units.filter(u => alive(u) && !frame.manualUnits?.includes(u.id));
@@ -116,7 +115,6 @@ export class Front {
     const contacts = frame.enemies.filter(e => !e.airborne && e.typeId !== '0x12E7D7A4' && e.typeId !== '0xCEDA61FD');
     const { moves, impacts } = this.avoid.step(
       { ...frame, enemies: contacts.filter(e => !antiInfantry(e)) },
-      path,
       live,
       towers,
     );
@@ -124,10 +122,10 @@ export class Front {
     const actions: Action[] = [];
     const dog = live.find(u => squads.owner(u.id) === 'scout');
     if (dog?.available && !moves.has(dog.id)) {
-      const plan = scout(frame, path, this.weapons, enemies, dog, plant?.position ?? info.scout);
-      const watch = this.cover.scout(frame, path, dog, home, enemies, members, plan);
-      const safe = guardTowers(frame, path, dog, watch, towers, undefined, this.weapons, this.refused);
-      const order = this.avoid.guard(frame, path, dog, safe, towers);
+      const plan = scout(frame, this.weapons, enemies, dog, plant?.position ?? info.scout);
+      const watch = this.cover.scout(frame, dog, home, enemies, members, plan);
+      const safe = guardTowers(frame, dog, watch, towers, undefined, this.weapons, this.refused);
+      const order = this.avoid.guard(frame, dog, safe, towers);
       if (order) actions.push(order);
     }
     const aircraft = frame.enemies.filter(e => tengu(e) && e.airborne && alive(e) && e.targetKind === 'vehicle');
@@ -230,7 +228,6 @@ export class Front {
     if (goal && !assembly)
       for (const a of orders(
         frame,
-        path,
         'front',
         members,
         home,
@@ -257,7 +254,7 @@ export class Front {
       if (!unit.available || moves.has(unit.id)) continue;
       let plan = plans.get(unit.id);
       const move = (where: Point, task: string, priority: number) => {
-        const a = advance(frame, path, unit, where);
+        const a = advance(frame, unit, where);
         return a ? propose(frame, task, a, { priority }) : undefined;
       };
       if (assembly) {
@@ -299,7 +296,6 @@ export class Front {
         plan =
           this.cover.protect(
             frame,
-            path,
             unit,
             home,
             enemies,
@@ -326,8 +322,8 @@ export class Front {
       }
       if (plan?.type === 'attack' && this.cooldown.has([unit.id, plan.playerId, plan.targetId].join('/')))
         plan = undefined;
-      const safe = guardTowers(frame, path, unit, plan, towers, siege, this.weapons, this.refused);
-      const final = this.avoid.guard(frame, path, unit, safe, towers);
+      const safe = guardTowers(frame, unit, plan, towers, siege, this.weapons, this.refused);
+      const final = this.avoid.guard(frame, unit, safe, towers);
       if (
         final &&
         !(final.type === 'attack' && this.weapons.firingAt(final)) &&

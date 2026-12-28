@@ -3,13 +3,12 @@ import {
   propose,
   unitActionReason,
   type Action,
-  type PathManager,
   type Point,
   type Snapshot,
   type Unit,
 } from '@ra3-agent/sdk';
 import { distance, rush } from './config';
-import { clearance, clearRetreat, maneuver, moveEnd, polar, underway } from './movement';
+import { clearance, clearRetreat, maneuver, polar, underway } from './movement';
 import { primaryRange, type Weapons } from './weapons';
 
 export type Tower = { position: Point; radius: number };
@@ -77,7 +76,7 @@ export function siegeGroup(frame: Snapshot, towers: Tower[], goal: Point | undef
   if (gunners.length >= needed) return { gunners, zones: [...others, inner] };
 }
 
-function waypoint(frame: Snapshot, path: PathManager, u: Unit, risk: Tower, zones: Tower[], toward?: Point) {
+function waypoint(frame: Snapshot, u: Unit, risk: Tower, zones: Tower[], toward?: Point) {
   const { position: from } = u;
   const angle = Math.atan2(from.y - risk.position.y, from.x - risk.position.x);
   const radius = risk.radius + rush.tower.buffer;
@@ -99,7 +98,6 @@ function waypoint(frame: Snapshot, path: PathManager, u: Unit, risk: Tower, zone
     if (flank && distance(p, toward) >= distance(from, toward)) continue;
     const action = maneuver(
       frame,
-      path,
       u,
       p,
       end => safeRoute(from, end, zones) && (!!toward || clearRetreat(frame.enemies, from, end)),
@@ -117,7 +115,7 @@ function waypoint(frame: Snapshot, path: PathManager, u: Unit, risk: Tower, zone
     }
     for (const step of [rush.underFire.fallBack, 85, 60, arrivalRadius + 15]) {
       for (const a of directions) {
-        const move = maneuver(frame, path, u, polar(from, a, step), free);
+        const move = maneuver(frame, u, polar(from, a, step), free);
         if (move) return move;
       }
     }
@@ -127,7 +125,6 @@ function waypoint(frame: Snapshot, path: PathManager, u: Unit, risk: Tower, zone
 // Check existing orders as well as new ones. Omitting a move does not cancel an earlier charge.
 export function guardTowers(
   frame: Snapshot,
-  path: PathManager,
   u: Unit,
   plan: Action | undefined,
   towers: Tower[],
@@ -139,7 +136,7 @@ export function guardTowers(
   const zones = siege?.gunners.includes(u) ? siege.zones : towers;
   const from = u.position,
     old = underway(u),
-    next = moveEnd(from, plan);
+    next = plan?.type === 'move' ? plan.target : undefined;
   const blocked = (p?: Point) => p && !safeRoute(from, p, zones);
   const inside = zones.find(t => distance(from, t.position) < t.radius);
   const urgent = !!inside || blocked(old);
@@ -172,7 +169,7 @@ export function guardTowers(
       clearRetreat(frame.enemies, from, old) &&
       zones.every(t => distance(old, t.position) >= t.radius);
     if (!waiting && !escaping) {
-      const move = waypoint(frame, path, u, risk, zones, toward);
+      const move = waypoint(frame, u, risk, zones, toward);
       if (move) return propose(frame, urgent ? 'tower-retreat' : 'tower-stage', move, { priority: urgent ? 95 : 65 });
     }
     const mode = weapons.order(frame, u, false);

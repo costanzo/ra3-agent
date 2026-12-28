@@ -12,7 +12,7 @@ export function coreFor(buildingType: string) {
 
 export function hasYard(buildings: Snapshot['buildings'], builders: Iterable<{ readonly id: string }>) {
   if (buildings.some(b => b.ownership === 'local' && b.constructionYard)) return true;
-  // Construction queues can also belong to Soviet cranes. Keep unidentified old queues conservative.
+  // Construction queues can also belong to Soviet cranes. Unidentified builders cannot rule out a yard.
   for (const builder of builders) {
     const definition = gameObject(buildings.find(b => b.ownership === 'local' && b.id === builder.id)?.typeId);
     if (!definition || definition.yard) return true;

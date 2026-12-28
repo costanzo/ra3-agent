@@ -254,9 +254,15 @@ export class AlliedSquads implements Behavior {
     const unitId = unit.id;
     const direct = frame.capabilities.directAttack && (frame.source !== 'native' || unit.directAttack);
     if (direct && target?.id && target.playerId !== undefined) {
-      const attack = { type: 'attack', unitId, playerId: target.playerId, targetId: target.id } as const;
+      const attack = {
+        type: 'attack',
+        targetType: 'unit',
+        unitId,
+        playerId: target.playerId,
+        targetId: target.id,
+      } as const;
       if (!unitActionReason(frame, attack)) {
-        if (task === 'defend' && unit.stance === 'guard') return { type: 'hold_ground', unitId };
+        if (task === 'defend' && unit.stance === 'guard') return { type: 'set_stance', stance: 'hold_ground', unitId };
         return attack;
       }
     }
@@ -269,7 +275,7 @@ export class AlliedSquads implements Behavior {
     const hold = task === 'hold' || task === 'rally' || task === 'retreat';
     if (hold && distance(unit.position, destination) <= this.rules.rallyRadius) {
       if (unit.kind !== 'attack_dog' && unit.stance && unit.stance !== 'hold_ground')
-        return { type: 'hold_ground', unitId };
+        return { type: 'set_stance', stance: 'hold_ground', unitId };
       return;
     }
     return movementFor(frame, unit, destination, this.rules.route);

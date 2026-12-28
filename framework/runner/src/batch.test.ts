@@ -27,7 +27,7 @@ const matchId = 'batch';
 const buildingId = '10';
 const kind = 'peacekeeper';
 const { name, id: typeId } = gameObject(kind)!;
-const single = { type: 'train', buildingId, kind } as const;
+const single = { type: 'train', count: 1, buildingId, kind } as const;
 const batch = { ...single, count: 5 } as const;
 const item = { name, typeId, state: 'producing', progress: 0 } as const;
 
@@ -106,7 +106,7 @@ async function send(input: Feed, intent: Intent, expected?: 1 | 5) {
   else assert.notEqual(result.kind, 'submitted');
 }
 
-test('a five-unit request uses one Bridge order and keeps default and explicit single orders compatible', async () => {
+test('a five-unit request uses one Bridge order and always includes the requested count', async () => {
   for (const source of ['native', 'demo'] as const) {
     const input = feed();
     input.status.source = source;
@@ -116,7 +116,7 @@ test('a five-unit request uses one Bridge order and keeps default and explicit s
     assert.ok(building.canTrain(kind, 5));
     assert.equal(building.canTrain('barracks', 5), false);
     assert.equal(describe(batch), describe(single) + ' × 5');
-    for (const action of [single, { ...single, count: 1 } as const, batch]) {
+    for (const action of [single, batch]) {
       assert.ok(validAction(action));
       const intent = toIntent(action, snapshot, frame, 'test')!;
       const { buildingId: _, ...order } = action;
@@ -258,7 +258,7 @@ async function offlineTraining(t: TestContext, credits: number, count = 5) {
   await writeFile(
     entry,
     `module.exports = class {
-      static apiVersion = 1
+      static apiVersion = 2
       onStep({sequence, yards: [yard], producers: [producer]}) {
         if (!producer) {
           if (yard.queue.length && !yard.queue[0].ready) return
@@ -267,7 +267,7 @@ async function offlineTraining(t: TestContext, credits: number, count = 5) {
         }
         if (sequence === 5 || sequence === 6)
           return {type: 'train', buildingId: producer.id, kind: 'peacekeeper', count: ${count}}
-        if (sequence === 15) return {type: 'train', buildingId: producer.id, kind: 'javelin'}
+        if (sequence === 15) return {type: 'train', count: 1, buildingId: producer.id, kind: 'javelin'}
       }
     }`,
   );
@@ -299,13 +299,13 @@ test('offline barracks prepay a batch once, release one unit at a time and accep
     );
     assert.ok(building.productionQueue?.every(item => item.id === undefined));
     assert.equal(building.pauseProduction('aaaaaaaa-aaaa-4aaa-9aaa-aaaaaaaaaaaa'), undefined);
-    assert.deepEqual(snapshot.economy.queued, { peacekeeper: 5 - owned, javelin: 0 });
-    assert.equal(snapshot.economy.owned.peacekeeper, owned);
+    assert.equal(productionCount(snapshot, kind).queued, 5 - owned);
+    assert.equal(productionCount(snapshot, kind).owned, owned);
     assert.equal(productionCount(snapshot, kind).total, 5);
   }
   assert.equal(steps[16].results[0].status, 'confirmed');
   assert.deepEqual(steps[16].snapshot.producers[0].queue, ['javelin']);
-  assert.equal(steps[17].snapshot.economy.owned.javelin, 1);
+  assert.equal(productionCount(steps[17].snapshot, 'javelin').owned, 1);
   assert.deepEqual(steps[17].snapshot.producers[0].queue, []);
   assert.equal(result.credits, 700);
   assert.equal(result.units, 6);

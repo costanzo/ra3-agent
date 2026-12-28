@@ -1,3 +1,4 @@
+import { botBanner } from './fixtures';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -54,16 +55,16 @@ test('Runner rejects an incompatible metadata declaration before executing or cr
     name: '新版',
     description: 'API 检查',
     version: '1.0.0',
-    apiVersion: 2,
+    apiVersion: 1,
   });
   await writeFile(file, banner + '\nthrow Error("should not run")');
   await assert.rejects(
     promisify(execFile)(process.execPath, [join(__dirname, 'cli.cjs'), file, '--simulate', join(dir, 'out.jsonl')]),
-    /新版 v1\.0\.0 需要 Bot API v2/,
+    /新版 v1\.0\.0 需要 Bot API v1/,
   );
   const configPath = join(dir, 'suite.json');
   await writeFile(configPath, JSON.stringify(suite));
-  await assert.rejects(benchmark(entry, configPath, join(dir, 'result'), file), /需要 Bot API v2/);
+  await assert.rejects(benchmark(entry, configPath, join(dir, 'result'), file), /需要 Bot API v1/);
   assert.deepEqual((await readdir(dir)).sort(), ['renamed.cjs', 'suite.json']);
 });
 
@@ -207,8 +208,9 @@ test('a failing cleanup is recorded, the next Bot starts fresh, CLI fails withou
   await writeFile(configPath, JSON.stringify({ ...suite, repeat: 2 }));
   await writeFile(
     broken,
-    `module.exports = class {
-    static apiVersion = 1
+    botBanner +
+      `module.exports = class {
+    static apiVersion = 2
     onStart({matchId}) { this.id = matchId }
     onStep() {}
     onEnd() { if (this.id === 'case-123') throw new Error('cleanup-failed') }
@@ -227,8 +229,8 @@ test('a failing cleanup is recorded, the next Bot starts fresh, CLI fails withou
   await assert.rejects(command('--control'), /仅支持离线/);
   await assert.rejects(command('--compare', entry), { code: 1 });
   const report = JSON.parse(await readFile(join(output, 'report.json'), 'utf8'));
-  assert.equal(report.bots[0].label, 'bot.cjs');
-  assert.equal(report.bots[0].metadata, undefined);
+  assert.equal(report.bots[0].label, 'Test v1.0.0');
+  assert.equal(report.bots[0].metadata.apiVersion, 2);
   assert.equal(report.candidate.errors, 1);
   assert.equal(report.candidate.missed, 1);
   assert.equal(report.comparison.regressions, 2);

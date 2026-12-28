@@ -86,7 +86,7 @@ test('advisor credentials persist only in safe storage and remain bound to endpo
     await assert.rejects(reload.save(id, target), { code: 'auth' });
     assert.equal(reload.resolve(id).config.model, 'new');
     // Even an edited profile cannot send an unchanged encrypted credential to another destination.
-    await writeFile(path, JSON.stringify([{ ...stored, config: target }]));
+    await writeFile(path, JSON.stringify({ active: 'off', profiles: [{ ...stored, config: target }] }));
     const edited = new AdvisorProfiles(path, secrets);
     await edited.load();
     assert.throws(() => edited.resolve(id));
@@ -169,32 +169,17 @@ function answer(response: ServerResponse) {
   );
 }
 
-test('legacy lists and the retired local mode stay off without losing saved profiles', async t => {
-  const { host, path } = await fixture(t);
-  const { url, calls } = await endpoint(t);
-  const id = randomUUID();
-  await writeFile(path, JSON.stringify([{ id, config: { ...config(url), output: 'text' } }]));
-  await host.load();
-  assert.equal(host.state.profiles[0].config.output, 'json');
-  assert.equal(host.state.active, 'off');
-  host.receive(frame('one'));
-  const disabled = host.state;
-  assert.equal(disabled.view, null);
-  assert.ok(!(await host.request({ type: 'analyze', matchId: 'one' })).ok);
-  await writeFile(path, JSON.stringify({ active: 'local', profiles: [{ id, config: config(url) }] }));
-  await host.load();
-  assert.equal(host.state.active, 'off');
-  assert.equal(host.state.profiles[0].id, id);
-  assert.ok(!(await host.request({ type: 'select', id: 'local' })).ok);
-  host.receive(frame('one'));
-  assert.equal(host.state.view, null);
-  assert.ok(!(await host.request({ type: 'analyze', matchId: 'one' })).ok);
-  assert.ok((await host.request({ type: 'select', id })).ok);
-  host.close();
-  host.receive(frame('two'));
-  assert.equal(host.state.active, 'off');
-  assert.equal(host.state.view, null);
-  assert.equal(calls.length, 0);
+test('obsolete profile lists and local mode cannot replace the saved configuration', async t => {
+  const { path, secrets } = await fixture(t);
+  const profiles = [{ id: randomUUID(), config: config('http://127.0.0.1:1234/v1/responses') }];
+  for (const old of [profiles, { profiles, active: 'local' }, { profiles }, { profiles, active: randomUUID() }]) {
+    const raw = JSON.stringify(old);
+    await writeFile(path, raw);
+    const settings = new AdvisorProfiles(path, secrets);
+    await assert.rejects(settings.load(), /无法读取配置/);
+    await assert.rejects(settings.save(undefined, profiles[0].config), /无法读取配置/);
+    assert.equal(await readFile(path, 'utf8'), raw);
+  }
 });
 
 test('restart restores the explicitly enabled model, off setting and deletion without selecting a fallback', async t => {

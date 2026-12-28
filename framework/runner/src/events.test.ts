@@ -1,3 +1,4 @@
+import { botBanner, recorded } from './fixtures';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
@@ -24,8 +25,6 @@ const economy = {
   credits: 400,
   complete: true,
   remainingQueueCost: 0,
-  owned: { peacekeeper: 0, javelin: 0 },
-  queued: { peacekeeper: 0, javelin: 0 },
 };
 
 function snapshot(sequence: number, fields: Partial<Snapshot> = {}): Snapshot {
@@ -213,10 +212,11 @@ test('worker awaits feedback, events, updates and strategy, separates match end 
       trail = resolve(dir, 'order.txt');
     writeFileSync(
       entry,
-      `
+      botBanner +
+        `
       const mark = line => require('fs').appendFileSync(${JSON.stringify(trail)}, line + '\\n')
       module.exports = class {
-        static apiVersion = 1
+        static apiVersion = 2
         configureManagers(r) {
           r.register({id:'test', onStart(){mark('managerStart')},
             async onFrame(w,c){await Promise.resolve(); mark(c.state)}, onEnd(){mark('managerEnd')}})
@@ -229,13 +229,17 @@ test('worker awaits feedback, events, updates and strategy, separates match end 
         onEnd() {mark('end')}
       }`,
     );
-    const receipt = { id: 'a', action: { type: 'hold_ground', unitId: 'x' }, status: 'confirmed' };
+    const receipt = {
+      id: 'a',
+      action: { type: 'set_stance', stance: 'hold_ground', unitId: 'x' },
+      status: 'confirmed',
+    } as const;
     for (const boundary of ['match_end', 'match_interrupted', 'eof']) {
       writeFileSync(trail, '');
       const lines: unknown[] = [
-        { snapshot: snapshot(1), results: [] },
-        { snapshot: snapshot(2, { observedUnits: [enemy] }), results: [receipt] },
-        { snapshot: snapshot(3), results: [], resetEvents: true },
+        ...recorded({ snapshot: snapshot(1), results: [] }),
+        ...recorded({ snapshot: snapshot(2, { observedUnits: [enemy] }), results: [receipt] }),
+        ...recorded({ snapshot: snapshot(3), results: [], resetEvents: true }),
       ];
       if (boundary !== 'eof')
         lines.push({
@@ -273,7 +277,7 @@ test('a throwing or stalled event hook cannot reach the next strategy call', asy
   try {
     for (const [i, code] of ['throw Error("event failure")', 'return new Promise(()=>{})'].entries()) {
       const entry = resolve(dir, 'hook' + i + '.cjs');
-      writeFileSync(entry, 'module.exports=class {static apiVersion=1;onEvent(){' + code + '}onStep(){}}');
+      writeFileSync(entry, 'module.exports=class {static apiVersion=2;onEvent(){' + code + '}onStep(){}}');
       const worker = new BotProcess(entry, 150);
       try {
         await worker.step({ snapshot: snapshot(1), results: [] });

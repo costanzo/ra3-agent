@@ -13,7 +13,7 @@ export interface ProductionOption {
   readonly cost: number;
   readonly structure?: boolean;
   readonly disabledReason?: string;
-  /** Omitted by older feeds and sources that do not observe technology. */
+  /** Omitted when the source does not observe technology. */
   readonly requirements?: ProductionRequirements;
 }
 

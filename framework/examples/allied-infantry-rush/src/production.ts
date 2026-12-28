@@ -95,7 +95,7 @@ export class Training {
       action: propose(
         frame,
         'rush-train',
-        { type: 'train', kind: best.kind, buildingId: best.producer.id },
+        { type: 'train', count: 1, kind: best.kind, buildingId: best.producer.id },
         { source: 'train/' + best.kind, priority: 90 },
       ),
     };

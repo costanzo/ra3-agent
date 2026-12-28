@@ -230,7 +230,7 @@ export class Column {
         if (distance(u.position, depot) > 155 || (moving(u) && distance(u.movement!.target, depot) > 180))
           send(move(frame, u, bay), 'service', 100, '回厂维修');
         else if (u.stance && u.stance !== 'hold_ground')
-          send({ type: 'hold_ground', unitId: u.id }, 'service', 91, '留厂维修');
+          send({ type: 'set_stance', stance: 'hold_ground', unitId: u.id }, 'service', 91, '留厂维修');
         continue;
       }
       const shooting =
@@ -308,7 +308,7 @@ export class Column {
         u.stance &&
         u.stance !== 'hold_ground'
       )
-        send({ type: 'hold_ground', unitId: u.id }, 'hold', 45, '集结固守');
+        send({ type: 'set_stance', stance: 'hold_ground', unitId: u.id }, 'hold', 45, '集结固守');
     }
     return actions;
   }

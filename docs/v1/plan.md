@@ -21,7 +21,7 @@
 <a id="platform"></a>
 ## 通用 AI 开发平台
 
-2026-12-27 根据脚本开发反馈，优先消除新战术对 Launcher、Electron 和模板构建代码的依赖。保留 ARM01、AIR04、RUSH、CMD、UI 等全部原有恢复位置。先冻结宿主能力，再以仓库外项目验证独立交付。旧 Bot API v1 和旧录制继续回归。详见[能力矩阵](platform.md)和[验证结果](verification.md#platform)。
+2026-12-27 根据脚本开发反馈，优先消除新战术对 Launcher、Electron 和模板构建代码的依赖。保留 ARM01、AIR04、RUSH、CMD、UI 等全部原有恢复位置。先冻结宿主能力，再以仓库外项目验证独立交付。[HOST06](verification.md#host06) 起按 Bot API v2 和当前录制格式回归。详见[能力矩阵](platform.md)和[验证结果](verification.md#platform)。
 
 | 编号 | 优先级 | 开发与验收顺序 |
 | --- | --- | --- |
@@ -321,6 +321,7 @@
 - [x] **HOST03** 2026-12-28 [移除 Runtime 内置策略与旧调度管线](verification.md#host03)。两端统一执行 SDK 机器人，迁移同局接管、切局、移动、训练、建造与侦察回归。实机接续 HOST02、UI02。
 - [x] **HOST04** 2026-12-28 [统一对局命令接口并复核契约](verification.md#host04)。保留指挥权租约，按单位、建筑和玩家统一请求、回执与失败原因。同步迁移 Bridge、Runtime、Electron、Runner 和测试，独立演示直接按 OpenAPI 校验。实机接续 HOST02、LAUNCH02、UI02。
 - [x] **HOST05** 2026-12-28 [清理闲置代码、旧桌面 IPC 和旧版发布分支](verification.md#host05)。保留公开 SDK、用户数据迁移和 Windows 原生兼容逻辑。实机接续 HOST02、LAUNCH02、UI02。
+- [x] **HOST06** 2026-12-28 [清理 SDK 旧动作、建造与射程入口、旧项目和数据迁移](verification.md#host06)。Bot API v2、八个模板、录制与配置校验已同步。保留桌面手动方向操作、原始和压缩录制。Windows 原生历史回调未改，实机接续 HOST02、LAUNCH02、UI02。
 
 ## 工程目录
 

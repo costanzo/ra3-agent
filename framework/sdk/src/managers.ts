@@ -74,7 +74,7 @@ export class ProductionManager extends WorldQuery {
   }
   count(kind: TrainableKind) {
     const { economy, units, production } = this.world.self;
-    return productionCount({ economy, producers: production.producers, observedUnits: units.items, units: [] }, kind);
+    return productionCount({ economy, producers: production.producers, observedUnits: units.items }, kind);
   }
   get idleProducers() {
     return this.production.producers.filter(p => p.available && p.queue?.length === 0);

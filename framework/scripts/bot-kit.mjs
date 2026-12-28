@@ -43,7 +43,7 @@ function sourceFiles(artifacts, id) {
         pair.length === 2 &&
         valid(pair[0]) &&
         valid(pair[1]) &&
-        (pair[1] === 'sources/' + id + '/' + pair[0] || (pair[0] === 'bot.ts' && pair[1] === id + '.ts')),
+        pair[1] === 'sources/' + id + '/' + pair[0],
     ) ||
     !pairs.some(([file]) => file === 'bot.ts')
   )

@@ -1,3 +1,4 @@
+import { battleSnapshot } from './fixtures';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -73,11 +74,9 @@ const funds = {
   credits: 3500,
   remainingQueueCost: 0,
   power: { generated: 250, consumed: 175 },
-  owned: { peacekeeper: 2, javelin: 4 },
-  queued: { peacekeeper: 0, javelin: 0 },
 };
 function frame(sequence = 1, update: Partial<Snapshot> = {}): Snapshot {
-  return {
+  return battleSnapshot({
     source: 'native',
     mode: 'control',
     matchId: 'armor',
@@ -98,13 +97,12 @@ function frame(sequence = 1, update: Partial<Snapshot> = {}): Snapshot {
     yards: [yard],
     buildings: [base],
     producers: [camp, factory],
-    observedUnits: [],
     units: squad,
     vehicles: armor,
     enemies: [],
     economy: funds,
     ...update,
-  };
+  });
 }
 
 test('bundled bot builds on 10000, upgrades once, fields the column and marches with simulated queue receipts', async t => {
@@ -185,14 +183,6 @@ test('bundled bot builds on 10000, upgrades once, fields the column and marches 
           generated: 50 + 100 * count('power_plant'),
           consumed: 25 * count('barracks') + 50 * (count('refinery') + count('war_factory')),
         },
-        owned: {
-          peacekeeper: units.filter(u => u.kind === 'peacekeeper').length,
-          javelin: units.filter(u => u.kind === 'javelin').length,
-        },
-        queued: {
-          peacekeeper: Number(queue('20').includes('peacekeeper')),
-          javelin: Number(queue('20').includes('javelin')),
-        },
       },
     });
     const { actions } = await worker.step({ snapshot: s, results });
@@ -252,7 +242,6 @@ test('bundled bot builds on 10000, upgrades once, fields the column and marches 
         Object.assign([...cars, ...units].find(u => u.id === a.unitId)!, { alternateMode: a.alternate });
         break;
       case 'move':
-      case 'hold_ground':
       case 'set_stance': {
         assert.equal(unitActionReason(s, a), undefined);
         const unit = [...units, ...cars].find(u => u.id === a.unitId)!;
@@ -260,7 +249,7 @@ test('bundled bot builds on 10000, upgrades once, fields the column and marches 
           assert.ok(a.target);
           Object.assign(unit, { position: a.target });
           if (unit.kind === 'guardian' && a.target.x > origin.x + 690) reached = true;
-        } else Object.assign(unit, { stance: a.type === 'hold_ground' ? 'hold_ground' : a.stance });
+        } else Object.assign(unit, { stance: a.stance });
         break;
       }
       default:
@@ -649,10 +638,10 @@ test('native vehicles use dedicated handles and current production unlocks at ev
   assert.equal(productionCount(s, 'riptide').owned, 2);
   assert.deepEqual(s.producers[0].costs, basicVehicles);
   assert.equal(s.yards[0].clearance, 'available');
-  const train = { type: 'train', buildingId: '30', kind: 'guardian' } as const;
+  const train = { type: 'train', count: 1, buildingId: '30', kind: 'guardian' } as const;
   assert.equal(toIntent(train, s, ready, 'test'), undefined);
   assert.equal(validAction({ ...train, kind: 'tank' } as unknown as Action), false);
-  const attack = { type: 'attack', unitId: '31', playerId: 2, targetId: '210' } as const;
+  const attack = { type: 'attack', targetType: 'unit', unitId: '31', playerId: 2, targetId: '210' } as const;
   const actions: Action[] = [
     attack,
     { type: 'move', unitId: '32', target: hostile.position },

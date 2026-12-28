@@ -2,7 +2,7 @@ import { recordingLines } from '../../../../scripts/recording-lines.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { validAction } from './actions';
 import { BotProcess } from './process';
-import type { Decision, Recording, Step } from './protocol';
+import { isBoundary, type Decision, type Recording, type Step } from './protocol';
 import { Scheduler, type Arbitration } from './scheduler';
 
 export interface ReplayFrame extends Decision {
@@ -118,7 +118,7 @@ export async function replay(
         emit(step.trace);
         continue;
       }
-      emit();
+      if (pending) throw new Error('决策帧缺少仲裁或失效记录');
       if (
         !Array.isArray(step.results) ||
         step.results.some(
@@ -133,10 +133,10 @@ export async function replay(
       )
         throw new Error('无效的历史回执');
       if ('type' in step) {
-        if ((step.type !== 'match_end' && step.type !== 'match_interrupted') || !match || match !== step.matchId) {
+        if (!isBoundary(step, match)) {
           throw new Error('无效的退局记录');
         }
-        if (step.type === 'match_end') await finish(step.results, true, step.reason);
+        if (step.type === 'match_end') await finish(step.results, step.reason);
         else await finish(step.results);
         match = undefined;
         continue;
@@ -144,11 +144,13 @@ export async function replay(
       if (
         !step.snapshot?.matchId ||
         typeof step.snapshot.matchId !== 'string' ||
-        !Number.isSafeInteger(step.snapshot.sequence)
+        !Number.isSafeInteger(step.snapshot.sequence) ||
+        !Array.isArray(step.snapshot.observedUnits) ||
+        !Array.isArray(step.snapshot.buildings)
       )
         throw new Error('无效的快照记录');
       if (match !== step.snapshot.matchId) {
-        await finish([], true, 'match_changed');
+        if (match) throw new Error('切局前缺少对局边界');
         match = step.snapshot.matchId;
         scheduler = new Scheduler();
         if (entry !== undefined) worker = new BotProcess(entry, undefined, cwd);
@@ -163,7 +165,7 @@ export async function replay(
       if (!result.actions.every(validAction)) throw new Error('策略返回无效的动作');
       pending = { input: step, result };
     }
-    emit();
+    if (pending) throw new Error('决策帧缺少仲裁或失效记录');
     await finish();
   } catch (error) {
     // Retire the worker without hiding the original malformed input or Bot error.

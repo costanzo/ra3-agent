@@ -1,3 +1,4 @@
+import { battleSnapshot } from './fixtures';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
@@ -79,7 +80,7 @@ const wave: Unit[] = Array.from({ length: 9 }, (_, i) => ({
 }));
 const buildings: Structure[] = ['barracks', 'barracks', 'power_plant', 'airfield', 'refinery'];
 function snapshot(n: number, patch: Partial<Snapshot> = {}): Snapshot {
-  return {
+  return battleSnapshot({
     source: 'native',
     mode: 'control',
     matchId: 'air',
@@ -99,7 +100,6 @@ function snapshot(n: number, patch: Partial<Snapshot> = {}): Snapshot {
     constructionComplete: true,
     units: wave,
     aircraft: [plane],
-    observedUnits: [],
     buildings: [headquarters, factory],
     enemies: [enemy],
     structures: buildings.map(kind => ({ kind, position: origin })),
@@ -109,11 +109,9 @@ function snapshot(n: number, patch: Partial<Snapshot> = {}): Snapshot {
       credits: 1600,
       remainingQueueCost: 0,
       power: { generated: 150, consumed: 150 },
-      owned: { peacekeeper: 5, javelin: 4 },
-      queued: { peacekeeper: 0, javelin: 0 },
     },
     ...patch,
-  };
+  });
 }
 
 const aviation = alliedProtocols.advancedAeronautics;
@@ -162,8 +160,7 @@ test('built air bot opens on 10000, moves 5+4 and fields two bombers without min
         return { ...p, queue: job ? [job.kind] : [] };
       });
     const count = (kind: Structure) => structures.filter(s => s.kind === kind).length;
-    const queue = (kind: Unit['kind']) => [...training.values()].filter(j => j.kind === kind).length;
-    const owned = (kind: Unit['kind']) => units.filter(u => u.kind === kind).length;
+
     const s = snapshot(n, {
       ...offered,
       ...(purchases && { protocolPoints: 0, protocols: [ownedAviation], selectableProtocols: [] }),
@@ -190,8 +187,6 @@ test('built air bot opens on 10000, moves 5+4 and fields two bombers without min
           generated: 50 + 100 * count('power_plant'),
           consumed: 25 * count('barracks') + 50 * (count('airfield') + count('refinery')),
         },
-        owned: { peacekeeper: owned('peacekeeper'), javelin: owned('javelin') },
-        queued: { peacekeeper: queue('peacekeeper'), javelin: queue('javelin') },
       },
     });
     const { actions } = await bot.step({ snapshot: s, results });
@@ -299,7 +294,7 @@ test('flak on route or airborne Tengu blocks takeoff, fog during attack triggers
 });
 
 test('do not launch at hidden, airborne or dead contacts or take over a manual aircraft', () => {
-  const shot = { type: 'attack', unitId: '40', playerId: 2, targetId: '201' } as const;
+  const shot = { type: 'attack', targetType: 'unit', unitId: '40', playerId: 2, targetId: '201' } as const;
   assert.equal(unitActionReason(snapshot(1), shot), undefined);
   for (const target of [
     { ...enemy, targetable: false },
@@ -433,7 +428,7 @@ test('native adapter maps airfield, queues, visible targets and aircraft. Attack
   assert.equal(s.economy.remainingQueueCost, 900);
   assert.equal(s.yards[0].costs.airfield, 1000);
   assert.deepEqual(s.producers[0].queue, ['vindicator']);
-  const shot = { type: 'attack', unitId: '40', targetId: '201', playerId: 2 } as const;
+  const shot = { type: 'attack', targetType: 'unit', unitId: '40', targetId: '201', playerId: 2 } as const;
   const recall = { type: 'return_to_base', unitId: '40' } as const;
   const fire = toIntent(shot, s, frame, 'sortie'),
     rtb = toIntent(recall, s, frame, 'recall');
@@ -968,7 +963,8 @@ test('a2d0: low income cannot leak into peacekeepers, including while a training
   const step = (n: number, credits: number, cost = 0, patch: Partial<Snapshot> = {}) => {
     const s = snapshot(n, {
       ...patch,
-      economy: { ...sample.economy, owned: { peacekeeper: 1, javelin: 0 }, credits, remainingQueueCost: cost },
+      units: [wave[0]],
+      economy: { ...sample.economy, credits, remainingQueueCost: cost },
     });
     threats.update(s);
     return base.step(s, threats, true);
@@ -994,20 +990,25 @@ test('count queued missiles, protect vital construction, never demand missiles f
   const economy = {
     ...s.economy,
     credits: 200,
-    owned: { peacekeeper: 1, javelin: 2 },
-    queued: { peacekeeper: 0, javelin: 1 },
   };
-  const ready = snapshot(2, { economy, producers: [line, { ...line, id: '21', queue: ['javelin'] }], enemies: [] });
+  const ready = snapshot(2, {
+    units: [wave[0], wave[5], wave[6]],
+    economy,
+    producers: [line, { ...line, id: '21', queue: ['javelin'] }],
+    enemies: [],
+  });
   assert.equal(base.step(ready, threats, false).find(a => a.type === 'train')?.kind, 'peacekeeper');
   const disabled = snapshot(3, {
-    economy: { ...economy, credits: 500, owned: { peacekeeper: 1, javelin: 0 } },
+    units: [wave[0]],
+    economy: { ...economy, credits: 500 },
     structures: s.structures.filter(b => b.kind !== 'barracks'),
     producers: [strip],
   });
   const [barracksOrder] = base.step(disabled, threats, false);
   assert.ok(barracksOrder.type === 'build' && barracksOrder.kind === 'barracks');
   const noMine = snapshot(4, {
-    economy: { ...economy, credits: 2000, queued: { peacekeeper: 0, javelin: 0 } },
+    units: [wave[0], wave[5], wave[6]],
+    economy: { ...economy, credits: 2000 },
     structures: s.structures.filter(b => b.kind !== 'refinery'),
   });
   const [mineOrder] = base.step(noMine, threats, false);
@@ -1137,7 +1138,8 @@ test('reinforce to four after sustained offshore stalemate, respect treasury, pr
   const step = (n: number, credits: number, patch: Partial<Snapshot> = {}) => {
     const s = snapshot(n, {
       ...atSea,
-      economy: { ...snapshot(n).economy, credits, owned: { peacekeeper: 9, javelin: 6 } },
+      units: [...wave, ...[...wave.slice(0, 4), ...wave.slice(5, 7)].map(u => ({ ...u, id: 'r' + u.id }))],
+      economy: { ...snapshot(n).economy, credits },
       ...patch,
     });
     threats.update(s);
@@ -1257,7 +1259,8 @@ test('while missile training is refused, even a fallback screen leaves the next 
     base
       .step(
         snapshot(n, {
-          economy: { ...snapshot(n).economy, credits, owned: { peacekeeper: 1, javelin: 0 } },
+          units: [wave[0]],
+          economy: { ...snapshot(n).economy, credits },
           aircraft: atSea.aircraft,
         }),
         threats,
@@ -1514,7 +1517,8 @@ test('no viable second site leaves the pair available, and harassment never bloc
   saving.step({ ...s, terrain }, threats, false);
   const attacked = snapshot(2, {
     enemies: [{ ...enemy, position: { ...origin, x: 1030 } }],
-    economy: { ...start.economy, credits: 300, owned: { peacekeeper: 2, javelin: 1 } },
+    units: [wave[0], wave[1], wave[5]],
+    economy: { ...start.economy, credits: 300 },
   });
   threats.update(attacked);
   assert.equal(saving.step(attacked, threats, true).find(a => a.type === 'train')?.kind, 'javelin');

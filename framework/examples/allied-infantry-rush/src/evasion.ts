@@ -1,14 +1,6 @@
-import {
-  arrivalRadius,
-  propose,
-  type Action,
-  type PathManager,
-  type Point,
-  type Snapshot,
-  type Unit,
-} from '@ra3-agent/sdk';
+import { arrivalRadius, propose, type Action, type Point, type Snapshot, type Unit } from '@ra3-agent/sdk';
 import { distance, harvester, rush } from './config';
-import { clearance, maneuver, moveEnd, polar, underway } from './movement';
+import { clearance, maneuver, polar, underway } from './movement';
 import { safeRoute, type Tower } from './towers';
 
 const { dodge, harvester: miner } = rush;
@@ -116,7 +108,7 @@ export class Evasion {
     return tracks;
   }
 
-  step(frame: Snapshot, path: PathManager, live: Unit[], towers: Tower[]) {
+  step(frame: Snapshot, live: Unit[], towers: Tower[]) {
     const elapsed = frame.capturedAt - this.time;
     const tracks = this.tracks(frame);
     this.reserved.length = 0;
@@ -176,8 +168,8 @@ export class Evasion {
       for (const offset of [0, Math.PI, 0.65, -0.65, Math.PI + 0.65, Math.PI - 0.65, Math.PI / 2, -Math.PI / 2]) {
         for (const step of risk.track.miner ? [dodge.step, 175, 220] : [dodge.step]) {
           const p = polar(u.position, risk.angle + offset, step);
-          const move = maneuver(frame, path, u, p, safe);
-          const target = moveEnd(u.position, move);
+          const move = maneuver(frame, u, p, safe);
+          const target = move?.target;
           if (!move || !target) continue;
           const crowd = this.reserved.filter(q => distance(q, target) < 45).length;
           // Arrival can be reported 30 units early. Prefer exits which still
@@ -208,11 +200,11 @@ export class Evasion {
 
   // A safe endpoint on the other side of a mine run can still send the whole
   // reinforcement wave through the truck. Intercept old orders as well as new ones.
-  guard(frame: Snapshot, path: PathManager, u: Unit, plan: Action | undefined, towers: Tower[]) {
+  guard(frame: Snapshot, u: Unit, plan: Action | undefined, towers: Tower[]) {
     if (!this.miners.length) return plan;
     const from = u.position,
       old = underway(u),
-      next = moveEnd(from, plan);
+      next = plan?.type === 'move' ? plan.target : undefined;
     const retreat = plan?.task?.id === 'under-fire' || plan?.task?.id === 'tower-retreat';
     const hazard = (p?: Point) =>
       p &&
@@ -237,7 +229,7 @@ export class Evasion {
       .filter(p => urgent || distance(p, goal) < distance(from, goal) || laneDistance(risk, from) < miner.buffer)
       .sort((a, b) => distance(a, goal) - distance(b, goal));
     for (const p of options) {
-      const move = maneuver(frame, path, u, p, safe);
+      const move = maneuver(frame, u, p, safe);
       if (move)
         return propose(frame, urgent ? 'avoid-mine-run' : 'flank-mine-run', move, { priority: urgent ? 97 : 70 });
     }

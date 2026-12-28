@@ -10,7 +10,6 @@ import { advisorChannels, type AdvisorRequest } from '../advisor-api';
 import { AdvisorHost } from './advisor-host';
 import { AdvisorProfiles } from './advisor-profiles';
 import { desktopHome } from './app-home';
-import { agentHome } from '../../../../scripts/app-paths.mjs';
 import { MatchHistory } from './match-history';
 import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
@@ -246,9 +245,7 @@ void app.whenReady().then(async () => {
     return;
   }
   process.env.RA3_AGENT_HOME = paths.root;
-  // An environment-only override still shares Electron's default localStorage.
-  // Never copy or consume the default user's history in an isolated home.
-  history = new MatchHistory(paths.matches, app.commandLine.hasSwitch('user-data-dir') || paths.root === agentHome(''));
+  history = new MatchHistory(paths.matches);
   const incidentDirectory = paths.diagnostics;
   diagnostics = new MatchDiagnostics(incidentDirectory, app.getVersion());
   ipcMain.handle(botChannels.diagnostics, async (event, action: unknown) => {

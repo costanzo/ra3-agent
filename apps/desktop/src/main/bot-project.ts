@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { readProjectMetadata } from '../../../../framework/scripts/bot-metadata.mjs';
 
@@ -16,11 +16,9 @@ export function isBotScript(path: string) {
 
 export async function describeProject(root: string) {
   let data: {
-    name?: unknown;
-    main?: unknown;
     scripts?: { build?: unknown };
     dependencies?: Record<string, unknown>;
-    ra3Bot?: { entry?: unknown; displayName?: unknown; apiVersion?: unknown };
+    ra3Bot?: { entry?: unknown };
   };
   try {
     data = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
@@ -31,40 +29,21 @@ export async function describeProject(root: string) {
     throw new Error('项目缺少 package.json 的 build 脚本。');
   }
 
-  const configured = data.ra3Bot?.entry ?? data.main;
-  const entry = typeof configured === 'string' ? resolve(root, configured) : undefined;
-  if (entry) {
-    const path = relative(root, entry);
-    if (!path || path === '..' || path.startsWith('..' + sep) || isAbsolute(path) || !isBotScript(entry)) {
-      throw new Error('Bot 入口必须是项目内的 .js、.cjs 或 .mjs 文件。请检查 package.json 的 ra3Bot.entry。');
-    }
+  const configured = data.ra3Bot?.entry;
+  if (typeof configured !== 'string' || !configured.trim()) throw new Error('请在 package.json 中声明 ra3Bot.entry。');
+  const entry = resolve(root, configured);
+  const path = relative(root, entry);
+  if (!path || path === '..' || path.startsWith('..' + sep) || isAbsolute(path) || !isBotScript(entry)) {
+    throw new Error('Bot 入口必须是项目内的 .js、.cjs 或 .mjs 文件。请检查 package.json 的 ra3Bot.entry。');
   }
   const metadata = await readProjectMetadata(root);
-  const fallback =
-    typeof data.ra3Bot?.displayName === 'string' && data.ra3Bot.displayName.trim()
-      ? data.ra3Bot.displayName.trim().slice(0, 100)
-      : typeof data.name === 'string' && data.name.trim()
-        ? data.name.trim().slice(0, 100)
-        : basename(root);
-  return {
-    entry,
-    name: metadata?.name ?? fallback,
-    metadata,
-    declared: metadata?.apiVersion ?? data.ra3Bot?.apiVersion,
-    dependencies: data.dependencies,
-  };
+  return { entry, name: metadata.name, metadata, declared: metadata.apiVersion, dependencies: data.dependencies };
 }
 
 export async function projectEntry(root: string, project?: Awaited<ReturnType<typeof describeProject>>) {
   const { entry } = project ?? (await describeProject(root));
-  if (entry && (await isFile(entry))) return entry;
-  if (!entry) {
-    for (const name of ['bot.js', 'bot.cjs', 'bot.mjs']) {
-      const candidate = join(root, 'dist', name);
-      if (await isFile(candidate)) return candidate;
-    }
-  }
-  throw new Error('构建后没有找到 Bot 入口。请检查 dist/bot.js 或 package.json 的 ra3Bot.entry。');
+  if (await isFile(entry)) return entry;
+  throw new Error('构建后没有找到 Bot 入口。请检查 package.json 的 ra3Bot.entry。');
 }
 
 export function runNpm(root: string, task: 'build' | 'install', onOutput: (line: string) => void) {

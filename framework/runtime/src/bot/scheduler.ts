@@ -31,23 +31,13 @@ function commandKey(action: Action) {
     case 'activate_protocol':
       return JSON.stringify([action.type, action.protocolId]);
     case 'move':
-      return action.target
-        ? JSON.stringify([action.type, action.unitId, action.target.x, action.target.y])
-        : JSON.stringify([action.type, action.unitId, action.direction]);
-    case 'hold_ground':
-      return JSON.stringify(['stance', action.unitId, 'hold_ground']);
+      return JSON.stringify([action.type, action.unitId, action.target.x, action.target.y]);
     case 'set_stance':
       return JSON.stringify(['stance', action.unitId, action.stance]);
     case 'set_mode':
       return JSON.stringify(['mode', action.unitId, action.alternate]);
     case 'attack':
-      return JSON.stringify([
-        action.type,
-        action.unitId,
-        action.playerId,
-        action.targetType ?? 'unit',
-        action.targetId,
-      ]);
+      return JSON.stringify([action.type, action.unitId, action.playerId, action.targetType, action.targetId]);
     case 'return_to_base':
     case 'evacuate':
     case 'deploy_core':
@@ -65,7 +55,7 @@ function commandKey(action: Action) {
     case 'upgrade_clearance':
       return JSON.stringify([action.type, action.buildingId]);
     case 'train':
-      return JSON.stringify([action.type, action.buildingId, action.kind, action.count ?? 1]);
+      return JSON.stringify([action.type, action.buildingId, action.kind, action.count]);
     case 'build':
     case 'place': {
       const { x, y, z } = action.position;
@@ -141,7 +131,7 @@ export class Scheduler {
         reason: reason ?? '',
       };
     });
-    // Stable sort preserves the old compose() order on ties, including plain arrays.
+    // Stable sort preserves proposal order on ties, including plain arrays.
     const eligible = candidates.filter(row => !row.reason).sort((a, b) => b.score - a.score || b.waited - a.waited);
     const commands = new Set<string>();
     const waiting = new Map<string, number>();

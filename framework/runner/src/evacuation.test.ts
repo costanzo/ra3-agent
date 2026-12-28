@@ -119,7 +119,10 @@ test('transport and garrison evacuation use one passenger ID without granting or
     assert.equal(passenger.available, false);
     assert.deepEqual(passenger.evacuate(), action);
     assert.equal(passenger.setStance('hold_fire'), undefined);
-    assert.equal(unitActionReason(snapshot, { type: 'move', direction: 'up', unitId: '11' }), 'unit_unavailable');
+    assert.equal(
+      unitActionReason(snapshot, { type: 'move', target: { x: 0, y: 100 }, unitId: '11' }),
+      'unit_unavailable',
+    );
     if (kind === 'garrisoned') {
       assert.equal(frame.canControl, false);
       assert.ok(new BotManager('test', { step: fail, end() {} }).canControl(frame));

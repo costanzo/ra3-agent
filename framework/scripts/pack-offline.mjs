@@ -23,7 +23,7 @@ try {
   await writeFile(join(root, 'bot.json'), JSON.stringify({ $schema: './bot.schema.json', ...metadata }, null, 2) + '\n');
   await cp('../benchmarks', join(root, 'benchmarks'), { recursive: true });
   await copyFile('../LICENSE', join(root, 'LICENSE'));
-  await copyFile(join(kit, 'custom-manager.ts'), join(root, 'custom-manager.ts'));
+  await copyFile(join(kit, 'sources', 'custom-manager', 'bot.ts'), join(root, 'custom-manager.ts'));
   await writeDocs(root);
   execFileSync(process.execPath, [process.env.npm_execpath, 'install', '--offline', '--ignore-scripts',
     '--package-lock-only', '--no-audit', '--no-fund'], { cwd: root });

@@ -50,7 +50,7 @@
 
 ## 命名和分享机器人
 
-在项目根目录编辑 `bot.json`。填写 `name`、`description` 和 `version`，保留自动生成的 `id`。可添加作者、阵营和标签。当前宿主支持 `apiVersion: 1`。桌面端按脚本声明的版本显示，例如「基地卫队 v1.2.0」。需要区分同版实验时，在「版本」填写本地标签。
+在项目根目录编辑 `bot.json`。填写 `name`、`description` 和 `version`，保留自动生成的 `id`。可添加作者、阵营和标签。项目必须声明 `apiVersion: 2`，并在 `package.json` 中提供 `ra3Bot.entry` 和构建脚本。桌面端按脚本声明的版本显示，例如「基地卫队 v1.2.0」。需要区分同版实验时，在「版本」填写本地标签。
 
 修改策略或信息后，在新模板的项目目录运行 `npm run build` 更新开发入口 `dist/bot.js`。要发给其他玩家，运行 `npm run bundle`，将 `dist/bot.cjs` 发给对方。对方可在「机器人 → 导入脚本」选择该文件。脚本改名后展示信息不变。
 
@@ -76,7 +76,7 @@
 | 项目 | 当前范围 |
 | --- | --- |
 | 运行环境 | 项目安装和构建需要 Node.js 22.12+、npm。中文路径推荐 Node.js 22.24.0。直接使用 Windows 包内的自带脚本无需安装开发工具 |
-| 版本 | 里程碑 V1.0，Bot API v1，SDK 与 Runner npm 包 0.1.0。相同版本号也应核对随附包内容或 SHA-256 |
+| 版本 | 里程碑 V1.0，Bot API v2，SDK 与 Runner npm 包 0.1.0。相同版本号也应核对随附包内容或 SHA-256 |
 | 离线模拟 | 合成地图、故障恢复、批量测试。可检测运营目标，无法推断实机胜率 |
 | 桌面演示 | 无需游戏即可验证控制、回放和切局。演示的盟军示例直接训练与调度 |
 | 原生 | Windows Steam TUC 1.12 盟军单机遭遇战。每局仅用一个宿主控制。指定目标攻击按单位能力开放，实机待验证。原生不提供权威胜负或完整导航网格 |
@@ -100,7 +100,7 @@
 <a id="move06"></a>
 ## 坐标移动与回执
 
-无限岛的跨坡短测验证了世界坐标移动。启用前检查 `capabilities.moveTo`，保留旧版方向步进兼容。游戏自行寻路，目标在地图内也可能不可达。提交成功后仍需检查位置、到达或受阻状态。近距离移动、地图障碍和不可见单位都可能影响结果。
+无限岛的跨坡短测验证了世界坐标移动。启用前检查 `capabilities.moveTo`，能力不可用时跳过移动。游戏自行寻路，目标在地图内也可能不可达。提交成功后仍需检查位置、到达或受阻状态。近距离移动、地图障碍和不可见单位都可能影响结果。
 
 ## 架构和调试
 
@@ -122,10 +122,10 @@ Rust 启动器内置 Bridge，在本机 38133 端口提供对局观测与指令�
 
 ## 本轮变更
 
-- SDK 增加游戏目录、动态训练和建造、单位技能与建筑维护。旧脚本和旧录制沿用 API v1。升级后，穷举动作的代码需处理 `use_ability`、`repair`、`sell`、`evacuate`、`deploy_core`、`pause`、`resume`、`cancel` 和 `activate_protocol`。按种类建立局部费用表时可用 `Partial<Record<TrainableKind, number>>` 或 `Partial<Record<Structure, number>>`。原步兵专用逻辑请用 `frame.units` 或先筛选兵种，World 的可控对象已包含更多单位。
+- SDK 增加游戏目录、动态训练和建造、单位技能与建筑维护。Bot API v2 要求坐标移动、`set_stance` 姿态、显式 `attack.targetType` 和 `train.count`，`opening` 的每个步骤要有唯一 ID。步兵数量改用 `productionCount(frame, kind)` 的 `owned`、`queued`，射程用 `attackProfile` 查询。升级后，穷举动作的代码需处理 `use_ability`、`repair`、`sell`、`evacuate`、`deploy_core`、`pause`、`resume`、`cancel` 和 `activate_protocol`。按种类建立局部费用表时可用 `Partial<Record<TrainableKind, number>>` 或 `Partial<Record<Structure, number>>`。原步兵专用逻辑请用 `frame.units` 或先筛选兵种，World 的可控对象已包含更多单位。
 
 - Bot 可以读取本方协议点和已选协议，用 `selectProtocol` 购买启动器列出的盟军起始协议。自定义脚本若按 `Action` 类型穷举处理，请单独处理无单位和建筑 ID 的 `select_protocol`。
 
-- 支持绝对坐标移动、世界坐标调试图层和旧录制兼容。移除像素模拟输入，旧的按钮或选区请求会被拒绝。
+- 支持绝对坐标移动与世界坐标调试图层。回放要求每个决策帧都有对应的仲裁或失效记录，跨局时有明确的结束或中断原因。移除像素模拟输入，旧的按钮或选区请求会被拒绝。
 - 盟军精炼厂使用游戏的玩家放置命令，保留可选的手放提示。失去建造场后，供电已覆盖消耗时可在预算内继续补员。实际缺电时仍暂停训练。
 - 支持跨局录制、逐帧比较、合成地图、批量回归、版本预览和本地离线安装。

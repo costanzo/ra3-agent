@@ -8,5 +8,5 @@
   "faction": "allies",
   "tags": ["装甲", "双矿", "推进"],
   "distribution": {"order": 30},
-  "apiVersion": 1
+  "apiVersion": 2
 }

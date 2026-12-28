@@ -4,8 +4,6 @@ import {
   terrainAt,
   unitActionReason,
   validDestination,
-  type Action,
-  type PathManager,
   type Point,
   type Snapshot,
   type Unit,
@@ -58,17 +56,7 @@ export function clearRetreat(enemies: Snapshot['enemies'], from: Point, to: Poin
   });
 }
 
-// Legacy direction orders move one 100-unit step, possibly away from the intended waypoint.
-export function moveEnd(from: Point, action?: Action) {
-  if (action?.type !== 'move') return;
-  if (action.target) return action.target;
-  const [dx, dy] = { up: [0, 100], down: [0, -100], left: [-100, 0], right: [100, 0] }[action.direction];
-  return { x: from.x + dx, y: from.y + dy };
-}
-
-export function advance(frame: Snapshot, path: PathManager, unit: Unit, point: Point) {
-  if (!frame.capabilities.moveTo)
-    return movementFor(frame, unit, point, (u, to) => path.nextGroundStep(u.position, to));
+export function advance(frame: Snapshot, unit: Unit, point: Point) {
   const usable = (p: Point) => ground(frame, p) && !obstructed(unit, p);
   // Keep the new destination stable after the host reports a failed or obstructed approach.
   if (!usable(point)) {
@@ -85,11 +73,11 @@ export function advance(frame: Snapshot, path: PathManager, unit: Unit, point: P
   return movementFor(frame, unit, point);
 }
 
-export function maneuver(frame: Snapshot, path: PathManager, u: Unit, p: Point, safe: (end: Point) => boolean) {
+export function maneuver(frame: Snapshot, u: Unit, p: Point, safe: (end: Point) => boolean) {
   if (!ground(frame, p) || occupied(frame, p) || !safe(p)) return;
   if (obstructed(u, p)) return;
-  const move = advance(frame, path, u, p);
-  const end = moveEnd(u.position, move);
+  const move = advance(frame, u, p);
+  const end = move?.target;
   if (move && end && !unitActionReason(frame, move) && ground(frame, end) && !occupied(frame, end) && safe(end))
     return move;
 }

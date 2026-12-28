@@ -39,7 +39,7 @@ export class SquadManager implements Manager {
     this.available.clear();
     const local = new Map<string, Unit>();
     for (const unit of world.self.units) {
-      // Keep legacy infantry squads isolated from vehicles and other actors.
+      // Only infantry roles can participate in these formations.
       if (
         !unit.control ||
         (unit.control.kind !== 'peacekeeper' && unit.control.kind !== 'javelin' && unit.control.kind !== 'attack_dog')

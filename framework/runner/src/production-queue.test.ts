@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { createWorld, gameObject, type Action, type QueueOrder } from '@ra3-agent/sdk';
+import { createWorld, productionCount, gameObject, type Action, type QueueOrder } from '@ra3-agent/sdk';
 import { AgentRuntime } from '../../runtime/src/core/runtime';
 import { readFrame, sendIntent } from '../../runtime/src/adapters/bridge-adapter';
 import { describe, snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/actions';
@@ -108,7 +108,7 @@ test('local production detail preserves repeated products and distinguishes idle
   );
   assert.ok(Object.isFrozen(building.productionQueue?.[0]));
   assert.deepEqual(building.producer?.queue, ['peacekeeper', 'peacekeeper']);
-  assert.equal(snapshot.economy.queued.peacekeeper, 2);
+  assert.equal(productionCount(snapshot, 'peacekeeper').queued, 2);
   assert.equal(snapshot.economy.remainingQueueCost, 320);
   const old = createWorld({ ...snapshot, buildings: snapshot.buildings.map(({ productionQueue, ...rest }) => rest) });
   assert.equal(old.self.buildings.first!.productionQueue, undefined);

@@ -1,3 +1,4 @@
+import { metadataBanner } from '../framework/scripts/bot-metadata.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -50,9 +51,12 @@ async function until(label, check, timeout = 20000) {
 let socket;
 try {
   const script = join(sandbox, 'demo.cjs');
-  await writeFile(script, 'module.exports = {};');
+  const demoMetadata = { id: 'demo-project', name: 'demo-project', version: '1.0.0', description: 'Desktop demo', apiVersion: 2 };
+  const header = metadataBanner({ ...demoMetadata, id: 'demo-script', name: 'demo.cjs' }) + '\n';
+  await writeFile(script, header + 'module.exports = {};');
+  await writeFile(join(sandbox, 'bot.json'), JSON.stringify(demoMetadata));
   await writeFile(join(sandbox, 'package.json'), JSON.stringify({
-    name: 'demo-project', scripts: { build: 'echo build' },
+    name: 'demo-project', ra3Bot: { entry: 'dist/bot.js' }, scripts: { build: 'echo build' },
   }));
   const config = join(sandbox, 'config');
   const robots = join(config, 'robots.json');
@@ -101,15 +105,10 @@ try {
     if (error.code === 'ENOENT') return '[]';
     throw error;
   }));
-  const legacyRow = { id: 'legacy', bot: '手动对局', map: '无限岛', source: 'native', started: 1, elapsed: 12, interrupted: false };
-  const legacy = JSON.stringify([{ ...legacyRow, events: [{ text: '旧播报' }] }]);
   await until('initial workspace', () => evaluate('!!document.querySelector(".app-sidebar")'));
-  await evaluate(`localStorage.setItem('desktop-observations', ${JSON.stringify(legacy)}); true`);
-  socket.send(JSON.stringify({ id: ++nextId, method: 'Page.reload' }));
-  await until('legacy history migration', async () => (await readHistory()).length);
-  assert.deepEqual(await readHistory(), [legacyRow]);
-  await until('legacy key retired', () => evaluate("localStorage.getItem('desktop-observations') === null"));
-  console.log('Migrated the legacy summary without broadcast details in the isolated profile.');
+  await evaluate("localStorage.setItem('desktop-observations', 'untouched'); true");
+  assert.deepEqual(await evaluate('window.ra3.getMatchHistory()'), []);
+  assert.deepEqual(await readHistory(), []);
   await evaluate(`window.demoSeen = []; window.ra3.onFeedChanged(f => {
     if (f.connection !== 'connected' || f.status.source !== 'demo') return;
     const key = f.status.gamePhase + '/' + f.status.snapshotState;
@@ -224,7 +223,7 @@ try {
   ]) {
     assert.ok((await evaluate(`window.ra3.requestBot({type:'select', id:'${id}'})`)).ok);
     await until(name, () => evaluate(`document.querySelector('#battle-bot')?.value === '${id}'`));
-    await openDetails(name, source);
+    await openDetails(name + ' v1.0.0', source);
     if (id === 'demo-project') {
       // The test project has a build script but deliberately produces no entry file.
       const reply = await evaluate(`window.ra3.requestBot({type:'prepare', id:'demo-project',
@@ -599,7 +598,7 @@ try {
 
   const runner = resolve('framework/runner/dist/cli.cjs');
   const peer = join(sandbox, 'peer.cjs');
-  await writeFile(peer, 'module.exports = class { static apiVersion = 1; onStep() {} };');
+  await writeFile(peer, header + 'module.exports = class { static apiVersion = 2; onStep() {} };');
   const other = spawn(process.execPath, [runner, peer], { cwd: sandbox, windowsHide: true });
   const closed = once(other, 'close');
   let output = '';
@@ -659,10 +658,9 @@ try {
       return library.activeId === 'allied-baseline' && !library.recording;
     })()`);
     const rows = await readHistory();
-    if (ended && rows.length > 1) return rows;
+    if (ended && rows.length) return rows;
   }, 20000);
-  assert.equal(finished.length, 2);
-  assert.deepEqual(finished[1], legacyRow);
+  assert.equal(finished.length, 1);
   assert.equal(finished[0].id, firstClip.matchId);
   assert.equal(finished[0].interrupted, false);
   assert.deepEqual(finished[0].clips, [firstClip, secondClip]);
@@ -698,7 +696,7 @@ try {
   assert.equal(await evaluate("document.querySelector('.field-composer textarea').value"), '');
   assert.equal(await evaluate("document.querySelectorAll('.chat-line, .field-confirm').length"), 0);
   const records = await readFile(historyFile, 'utf8');
-  assert.equal(await evaluate("localStorage.getItem('desktop-observations')"), null);
+  assert.equal(await evaluate("localStorage.getItem('desktop-observations')"), 'untouched');
   assert.equal(JSON.parse(records)[0].id, phases[first][1]);
   assert.equal(JSON.parse(records)[0].bot, label);
   assert.deepEqual(JSON.parse(records)[0].clips, [firstClip, secondClip]);

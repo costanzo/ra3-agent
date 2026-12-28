@@ -241,12 +241,6 @@ function observeBuildings(snapshot: Snapshot): ObservedBuilding[] {
 }
 
 function readProduction(snapshot: Snapshot): ProductionView {
-  const infantry = { peacekeeper: 0, javelin: 0 };
-  for (const unit of snapshot.units) {
-    const kind = UNIT_KINDS.get(unit.typeId);
-    if (kind && kind !== 'attack_dog' && (unit.health?.current ?? 1) > 0) ++infantry[kind];
-  }
-
   const producers = new Map<string, Producer>();
   let remainingQueueCost = 0;
   let complete =
@@ -288,7 +282,6 @@ function readProduction(snapshot: Snapshot): ProductionView {
     credits: snapshot.player.credits,
     remainingQueueCost,
     complete,
-    infantry,
     producers,
   };
 }
@@ -629,7 +622,7 @@ export async function sendIntent(
       const { x, y, z } = action.position;
       return send({ type: 'place', typeId, position: { x, y, z } });
     }
-    if (action.type === 'train') return send({ type: 'train', typeId, count: action.count ?? 1 });
+    if (action.type === 'train') return send({ type: 'train', typeId, count: action.count });
     return send({ type: 'build', typeId });
   }
   const { action, matchId, unitId } = intent;
@@ -676,8 +669,7 @@ export async function sendIntent(
     const reason = checkAttack(frame, unitId, action);
     if (reason === 'direct_attack_unsupported') return { kind: 'unavailable', reason: 'command_unavailable' };
     if (reason) return { kind: 'busy', reason };
-    const { playerId, targetId, targetType = 'unit' } = action;
-    return send({ type: 'attack', playerId, targetId, targetType });
+    return send(action);
   }
   const unit = controllableUnit(frame.world, unitId);
   if (!unit || (unit.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };
@@ -686,7 +678,7 @@ export async function sendIntent(
       return { kind: 'unavailable', reason: 'mode_unavailable' };
     if (action.alternate === unit.alternateMode) return { kind: 'busy', reason: 'snapshot_changed' };
   }
-  return send(action.type === 'hold_ground' ? { type: 'set_stance', stance: 'hold_ground' } : action);
+  return send(action);
 }
 
 function failure(reason: OrderReason): Submission {

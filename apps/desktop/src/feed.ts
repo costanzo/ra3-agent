@@ -51,7 +51,7 @@ export interface DesktopApi {
   requestAdvisor(request: AdvisorRequest): Promise<AdvisorReply>;
   onAdvisorChanged(callback: (state: AdvisorState) => void): () => void;
   matchDiagnostics(action: 'export' | 'open'): Promise<BotReply>;
-  getMatchHistory(): Promise<{ records: RecordRow[]; incomplete?: boolean }>;
+  getMatchHistory(): Promise<RecordRow[]>;
   archiveMatch(segment: RecordRow): Promise<RecordRow[]>;
   getBotLibrary(): Promise<BotLibrary>;
   onBotLibraryChanged(callback: (library: BotLibrary) => void): () => void;

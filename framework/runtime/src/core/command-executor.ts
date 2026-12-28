@@ -22,7 +22,6 @@ import {
 
 export type AgentCommandObserver = (intent: Intent, update: CommandUpdate) => void;
 
-const MINIMUM_PROGRESS = 40;
 const OBSERVATION_TIMEOUT_MS = 3500;
 const ATTACK_REPEAT_MS = 1500;
 const PLACEMENT_TOLERANCE = 75;
@@ -195,7 +194,7 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
       },
     };
   }
-  if ((action.type === 'hold_ground' || action.type === 'set_stance') && !before.stance) return;
+  if (action.type === 'set_stance' && !before.stance) return;
   return {
     intent,
     confirms: next => {
@@ -224,37 +223,24 @@ function observedEffect(command: PendingCommand, world: WorldView | null, now: n
   const timeout =
     intent.action.type === 'deploy' || intent.action.type === 'deploy_core'
       ? 12000
-      : intent.action.type === 'move' && intent.action.target
+      : intent.action.type === 'move'
         ? stallMs
         : OBSERVATION_TIMEOUT_MS;
   if (now - receipt.receivedAt >= timeout) return 'unknown';
 }
 
 function tookEffect(
-  action: Extract<UnitIntent['action'], { type: 'move' | 'hold_ground' | 'set_stance' }>,
+  action: Extract<UnitIntent['action'], { type: 'move' | 'set_stance' }>,
   before: Pick<Soldier, 'position'>,
   unit: Pick<Soldier, 'position' | 'stance'>,
 ): boolean {
-  if (action.type === 'hold_ground') return unit.stance === 'hold_ground';
   if (action.type === 'set_stance') return unit.stance === action.stance;
   const dx = unit.position.x - before.position.x;
   const dy = unit.position.y - before.position.y;
-  if (action.target) {
-    return (
-      Math.hypot(dx, dy) >= startDistance ||
-      Math.hypot(unit.position.x - action.target.x, unit.position.y - action.target.y) <= arrivalRadius
-    );
-  }
-  switch (action.direction) {
-    case 'up':
-      return dy >= MINIMUM_PROGRESS;
-    case 'down':
-      return -dy >= MINIMUM_PROGRESS;
-    case 'left':
-      return -dx >= MINIMUM_PROGRESS;
-    case 'right':
-      return dx >= MINIMUM_PROGRESS;
-  }
+  return (
+    Math.hypot(dx, dy) >= startDistance ||
+    Math.hypot(unit.position.x - action.target.x, unit.position.y - action.target.y) <= arrivalRadius
+  );
 }
 
 export class CommandExecutor {
@@ -339,7 +325,7 @@ export class CommandExecutor {
         evacuationIds(intent.action).every(id => !blocked.has('unit:' + id))
       );
     }
-    if (intent.action.type === 'move' && intent.action.target) {
+    if (intent.action.type === 'move') {
       return (
         frame.canControl &&
         validDestination(frame.world, intent.action.target) &&
@@ -369,13 +355,13 @@ export class CommandExecutor {
     if (intent.action.type !== 'attack') return frame.canControl;
     if (checkAttack(frame, intent.unitId, intent.action)) return false;
     const previous = this.lastAttacks.get(intent.unitId);
-    const { targetType = 'unit', targetId, playerId } = intent.action;
+    const { targetType, targetId, playerId } = intent.action;
     return (
       !previous ||
       previous.until <= this.now() ||
       previous.action.playerId !== playerId ||
       previous.action.targetId !== targetId ||
-      (previous.action.targetType ?? 'unit') !== targetType
+      previous.action.targetType !== targetType
     );
   }
 
@@ -469,11 +455,7 @@ export class CommandExecutor {
     this.pending.delete(lane);
     const receipt = pending.receipt?.result;
     const detail = receipt?.kind !== 'submitted' ? receipt : undefined;
-    const stalledMove =
-      pending.intent.action.type === 'move' &&
-      pending.intent.action.target &&
-      receipt?.kind === 'submitted' &&
-      outcome === 'unknown';
+    const stalledMove = pending.intent.action.type === 'move' && receipt?.kind === 'submitted' && outcome === 'unknown';
     this.moves.finish(pending.intent, outcome === 'observed' ? 'confirmed' : stalledMove ? 'stuck' : 'failed');
     if (!stalledMove && outcome === 'unknown') {
       // An unobserved research request must never stop all subsequent reinforcement.

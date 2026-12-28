@@ -20,7 +20,7 @@ export function unitOrders(frame: Snapshot, id: string | undefined, passengerId?
       unitId: id,
       playerId: target.playerId,
       targetId: target.id,
-      ...('constructionYard' in target && { targetType: 'building' as const }),
+      targetType: 'constructionYard' in target ? 'building' : 'unit',
     });
   };
   return {
@@ -50,7 +50,7 @@ export function buildingOrders(frame: Snapshot, id: string | undefined, options?
   const controlQueue = (type: QueueOrder['type'], itemId: string) => {
     if (id && availableQueueTarget(frame, id, { type, itemId })) return { type, buildingId: id, itemId };
   };
-  const train = (type: string, count?: TrainingCount): Extract<Action, { type: 'train' }> | undefined => {
+  const train = (type: string, count: TrainingCount = 1): Extract<Action, { type: 'train' }> | undefined => {
     const kind = gameObject(type)?.kind;
     if (
       !id ||
@@ -63,8 +63,7 @@ export function buildingOrders(frame: Snapshot, id: string | undefined, options?
     )
       return;
     const cost = trainingCost(producer.costs[kind], count);
-    if (cost !== undefined && canAfford(frame.economy, cost))
-      return { type: 'train', kind, buildingId: id, ...(count !== undefined && { count }) };
+    if (cost !== undefined && canAfford(frame.economy, cost)) return { type: 'train', kind, buildingId: id, count };
   };
   const construct = (type: string, position: Location): Extract<Action, { type: 'build' | 'place' }> | undefined => {
     const kind = gameObject(type)?.kind;

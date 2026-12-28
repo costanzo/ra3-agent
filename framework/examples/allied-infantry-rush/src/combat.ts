@@ -3,7 +3,6 @@ import {
   propose,
   unitActionReason,
   type Action,
-  type PathManager,
   type Point,
   type Snapshot,
   type Unit,
@@ -47,7 +46,6 @@ function formation(home: Point, goal: Point, unit: Unit, index: number) {
 // halfway through a long move. Merely omitting another order would not stop it.
 function firingMove(
   frame: Snapshot,
-  path: PathManager,
   u: Unit,
   origin: Point,
   center: Point,
@@ -73,9 +71,9 @@ function firingMove(
       fallback ??= p;
       continue;
     }
-    return advance(frame, path, u, p);
+    return advance(frame, u, p);
   }
-  if (fallback) return advance(frame, path, u, fallback);
+  if (fallback) return advance(frame, u, fallback);
 }
 
 function approachingArc(frame: Snapshot, u: Unit, center: Point, radius: number) {
@@ -86,7 +84,6 @@ function approachingArc(frame: Snapshot, u: Unit, center: Point, radius: number)
 
 export function orders(
   frame: Snapshot,
-  path: PathManager,
   id: string,
   members: Unit[],
   home: Point,
@@ -108,7 +105,7 @@ export function orders(
     if (!u.available || u.kind === 'attack_dog') continue;
     const hit = mission === 'attack' && u.kind === 'peacekeeper' && weapons.underFire(u);
     if (hit) {
-      const action = respond(frame, path, u, hit, enemies, towers, weapons, refusedStances);
+      const action = respond(frame, u, hit, enemies, towers, weapons, refusedStances);
       if (action && !unitActionReason(frame, action)) {
         actions.push(propose(frame, 'under-fire', action, { source: id + '/under-fire', priority: 94 }));
       }
@@ -160,7 +157,7 @@ export function orders(
     } else if (shot && (demo || !u.alternateMode || siege)) {
       action = shot;
     } else if (!separated && center && moving && !onCourse && distance(u.position, center) <= rush.contactRadius) {
-      action = firingMove(frame, path, u, u.position, center, radius, index, towers);
+      action = firingMove(frame, u, u.position, center, radius, index, towers);
     } else if (mode) {
       action = mode;
     } else if (
@@ -179,17 +176,17 @@ export function orders(
         // Interrupt an outstanding long move once, then wait locally for the rear rank.
         if (u.movement?.state !== 'moving' || distance(u.position, u.movement.target) < 100) continue;
         const fraction = 70 / Math.max(70, distance(u.position, goal));
-        action = advance(frame, path, u, {
+        action = advance(frame, u, {
           x: u.position.x + (goal.x - u.position.x) * fraction,
           y: u.position.y + (goal.y - u.position.y) * fraction,
         });
       } else if (center) {
         const origin = distance(u.position, center) > rush.contactRadius && building && !target ? home : u.position;
-        action = firingMove(frame, path, u, origin, center, radius, index, towers);
+        action = firingMove(frame, u, origin, center, radius, index, towers);
       } else {
         const point = formation(home, goal, u, index);
         if (distance(u.position, point) < 55) continue;
-        action = advance(frame, path, u, point);
+        action = advance(frame, u, point);
       }
     }
     if (action && !unitActionReason(frame, action)) {

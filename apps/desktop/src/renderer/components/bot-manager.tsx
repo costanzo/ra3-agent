@@ -351,8 +351,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                     {versions && (
                       <>
                         <p>
-                          宿主 API v{versions.host} ·{' '}
-                          {versions.declared ? '项目 API v' + versions.declared : '旧项目，加载时校验 API'}
+                          宿主 API v{versions.host} · 项目 API v{versions.declared}
                           {!versions.compatible && ' · API 版本不兼容'}
                         </p>
                         {versions.rows.map(row => (

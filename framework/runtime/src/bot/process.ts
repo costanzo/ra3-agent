@@ -95,7 +95,7 @@ export class BotProcess {
     if (!this.acknowledged) throw new Error('Bot 未确认清理');
   }
 
-  end(results: CommandResult[] = [], matchEnded = false, reason?: import('../../../sdk/src').GameEnd['reason']) {
+  end(results: CommandResult[] = [], reason?: import('../../../sdk/src').GameEnd['reason']) {
     const child = this.child;
     if (this.closed) return;
     this.closed = true;
@@ -105,7 +105,7 @@ export class BotProcess {
       if (child.exitCode === null && !child.signalCode) this.fail(new Error('Bot 清理前已断开'));
       return;
     }
-    child.send({ type: 'end', results, matchEnded, reason }, error => {
+    child.send({ type: 'end', results, reason }, error => {
       if (error) this.fail(error);
     });
     const timer = setTimeout(() => {

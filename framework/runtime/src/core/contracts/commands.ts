@@ -17,7 +17,7 @@ export interface TrainIntent {
   matchId: string;
   sequence: number;
   buildingId: string;
-  action: { type: 'train'; kind: TrainableKind; count?: TrainingCount };
+  action: { type: 'train'; kind: TrainableKind; count: TrainingCount };
   reserveCredits?: number;
   label: string;
 }
@@ -46,7 +46,6 @@ export interface UnitIntent {
   unitId: string;
   action:
     | MoveOrder
-    | { type: 'hold_ground' }
     | { type: 'set_stance'; stance: Stance }
     | { type: 'set_mode'; alternate: boolean }
     | ({ type: 'evacuate' } & EvacuationGroup)

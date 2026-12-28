@@ -8,7 +8,6 @@ import type { Intent } from './core/contracts';
 export const unitActionLabels = {
   move: '移动',
   attack: '攻击',
-  hold_ground: '固守',
   set_stance: '切换姿态',
   set_mode: '切换模式',
   deploy: '展开',
@@ -26,7 +25,7 @@ type Unit = Snapshot['units'][number];
 type UnitAction = UnitOrder['action'];
 type LabelForUnit = (matchId: string, unitId: string) => string | undefined;
 
-export const directions = {
+const directions = {
   up: '上',
   down: '下',
   left: '左',
@@ -224,17 +223,13 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
       details: [task, '乘员编号 ' + order.passengers.map(p => p.id).join('、')],
     };
   const action =
-    order.type === 'attack'
-      ? unitAction({ ...order, targetType: order.targetType ?? 'unit' }, unit)
-      : order.type === 'return_to_base'
-        ? { action: '返航' }
-        : order.type === 'deploy_core'
-          ? { action: '展开' + productName(order.buildingTypeId) }
-          : order.type === 'deploy'
-            ? { action: '展开建造场' }
-            : order.type === 'hold_ground'
-              ? { action: '固守' }
-              : unitAction(order, unit);
+    order.type === 'return_to_base'
+      ? { action: '返航' }
+      : order.type === 'deploy_core'
+        ? { action: '展开' + productName(order.buildingTypeId) }
+        : order.type === 'deploy'
+          ? { action: '展开建造场' }
+          : unitAction(order, unit);
   return {
     ...base,
     target: labelForUnit?.(matchId, intent.unitId) ?? unit?.name ?? '单位',
@@ -263,15 +258,11 @@ export function describe(action: Action): string {
     case 'activate_protocol':
       return '释放协议 ' + protocolName(action.protocolId);
     case 'move':
-      return action.target
-        ? action.unitId + ' 移动至 (' + action.target.x + ', ' + action.target.y + ')'
-        : action.unitId + ' 向' + directions[action.direction] + '移动';
-    case 'hold_ground':
-      return action.unitId + ' 固守';
+      return action.unitId + ' 移动至 (' + action.target.x + ', ' + action.target.y + ')';
     case 'evacuate':
       return action.unitId + ' 所在载具或建筑' + unitActionLabels.evacuate;
     case 'set_stance':
-      return action.unitId + ' 切换姿态 ' + action.stance;
+      return action.unitId + ' 切换姿态 ' + stances[action.stance];
     case 'set_mode':
       return action.unitId + (action.alternate ? ' 切换副模式' : ' 恢复主模式');
     case 'attack':

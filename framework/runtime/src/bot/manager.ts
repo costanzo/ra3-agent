@@ -112,7 +112,7 @@ export class BotManager {
     this.ended = true;
     const results = this.results.splice(0);
     const end = boundary?.type === 'match_end' ? boundary : undefined;
-    this.process.end(results, !!end, end?.reason);
+    this.process.end(results, end?.reason);
     if (boundary && this.recordedMatch) this.record?.({ ...boundary, matchId: this.recordedMatch, results });
   }
 

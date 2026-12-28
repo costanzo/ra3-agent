@@ -1,3 +1,4 @@
+import { battleSnapshot, recorded } from './fixtures';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -15,7 +16,7 @@ import { summarize, trial } from './advisor-eval-score';
 function snapshot(second: number): Snapshot {
   const position = { x: 200, y: 200 },
     health = { current: 500, max: 1000 };
-  return {
+  return battleSnapshot({
     source: 'native',
     mode: 'observe',
     matchId: 'private-match',
@@ -26,7 +27,6 @@ function snapshot(second: number): Snapshot {
     producers: [],
     yards: [],
     units: [],
-    observedUnits: [],
     structures: [],
     buildings:
       second >= 104
@@ -45,11 +45,9 @@ function snapshot(second: number): Snapshot {
     economy: {
       complete: true,
       credits: second < 102 ? 2000 : 9999,
-      queued: { peacekeeper: 0, javelin: 0 },
-      owned: { peacekeeper: 0, javelin: 0 },
       remainingQueueCost: 0,
     },
-  };
+  });
 }
 
 test('advisor evaluation is offline by default, samples three moments, and separates blind answers from identities', async t => {
@@ -57,7 +55,11 @@ test('advisor evaluation is offline by default, samples three moments, and separ
   t.after(() => rm(dir, { recursive: true }));
   const file = join(dir, 'private-file.jsonl'),
     report = join(dir, 'comparison');
-  const lines = Array.from({ length: 250 }, (_, i) => JSON.stringify({ snapshot: snapshot(i), results: [] }));
+  const lines = Array.from({ length: 250 }, (_, i) =>
+    recorded({ snapshot: snapshot(i), results: [] })
+      .map(row => JSON.stringify(row))
+      .join('\n'),
+  );
   await writeFile(file, lines.join('\n'));
   const args = ['--file', file, '--report', report];
   const rules = await evaluate(args);
@@ -191,7 +193,16 @@ test('paired CLI passes identical evidence through Chat Completions and Messages
   t.after(() => rm(dir, { recursive: true }));
   const file = join(dir, 'private-input.jsonl'),
     report = join(dir, 'pair');
-  await writeFile(file, [100, 101, 102].map(i => JSON.stringify({ snapshot: snapshot(i), results: [] })).join('\n'));
+  await writeFile(
+    file,
+    [100, 101, 102]
+      .map(i =>
+        recorded({ snapshot: snapshot(i), results: [] })
+          .map(row => JSON.stringify(row))
+          .join('\n'),
+      )
+      .join('\n'),
+  );
   const args = ['--file', file, '--at', '0', '--report', report, '--live'];
   for (const protocol of ['chat-completions', 'anthropic']) {
     const config = join(dir, protocol + '.json');
@@ -241,7 +252,16 @@ test('paired CLI defaults to Responses and counts usage for incomplete replies w
   t.after(() => rm(dir, { recursive: true }));
   const file = join(dir, 'private-input.jsonl'),
     report = join(dir, 'pair');
-  await writeFile(file, [100, 101, 102].map(i => JSON.stringify({ snapshot: snapshot(i), results: [] })).join('\n'));
+  await writeFile(
+    file,
+    [100, 101, 102]
+      .map(i =>
+        recorded({ snapshot: snapshot(i), results: [] })
+          .map(row => JSON.stringify(row))
+          .join('\n'),
+      )
+      .join('\n'),
+  );
   const bodies: string[] = [];
   const server = createServer((req, res) => {
     let body = '';

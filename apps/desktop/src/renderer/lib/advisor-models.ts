@@ -29,7 +29,6 @@ export const providers: Provider[] = [
   },
 ];
 
-// Older profiles may have different model IDs or protocols. Keep those editable as custom services.
 export function providerFor(config: LlmConfig) {
   return providers.find(
     p => p.protocol === config.protocol && p.endpoint === config.endpoint && p.models.includes(config.model),

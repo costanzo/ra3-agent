@@ -10,24 +10,14 @@ export interface ProductionGoal {
   readonly priority?: number;
 }
 
-type ProductionView = Pick<Snapshot, 'economy' | 'producers' | 'observedUnits' | 'units' | 'aircraft' | 'vehicles'>;
+type ProductionView = Pick<Snapshot, 'economy' | 'producers' | 'observedUnits'>;
 
-export function productionCount(snapshot: ProductionView, kind: TrainableKind) {
-  const { economy, producers, observedUnits, units, aircraft, vehicles } = snapshot;
-  const infantry = kind === 'peacekeeper' || kind === 'javelin';
-  const handles = [...units, ...(aircraft ?? []), ...(vehicles ?? [])];
-  const owned = infantry
-    ? economy.owned[kind]
-    : observedUnits.some(u => u.ownership === 'local')
-      ? observedUnits.filter(
-          u => u.ownership === 'local' && queryType(u.typeId) === kind && (u.health?.current ?? 1) > 0,
-        ).length
-      : handles.filter(u => u.kind === kind && (u.health?.current ?? 1) > 0).length;
-  const queued = infantry
-    ? economy.queued[kind]
-    : producers.reduce((sum, p) => sum + (p.queue?.filter(item => item === kind).length ?? 0), 0);
-  const submitted =
-    economy.inFlight?.type === 'train' && economy.inFlight.kind === kind ? (economy.inFlight.count ?? 1) : 0;
+export function productionCount({ economy, producers, observedUnits }: ProductionView, kind: TrainableKind) {
+  const owned = observedUnits.filter(
+    u => u.ownership === 'local' && queryType(u.typeId) === kind && (u.health?.current ?? 1) > 0,
+  ).length;
+  const queued = producers.reduce((sum, p) => sum + (p.queue?.filter(item => item === kind).length ?? 0), 0);
+  const submitted = economy.inFlight?.type === 'train' && economy.inFlight.kind === kind ? economy.inFlight.count : 0;
   const complete = economy.complete && producers.every(p => p.queue !== null);
   return { owned, queued, submitted, complete, total: owned + queued + submitted };
 }
@@ -155,7 +145,7 @@ export class ProductionPlan implements Behavior {
       return propose(
         input,
         'train-' + kind,
-        { type: 'train', kind, buildingId: producer.id },
+        { type: 'train', kind, buildingId: producer.id, count: 1 },
         { priority, reserveCredits: reserve },
       );
     }

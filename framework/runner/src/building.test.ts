@@ -81,8 +81,6 @@ const base: Snapshot = {
     credits: 10000,
     complete: true,
     remainingQueueCost: 0,
-    owned: { peacekeeper: 0, javelin: 0 },
-    queued: { peacekeeper: 0, javelin: 0 },
   },
 };
 const power = { id: 'power', kind: 'power_plant' } as const;
@@ -107,7 +105,6 @@ function frame(s: Snapshot): ReadyFrame {
         producers: new Map(),
         credits: s.economy.credits,
         remainingQueueCost: 0,
-        infantry: s.economy.owned,
       },
       construction: {
         complete: s.constructionComplete!,
@@ -170,17 +167,17 @@ test('ground movement takes the ramp when the direct route crosses a cliff', () 
   map.onFrame(createWorld({ ...base, terrain: cliff }));
   const from = { x: 160, y: 160 };
   const goal = { x: 460, y: 160 };
-  assert.deepEqual(path.nextStep(from, goal), { state: 'move', direction: 'right' });
-  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', direction: 'up' });
+  assert.deepEqual(path.nextStep(from, goal), { state: 'move', target: goal });
+  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', target: { x: 160, y: 260 } });
   assert.deepEqual(path.nextGroundStep(from, goal, { origin: from, radius: 120 }), { state: 'unreachable' });
   assert.equal(map.at(from).passability, 'unknown');
 
   map.onFrame(createWorld({ ...base, terrain: { ...cliff, waterHeight: 290 } }));
   assert.deepEqual(path.nextGroundStep(from, goal), { state: 'unreachable' });
   map.onFrame(createWorld({ ...base, terrain: cliff, navigationGrid: { originX: 110, originY: 110, rows: ['....'] } }));
-  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', direction: 'right' });
+  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', target: { x: 260, y: 160 } });
   map.onFrame(createWorld({ ...base, terrain: undefined }));
-  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', direction: 'right' });
+  assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', target: goal });
 });
 
 test('Bridge shares a single terrain request, ignores late previous matches and clears on exit', async t => {
@@ -239,6 +236,7 @@ test('resource queries separate possible spawns, allies, known threats and ore f
     createWorld({
       ...base,
       enemies: [{ position: refinerySite(mine) }],
+      observedUnits: [{ ownership: 'enemy', contained: false, position: refinerySite(mine) }],
       buildings: [...base.buildings, { ...base.buildings[0], position: { x: 300, y: 300 }, ownership: 'ally' }],
     }),
   );

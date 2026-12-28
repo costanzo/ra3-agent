@@ -33,9 +33,9 @@ export function registerBotHandlers(
     if (!authorize(event)) throw new Error('Invalid Bot library request');
     return launcher.withLauncher(library.state);
   });
-  ipcMain.handle(botChannels.history, (event, legacy: unknown) => {
+  ipcMain.handle(botChannels.history, event => {
     if (!authorize(event)) throw new Error('对战记录请求无效。');
-    return history.load(legacy);
+    return history.load();
   });
   ipcMain.handle(botChannels.archive, (event, segment: unknown) => {
     if (!authorize(event)) throw new Error('对战记录请求无效。');

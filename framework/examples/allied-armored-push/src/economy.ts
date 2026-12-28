@@ -90,7 +90,7 @@ export class Economy {
       return propose(
         frame,
         'train-' + kind,
-        { type: 'train', buildingId: producer.id, kind },
+        { type: 'train', count: 1, buildingId: producer.id, kind },
         { priority: 85, reserveCredits: reserve },
       );
     }

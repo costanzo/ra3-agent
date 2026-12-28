@@ -191,7 +191,6 @@ class Scenario {
     this.credits += this.count('refinery') * (this.config?.income ?? 125);
     const event = this.config?.events.find(e => e.at === sequence);
     if (event) this.inject(event.kind, sequence);
-    const owned = (kind: UnitKind) => this.units.filter(unit => unit.kind === kind).length;
     const producers = this.structures
       .filter(b => b.kind === 'barracks')
       .map(b => {
@@ -199,8 +198,6 @@ class Scenario {
         const job = this.training.get(id);
         return { id, available: true, costs: tuition, queue: job ? Array<UnitKind>(job.remaining).fill(job.kind) : [] };
       });
-    const queued = (kind: UnitKind) =>
-      producers.reduce((sum, p) => sum + p.queue.filter(unit => unit === kind).length, 0);
     const base = this.enemyBase;
     return {
       source: 'demo',
@@ -282,8 +279,6 @@ class Scenario {
           generated: (base ? 50 : 0) + 100 * this.count('power_plant'),
           consumed: 25 * (this.structures.length - this.count('power_plant')),
         },
-        owned: { peacekeeper: owned('peacekeeper'), javelin: owned('javelin') },
-        queued: { peacekeeper: queued('peacekeeper'), javelin: queued('javelin') },
       },
     };
   }
@@ -319,8 +314,7 @@ class Scenario {
       action.type === 'deploy'
     )
       return 'unsupported';
-    if (action.type === 'set_mode' || (action.type === 'move' && action.target))
-      return unitActionReason(snapshot, action);
+    if (action.type === 'set_mode' || action.type === 'move') return unitActionReason(snapshot, action);
   }
 
   apply(action: Action, sequence: number) {
@@ -338,35 +332,18 @@ class Scenario {
       }
       case 'train': {
         const kind = action.kind as UnitKind;
-        const remaining = action.count ?? 1;
+        const remaining = action.count;
         this.credits -= tuition[kind] * remaining;
         const duration = this.enemyBase ? (kind === 'attack_dog' ? 11 : 23) : 2;
         this.training.set(action.buildingId, { kind, finish: sequence + duration, duration, remaining });
         break;
       }
       case 'move':
-      case 'hold_ground':
       case 'set_stance':
         this.units = this.units.map(unit => {
           if (unit.id !== action.unitId) return unit;
-          if (action.type !== 'move')
-            return {
-              ...unit,
-              movement: undefined,
-              stance: action.type === 'hold_ground' ? 'hold_ground' : action.stance,
-            };
-          if (action.target)
-            return { ...unit, position: action.target, movement: { state: 'arrived', target: action.target } };
-          const d = action.direction;
-          const clamp = (n: number) => Math.max(0, Math.min(2400, n));
-          return {
-            ...unit,
-            movement: undefined,
-            position: {
-              x: clamp(unit.position.x + (d === 'left' ? -100 : d === 'right' ? 100 : 0)),
-              y: clamp(unit.position.y + (d === 'down' ? -100 : d === 'up' ? 100 : 0)),
-            },
-          };
+          if (action.type === 'set_stance') return { ...unit, movement: undefined, stance: action.stance };
+          return { ...unit, position: action.target, movement: { state: 'arrived', target: action.target } };
         });
     }
   }
@@ -456,7 +433,7 @@ export async function runMatch(entry: string, matchId: string, options: MatchOpt
     const objective = game.objectiveMet();
     const recovered = game.events.every(e => e.recoveredAt !== undefined);
     const outcome = interrupt ? 'interrupted' : objective && recovered ? 'goal_met' : 'goal_missed';
-    worker.end(results, !interrupt, interrupt ? undefined : 'left_match');
+    worker.end(results, interrupt ? undefined : 'left_match');
     await worker.waitForEnd();
     if (outcome === 'interrupted') write?.({ type: 'match_interrupted', matchId, reason: 'waiting_for_game', results });
     else write?.({ type: 'match_end', matchId, reason: 'left_match', results, simulation: outcome });

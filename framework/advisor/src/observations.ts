@@ -16,12 +16,16 @@ function visible(unit: Contact) {
 export function observation(input: Snapshot | ReadyFrame) {
   const s = 'world' in input ? snapshotForBot({ frame: input, mode: 'observe' }) : input;
   // Avoid copying the map on every tick. Bot availability, player labels and logs are never evidence.
+  const enemies = s.enemies.filter(visible);
   return createWorld({
     ...s,
     terrain: undefined,
     navigationGrid: undefined,
-    observedUnits: s.observedUnits.filter(unit => unit.ownership === 'local'),
-    enemies: s.enemies.filter(visible),
+    observedUnits: [
+      ...s.observedUnits.filter(unit => unit.ownership === 'local'),
+      ...enemies.map(unit => ({ ...unit, ownership: 'enemy' as const, contained: false })),
+    ],
+    enemies,
     buildings: s.buildings.filter(building => building.ownership === 'local'),
   });
 }

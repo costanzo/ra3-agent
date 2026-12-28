@@ -2,20 +2,20 @@ import type { Structure, TrainableKind } from './index';
 
 export type TrainingCount = 1 | 5;
 
-export function validTrainingCount(count: unknown): count is TrainingCount | undefined {
-  return count === undefined || count === 1 || count === 5;
+export function validTrainingCount(count: unknown): count is TrainingCount {
+  return count === 1 || count === 5;
 }
 
 /** Reserve the entire requested batch until the actual queue becomes visible. */
-export function trainingCost(unitCost: number | undefined, count?: TrainingCount) {
+export function trainingCost(unitCost: number | undefined, count: TrainingCount) {
   if (unitCost === undefined || !Number.isSafeInteger(unitCost) || unitCost < 0 || !validTrainingCount(count)) return;
-  const total = unitCost * (count ?? 1);
+  const total = unitCost * count;
   return Number.isSafeInteger(total) ? total : undefined;
 }
 
 export type Commitment = Readonly<
   { buildingId: string; cost: number } & (
-    | { type: 'train'; kind: TrainableKind; count?: TrainingCount }
+    | { type: 'train'; kind: TrainableKind; count: TrainingCount }
     | { type: 'build'; kind: Structure }
     | { type: 'upgrade_clearance' }
   )

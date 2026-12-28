@@ -32,19 +32,19 @@ export async function writeDocs(root, windows = false) {
   const source = path => new URL('../' + path, import.meta.url);
   const kit = 'resources/app/dist/kit/';
   const sdk = (await readFile(source('framework/sdk/README.md'), 'utf8'))
-    .replaceAll('../examples/allied-baseline/src/bot.ts', windows ? kit + 'allied-baseline.ts' : 'src/bot.ts')
-    .replaceAll('../examples/custom-manager/src/bot.ts', windows ? kit + 'custom-manager.ts' : 'custom-manager.ts')
+    .replaceAll('../examples/allied-baseline/src/bot.ts', windows ? kit + 'sources/allied-baseline/bot.ts' : 'src/bot.ts')
+    .replaceAll('../examples/custom-manager/src/bot.ts', windows ? kit + 'sources/custom-manager/bot.ts' : 'custom-manager.ts')
     .replaceAll('../../docs/v1/verification.md#move06', 'Guide.md#move06')
     .replaceAll('../../apps/README.md#版本与依赖', 'Guide.md#dependencies');
   await copyFile(source('docs/v1/developer.md'), join(root, 'Guide.md'));
   await writeFile(join(root, 'SDK.md'), sdk);
   const intro = windows ? [
     '完整解压后双击 `RA3-Agent.exe`，应用会自动准备对局。想在没有游戏时试用，请在「设置 → 游戏」打开「演示模式」。回到「对战中心」选机器人，点「准备对战」。「开局自动指挥」默认勾选并记住选择，取消勾选后仅观察。',
-    '准备前勾选「开局自动录制」，机器人运行期间每局单独保存决策和回执。仅观察也能录制。每段结束后自动压缩为 `.jsonl.br`，旧版 `.jsonl` 仍可直接打开。退局后在「对战记录」点「回放」进入独立复盘页。鼠标移到地图标记上查看单位或建筑，点击播报或曲线定位到对应时刻。按 Esc 返回列表。',
+    '准备前勾选「开局自动录制」，机器人运行期间每局单独保存决策和回执。仅观察也能录制。每段结束后自动压缩为 `.jsonl.br`，同格式的未压缩 `.jsonl` 也可直接打开。退局后在「对战记录」点「回放」进入独立复盘页。鼠标移到地图标记上查看单位或建筑，点击播报或曲线定位到对应时刻。按 Esc 返回列表。',
     '点「停止机器人」后仍可手动操作本局。点底栏「结束演示」即可切回实机。切换模式会停止机器人和录制，并记住选择。',
     '## 用户目录',
     '开发版和 Windows 版共用 `%USERPROFILE%\\.ra3-agent`。桌面端从该目录的 `config` 读取配置。机器人项目、录制、报告和诊断分别默认放在 `bots`、`recordings`、`reports` 和 `diagnostics`。可通过 `RA3_AGENT_HOME` 指定独立的绝对路径。模型密钥由系统安全存储保护。',
-    '请先退出旧版再启动新版。默认用户目录下的 `history/matches.json` 保存最近 30 局的摘要及回放入口，首次迁移自动导入旧版列表。备份时请一起复制该文件和录制目录。',
+    '请先退出旧版再启动新版。默认用户目录下的 `history/matches.json` 保存最近 30 局的摘要及回放入口。备份时请一起复制该文件和录制目录。',
     '## 战局参谋',
     '在「设置 → 战局参谋」点「添加模型」，选择服务商和模型 ID，填写密钥后保存并启用。使用自定义服务时选择协议并填写完整接口地址和模型 ID。远程服务需 HTTPS 和密钥，本地回环可免密钥。更换协议或地址后请重新填写密钥。桌面端统一使用 JSON。',
     '在指挥中心的「战局参谋」下拉框直接切换已保存的模型或选择「关闭」。应用记住上次生效的选择。启用模型后将自动发送战局摘要，提问时还会发送本次问题，可能产生费用。关闭后仍可用编组按钮下令。',

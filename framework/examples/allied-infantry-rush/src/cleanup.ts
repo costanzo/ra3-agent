@@ -3,7 +3,6 @@ import {
   propose,
   unitActionReason,
   type CommandResult,
-  type PathManager,
   type Point,
   type Snapshot,
   type Unit,
@@ -77,7 +76,6 @@ export class Cleanup {
 
   order(
     frame: Snapshot,
-    path: PathManager,
     u: Unit,
     objective: Objective,
     towers: Tower[],
@@ -115,7 +113,7 @@ export class Cleanup {
     let action: UnitAction | undefined;
     if (approach && distance(u.position, approach.point) > arrivalRadius) {
       if (old && distance(old, approach.point) <= arrivalRadius) return;
-      action = maneuver(frame, path, u, approach.point, p => clearRetreat(frame.enemies, u.position, p));
+      action = maneuver(frame, u, approach.point, p => clearRetreat(frame.enemies, u.position, p));
       if (!action) this.approaches.delete(u.id);
     } else if (near) {
       action = weapons.order(frame, u, lock);

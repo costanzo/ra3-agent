@@ -68,12 +68,15 @@ function probe(matchId, { threat = false, manual = false, credits = 2000, queue 
       complete: credits !== null && queue !== null,
       credits,
       remainingQueueCost: queue?.length ? 200 : 0,
-      owned: { peacekeeper: 1, javelin: 0 },
-      queued: { peacekeeper: queue?.length ?? 0, javelin: 0 },
       power: { generated: 100, consumed: 25 },
     },
   };
-  return JSON.stringify({ snapshot, results: [] });
+  return [
+    { snapshot, results: [] },
+    { type: 'arbitration', trace: { matchId, sequence: snapshot.sequence, validatedSequence: snapshot.sequence,
+      validatedAt: snapshot.capturedAt, mode: snapshot.mode, elapsedMs: 0, candidates: [] } },
+    { type: 'match_end', matchId, results: [], reason: 'left_match' },
+  ].map(row => JSON.stringify(row)).join('\n');
 }
 
 const file = process.argv[2];

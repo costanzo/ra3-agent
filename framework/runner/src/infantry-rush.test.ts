@@ -1,3 +1,4 @@
+import { battleSnapshot } from './fixtures';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -37,7 +38,7 @@ const wave = [
 ];
 
 function snapshot(sequence: number, changes: Partial<Snapshot> = {}): Snapshot {
-  return {
+  return battleSnapshot({
     matchId: 'rush',
     sequence,
     capturedAt: sequence * 500,
@@ -47,7 +48,6 @@ function snapshot(sequence: number, changes: Partial<Snapshot> = {}): Snapshot {
     capabilities: { canBuild: true, canControl: true, canTrain: true, moveTo: true },
     roster: { self: { id: 1, unitsComplete: true }, allies: [], enemies: [{ id: 2 }] },
     units: [],
-    observedUnits: [],
     enemies: [],
     buildings: [yard],
     constructionComplete: true,
@@ -58,12 +58,10 @@ function snapshot(sequence: number, changes: Partial<Snapshot> = {}): Snapshot {
       credits: 9000,
       complete: true,
       power: { generated: 50, consumed: 50 },
-      owned: { peacekeeper: 0, javelin: 0 },
-      queued: { peacekeeper: 0, javelin: 0 },
       remainingQueueCost: 0,
     },
     ...changes,
-  };
+  });
 }
 
 function battle(t: TestContext) {
@@ -1050,7 +1048,7 @@ test('native gunners switch off lasers and focus the same harvester, then reacqu
         a.type === 'attack' &&
         a.targetId === truck.id &&
         a.playerId === 2 &&
-        !a.targetType &&
+        a.targetType === 'unit' &&
         a.task?.id === 'anti-armor',
     ),
   );

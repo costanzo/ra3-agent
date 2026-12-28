@@ -1,14 +1,8 @@
-import type { Direction, Point } from './index';
-import { directPathStep, hasArrived, MOVE_STEP, type PathLimit, type PathStep } from './navigation';
+import type { Point } from './index';
+import { directPathStep, neighbors, type PathLimit, type PathStep } from './navigation';
 import { elevationAt, type Terrain } from './terrain';
 
-const offsets = [
-  { direction: 'right', dx: 1, dy: 0 },
-  { direction: 'left', dx: -1, dy: 0 },
-  { direction: 'up', dx: 0, dy: 1 },
-  { direction: 'down', dx: 0, dy: -1 },
-] as const satisfies readonly { direction: Direction; dx: number; dy: number }[];
-
+const nodeSpacing = 100;
 // A heuristic for ground units when the game exposes only an elevation map.
 const maximumGrade = 0.65;
 const maximumSampleSpacing = 20;
@@ -17,25 +11,21 @@ const unreachable: PathStep = { state: 'unreachable' };
 
 export class TerrainPathfinder {
   private readonly cache = new Map<string, PathStep>();
-  private readonly segments: number;
-
-  constructor(private readonly terrain: Terrain) {
-    this.segments = Math.ceil(MOVE_STEP / Math.min(maximumSampleSpacing, terrain.step / 2));
-  }
+  constructor(private readonly terrain: Terrain) {}
 
   nextStep(from: Point, target: Point, limit?: PathLimit): PathStep {
-    const direct = directPathStep(from, target);
+    const direct = directPathStep(from, target, limit);
     if (direct.state !== 'move') return direct;
     const key = JSON.stringify([from.x, from.y, target.x, target.y, limit?.origin.x, limit?.origin.y, limit?.radius]);
     const cached = this.cache.get(key);
     if (cached) return cached;
-    const result = this.search(from, target, direct.direction, limit);
+    const result = this.search(from, target, limit);
     if (this.cache.size >= maximumCachedQueries) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, result);
     return result;
   }
 
-  private search(from: Point, target: Point, preferred: Direction, limit?: PathLimit): PathStep {
+  private search(from: Point, target: Point, limit?: PathLimit): PathStep {
     const { terrain } = this;
     if (
       from.x < 0 ||
@@ -51,18 +41,17 @@ export class TerrainPathfinder {
 
     // Anchor nodes to the current unit position. Each edge can be issued as
     // one movement command, including turns near a ramp.
-    const startX = Math.floor(from.x / MOVE_STEP);
-    const startY = Math.floor(from.y / MOVE_STEP);
-    const originX = from.x - startX * MOVE_STEP;
-    const originY = from.y - startY * MOVE_STEP;
-    const width = Math.floor((terrain.width - originX) / MOVE_STEP) + 1;
-    const height = Math.floor((terrain.height - originY) / MOVE_STEP) + 1;
+    const startX = Math.floor(from.x / nodeSpacing);
+    const startY = Math.floor(from.y / nodeSpacing);
+    const originX = from.x - startX * nodeSpacing;
+    const originY = from.y - startY * nodeSpacing;
+    const width = Math.floor((terrain.width - originX) / nodeSpacing) + 1;
+    const height = Math.floor((terrain.height - originY) / nodeSpacing) + 1;
     const area = width * height;
     // Keep a bounded search when a caller supplies an unusually large map.
     if (area > 16384) return unreachable;
 
-    const preferredIndex = offsets.findIndex(offset => offset.direction === preferred);
-    const order = [preferredIndex, ...offsets.map((_, i) => i).filter(i => i !== preferredIndex)];
+    const offsets = neighbors(from, target);
     const start = startY * width + startX;
     const queue = new Int32Array(area);
     const firstMove = new Uint8Array(area);
@@ -73,35 +62,43 @@ export class TerrainPathfinder {
       const cell = queue[index];
       const x = cell % width;
       const y = Math.floor(cell / width);
-      const position = { x: originX + x * MOVE_STEP, y: originY + y * MOVE_STEP };
-      for (const turn of order) {
-        const { dx, dy } = offsets[turn];
+      const position = { x: originX + x * nodeSpacing, y: originY + y * nodeSpacing };
+      if (Math.hypot(target.x - position.x, target.y - position.y) <= nodeSpacing && this.canCross(position, target)) {
+        if (index === 0) return { state: 'move', target };
+        const [dx, dy] = offsets[firstMove[cell] - 1];
+        return { state: 'move', target: { x: from.x + dx * nodeSpacing, y: from.y + dy * nodeSpacing } };
+      }
+      for (let turn = 0; turn < offsets.length; turn++) {
+        const [dx, dy] = offsets[turn];
         const nextX = x + dx;
         const nextY = y + dy;
         if (nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) continue;
         const neighbor = nextY * width + nextX;
         if (firstMove[neighbor]) continue;
-        const point = { x: position.x + dx * MOVE_STEP, y: position.y + dy * MOVE_STEP };
+        const point = { x: position.x + dx * nodeSpacing, y: position.y + dy * nodeSpacing };
         if (limit && Math.hypot(point.x - limit.origin.x, point.y - limit.origin.y) > limit.radius) continue;
-        if (!this.canCross(position, dx, dy)) continue;
-        const first = index === 0 ? turn + 1 : firstMove[cell];
-        if (hasArrived(point, target)) return { state: 'move', direction: offsets[first - 1].direction };
-        firstMove[neighbor] = first;
+        if (!this.canCross(position, point)) continue;
+        firstMove[neighbor] = index === 0 ? turn + 1 : firstMove[cell];
         queue[length++] = neighbor;
       }
     }
     return unreachable;
   }
 
-  private canCross(from: Point, dx: number, dy: number): boolean {
+  private canCross(from: Point, to: Point): boolean {
     const { terrain } = this;
-    const spacing = MOVE_STEP / this.segments;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.hypot(dx, dy);
+    if (!length) return true;
+    const segments = Math.ceil(length / Math.min(maximumSampleSpacing, terrain.step / 2));
+    const spacing = length / segments;
     let previous = elevationAt(terrain, from);
     if (previous === undefined) return false;
-    for (let i = 1; i <= this.segments; i++) {
+    for (let i = 1; i <= segments; i++) {
       const elevation = elevationAt(terrain, {
-        x: from.x + dx * spacing * i,
-        y: from.y + dy * spacing * i,
+        x: from.x + (dx * i) / segments,
+        y: from.y + (dy * i) / segments,
       });
       if (
         elevation === undefined ||

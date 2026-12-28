@@ -1,3 +1,4 @@
+import { recorded, observedEnemies } from './fixtures';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -42,7 +43,7 @@ const enemy = {
   localVisibility: 'visible',
   targetKind: 'infantry',
 } as const;
-const attack = { type: 'attack', unitId: 'one', playerId: 2, targetId: 'seen' } as const;
+const attack = { type: 'attack', targetType: 'unit', unitId: 'one', playerId: 2, targetId: 'seen' } as const;
 const opponents = (units: NonNullable<BridgeSnapshot['enemies']>[number]['units']) => [
   { playerId: 2, units, unitCount: units.length, buildings: [], buildingCount: 0 },
 ];
@@ -92,6 +93,15 @@ test('world unit and squad orders use real destinations, discard Z and reject il
   assert.deepEqual(order, { type: 'move', unitId: 'one', target: goal });
   assert.deepEqual(structuredClone(available).position, available.position);
   assert.equal(validAction(order), true);
+  for (const retired of [
+    { type: 'move', unitId: 'one', direction: 'right' },
+    { type: 'hold_ground', unitId: 'one' },
+    { type: 'attack', unitId: 'one', playerId: 2, targetId: 'seen' },
+    { type: 'train', buildingId: 'yard', kind: 'javelin' },
+  ]) {
+    assert.equal(validAction(retired as unknown as Action), false);
+    assert.equal(toIntent(retired as unknown as Action, snapshot, frame, 'old'), undefined);
+  }
   assert.equal(validAction({ ...order, direction: 'left' } as unknown as Action), false);
   assert.equal(validAction(moveTo(available.control, { x: Infinity, y: 0 })), false);
   assert.equal(unitActionReason(capture().snapshot, order), 'move_to_unsupported');
@@ -519,6 +529,17 @@ test('native id parsing is strict and roles have separate order limits', () => {
 test('native attack receipts release the unit lane immediately and throttle only the same target', async () => {
   for (const kind of ['submitted', 'unknown'] as const) {
     const { snapshot, frame } = capture(duel, true);
+    const terrain = {
+      name: 'flat',
+      width: 500,
+      height: 500,
+      step: 500,
+      columns: 2,
+      rows: 2,
+      elevations: [1, 1, 1, 1],
+      waterHeight: null,
+    };
+    frame.world = { ...frame.world, terrain };
     const intent = toIntent(shot, snapshot, frame, 'shoot')!;
     let now = 0;
     const states: string[] = [];
@@ -533,10 +554,14 @@ test('native attack receipts release the unit lane immediately and throttle only
     assert.deepEqual(states, ['sending', kind]);
     assert.equal(host.reservations().size, 0);
     const next = { ...frame, world: { ...frame.world, sequence: 2 } };
-    const can = (a: Action) => host.available(toIntent(a, snapshot, next, 'test')!, next);
+    const can = (a: Action) =>
+      host.available(
+        toIntent(a, { ...snapshot, terrain, capabilities: { ...snapshot.capabilities, moveTo: true } }, next, 'test')!,
+        next,
+      );
     assert.equal(can({ ...shot, targetType: 'unit' }), false);
     assert.equal(can(siege), true);
-    assert.equal(can({ type: 'move', unitId: '42', direction: 'up' }), true);
+    assert.equal(can({ type: 'move', unitId: '42', target: { x: 150, y: 220 } }), true);
     now = 1500;
     assert.equal(can(shot), true);
   }
@@ -697,6 +722,7 @@ function team(size: number, sequence = 1): Snapshot {
   return capture({
     sequence,
     unitCount: size,
+    navigationGrid: { originX: -1500, originY: -1500, rows: Array(30).fill('.'.repeat(30)) },
     enemies: [],
     units: Array.from({ length: size }, (_, i) => ({
       ...actor,
@@ -763,7 +789,7 @@ test('policy replans on new contacts, loss of vision, blocked routes, retreat an
     stop = false;
   const orders = new AlliedSquads(manager, {
     objective: () => ({ x: 1200, y: 10 }),
-    route: () => (blocked ? { state: 'unreachable' } : { state: 'move', direction: 'right' }),
+    route: () => (blocked ? { state: 'unreachable' } : { state: 'move', target: { x: 250, y: 50 } }),
     selectTarget: (_, visible) => visible[0] && { ...visible[0] },
     stopWhen: () => stop,
   });
@@ -813,12 +839,20 @@ test('CLI replay never attacks a lost contact or moves through a blocked route',
     writeFileSync(
       file,
       frames
-        .map((changes, index) =>
-          JSON.stringify({
-            snapshot: { ...initial, sequence: index + 1, capturedAt: 1000 + index * 100, ...changes },
-            results: [],
-          }),
-        )
+        .flatMap((changes, index) => {
+          const snapshot = {
+            ...initial,
+            sequence: index + 1,
+            capturedAt: 1000 + index * 100,
+            ...changes,
+            observedUnits: [...initial.observedUnits, ...observedEnemies(changes.enemies)],
+          };
+          const rows = recorded({ snapshot, results: [] });
+          return snapshot.matchId === initial.matchId
+            ? rows
+            : [{ type: 'match_end', matchId: initial.matchId, reason: 'match_changed', results: [] }, ...rows];
+        })
+        .map(row => JSON.stringify(row))
         .join('\n'),
     );
     const output = execFileSync(
@@ -874,7 +908,7 @@ test('external worker runs production alongside independent teams and resets for
         false,
       );
     } finally {
-      worker.end([], true, 'left_match');
+      worker.end([], 'left_match');
     }
   }
 });

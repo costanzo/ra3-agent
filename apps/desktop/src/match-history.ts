@@ -30,13 +30,17 @@ export function recordingFilesForDeletion(records: RecordRow[], selected: Record
   return [...files.values()];
 }
 
-// Keep only match metadata and clip references, including when loading older summaries.
+const fields = new Set(['id', 'bot', 'map', 'source', 'started', 'elapsed', 'interrupted', 'clips']);
+const clipFields = new Set(['file', 'matchId', 'botId', 'started']);
+
 export function readObservations(records: unknown): RecordRow[] {
-  if (!Array.isArray(records)) return [];
-  return records
-    .filter(
+  if (
+    !Array.isArray(records) ||
+    records.length > 30 ||
+    !records.every(
       r =>
         typeof r?.id === 'string' &&
+        Object.keys(r).every(key => fields.has(key)) &&
         typeof r.bot === 'string' &&
         typeof r.map === 'string' &&
         Number.isFinite(r.started) &&
@@ -48,22 +52,15 @@ export function readObservations(records: unknown): RecordRow[] {
             r.clips.every(
               (clip: RecordingClip) =>
                 clip?.matchId === r.id &&
+                Object.keys(clip).every(key => clipFields.has(key)) &&
                 isRecordingName(clip.file) &&
                 typeof clip.botId === 'string' &&
                 Number.isFinite(clip.started),
             ))),
     )
-    .slice(0, 30)
-    .map(({ id, bot, map, source, started, elapsed, interrupted, clips }) => ({
-      id,
-      bot,
-      map,
-      source,
-      started,
-      elapsed,
-      interrupted,
-      clips: clips?.map(({ file, matchId, botId, started }: RecordingClip) => ({ file, matchId, botId, started })),
-    }));
+  )
+    throw new Error('对战记录格式无效。');
+  return records;
 }
 
 // The live tracker resets on disconnect. Only archived segments share an observation clock.

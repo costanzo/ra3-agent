@@ -1,5 +1,6 @@
 import type { Point, Snapshot } from './index';
-import { MOVE_STEP } from './navigation';
+// Navigation grid coordinates use 100 world units per cell.
+export const gridCellSize = 100;
 
 export type OreNode = Point & { readonly angle: number };
 export type StartPoint = Point & { readonly slot: number };
@@ -64,8 +65,8 @@ export function mapBounds({ terrain, navigationGrid: grid }: MapData): MapBounds
     return {
       x: grid.originX,
       y: grid.originY,
-      width: grid.rows[0].length * MOVE_STEP,
-      height: grid.rows.length * MOVE_STEP,
+      width: grid.rows[0].length * gridCellSize,
+      height: grid.rows.length * gridCellSize,
     };
 }
 
@@ -79,16 +80,16 @@ export function mapToWorld(bounds: MapBounds, point: Point): Point {
 }
 
 export function worldToCell(grid: Grid, point: Point): Point | undefined {
-  const x = Math.floor((point.x - grid.originX) / MOVE_STEP);
-  const y = Math.floor((point.y - grid.originY) / MOVE_STEP);
+  const x = Math.floor((point.x - grid.originX) / gridCellSize);
+  const y = Math.floor((point.y - grid.originY) / gridCellSize);
   if (grid.rows[y]?.[x] !== undefined) return { x, y };
 }
 
 export function cellCenter(grid: Grid, cell: Point): Point | undefined {
   if (grid.rows[cell.y]?.[cell.x] !== undefined)
     return {
-      x: grid.originX + (cell.x + 0.5) * MOVE_STEP,
-      y: grid.originY + (cell.y + 0.5) * MOVE_STEP,
+      x: grid.originX + (cell.x + 0.5) * gridCellSize,
+      y: grid.originY + (cell.y + 0.5) * gridCellSize,
     };
 }
 

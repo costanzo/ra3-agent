@@ -11,7 +11,7 @@ npm run bundle
 node --input-type=module -e "import { readScriptMetadata } from './vendor/bot-metadata.mjs'; console.log(await readScriptMetadata('dist/bot.cjs'))"
 ```
 
-将 `dist/bot.cjs` 单独复制到项目外的新目录，使用下文的回放摘要脚本，传入复制后的脚本路径和合适的录制，核对实际决策。若元数据为空，检查打包流程是否保留文件头。旧项目没有 `bundle` 时，可向新模板迁移源码及自定义依赖，并保留原机器人标识。框架仓库则用根目录的 `npm --prefix framework run build` 生成 `framework/examples/<模板>/dist/bot.cjs`。
+将 `dist/bot.cjs` 单独复制到项目外的新目录，使用下文的回放摘要脚本，传入复制后的脚本路径和合适的录制，核对实际决策。若文件头校验失败，检查打包流程是否保留文件头。旧项目没有 `bundle` 时，可向新模板迁移源码及自定义依赖，并保留原机器人标识。框架仓库则用根目录的 `npm --prefix framework run build` 生成 `framework/examples/<模板>/dist/bot.cjs`。
 
 ## 单兵、威胁和补员
 
@@ -25,7 +25,7 @@ npm --silent start -- --replay cases.jsonl
 | matchId | 条件 | Guard | Reserves |
 | --- | --- | --- | --- |
 | quiet | 1 名可用维和、空兵营、资金 2000 | 等待 | 训练标枪 |
-| threat | 可见敌军距基地 250 | `hold_ground`，`unitId` 为 `actor` | 训练标枪 |
+| threat | 可见敌军距基地 250 | `set_stance` 设为 `hold_ground`，`unitId` 为 `actor` | 训练标枪 |
 | manual | 同上，但玩家接管维和 | 等待 | 训练标枪 |
 | low | 资金 199 | 等待 | 等待 |
 | busy | 兵营已有订单 | 等待 | 等待 |
@@ -48,7 +48,7 @@ node "<skill>/scripts/replay.mjs" normal.jsonl
 
 ## 查首次分歧
 
-标准独立项目用[回放摘要](../scripts/replay.mjs)逐行处理长录制。`node "<skill>/scripts/replay.mjs" 录制.jsonl` 默认跑 `dist/bot.js`，可追加编译入口路径。`matched` 和 `changed` 统计可比帧，`unscored` 包括无仲裁的旧录制、合成帧和失效帧。`proposals` 统计本次候选，`feedback` 来自历史回执。命令成功只说明回放完成，先看是否真正有候选、可比帧和分歧。
+标准独立项目用[回放摘要](../scripts/replay.mjs)逐行处理长录制。`node "<skill>/scripts/replay.mjs" 录制.jsonl` 默认跑 `dist/bot.js`，可追加编译入口路径。`matched` 和 `changed` 统计可比帧，失效帧计入 `unscored`。每帧必须配有 `arbitration` 或 `discarded`，切局前必须有明确的对局边界。`proposals` 统计本次候选，`feedback` 来自历史回执。命令成功只说明回放完成，先看是否真正有候选、可比帧和分歧。
 
 保留原 JSONL。用 `firstChange` 的 `matchId` 和 `sequence` 定位首次分歧。需要明细时用 `npm --silent start -- --replay 录制.jsonl`，对照 `actions`、`recordedCandidates`、`feedback` 和 `logs`。新策略沿用原始输入与历史反馈，改变后续局势需要重新模拟或另开对局。
 

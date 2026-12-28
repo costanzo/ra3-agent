@@ -1,3 +1,4 @@
+import { observedEnemies, recorded } from './fixtures';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -42,8 +43,6 @@ const economy = {
   power,
   complete: true,
   remainingQueueCost: 0,
-  owned: { peacekeeper: 0, javelin: 1 },
-  queued: { peacekeeper: 0, javelin: 0 },
 };
 const terrain: Terrain = {
   name: 'PRIVATE_MAP',
@@ -67,7 +66,7 @@ function snapshot(at: number, override: Partial<Snapshot> = {}): Snapshot {
     mode: 'observe',
     roster,
     units: [],
-    observedUnits: [own],
+    observedUnits: [own, ...observedEnemies(override.enemies ?? contacts)],
     enemies: contacts,
     buildings: [refinery],
     capabilities,
@@ -98,11 +97,10 @@ test('advisor facts agree for a live frame without a Bot and recorded input and 
       power,
       soldiers: new Map(),
       visibleEnemies: contacts,
-      observedUnits: [own],
+      observedUnits: [own, ...observedEnemies(contacts)],
       buildings: [refinery],
       production: {
         ...economy,
-        infantry: economy.owned,
         producers: new Map([['PRIVATE_HALL', { id: 'PRIVATE_HALL', options: new Map(), queue: [] }]]),
       },
     },
@@ -118,7 +116,7 @@ test('advisor facts agree for a live frame without a Bot and recorded input and 
   const enemies = [...contacts, hidden, { ...hidden, localVisibility: 'unknown' }, { ...contacts[0], contained: true }];
   const recorded = new BattleObserver().observe(
     snapshot(0, {
-      observedUnits: [own, hidden],
+      observedUnits: [own, ...observedEnemies(contacts), hidden],
       enemies,
     }),
   )!;
@@ -282,22 +280,22 @@ async function read(rows: unknown[], compressed = false) {
 
 test('advisor sees the same observations from raw and compressed recordings', async () => {
   const rows = [
-    { snapshot: snapshot(0), results: [] },
-    { type: 'match_end', matchId, results: [] },
+    ...recorded({ snapshot: snapshot(0), results: [] }),
+    { type: 'match_end', reason: 'left_match', matchId, results: [] },
   ];
   assert.deepEqual(await read(rows, true), await read(rows));
 });
 
-test('recording preserves the terrain of a discarded frame across resetEvents and handles legacy steps and boundaries', async () => {
+test('recording preserves the terrain of a discarded frame across resetEvents and handles explicit boundaries', async () => {
   const rows = await read([
     { snapshot: snapshot(0), results: [] },
     { type: 'discarded', matchId, sequence: 1, reason: '运行模式已切换' },
     { snapshot: snapshot(1, { terrain: undefined }), results: [], reuseTerrain: true, resetEvents: true },
     { type: 'arbitration', trace: { matchId, sequence: 2, candidates: [] } },
     { type: 'match_interrupted', matchId, results: [], reason: 'unknown' },
-    { snapshot: snapshot(0), results: [] },
-    { type: 'match_end', matchId, results: [] },
-    { snapshot: snapshot(0), results: [] },
+    ...recorded({ snapshot: snapshot(0), results: [] }),
+    { type: 'match_end', reason: 'left_match', matchId, results: [] },
+    ...recorded({ snapshot: snapshot(0), results: [] }),
   ]);
   assert.deepEqual(
     rows.map(row => row.start),
@@ -313,10 +311,16 @@ test('recordings reject cross-match terrain, mismatched decisions and malformed 
   const initial = { snapshot: snapshot(0), results: [] };
   const reuse = { snapshot: snapshot(1, { terrain: undefined }), results: [], reuseTerrain: true };
   await assert.rejects(
-    read([initial, { ...reuse, snapshot: { ...reuse.snapshot, matchId: 'other' } }]),
+    read([...recorded(initial), { ...reuse, snapshot: { ...reuse.snapshot, matchId: 'other' } }]),
+    /切局/,
+  );
+  await assert.rejects(read([initial]), /缺少仲裁/);
+  await assert.rejects(read([...recorded(initial), { type: 'match_end', matchId, results: [] }]), /无效的对局边界/);
+  await assert.rejects(read([initial, { type: 'discarded', matchId, sequence: 1 }]), /不匹配/);
+  await assert.rejects(
+    read([...recorded(initial), { type: 'match_end', reason: 'left_match', matchId, results: [] }, reuse]),
     /本局初始地形/,
   );
-  await assert.rejects(read([initial, { type: 'match_end', matchId, results: [] }, reuse]), /本局初始地形/);
   await assert.rejects(read([initial, { type: 'discarded', sequence: 2, matchId }]), /不匹配/);
   await assert.rejects(read(['PRIVATE bad input']), /第 1 行 · 无法读取记录$/);
 });

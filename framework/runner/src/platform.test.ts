@@ -310,9 +310,9 @@ test('observed weapons follow visible objects without granting attack or toggle 
   assert.equal(world.enemies.buildings.first!.weaponMode, '防空');
   assert.equal(world.enemies.buildings.first!.veterancy, 0);
   assert.equal(world.enemies.buildings.first!.available, false);
-  const old = createWorld({ ...snapshot, observedUnits: [] });
-  assert.equal(old.self.units.first!.weaponMode, '吸血光束');
-  assert.equal(old.self.units.first!.veterancy, 3);
+  const empty = createWorld({ ...snapshot, observedUnits: [] });
+  assert.equal(empty.self.units.count, 0);
+  assert.equal(empty.enemies.units.count, 0);
 });
 
 test('observed weapons distinguish a firing garrison from passengers with NO_ATTACK', () => {
@@ -449,7 +449,7 @@ test('Apollo uses the actor API without joining the bomber roster, and only reco
   assert.ok(enemy.airborne && enemy.targetable);
   assert.ok(fighter.canAttack(enemy));
   const attack = fighter.attack(enemy)!;
-  assert.deepEqual(attack, { type: 'attack', unitId: '30', targetId: '50', playerId: 2 });
+  assert.deepEqual(attack, { type: 'attack', targetType: 'unit', unitId: '30', targetId: '50', playerId: 2 });
   const order = intent(attack);
   await send(feed, order, {
     matchId,

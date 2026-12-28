@@ -2,7 +2,6 @@ import { buildingOrders, unitOrders, withOrders } from './orders';
 import type { Actor, Aircraft, Vehicle, Health, PlayerInfo, Point, Snapshot, Unit } from './index';
 import type { ProtocolView } from './protocols';
 import { Collection } from './collection';
-import { gameObject, queryType } from './catalog';
 import { moveTo } from './unit-actions';
 
 export type Position = Point;
@@ -80,41 +79,11 @@ function worldUnits(snapshot: Snapshot): WorldUnit[] {
   const handles = new Map<string, Controller>(actors);
   for (const unit of [...snapshot.units, ...(snapshot.vehicles ?? []), ...(snapshot.aircraft ?? [])])
     handles.set(unit.id, unit);
-  const rows = [...snapshot.observedUnits];
-  // The two enemy lists describe the same contacts, including contacts without IDs.
-  if (!rows.some(row => row.ownership === 'enemy')) {
-    for (const enemy of snapshot.enemies) rows.push({ ...enemy, ownership: 'enemy', contained: false });
-  }
-  if (!rows.some(row => row.ownership === 'local')) {
-    for (const unit of handles.values())
-      rows.push({
-        ownership: 'local',
-        playerId: snapshot.roster?.self.id,
-        contained: false,
-        id: unit.id,
-        controlId: unit.id,
-        position: unit.position,
-        health: unit.health,
-        typeId: 'typeId' in unit ? unit.typeId : unit.kind,
-      });
-  }
-  return rows.map((row): WorldUnit => {
-    // Pre-roster recordings only had the observation ID and type to match on.
-    const id = row.controlId ?? (!snapshot.roster ? row.id : undefined);
-    const candidate = row.ownership === 'local' && !row.contained && id ? handles.get(id) : undefined;
-    const control = candidate && (row.controlId || queryType(row.typeId) === candidate.kind) ? candidate : undefined;
-    // Older recordings may carry the weapon state only on local control handles.
-    const mode =
-      control && 'alternateMode' in control && typeof control.alternateMode === 'boolean'
-        ? gameObject(row.typeId)?.mode?.[control.alternateMode ? 'alternate' : 'normal']
-        : undefined;
-    const weaponMode = mode ?? row.weaponMode ?? control?.weaponMode;
+  return snapshot.observedUnits.map((row): WorldUnit => {
+    const control =
+      row.ownership === 'local' && !row.contained && row.controlId ? handles.get(row.controlId) : undefined;
     const unit = {
       ...row,
-      ...(weaponMode && { weaponMode }),
-      ...(row.veterancy === undefined && control?.veterancy !== undefined && { veterancy: control.veterancy }),
-      ...(row.shrunk === undefined && control?.shrunk !== undefined && { shrunk: control.shrunk }),
-      ...(row.noAttack === undefined && control?.noAttack !== undefined && { noAttack: control.noAttack }),
       abilities: control && actors.get(control.id)?.abilities,
       controlId: control?.id,
       healthPercentage: healthPercentage(row.health),

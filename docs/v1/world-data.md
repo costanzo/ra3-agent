@@ -22,7 +22,7 @@
 
 - W02、W04 在 Bot 进程通过 `createWorld(snapshot)` 创建只读视图，保留旧 `onStep` 签名。按玩家索引，只有恰好一座已观测建造场时才返回 `mainBase`。
 - W03 复用现有 HTTP 字段。Runtime 增加 `roster`，区分未知名单、空名单和零单位玩家，提供本地及队友的单位和建筑总数、完整性及中立建筑统计。敌方名单只传 ID，明细保留可见性过滤。建筑透传血量。旧快照通过对象归属推断部分名单。
-- W03 为本地观测提供显式 `controlId`。旧录制缺名单时才尝试用相同 ID 和已知类型关联。用 `unit.control.id` 提交候选。无可靠空闲信号，未提供 idle 查询。
+- W03 为本地观测提供显式 `controlId`。Bot API v2 仅按此字段关联控制对象。用 `unit.control.id` 提交候选。无可靠空闲信号，未提供 idle 查询。
 - W05、W06 提供[集合与空间查询](../../framework/sdk/src/collection.ts)，支持 SDK、演示、原生已识别模板[别名](../../framework/sdk/src/catalog.ts)。W07 用例见 [world.test.ts](../../framework/runner/src/world.test.ts)。
 
 ## B01–B05 实现差异

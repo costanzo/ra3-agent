@@ -48,8 +48,7 @@ export class AdvisorProfiles {
 
   private static parse(text: string) {
     const data = JSON.parse(text);
-    // Legacy lists did not record consent to enable any particular model.
-    const rows: Stored[] = Array.isArray(data) ? data : data.profiles;
+    const rows: Stored[] = data.profiles;
     if (!Array.isArray(rows) || rows.length > 32 || new Set(rows.map(r => r.id)).size !== rows.length) throw Error();
     const profiles = rows.map(({ id, config, encrypted }) => {
       if (
@@ -61,7 +60,8 @@ export class AdvisorProfiles {
       return { id, config: advisorConfig(config), encrypted };
     });
     const active: string = data.active;
-    return { profiles, active: profiles.some(p => p.id === active) ? active : 'off' };
+    if (active !== 'off' && !profiles.some(p => p.id === active)) throw Error();
+    return { profiles, active };
   }
 
   resolve(id: string) {

@@ -1,21 +1,23 @@
 import { destinationReason, movementFor, validDestination } from './unit-actions';
 import { BuildOrder, type BuildStep } from './build-order';
 import { budget } from './economy';
+import { productionCount } from './production';
 import { queryType } from './catalog';
-import type { Action, Behavior, CommandResult, Location, Point, Snapshot, Structure, Unit } from './index';
+import type { Action, Behavior, CommandResult, Point, Unit } from './index';
 
 export function autoReinforcement(targets: { peacekeeper: number; javelin: number }, reserve = 500): Behavior {
   return {
-    onStep({ economy, producers, capabilities }) {
+    onStep(frame) {
+      const { economy, producers, capabilities } = frame;
       if (!capabilities.canTrain || economy.inFlight || producers.some(p => p.queue === null)) return;
       const available = budget(economy, reserve).available;
       if (available === null) return;
       for (const kind of ['peacekeeper', 'javelin'] as const) {
-        if (economy.owned[kind] + economy.queued[kind] >= targets[kind]) continue;
+        if (productionCount(frame, kind).total >= targets[kind]) continue;
         const producer = producers.find(
           p => p.available && p.queue?.length === 0 && (p.costs[kind] ?? Infinity) <= available,
         );
-        if (producer) return { type: 'train', kind, buildingId: producer.id };
+        if (producer) return { type: 'train', count: 1, kind, buildingId: producer.id };
       }
     },
   };
@@ -26,7 +28,7 @@ export function sentry(): Behavior {
     onStep: world =>
       world.units
         .filter(unit => unit.available && unit.kind !== 'attack_dog' && unit.stance && unit.stance !== 'hold_ground')
-        .map(unit => ({ type: 'hold_ground' as const, unitId: unit.id })),
+        .map(unit => ({ type: 'set_stance' as const, stance: 'hold_ground' as const, unitId: unit.id })),
   };
 }
 
@@ -97,7 +99,7 @@ export function scout(route: readonly Point[], options: { trainIfMissing?: boole
         const producer = world.producers.find(
           p => p.available && !p.queue?.length && (p.costs.attack_dog ?? Infinity) <= available,
         );
-        if (producer) return { type: 'train', buildingId: producer.id, kind: 'attack_dog' };
+        if (producer) return { type: 'train', count: 1, buildingId: producer.id, kind: 'attack_dog' };
       }
       const unit = dogs.find(item => item.available && (!scoutId || item.id === scoutId));
       if (!unit) return;
@@ -105,9 +107,8 @@ export function scout(route: readonly Point[], options: { trainIfMissing?: boole
       const target = route[index];
       const action = movementFor(world, unit, target);
       if (action) return action;
-      if (world.mode !== 'control') return;
+      if (world.mode !== 'control' || !world.capabilities.moveTo) return;
       if (
-        world.capabilities.moveTo &&
         validDestination(world, target) &&
         destinationReason(unit.position, target, unit.movement) === 'already_moving'
       )
@@ -115,35 +116,11 @@ export function scout(route: readonly Point[], options: { trainIfMissing?: boole
       index++;
     },
     onCommandResult({ action, status }: CommandResult) {
-      if (
-        action.type === 'move' &&
-        action.unitId === scoutId &&
-        (status === 'rejected' || (status === 'unknown' && !action.target))
-      )
-        index = route.length;
+      if (action.type === 'move' && action.unitId === scoutId && status === 'rejected') index = route.length;
     },
   };
 }
 
-type FixedStep = { kind: Structure; position: Location };
-
-/** Steps with IDs opt into the stateful build order. Preserve legacy fixed-site semantics. */
-export function opening(steps: readonly BuildStep[]): BuildOrder;
-export function opening(steps: readonly FixedStep[]): Behavior;
-export function opening(steps: readonly (BuildStep | FixedStep)[]): Behavior {
-  if (steps.every((step): step is BuildStep => 'id' in step)) return new BuildOrder(steps);
-  if (steps.some(step => 'id' in step)) throw new Error('建造步骤必须全部提供 ID');
-  const fixed = steps as readonly FixedStep[];
-  return {
-    onStep(world: Snapshot) {
-      if (!world.capabilities.canBuild) return;
-      const next = fixed.find(step => !world.structures.some(item => item.kind === step.kind));
-      if (!next) return;
-      const yard = world.yards.find(item => item.available && item.costs[next.kind] !== undefined);
-      if (!yard) return;
-      const queued = yard.queue.find(item => item.kind === next.kind);
-      if (yard.queue.length && !queued?.ready) return;
-      return { ...next, buildingId: yard.id, type: queued?.ready ? 'place' : 'build' };
-    },
-  };
+export function opening(steps: readonly BuildStep[]): BuildOrder {
+  return new BuildOrder(steps);
 }

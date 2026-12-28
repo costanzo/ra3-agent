@@ -13,7 +13,7 @@ import { distance, rush } from './config';
 type Mode = Extract<Action, { type: 'set_mode' }>;
 type Attack = Extract<Action, { type: 'attack' }>;
 type Target = Snapshot['enemies'][number] | Snapshot['buildings'][number];
-const key = (a: Attack) => [a.unitId, a.targetType ?? 'unit', a.playerId, a.targetId].join('/');
+const key = (a: Attack) => [a.unitId, a.targetType, a.playerId, a.targetId].join('/');
 
 // Threats interrupt a siege when the regular weapon can engage after switching back.
 export function primaryRange(u: Unit, target?: Target) {
@@ -45,7 +45,7 @@ export class Weapons {
         this.firing.delete(id);
         continue;
       }
-      const { targetType = 'unit', playerId, targetId } = shot.order;
+      const { targetType, playerId, targetId } = shot.order;
       const targets = targetType === 'building' ? frame.buildings : frame.enemies;
       const hp = targets.find(t => t.playerId === playerId && t.id === targetId)?.health?.current;
       if (hp !== undefined && shot.hp !== undefined && hp < shot.hp) shot.at = frame.capturedAt;
@@ -112,8 +112,8 @@ export class Weapons {
     const lock = attackProfile({ ...u, alternateMode: true }, target);
     const gap = distance(u.position, target.position);
     if (!lock || gap < lock.minimumOrderRange || gap > lock.orderRange) return false;
-    // Keep the legacy firing arc for stance-only units and unavailable building orders.
-    return gap <= rush.firingDistance.javelin + 15 || !!this.attack(frame, u, target, true);
+    // The stance can still engage within physical reach when a targeted order is unavailable.
+    return gap <= lock.range || !!this.attack(frame, u, target, true);
   }
 
   attack(frame: Snapshot, u: Unit, target?: Target, previewMode?: boolean): Attack | undefined {
@@ -123,7 +123,7 @@ export class Weapons {
       unitId: u.id,
       playerId: target.playerId,
       targetId: target.id,
-      ...('ownership' in target && { targetType: 'building' as const }),
+      targetType: 'ownership' in target ? 'building' : 'unit',
     };
     if (this.refusedTargets.has(key(action))) return;
     const reason =

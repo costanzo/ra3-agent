@@ -20,8 +20,8 @@ const failed = (reason: string) => ({ ok: false, reason }) as const;
 const exampleBots = (examples: readonly string[]): LocalBot[] =>
   examples.map(id => ({ id, name: id, kind: 'example', path: '', autoReload: false }));
 
-function checkApi(declared: unknown) {
-  if (declared !== undefined && declared !== apiVersion) throw new Error('机器人 API 与宿主不兼容，请检查版本。');
+function checkApi(declared: number) {
+  if (declared !== apiVersion) throw new Error('机器人 API 与宿主不兼容，请检查版本。');
 }
 
 export class LocalBotLibrary {
@@ -92,7 +92,9 @@ export class LocalBotLibrary {
     this.items = await Promise.all(this.items.map(item => this.refresh(item)));
     if (commandLineEntry) {
       const bot = await this.add('script', commandLineEntry);
-      if (bot.ok && this.selectedId) await this.run({ type: 'reload', id: this.selectedId });
+      if (!bot.ok) throw new Error(bot.reason);
+      const started = await this.run({ type: 'reload', id: this.selectedId });
+      if (!started.ok) throw new Error(started.reason);
     }
   }
 
@@ -116,7 +118,7 @@ export class LocalBotLibrary {
           ...bot,
           name: project.name,
           metadata: project.metadata,
-          entry: entry && relative(bot.path, entry),
+          entry: relative(bot.path, entry),
         },
         entry,
         declared: project.declared,
@@ -128,9 +130,9 @@ export class LocalBotLibrary {
     }
     const metadata = await readScriptMetadata(entry);
     return {
-      bot: { ...bot, name: metadata?.name ?? basename(entry), metadata },
+      bot: { ...bot, name: metadata.name, metadata },
       entry,
-      declared: metadata?.apiVersion,
+      declared: metadata.apiVersion,
     };
   }
 
@@ -390,7 +392,6 @@ export class LocalBotLibrary {
     if (bot.kind === 'project') await this.npm(bot, 'build', signal);
     const { bot: current, entry, declared } = await this.inspect(bot, true);
     signal.throwIfAborted();
-    if (!entry) throw new Error('入口文件已移动或删除。请重新导入 Bot。');
     checkApi(declared);
     this.items = this.items.map(item => (item === bot ? current : item));
     if (bot.kind === 'project') this.setWork(bot.id, { phase: 'ready', entry: current.entry });
@@ -525,11 +526,10 @@ function parseLibrary(text: string, examples: string[]) {
   if (!Array.isArray(saved?.items) || !saved.items.every(validSavedBot)) throw new Error('Invalid robot list');
   const items = [...exampleBots(examples), ...saved.items];
   const ids = new Set(items.map(item => item.id));
-  if (ids.size !== items.length || typeof saved.selectedId !== 'string') {
+  if (ids.size !== items.length || typeof saved.selectedId !== 'string' || !ids.has(saved.selectedId)) {
     throw new Error('Invalid robot selection or duplicate ID');
   }
-  // A bundled template may have been retired between releases. Keep imported projects.
-  return { items, selectedId: ids.has(saved.selectedId) ? saved.selectedId : examples[0] };
+  return { items, selectedId: saved.selectedId };
 }
 
 function validSavedBot(value: unknown): value is LocalBot {

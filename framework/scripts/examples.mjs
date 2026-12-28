@@ -13,7 +13,6 @@ export async function discoverExamples(root) {
     const id = dir.name;
     const folder = join(root, id);
     const metadata = await readProjectMetadata(folder);
-    if (!metadata) continue;
     if (!validExampleId(id) || ids.has(metadata.id.toLowerCase())) throw new Error('机器人目录或 ID 重复或无效 ' + id);
     ids.add(metadata.id.toLowerCase());
     const { distribution = {} } = JSON.parse((await readFile(join(folder, 'bot.json'), 'utf8')).replace(/^\uFEFF/, ''));
@@ -98,10 +97,9 @@ export async function packExamples(root, kit) {
     const project = projectFiles(id, files);
     sourcesByTemplate[id] = [];
     for (const [source, content] of project) {
-      // Retain the existing documentation links to single-file examples.
-      const packed = project.size === 1 ? id + '.ts' : 'sources/' + id + '/' + source;
+      const packed = 'sources/' + id + '/' + source;
       const output = join(kit, packed);
-      await mkdir(posix.dirname(packed) === '.' ? kit : join(kit, posix.dirname(packed)), { recursive: true });
+      await mkdir(join(kit, posix.dirname(packed)), { recursive: true });
       await writeFile(output, content);
       sourcesByTemplate[id].push([source, packed]);
     }

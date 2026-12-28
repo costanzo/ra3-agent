@@ -19,7 +19,18 @@ import { CommandExecutor } from '../../runtime/src/core/command-executor';
 import type { ReadyFrame } from '../../runtime/src/core/contracts';
 
 const totals = { peacekeeper: 0, javelin: 0 };
-const cash = { complete: true, credits: 1000, owned: totals, queued: totals, remainingQueueCost: 0 };
+const cash = { complete: true, credits: 1000, remainingQueueCost: 0 };
+function observedInfantry(counts: typeof totals): Snapshot['observedUnits'] {
+  return Object.entries(counts).flatMap(([typeId, count]) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: typeId + i,
+      typeId,
+      ownership: 'local' as const,
+      contained: false,
+      position: { x: 0, y: 0 },
+    })),
+  );
+}
 const producer = { id: 'east', available: true, costs: { peacekeeper: 200, javelin: 300 }, queue: [] };
 const input: Snapshot = {
   matchId: 'm',
@@ -57,14 +68,19 @@ test('committed costs move from pending to queue once, even before the HTTP rece
       visibleEnemies: [],
       production: {
         ...cash,
-        infantry: totals,
         producers: new Map([['east', { id: 'east', options: new Map([['peacekeeper', 200]]), queue: [] }]]),
       },
     },
   };
   assert.ok(
     executor.dispatch(
-      { matchId: 'm', sequence: 1, buildingId: 'east', label: 'train', action: { type: 'train', kind: 'peacekeeper' } },
+      {
+        matchId: 'm',
+        sequence: 1,
+        buildingId: 'east',
+        label: 'train',
+        action: { type: 'train', count: 1, kind: 'peacekeeper' },
+      },
       frame,
     ),
   );
@@ -130,7 +146,6 @@ test('production prioritizes goals, checks all queues and picks the cheapest idl
     ...input,
     sequence: 5,
     producers: [producer, { ...producers[1], queue: ['javelin'] }],
-    economy: { ...cash, queued: { ...totals, javelin: 1 } },
   });
   assert.ok(busy?.type === 'train' && busy.buildingId === 'east' && busy.kind === 'peacekeeper');
 });
@@ -142,14 +157,11 @@ test('pending, cancellation, delayed arrival and losses are reconciled from fres
     plan.onStep({
       ...input,
       sequence: ++sequence,
-      economy: {
-        ...cash,
-        inFlight,
-        owned: { ...totals, peacekeeper: owned },
-        queued: { ...totals, peacekeeper: queued },
-      },
+      observedUnits: observedInfantry({ ...totals, peacekeeper: owned }),
+      producers: [{ ...producer, queue: Array(queued).fill('peacekeeper') }],
+      economy: { ...cash, inFlight },
     });
-  assert.equal(step(0, 0, { type: 'train', kind: 'peacekeeper', cost: 200, buildingId: 'east' }), undefined);
+  assert.equal(step(0, 0, { type: 'train', count: 1, kind: 'peacekeeper', cost: 200, buildingId: 'east' }), undefined);
   assert.equal(step(0, 1), undefined);
   assert.equal(step(0, 0), undefined);
   assert.equal(step(0, 0)?.type, 'train');
@@ -251,7 +263,7 @@ test('a ready factory waits for a clear alternate, then releases the yard for a 
     step(1800, {
       economy: {
         ...frame.economy,
-        inFlight: { type: 'train', kind: 'peacekeeper', buildingId: producer.id, cost: 200 },
+        inFlight: { type: 'train', count: 1, kind: 'peacekeeper', buildingId: producer.id, cost: 200 },
       },
     }),
     undefined,
@@ -515,14 +527,19 @@ test('external baseline ignores a lingering first refinery queue, expands, saves
         terrain,
         buildings: [{ id: base.id, ownership: 'local', position: base.position, constructionYard: true }],
         roster: { self: { id: 2, unitsComplete: true }, allies: [], enemies: [] },
-        producers: [{ ...producer, costs: { ...producer.costs, attack_dog: 200 } }],
+        observedUnits: observedInfantry(owned),
+        producers: [
+          {
+            ...producer,
+            costs: { ...producer.costs, attack_dog: 200 },
+            queue: [...Array(queued.peacekeeper).fill('peacekeeper'), ...Array(queued.javelin).fill('javelin')],
+          },
+        ],
         structures,
         yards: [{ ...base, queue }],
         economy: {
           ...cash,
           credits,
-          owned,
-          queued,
           power: { generated: structures.length >= 5 ? 250 : 150, consumed: structures.length >= 4 ? 125 : 25 },
         },
       },

@@ -114,7 +114,7 @@ function attack(frame: Snapshot, u: Fighter, t: Target, previewAlternate: boolea
     unitId: u.id,
     playerId: t.playerId,
     targetId: t.id,
-    ...('ownership' in t && { targetType: 'building' as const }),
+    targetType: 'ownership' in t ? 'building' : 'unit',
   };
   // Preview a mode change without granting the current weapon its future range.
   const reason = previewAlternate
@@ -131,7 +131,7 @@ function preference(u: Fighter, t: Target) {
   return 1;
 }
 
-const key = (a: Attack) => [a.unitId, a.playerId, a.targetType ?? 'unit', a.targetId].join('/');
+const key = (a: Attack) => [a.unitId, a.playerId, a.targetType, a.targetId].join('/');
 
 export class FireControl {
   private readonly last = new Map<string, { key: string; until: number }>();

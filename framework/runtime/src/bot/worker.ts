@@ -19,7 +19,7 @@ async function load(id: string) {
   const module = await import(pathToFileURL(process.argv[2]).href);
   const Entry = module.default?.default ?? module.default;
   if (typeof Entry !== 'function' || Entry.apiVersion !== apiVersion) {
-    throw new Error('入口须默认导出 SDK v1 的 Bot 子类并实现 onStep');
+    throw new Error(`入口须默认导出 Bot API v${apiVersion} 的 Bot 子类并实现 onStep`);
   }
   const instance: Bot = new Entry();
   if (typeof instance.onStep !== 'function') throw new Error('Bot 需要实现 onStep');
@@ -52,7 +52,7 @@ async function deliver(results: CommandResult[]) {
 async function handle(request: Request): Promise<Reply> {
   if (request.type === 'end') {
     await deliver(request.results);
-    if (request.matchEnded && matchId) await bot?.onGameEnd?.({ matchId, result: 'unknown', reason: request.reason });
+    if (request.reason && matchId) await bot?.onGameEnd?.({ matchId, result: 'unknown', reason: request.reason });
     await finish();
     return { type: 'end' };
   }

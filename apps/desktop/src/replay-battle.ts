@@ -167,30 +167,12 @@ export class ReplayBuilder {
         };
       }
     };
-    // Older recordings have only action handles and visible enemies.
-    if (s.observedUnits?.length) {
-      s.observedUnits.forEach((u, i) => {
-        if (!u.contained) add(u, u.ownership, false, i, u.controlId, u.produced);
-      });
-    } else {
-      s.units?.forEach((u, i) => add({ ...u, typeId: u.kind }, 'local', false, i, u.id));
-      s.enemies?.forEach((u, i) => add(u, 'enemy', false, i));
-    }
-    s.buildings?.forEach((b, i) => add(b, b.ownership, true, i));
-    if (!s.buildings?.length) {
-      s.structures?.forEach((b, i) => add({ ...b, typeId: b.kind }, 'local', true, i));
-      s.yards?.forEach((b, i) => {
-        if (b.position) add({ id: b.id, position: b.position, typeId: 'construction_yard' }, 'local', true, i);
-      });
-    }
-    if (s.observedUnits || s.units)
-      sample.units ??= s.observedUnits?.length
-        ? s.observedUnits.filter(u => u.ownership === 'local').length
-        : (s.units?.length ?? 0);
-    if (s.buildings || s.structures)
-      sample.buildings ??= sample.positions.filter(
-        ([key]) => battle.objects[key].side === 'local' && battle.objects[key].building,
-      ).length;
+    s.observedUnits.forEach((u, i) => {
+      if (!u.contained) add(u, u.ownership, false, i, u.controlId, u.produced);
+    });
+    s.buildings.forEach((b, i) => add(b, b.ownership, true, i));
+    sample.units ??= s.observedUnits.filter(u => u.ownership === 'local').length;
+    sample.buildings ??= s.buildings.filter(b => b.ownership === 'local').length;
     battle.samples.push(sample);
     return (
       bytes +

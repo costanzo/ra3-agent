@@ -27,8 +27,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import type { Snapshot } from '../../feed';
 import type { Snapshot as BotSnapshot } from '../../../../../framework/sdk/src';
-import { MOVE_STEP as gridCellSize } from '../../../../../framework/sdk/src/navigation';
-import { cellCenter, mapToWorld, type MapBounds } from '../../../../../framework/sdk/src/terrain';
+import { cellCenter, gridCellSize, mapToWorld, type MapBounds } from '../../../../../framework/sdk/src/terrain';
 
 type Terrain = NonNullable<BotSnapshot['terrain']>;
 type Grid = NonNullable<BotSnapshot['navigationGrid']>;

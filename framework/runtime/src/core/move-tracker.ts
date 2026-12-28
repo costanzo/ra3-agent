@@ -38,7 +38,7 @@ export class MoveTracker {
   }
 
   start(intent: Intent, world: WorldView) {
-    if (!('unitId' in intent) || intent.action.type !== 'move' || !intent.action.target) return;
+    if (!('unitId' in intent) || intent.action.type !== 'move') return;
     const unit = controllableUnit(world, intent.unitId);
     if (!unit) return;
     const target = intent.action.target;

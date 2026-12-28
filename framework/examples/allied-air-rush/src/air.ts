@@ -68,7 +68,7 @@ export class AirWing {
     if (action.type !== 'attack' && action.type !== 'return_to_base') return;
     const id = action.unitId;
     const target =
-      action.type === 'attack' ? [action.playerId, action.targetType ?? 'unit', action.targetId].join('/') : undefined;
+      action.type === 'attack' ? [action.playerId, action.targetType, action.targetId].join('/') : undefined;
     if (status === 'rejected' || (status === 'skipped' && retryable === false)) {
       if (action.type === 'attack' && action.targetType !== 'building') {
         // Avoid cycling across every Tengu after a refusal. A second plane can still cover the first.
@@ -270,7 +270,7 @@ export class AirWing {
           unitId: p.id,
           playerId: t.playerId!,
           targetId: t.id!,
-          ...('ownership' in t && { targetType: 'building' as const }),
+          targetType: 'ownership' in t ? 'building' : 'unit',
         } as const;
         if (unitActionReason(frame, action)) continue;
         actions.push(

@@ -13,16 +13,15 @@ import type {
   WeaponState,
 } from './index';
 import { elevationAt, worldToCell } from './terrain';
-import { nextStep, type PathStep } from './navigation';
+import { arrivalRadius, nextStep, type PathStep } from './navigation';
 
 import { abilityReason } from './capabilities';
 import { deployCore, hasYard } from './deployment';
 import { evacuate } from './evacuation';
-import { ranges } from './generated/catalog';
 import { gameObject } from './catalog';
 import { attackProfile } from './weapons';
 export { attackProfile };
-export const arrivalRadius = 30;
+export { arrivalRadius };
 
 export function destinationReason(position: Point, target: Point, previous?: Movement) {
   if (Math.hypot(position.x - target.x, position.y - target.y) <= arrivalRadius) return 'already_arrived';
@@ -50,22 +49,19 @@ export function movementFor(
   unit: Unit,
   target: Point,
   route?: (unit: Unit, target: Point, frame: Snapshot) => PathStep | undefined,
-): UnitAction | undefined {
-  const override = route?.(unit, target, frame);
-  if (!override && frame.capabilities.moveTo) {
-    const action = moveTo(unit, target);
-    if (!unitActionReason(frame, action)) return action;
+) {
+  if (!frame.capabilities.moveTo) return;
+  const step = route?.(unit, target, frame);
+  if (step && step.state !== 'move') return;
+  if (!step && frame.navigationGrid && nextStep(unit.position, target, frame.navigationGrid).state === 'unreachable')
     return;
-  }
-  const step = override ?? nextStep(unit.position, target, frame.navigationGrid);
-  if (step.state === 'move') return { type: 'move', unitId: unit.id, direction: step.direction };
+  const action = moveTo(unit, step?.target ?? target);
+  if (!unitActionReason(frame, action)) return action;
 }
 
 export const stances: readonly Stance[] = ['guard', 'aggressive', 'hold_ground', 'hold_fire'];
 export type UnitAction = Extract<Action, { unitId: string }>;
 export const demoRange = { peacekeeper: 160, javelin: 225, attack_dog: 90 } as const;
-/** Legacy, unpromoted primary order limits. Use attackProfile for the current weapon. */
-export const nativeAttackRange = Object.freeze(ranges);
 
 function alive(target: Pick<Unit, 'health'>) {
   const hp = target.health?.current ?? 0;
@@ -117,7 +113,7 @@ export function attackOrderReason(
   unit: (Attacker & Pick<Unit, 'id' | 'health'>) | undefined,
   order: AttackOrder,
 ) {
-  const { playerId, targetId, targetType = 'unit' } = order;
+  const { playerId, targetId, targetType } = order;
   const native = snapshot.source === 'native';
   if (
     !snapshot.capabilities.directAttack ||
@@ -220,13 +216,13 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
     if (snapshot.source !== 'native' || typeof unit.alternateMode !== 'boolean') return 'mode_unavailable';
     if (unit.alternateMode === action.alternate) return 'mode_already_set';
   }
-  if (action.type === 'move' && action.target) {
+  if (action.type === 'move') {
     if (!snapshot.capabilities.moveTo) return 'move_to_unsupported';
     if (!validDestination(snapshot, action.target)) return 'invalid_point';
     return destinationReason(unit.position, action.target, unit.movement);
   }
-  if (action.type === 'set_stance' || action.type === 'hold_ground') {
+  if (action.type === 'set_stance') {
     if (!unit.stance) return 'stance_unavailable';
-    if (unit.stance === (action.type === 'hold_ground' ? 'hold_ground' : action.stance)) return 'stance_already_set';
+    if (unit.stance === action.stance) return 'stance_already_set';
   }
 }

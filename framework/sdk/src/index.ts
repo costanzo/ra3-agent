@@ -26,8 +26,7 @@ import type { Evacuation } from './evacuation';
 export { coreFor, deployCore } from './deployment';
 export { evacuate, type Evacuation } from './evacuation';
 
-export const apiVersion = 1;
-export type Direction = 'up' | 'down' | 'left' | 'right';
+export const apiVersion = 2;
 export type UnitKind = 'peacekeeper' | 'javelin' | 'attack_dog';
 export type VehicleKind = 'riptide' | 'ifv' | 'guardian';
 export type { Structure, TrainableKind } from './generated/catalog';
@@ -43,9 +42,7 @@ export {
   type AbilityTargetKind,
 } from './catalog';
 export type Point = Readonly<{ x: number; y: number }>;
-export type MoveOrder =
-  | { type: 'move'; target: Point; direction?: never }
-  | { type: 'move'; direction: Direction; target?: never };
+export type MoveOrder = { type: 'move'; target: Point };
 export interface Movement {
   readonly target: Point;
   readonly state: 'submitted' | 'moving' | 'arrived' | 'stuck' | 'interrupted' | 'failed';
@@ -216,7 +213,7 @@ export interface Snapshot extends ProtocolView {
   readonly observedUnits: readonly (UnitContact & {
     ownership: 'local' | 'ally' | 'enemy';
     contained: boolean;
-    /** Missing on recordings that only distinguished inside from outside. */
+    /** Only present when the source identifies how the unit is contained. */
     readonly containment?: 'transported' | 'garrisoned';
     /** Explicit link to a local Unit. Observation IDs can differ from action handles. */
     readonly controlId?: string;
@@ -238,22 +235,18 @@ export interface Snapshot extends ProtocolView {
   readonly yards: readonly Yard[];
   readonly constructionComplete?: boolean;
   readonly structures: readonly { readonly kind: Structure; readonly position: Location }[];
-  readonly economy: import('./economy').Funds & {
-    readonly owned: Readonly<Record<'peacekeeper' | 'javelin', number>>;
-    readonly queued: Readonly<Record<'peacekeeper' | 'javelin', number>>;
-  };
+  readonly economy: import('./economy').Funds;
   readonly navigationGrid?: { readonly originX: number; readonly originY: number; readonly rows: readonly string[] };
 }
 
-/** Omit targetType for unit targets. Use the visible enemy's id and playerId. */
-export type AttackOrder = { type: 'attack'; playerId: number; targetId: string; targetType?: 'unit' | 'building' };
+/** Use the visible enemy's id and playerId. */
+export type AttackOrder = { type: 'attack'; playerId: number; targetId: string; targetType: 'unit' | 'building' };
 
 export type Action = { readonly task?: Task } & (
   | (QueueOrder & { buildingId: string })
   | (MaintenanceOrder & { buildingId: string })
   | (AbilityOrder & { unitId: string })
   | (MoveOrder & { unitId: string })
-  | { type: 'hold_ground'; unitId: string }
   | { type: 'evacuate'; unitId: string }
   | { type: 'set_stance'; unitId: string; stance: Stance }
   | { type: 'set_mode'; unitId: string; alternate: boolean }
@@ -263,7 +256,7 @@ export type Action = { readonly task?: Task } & (
   | { type: 'select_protocol'; protocolId: number }
   | { type: 'activate_protocol'; protocolId: number }
   | { type: 'return_to_base'; unitId: string }
-  | { type: 'train'; buildingId: string; kind: TrainableKind; count?: TrainingCount }
+  | { type: 'train'; buildingId: string; kind: TrainableKind; count: TrainingCount }
   | { type: 'upgrade_clearance'; buildingId: string }
   | { type: 'build' | 'place'; buildingId: string; kind: Structure; position: Location; autoSite?: boolean }
 );

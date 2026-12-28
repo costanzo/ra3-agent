@@ -1,75 +1,70 @@
-import type { Direction, Point as Position, Snapshot } from './index';
+import type { Point, Snapshot } from './index';
+import { cellCenter, worldToCell } from './terrain';
 
-// Legacy direction orders move 100 units. Accept half a step plus a margin.
-export const MOVE_STEP = 100;
-export const ARRIVAL_TOLERANCE = 60;
+export const arrivalRadius = 30;
 export type PathStep =
   | { readonly state: 'arrived' | 'unreachable' }
-  | { readonly state: 'move'; readonly direction: Direction };
-
-export function directPathStep(from: Position, target: Position): PathStep {
-  if (![from.x, from.y, target.x, target.y].every(Number.isFinite)) return { state: 'unreachable' };
-  const direction = stepTowards(from, target);
-  return direction ? { state: 'move', direction } : { state: 'arrived' };
-}
-
-export function hasArrived(from: Position, to: Position): boolean {
-  return Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y)) <= ARRIVAL_TOLERANCE;
-}
-
-export function stepTowards(from: Position, to: Position): Direction | undefined {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  if (hasArrived(from, to)) return;
-  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'right' : 'left';
-  return dy > 0 ? 'up' : 'down';
-}
+  | { readonly state: 'move'; readonly target: Point };
 
 export interface PathLimit {
-  readonly origin: Position;
+  readonly origin: Point;
   readonly radius: number;
 }
 
-const directions: Readonly<Record<Direction, readonly [number, number]>> = {
-  right: [1, 0],
-  left: [-1, 0],
-  up: [0, 1],
-  down: [0, -1],
-};
-const directionOrder: readonly Direction[] = ['right', 'left', 'up', 'down'];
+export function directPathStep(from: Point, target: Point, limit?: PathLimit): PathStep {
+  if (![from.x, from.y, target.x, target.y].every(Number.isFinite)) return { state: 'unreachable' };
+  if (limit && Math.hypot(target.x - limit.origin.x, target.y - limit.origin.y) > limit.radius)
+    return { state: 'unreachable' };
+  if (Math.hypot(target.x - from.x, target.y - from.y) <= arrivalRadius) return { state: 'arrived' };
+  return { state: 'move', target };
+}
 
-export function nextStep(
-  from: Position,
-  target: Position,
-  grid?: Snapshot['navigationGrid'],
-  limit?: PathLimit,
-): PathStep {
-  const direct = directPathStep(from, target);
+export function neighbors(from: Point, target: Point) {
+  const dx = target.x - from.x;
+  const dy = target.y - from.y;
+  const x = dx >= 0 ? 1 : -1;
+  const y = dy >= 0 ? 1 : -1;
+  return Math.abs(dx) >= Math.abs(dy)
+    ? [
+        [x, 0],
+        [0, y],
+        [0, -y],
+        [-x, 0],
+      ]
+    : [
+        [0, y],
+        [x, 0],
+        [-x, 0],
+        [0, -y],
+      ];
+}
+
+export function nextStep(from: Point, target: Point, grid?: Snapshot['navigationGrid'], limit?: PathLimit): PathStep {
+  const direct = directPathStep(from, target, limit);
   if (!grid || direct.state !== 'move') return direct;
-
-  const startX = Math.floor((from.x - grid.originX) / MOVE_STEP);
-  const startY = Math.floor((from.y - grid.originY) / MOVE_STEP);
-  if (grid.rows[startY]?.[startX] !== '.') return { state: 'unreachable' };
+  const start = worldToCell(grid, from);
+  const end = worldToCell(grid, target);
+  if (!start || !end || grid.rows[start.y][start.x] !== '.' || grid.rows[end.y][end.x] !== '.')
+    return { state: 'unreachable' };
+  if (start.x === end.x && start.y === end.y) return direct;
 
   const width = grid.rows[0].length;
   const visited = new Uint8Array(width * grid.rows.length);
-  visited[startY * width + startX] = 1;
-  const queue: { x: number; y: number; first?: Direction }[] = [{ x: startX, y: startY }];
-  const order = [direct.direction, ...directionOrder.filter(direction => direction !== direct.direction)];
-  for (let index = 0; index < queue.length; index++) {
-    const { x, y, first } = queue[index];
-    for (const direction of order) {
-      const [dx, dy] = directions[direction];
-      const nextX = x + dx;
-      const nextY = y + dy;
-      const cell = nextY * width + nextX;
-      if (grid.rows[nextY]?.[nextX] !== '.' || visited[cell]) continue;
-      visited[cell] = 1;
-      const position = { x: from.x + (nextX - startX) * MOVE_STEP, y: from.y + (nextY - startY) * MOVE_STEP };
-      if (limit && Math.hypot(position.x - limit.origin.x, position.y - limit.origin.y) > limit.radius) continue;
-      const firstStep = first ?? direction;
-      if (hasArrived(position, target)) return { state: 'move', direction: firstStep };
-      queue.push({ x: nextX, y: nextY, first: firstStep });
+  visited[start.y * width + start.x] = 1;
+  const queue: { cell: Point; first?: Point }[] = [{ cell: start }];
+  const offsets = neighbors(from, target);
+  for (let i = 0; i < queue.length; i++) {
+    const { cell, first } = queue[i];
+    for (const [dx, dy] of offsets) {
+      const x = cell.x + dx;
+      const y = cell.y + dy;
+      const index = y * width + x;
+      if (grid.rows[y]?.[x] !== '.' || visited[index]) continue;
+      if (x === end.x && y === end.y) return { state: 'move', target: first ?? target };
+      visited[index] = 1;
+      const center = cellCenter(grid, { x, y })!;
+      if (limit && Math.hypot(center.x - limit.origin.x, center.y - limit.origin.y) > limit.radius) continue;
+      queue.push({ cell: { x, y }, first: first ?? center });
     }
   }
   return { state: 'unreachable' };

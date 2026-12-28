@@ -20,7 +20,7 @@ const bot = {
   author: '小张',
   faction: 'allies',
   tags: ['步兵', '防守'],
-  apiVersion: 1,
+  apiVersion: 2,
   homepage: 'https://example.org/',
 };
 
@@ -51,9 +51,10 @@ test('project metadata survives bundling, renaming and repeated injection withou
   assert.equal(metadataLabel(bot), '测试机器人 v1.2.0-rc.1+test');
 });
 
-test('old, invalid, truncated and misplaced headers fall back without executing user code', async t => {
+test('rejects missing, invalid, truncated and misplaced headers without executing user code', async t => {
   const { root, file } = await workspace(t);
-  assert.equal(await readProjectMetadata(root), undefined);
+  await assert.rejects(readProjectMetadata(root), /bot\.json/);
+  assert.throws(() => metadataBanner({ ...bot, apiVersion: undefined }), /apiVersion/);
   const banner = metadataBanner(bot);
   for (const source of [
     'throw new Error("legacy")',
@@ -61,10 +62,10 @@ test('old, invalid, truncated and misplaced headers fall back without executing 
     banner.slice(0, -3),
     'const value = ' + JSON.stringify(banner),
     ' '.repeat(16 * 1024) + banner,
-    banner.replace('"apiVersion": 1', '"apiVersion": -1'),
+    banner.replace('"apiVersion": 2', '"apiVersion": -1'),
   ]) {
     await writeFile(file, source);
-    assert.equal(await readScriptMetadata(file), undefined);
+    await assert.rejects(readScriptMetadata(file), /RA3Bot|apiVersion/);
   }
   await writeFile(file, '\ufeff' + banner.replaceAll('\n', '\r\n') + '\n' + 'x'.repeat(1024 * 1024));
   assert.deepEqual(await readScriptMetadata(file), bot);
@@ -101,7 +102,7 @@ test('every official example carries its unique project metadata and includes it
     const root = join('examples', name);
     const file = join(root, 'dist/bot.cjs');
     const meta = await readProjectMetadata(root);
-    assert.ok(meta, name);
+    assert.equal(meta.apiVersion, 2, name);
     assert.deepEqual(await readScriptMetadata(file), meta);
     assert.doesNotMatch(await readFile(file, 'utf8'), /require\(["']@ra3-agent\/sdk["']\)/);
     ids.add(meta.id);
