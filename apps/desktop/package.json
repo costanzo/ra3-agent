@@ -6,7 +6,6 @@
   "description": "Red Alert 3 telemetry and Bot controls",
   "main": "dist/main/index.cjs",
   "scripts": {
-    "generate:contract": "openapi-typescript ../../contracts/openapi.yaml -o ../../contracts/generated/openapi.d.ts",
     "build": "npm --prefix ../../framework run build && tsc --noEmit && node scripts/build.mjs && tailwindcss -i src/renderer/styles.css -o dist/renderer/styles.css",
     "test:workbench": "esbuild src/main/workbench.test.ts src/main/app-home.test.ts src/main/advisor.test.ts src/main/dock-layout.test.ts src/main/advisor-worker.ts --bundle --platform=node --outdir=dist/main --out-extension:.js=.cjs && node --test dist/main/workbench.test.cjs dist/main/app-home.test.cjs dist/main/advisor.test.cjs dist/main/dock-layout.test.cjs",
     "test:agent": "esbuild src/main/agent/agent.test.ts --bundle --platform=node --outfile=dist/tests/agent.test.cjs && node --test dist/tests/agent.test.cjs",
@@ -22,7 +21,6 @@
     "@types/three": "^0.187.0",
     "electron": "45.5.0",
     "esbuild": "^0.28.2",
-    "openapi-typescript": "^7.13.0",
     "resedit": "^3.1.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
@@ -33,7 +31,6 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.1",
-    "three": "^0.187.0",
-    "zustand": "^5.1.0"
+    "three": "^0.187.0"
   }
 }

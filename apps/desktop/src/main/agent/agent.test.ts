@@ -328,7 +328,6 @@ test('Bridge adapter filters hidden enemies and rejects intents from superseded 
     sequence: 1,
     unitId: 'second',
     action: { type: 'hold_ground' },
-    reason: 'task',
     label: 'guard',
   } as const;
   assert.deepEqual(await sendIntent(client, intent, 750, false), { kind: 'busy', reason: 'snapshot_changed' });
@@ -385,7 +384,13 @@ test('native training maps the infantry goal to the advertised template and pres
       return { ok: true, receipt: { status: 'submitted', sequence: 3 } } as const;
     },
   };
-  const intent = { matchId: 'one', sequence: 2, buildingId: '42', action: { type: 'train', kind: 'javelin' } } as const;
+  const intent = {
+    matchId: 'one',
+    sequence: 2,
+    buildingId: '42',
+    label: 'train',
+    action: { type: 'train', kind: 'javelin' },
+  } as const;
   assert.deepEqual(await sendIntent(client, intent, 750, false), {
     kind: 'unavailable',
     reason: 'production_unavailable',
@@ -448,6 +453,7 @@ test('adapter translates native structure commands and submits placement only fr
     matchId: 'one',
     sequence: 2,
     buildingId: '42',
+    label: 'build',
     action: { type: 'build', kind: 'power_plant' },
   } as const;
   const place = {
@@ -637,25 +643,24 @@ test('each faction uses 50 distinct squad callsigns before cycling through them 
       true,
       false,
     );
-    for (const [index, name] of names.entries()) {
+    for (const name of names) {
       const normalized = normalizeCallsign(name);
       assert.ok(normalized && !known.has(normalized), `Invalid or duplicate squad callsign ${name}`);
       known.add(normalized);
-      roster.syncSquad('one', `squad-${index + 1}`, ['member']);
     }
+    const squads = names.map((_, index) => ({ id: `squad-${index + 1}`, memberIds: ['member'] }));
+    roster.syncSquads('one', squads);
     assert.deepEqual(
       roster.view.squads.map(squad => squad.name),
       names.map((name, index) => `${name}${spokenNumber(index + 1)}队`),
     );
-    roster.syncSquad('one', 'squad-51', ['member']);
-    const next = roster.resolve('one', `${names[0]}五十一队`, 1);
-    assert.ok(next.ok && next.kind === 'squad');
-    assert.equal(next.squad.id, 'squad-51');
+    roster.syncSquads('one', [...squads, { id: 'squad-51', memberIds: ['member'] }]);
+    assert.equal(roster.view.squads[50].name, `${names[0]}五十一队`);
     assert.equal(roster.view.squads[0].name, `${names[0]}一队`);
   }
 });
 
-test('roster uses faction names for visible units of each player and resolves only eligible local actors', () => {
+test('roster uses faction names for visible units of each player and tracks active squads', () => {
   const jack = rosterUnit('jack-unit', { control: { instanceId: 'jack-unit', stance: 'guard' } });
   const miller = rosterUnit('miller-unit', {
     containment: 'garrisoned',
@@ -692,19 +697,9 @@ test('roster uses faction names for visible units of each player and resolves on
       ['健太', 'read_only'],
     ],
   );
-  assert.deepEqual(roster.resolve('one', '米勒', 1), { ok: false, reason: 'unit_contained' });
-  assert.deepEqual(roster.resolve('one', 'Ivan', 1), { ok: false, reason: 'not_controllable' });
-  assert.deepEqual(roster.resolve('one', 'Kenta', 1), { ok: false, reason: 'not_controllable' });
-  assert.deepEqual(roster.resolve('one', '杰可', 1), { ok: false, reason: 'unknown_name' });
-  roster.syncSquad('one', 'defense', ['jack-unit', 'miller-unit']);
-  const resolved = roster.resolve('one', '鹰眼 １ 队', 1);
-  assert.ok(resolved.ok && resolved.kind === 'squad');
-  assert.deepEqual(
-    resolved.members.map(member => member.control),
-    [{ instanceId: 'jack-unit' }],
-  );
-  assert.deepEqual(resolved.skipped, ['miller-unit']);
-  assert.equal(resolved.squad.name, '鹰眼一队');
+  roster.syncSquads('one', [{ id: 'defense', memberIds: ['jack-unit', 'miller-unit'] }]);
+  assert.equal(roster.view.squads[0].name, '鹰眼一队');
+  assert.deepEqual(roster.view.squads[0].memberIds, ['jack-unit', 'miller-unit']);
 
   const label = (match: string, id: string) => roster.labelForUnit(match, id);
   assert.equal(
@@ -721,7 +716,6 @@ test('roster uses faction names for visible units of each player and resolves on
         matchId: 'one',
         sequence: 1,
         unitId: 'jack-unit',
-        reason: 'task',
         label: 'guard',
         action: { type: 'hold_ground' },
       },
@@ -730,14 +724,20 @@ test('roster uses faction names for visible units of each player and resolves on
     ).target,
     '杰克 · 维和步兵',
   );
-  roster.syncSquad('one', 'defense', ['miller-unit']);
-  assert.equal(roster.view.squads[0]?.name, resolved.squad.name);
-  assert.equal(roster.view.squads[0]?.membershipVersion, 2);
-  assert.deepEqual(roster.resolve('one', '鹰眼一队', 1), { ok: false, reason: 'no_available_members' });
-  roster.syncSquad('one', 'second', ['jack-unit']);
-  const second = roster.resolve('one', '游隼两队', 1);
-  assert.ok(second.ok && second.kind === 'squad');
-  assert.equal(second.squad.name, '游隼二队');
+  const defense = { id: 'defense', memberIds: ['miller-unit'] };
+  roster.syncSquads('one', [defense]);
+  assert.equal(roster.view.squads[0].name, '鹰眼一队');
+  assert.equal(roster.view.squads[0].membershipVersion, 2);
+  roster.syncSquads('one', [{ id: 'second', memberIds: ['jack-unit'] }]);
+  roster.syncSquads('other', []);
+  assert.deepEqual(
+    roster.view.squads.map(squad => squad.name),
+    ['游隼二队'],
+  );
+  roster.syncSquads('one', [defense]);
+  assert.equal(roster.view.squads[0].name, '鹰眼一队');
+  roster.syncSquads('one', []);
+  assert.deepEqual(roster.view.squads, []);
 });
 
 test('native roster names units outside the detail limit without granting controls and keeps identity through ownership changes', () => {
@@ -748,7 +748,7 @@ test('native roster names units outside the detail limit without granting contro
   roster.receive(rosterFeed(initial, 'native'), true, true);
   assert.equal(roster.view.units.find(entry => entry.id === '77')?.name, '伊万');
   assert.equal(roster.view.units.find(entry => entry.id === '77')?.detailed, false);
-  assert.deepEqual(roster.resolve('one', '伊万', 1), { ok: false, reason: 'unit_unavailable' });
+  assert.equal(roster.view.units.find(entry => entry.id === '77')?.availability, 'unobserved');
 
   roster.receive(
     rosterFeed(
@@ -769,14 +769,11 @@ test('native roster names units outside the detail limit without granting contro
   assert.equal(roster.labelForUnit('one', '7'), '杰克 · 维和步兵部署形态');
   assert.equal(roster.view.units.find(entry => entry.id === '77')?.ownerId, 2);
   assert.equal(roster.view.units.find(entry => entry.id === '77')?.faction, 'soviet');
-  assert.deepEqual(roster.resolve('one', '杰克', 1), { ok: false, reason: 'snapshot_unavailable' });
-  assert.deepEqual(roster.resolve('one', '伊万', 2), { ok: false, reason: 'not_controllable' });
-  const resolved = roster.resolve('one', 'ＪＡＣＫ', 2);
-  assert.ok(resolved.ok && resolved.kind === 'unit');
-  assert.deepEqual(resolved.control, { nativeId: 7 });
+  assert.equal(roster.view.units.find(entry => entry.id === '77')?.availability, 'read_only');
+  assert.equal(roster.view.units.find(entry => entry.id === '7')?.availability, 'ready');
 });
 
-test('roster keeps departed names reserved until match end and blocks commands against stale or changed matches', () => {
+test('roster keeps departed names reserved until match end and tracks snapshot freshness across matches', () => {
   const roster = new MatchRoster(() => {});
   const unit = (i: number) => rosterUnit(`unit-${i}`, { control: { instanceId: `unit-${i}`, stance: 'guard' } });
   roster.receive(rosterFeed(rosterSnapshot(1, [unit(1)])), true, false);
@@ -790,23 +787,23 @@ test('roster keeps departed names reserved until match end and blocks commands a
     true,
     false,
   );
-  assert.deepEqual(roster.resolve('one', '杰克', 2), { ok: false, reason: 'unit_unavailable' });
+  assert.equal(roster.view.units[0].present, false);
+  assert.equal(roster.view.units[0].availability, 'unobserved');
   assert.deepEqual(
     roster.view.units.slice(0, 100).map(entry => entry.name),
     unitNames.allies.map(([name]) => name),
   );
   assert.equal(roster.labelForUnit('one', 'unit-101'), '杰克二号 · 维和步兵');
-  const resolved = roster.resolve('one', '杰克 2 号', 2);
-  assert.ok(resolved.ok && resolved.kind === 'unit');
-  assert.equal(resolved.unit.id, 'unit-101');
+  assert.equal(roster.view.fresh, true);
 
   roster.receive(rosterFeed(rosterSnapshot(2, [unit(101)], { freshness: 'stale' })), false, false);
-  assert.deepEqual(roster.resolve('one', '杰克二号', 2), { ok: false, reason: 'snapshot_unavailable' });
+  assert.equal(roster.view.fresh, false);
   assert.equal(roster.labelForUnit('one', 'unit-1'), '杰克 · 维和步兵');
   const next = rosterSnapshot(1, [unit(101)], { matchId: 'two' });
   roster.receive(rosterFeed(next), true, false);
   assert.equal(roster.labelForUnit('two', 'unit-101'), '杰克 · 维和步兵');
-  assert.deepEqual(roster.resolve('one', '杰克二号', 2), { ok: false, reason: 'match_changed' });
+  assert.equal(roster.labelForUnit('one', 'unit-101'), undefined);
+  assert.equal(roster.view.fresh, true);
   const feed = rosterFeed(next);
   assert.ok(feed.connection === 'connected');
   roster.receive(
@@ -815,6 +812,16 @@ test('roster keeps departed names reserved until match end and blocks commands a
     false,
   );
   assert.deepEqual(roster.view, { matchId: null, fresh: false, units: [], squads: [] });
+});
+
+test('building command history keeps the task label supplied by the bot', () => {
+  const task = { matchId: 'one', sequence: 1, buildingId: '42', label: '基地防守' };
+  const commands = [
+    describeAgent({ ...task, action: { type: 'train', kind: 'javelin' } }, null),
+    describeAgent({ ...task, action: { type: 'build', kind: 'power_plant' } }, null),
+    describeAgent({ ...task, action: { type: 'upgrade_clearance' } }, null),
+  ];
+  for (const command of commands) assert.deepEqual(command.details, [task.label]);
 });
 
 test('command history distinguishes buying Advanced Aeronautics from activating a power', () => {

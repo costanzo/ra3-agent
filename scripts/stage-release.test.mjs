@@ -19,16 +19,12 @@ async function fixture(t, version = 'v0.1.2') {
   await mkdir(join(source, 'windows'), { recursive: true });
   await writeFile(join(source, 'source.txt'), revision + '\r\n');
   await writeFile(join(source, 'windows', 'RA3-Agent.zip'), 'win');
-  if (version === 'v0.1.0' || version === 'v0.1.1') {
-    sha256['allied-baseline.tar.gz'] = digest('bot');
-    await writeFile(join(source, 'allied-baseline.tar.gz'), 'bot');
-  }
   await writeFile(join(source, 'diagnostics.json'), 'local only');
   await writeFile(manifest, JSON.stringify({
     version, prerelease: true, revision, botApiVersion: 1, sdkVersion: '0.1.0', runnerVersion: '0.1.0', sha256,
   }));
   await writeFile(join(root, version + '.md'), ['# RA3 Agent ' + version + ' 内测版', revision,
-    ...Object.entries(sha256).map(([name, hash]) => hash + '  ' + name)].join('\r\n'));
+    sha256['RA3-Agent.zip'] + '  RA3-Agent.zip'].join('\r\n'));
   return { source, manifest, output, stage: () => stageRelease(manifest, source, output),
     check: () => checkRelease(manifest, output) };
 }
@@ -42,17 +38,15 @@ test('stages only public assets with portable checksums and never overwrites a r
   await assert.rejects(stage, { code: 'EEXIST' });
 });
 
-for (const version of ['v0.1.0', 'v0.1.1']) {
-  test('keeps the historical release verifiable ' + version, async t => {
-    const { stage, output, check } = await fixture(t, version);
-    await stage();
-    await check();
-    const names = ['RA3-Agent.zip', 'allied-baseline.tar.gz', 'release.json', 'RELEASE.md'];
-    assert.deepEqual((await readdir(output)).sort(), [...names, 'SHA256SUMS'].sort());
-    const rows = await Promise.all(names.map(async name => digest(await readFile(join(output, name))) + '  ' + name));
-    assert.equal(await readFile(join(output, 'SHA256SUMS'), 'utf8'), rows.join('\n') + '\n');
-  });
-}
+test('rejects historical multi-archive manifests before staging or checking files', async t => {
+  const { manifest, stage, check, output } = await fixture(t, 'v0.1.1');
+  const info = JSON.parse(await readFile(manifest, 'utf8'));
+  info.sha256['allied-baseline.tar.gz'] = digest('bot');
+  await writeFile(manifest, JSON.stringify(info));
+  await assert.rejects(stage, /附件不匹配/);
+  await assert.rejects(check, /附件不匹配/);
+  await assert.rejects(readdir(output), { code: 'ENOENT' });
+});
 
 test('keeps optional offline outputs out of future releases', async t => {
   const { source, stage, output, check } = await fixture(t, 'v1.0.0');
@@ -99,9 +93,9 @@ test('still accepts a stable manifest without a prerelease flag', async t => {
   await check();
 });
 
-for (const name of ['source.txt', 'windows/RA3-Agent.zip', 'allied-baseline.tar.gz']) {
+for (const name of ['source.txt', 'windows/RA3-Agent.zip']) {
   test('rejects changed input before staging ' + name, async t => {
-    const { stage, source, output } = await fixture(t, name === 'allied-baseline.tar.gz' ? 'v0.1.1' : 'v0.1.2');
+    const { stage, source, output } = await fixture(t);
     await writeFile(join(source, name), 'other build');
     await assert.rejects(stage, /冻结/);
     await assert.rejects(readdir(output), { code: 'ENOENT' });

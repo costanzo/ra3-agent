@@ -52,7 +52,7 @@ export class AdvisorSession {
   private last = '';
 
   constructor(
-    private readonly client: LlmClient | undefined,
+    private readonly client: LlmClient,
     private readonly publish: (view: AdvisorView | null) => void,
     private budget?: Budget,
     private readonly now = Date.now,
@@ -125,21 +125,13 @@ export class AdvisorSession {
     }
     const last = this.budget.lastRequest;
     const ready = !this.pending && (last === undefined || this.now() - last >= 10000);
-    if (this.client && this.cadence.update(facts, ready)) this.request();
+    if (this.cadence.update(facts, ready)) this.request();
     this.emit();
   }
 
   request(question?: Question): boolean {
     const facts = this.current;
-    if (
-      !this.client ||
-      !facts ||
-      !this.view ||
-      !this.budget ||
-      this.pending ||
-      !this.fresh() ||
-      this.view.error === 'budget'
-    )
+    if (!facts || !this.view || !this.budget || this.pending || !this.fresh() || this.view.error === 'budget')
       return false;
     const last = this.budget.lastRequest;
     if (last !== undefined && this.now() - last < 10000) return false;
@@ -154,7 +146,7 @@ export class AdvisorSession {
     };
     view.analyzing = true;
     view.error = undefined;
-    void this.run(this.client, controller, this.budget, question?.text)
+    void this.run(controller, this.budget, question?.text)
       .then(result => {
         if (controller.signal.aborted) return;
         if (!result || !this.current || !this.fresh()) return fail('outdated');
@@ -192,7 +184,7 @@ export class AdvisorSession {
     return true;
   }
 
-  private async run(client: LlmClient, controller: AbortController, budget: Budget, question?: string) {
+  private async run(controller: AbortController, budget: Budget, question?: string) {
     const start = this.now();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(TIMEOUT)]);
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -213,8 +205,8 @@ export class AdvisorSession {
       this.emit();
       try {
         const output = question
-          ? await answerQuestion(client, facts, signal, question)
-          : await analyze(client, facts, signal);
+          ? await answerQuestion(this.client, facts, signal, question)
+          : await analyze(this.client, facts, signal);
         const usage = output.usage;
         if (usage?.inputTokens !== undefined && usage.outputTokens !== undefined) {
           budget.tokens += usage.inputTokens + usage.outputTokens - reserve;

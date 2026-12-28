@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 宿主清理 | 2026-12-28 [HOST05](verification.md#host05) 已移除未使用的代码、旧桌面 IPC 和旧版发布分支。桌面通过 `prepare` 启动机器人，命令行保留 `--bot`。历史五件归档的复验方法见[发布流程](release.md)。实机接续 HOST02、LAUNCH02、UI02。 |
 | 对局命令接口 | 2026-12-28 [HOST04](verification.md#host04) 已将发令相关接口归为指挥权、单位、建筑和玩家四类。旧路由已移除，启动器、桌面与 Runner 需配套升级。[HTTP 迁移说明](../../apps/README.md#旧-http-客户端迁移)。独立演示已按 OpenAPI 校验请求及回执，下一步按 [HOST02](plan.md#hosts)、LAUNCH02、UI02 在 Windows 实机对照回执和实际效果。 |
 | 机器人执行路径 | 2026-12-28 [HOST03](verification.md#host03) 已移除 Runtime 内置策略。桌面与 Runner 统一加载 SDK 机器人。8 个示例构建产物与清理前一致，清理前录制的 200 帧决策复算一致。下一步按 [HOST02](plan.md#hosts)、UI02 用同一构建在 Windows 实机核对指挥权、停止重启、延迟回执与切局。保留以下发布和实机任务的恢复位置。 |
 | 最新内测版 | 2026-12-27 [v0.1.2](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.2) 已在 GitHub 预发布，标签指向 `f7fcb47`。从本版起[只上传 ZIP 和校验文件](release.md#pub01)，官网改用本版下载链接。[PUB04 验证](verification.md#pub04) · [发布说明](v0.1.2.md) · [版本清单](v0.1.2.json)。下一步用同包组件按 RANGE02、RANGE04 在 Steam TUC 1.12 单机遭遇战复核星级、切换武器与实际开火距离。保留 UI02、SITE02、GEN10、ARM01 等恢复位置。 |

@@ -92,7 +92,7 @@ export class LocalBotLibrary {
     this.items = await Promise.all(this.items.map(item => this.refresh(item)));
     if (commandLineEntry) {
       const bot = await this.add('script', commandLineEntry);
-      if (bot.ok && this.selectedId) await this.run({ type: 'start', id: this.selectedId });
+      if (bot.ok && this.selectedId) await this.run({ type: 'reload', id: this.selectedId });
     }
   }
 
@@ -302,7 +302,6 @@ export class LocalBotLibrary {
         case 'prepare':
           await this.start(bot, signal, request, path);
           break;
-        case 'start':
         case 'reload':
           await this.start(bot, signal);
           break;
@@ -518,7 +517,7 @@ export class LocalBotLibrary {
 }
 
 function isActivation(type: BotRequest['type']) {
-  return type === 'prepare' || type === 'start' || type === 'reload';
+  return type === 'prepare' || type === 'reload';
 }
 
 function parseLibrary(text: string, examples: string[]) {

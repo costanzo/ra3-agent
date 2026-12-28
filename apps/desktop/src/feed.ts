@@ -13,7 +13,7 @@ import type {
 } from '@runtime/feed';
 import type { AgentMode, AgentStatus } from './agent-api';
 import type { CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery } from './command-history';
-import type { NamedOrderTarget, UnitRosterView } from './unit-roster';
+import type { UnitRosterView } from './unit-roster';
 
 import type { BotLibrary, BotReply, BotRequest } from './bot-api';
 import type { RecordRow } from './match-history';
@@ -62,7 +62,6 @@ export interface DesktopApi {
   onFeedChanged(callback: (feed: Feed) => void): () => void;
   getUnitRoster(): Promise<UnitRosterView>;
   onUnitRosterChanged(callback: (roster: UnitRosterView) => void): () => void;
-  resolveOrderTarget(matchId: string, name: string): Promise<NamedOrderTarget>;
   setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null>;
   orderBuilding(order: BuildingOrder): Promise<OrderResult>;
   orderPlayer(order: PlayerOrder): Promise<OrderResult>;

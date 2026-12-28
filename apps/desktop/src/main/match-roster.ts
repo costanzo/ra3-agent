@@ -2,16 +2,13 @@ import type { Faction, Feed, Snapshot } from '../feed';
 import {
   namedUnitLabel,
   unitObservationId,
-  type NamedOrderTarget,
   type NamedSquad,
   type NamedUnit,
   type UnitAvailability,
-  type UnitControlIdentity,
   type UnitRosterView,
 } from '../unit-roster';
 import { normalizeCallsign, spokenNumber, squadNames, unitNames } from './roster-names';
 
-type Unit = Snapshot['units'][number];
 type ObservedUnit = {
   id: string;
   ownerId: number;
@@ -19,19 +16,7 @@ type ObservedUnit = {
   typeName: string;
   availability: UnitAvailability;
   detailed: boolean;
-  control?: UnitControlIdentity;
 };
-type NamedIdentity = { kind: 'unit' | 'squad'; id: string };
-type UnitEntry = { label: NamedUnit; control?: UnitControlIdentity };
-
-function controlIdentity(
-  unit: Unit,
-  source: 'native' | 'demo',
-  nativeAvailable: boolean,
-): UnitControlIdentity | undefined {
-  if (source === 'demo') return unit.control ? { instanceId: unit.control.instanceId } : undefined;
-  if (nativeAvailable && unit.nativeId !== undefined) return { nativeId: unit.nativeId };
-}
 
 function captureUnits(
   snapshot: Snapshot,
@@ -57,8 +42,8 @@ function captureUnits(
       const id = unitObservationId(unit);
       if (!id) continue;
       const local = ownerId === snapshot.player.id;
-      const control = local && !unit.containment ? controlIdentity(unit, source, nativeAvailable) : undefined;
-      const availability = control ? 'ready' : local && unit.containment ? 'contained' : 'read_only';
+      const controlled = local && (source === 'demo' ? !!unit.control : nativeAvailable && unit.nativeId !== undefined);
+      const availability = local && unit.containment ? 'contained' : controlled ? 'ready' : 'read_only';
       units.set(id, {
         id,
         ownerId,
@@ -66,7 +51,6 @@ function captureUnits(
         typeName: unit.name,
         availability,
         detailed: true,
-        control,
       });
     }
   }
@@ -102,10 +86,10 @@ export class MatchRoster {
   private sequence = 0;
   private fresh = false;
   private playerFaction?: Faction;
-  private readonly units = new Map<string, UnitEntry>();
+  private readonly units = new Map<string, NamedUnit>();
   private readonly squads = new Map<string, NamedSquad>();
-  private activeSquads?: ReadonlySet<string>;
-  private readonly callsigns = new Map<string, NamedIdentity>();
+  private activeSquads = new Set<string>();
+  private readonly callsigns = new Set<string>();
   private readonly unitCounters = new Map<Faction, number>();
   private readonly squadCounters = new Map<Faction, number>();
 
@@ -115,8 +99,8 @@ export class MatchRoster {
     return {
       matchId: this.matchId,
       fresh: this.fresh,
-      units: Array.from(this.units.values(), entry => entry.label),
-      squads: [...this.squads.values()].filter(squad => !this.activeSquads || this.activeSquads.has(squad.id)),
+      units: [...this.units.values()],
+      squads: [...this.squads.values()].filter(squad => this.activeSquads.has(squad.id)),
     };
   }
 
@@ -138,7 +122,7 @@ export class MatchRoster {
       this.playerFaction = undefined;
       this.units.clear();
       this.squads.clear();
-      this.activeSquads = undefined;
+      this.activeSquads.clear();
       this.callsigns.clear();
       this.unitCounters.clear();
       this.squadCounters.clear();
@@ -155,20 +139,15 @@ export class MatchRoster {
     if (changed) this.publish();
   }
 
-  syncSquad(matchId: string | null, id: string, memberIds: readonly string[]): void {
-    if (!matchId || matchId !== this.matchId) return;
-    if (this.updateSquad(id, memberIds)) this.publish();
-  }
-
   syncSquads(matchId: string, squads: readonly { id: string; memberIds: readonly string[] }[]): void {
     if (matchId !== this.matchId) return;
     const active = new Set(squads.map(squad => squad.id));
-    let changed = this.activeSquads?.size !== active.size;
+    let changed = this.activeSquads.size !== active.size;
     for (const squad of this.squads.values()) {
       if (!active.has(squad.id)) changed = this.updateSquad(squad.id, []) || changed;
     }
     for (const { id, memberIds } of squads) {
-      changed = this.updateSquad(id, memberIds) || !this.activeSquads?.has(id) || changed;
+      changed = this.updateSquad(id, memberIds) || !this.activeSquads.has(id) || changed;
     }
     this.activeSquads = active;
     if (changed) this.publish();
@@ -196,7 +175,7 @@ export class MatchRoster {
       do {
         const prefix = pool[number % pool.length];
         name = `${prefix}${spokenNumber(++number)}队`;
-      } while (!this.reserve([name], { kind: 'squad', id }));
+      } while (!this.reserve([name]));
       this.squadCounters.set(faction, number);
       this.squads.set(id, { id, name, faction, memberIds: [...memberIds], membershipVersion: 1 });
     }
@@ -206,64 +185,38 @@ export class MatchRoster {
   labelForUnit(matchId: string, id: string): string | undefined {
     if (matchId !== this.matchId) return;
     const entry = this.units.get(id);
-    if (entry) return namedUnitLabel(entry.label);
-  }
-
-  resolve(matchId: string, name: string, currentSequence?: number): NamedOrderTarget {
-    if (matchId !== this.matchId) return { ok: false, reason: 'match_changed' };
-    if (!this.fresh || currentSequence !== this.sequence) return { ok: false, reason: 'snapshot_unavailable' };
-    const target = this.callsigns.get(normalizeCallsign(name));
-    if (!target) return { ok: false, reason: 'unknown_name' };
-    if (target.kind === 'unit') {
-      const entry = this.units.get(target.id);
-      if (!entry || entry.label.availability === 'unobserved') return { ok: false, reason: 'unit_unavailable' };
-      if (entry.label.availability === 'contained') return { ok: false, reason: 'unit_contained' };
-      if (!entry.control) return { ok: false, reason: 'not_controllable' };
-      return { ok: true, kind: 'unit', matchId, sequence: this.sequence, unit: entry.label, control: entry.control };
-    }
-    const squad = this.squads.get(target.id);
-    if (!squad) return { ok: false, reason: 'unknown_name' };
-    const members = [];
-    const skipped: string[] = [];
-    for (const id of squad.memberIds) {
-      const entry = this.units.get(id);
-      if (entry?.label.availability === 'ready' && entry.control)
-        members.push({ unit: entry.label, control: entry.control });
-      else skipped.push(id);
-    }
-    if (!members.length) return { ok: false, reason: 'no_available_members' };
-    return { ok: true, kind: 'squad', matchId, sequence: this.sequence, squad, members, skipped };
+    if (entry) return namedUnitLabel(entry);
   }
 
   private updateUnits(observed: ReadonlyMap<string, ObservedUnit>): boolean {
     let changed = false;
     for (const [id, entry] of this.units) {
       if (observed.has(id)) continue;
-      if (!entry.label.present) continue;
-      this.units.set(id, { label: { ...entry.label, availability: 'unobserved', detailed: false, present: false } });
+      if (!entry.present) continue;
+      this.units.set(id, { ...entry, availability: 'unobserved', detailed: false, present: false });
       changed = true;
     }
     for (const unit of observed.values()) {
       const previous = this.units.get(unit.id);
-      const faction = previous?.label.faction ?? unit.faction;
+      const faction = previous?.faction ?? unit.faction;
       if (!faction) continue;
       const label: NamedUnit = {
         id: unit.id,
         ownerId: unit.ownerId,
         faction,
-        name: previous?.label.name ?? this.allocateUnitName(unit.id, faction),
+        name: previous?.name ?? this.allocateUnitName(faction),
         typeName: unit.typeName,
         availability: unit.availability,
         detailed: unit.detailed,
         present: true,
       };
-      if (!previous || !labelsEqual(previous.label, label)) changed = true;
-      this.units.set(unit.id, { label, control: unit.control });
+      if (!previous || !labelsEqual(previous, label)) changed = true;
+      this.units.set(unit.id, label);
     }
     return changed;
   }
 
-  private allocateUnitName(id: string, faction: Faction): string {
+  private allocateUnitName(faction: Faction): string {
     const pool = unitNames[faction];
     let index = this.unitCounters.get(faction) ?? 0;
     while (true) {
@@ -271,17 +224,17 @@ export class MatchRoster {
       const round = 1 + Math.floor(index++ / pool.length);
       const display = round === 1 ? name : `${name}${spokenNumber(round)}号`;
       const alias = round === 1 ? spoken : `${spoken}${round}`;
-      if (this.reserve([display, alias], { kind: 'unit', id })) {
+      if (this.reserve([display, alias])) {
         this.unitCounters.set(faction, index);
         return display;
       }
     }
   }
 
-  private reserve(names: readonly string[], entry: NamedIdentity): boolean {
+  private reserve(names: readonly string[]): boolean {
     const normalized = names.map(normalizeCallsign);
     if (normalized.some(name => this.callsigns.has(name))) return false;
-    for (const name of normalized) this.callsigns.set(name, entry);
+    for (const name of normalized) this.callsigns.add(name);
     return true;
   }
 

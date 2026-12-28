@@ -20,7 +20,6 @@ import {
   feedChannels,
   joinedMatchId,
   type CameraFocus,
-  type Feed,
   type BuildingOrder,
   type PlayerOrder,
   type Order,
@@ -403,20 +402,6 @@ void app.whenReady().then(async () => {
       throw new Error('Invalid unit roster request');
     }
     return roster.view;
-  });
-  ipcMain.handle(unitRosterChannels.resolve, (event, matchId: unknown, name: unknown) => {
-    if (
-      event.sender !== window?.webContents ||
-      event.senderFrame !== event.sender.mainFrame ||
-      typeof matchId !== 'string' ||
-      typeof name !== 'string' ||
-      !name.trim() ||
-      name.length > 80
-    ) {
-      return { ok: false, reason: 'unknown_name' };
-    }
-    const frame = activeFrame();
-    return roster.resolve(matchId, name, frame.matchId === matchId ? frame.world?.sequence : undefined);
   });
   ipcMain.handle(commandHistoryChannels.get, (event, query?: CommandHistoryQuery) => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {

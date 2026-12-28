@@ -1,5 +1,5 @@
 import { buildingOrders, unitOrders, withOrders } from './orders';
-import type { Actor, Aircraft, Vehicle, Contact, Health, PlayerInfo, Point, Snapshot, Unit } from './index';
+import type { Actor, Aircraft, Vehicle, Health, PlayerInfo, Point, Snapshot, Unit } from './index';
 import type { ProtocolView } from './protocols';
 import { Collection } from './collection';
 import { gameObject, queryType } from './catalog';

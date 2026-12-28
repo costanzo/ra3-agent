@@ -89,7 +89,7 @@ export type BotRequest =
   | { type: 'delete-history'; selected: RecordRow[] }
   | { type: 'simulate'; id: string }
   | { type: 'import'; kind: 'project' | 'script' }
-  | { type: 'versions' | 'upgrade' | 'edit' | 'select' | 'start' | 'install' | 'reload' | 'remove'; id: string }
+  | { type: 'versions' | 'upgrade' | 'edit' | 'select' | 'install' | 'reload' | 'remove'; id: string }
   | { type: 'watch'; id: string; enabled: boolean }
   | { type: 'stop' }
   | { type: 'prepare'; id: string; mode: 'demo' | 'native'; autoControl: boolean; autoRecord?: boolean }

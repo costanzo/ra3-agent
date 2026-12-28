@@ -64,7 +64,7 @@ test('committed costs move from pending to queue once, even before the HTTP rece
   };
   assert.ok(
     executor.dispatch(
-      { matchId: 'm', sequence: 1, buildingId: 'east', action: { type: 'train', kind: 'peacekeeper' } },
+      { matchId: 'm', sequence: 1, buildingId: 'east', label: 'train', action: { type: 'train', kind: 'peacekeeper' } },
       frame,
     ),
   );

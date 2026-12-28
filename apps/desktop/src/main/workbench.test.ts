@@ -36,6 +36,10 @@ const kit = resolve('dist/kit');
 process.env.npm_config_offline = 'true';
 const npm = (root: string, task: 'install' | 'build') => runNpm(root, task, console.log).result;
 
+function prepareBot(id: string) {
+  return { type: 'prepare', id, mode: 'demo', autoControl: false } as const;
+}
+
 test('startup waits for the first poll and reuses an external session across renderer reloads', async t => {
   let feed: Feed = { connection: 'connecting' };
   const launcher = new BridgeLauncher(
@@ -192,7 +196,7 @@ for (const type of ['install', 'upgrade'] as const) {
       () => {},
     );
     t.after(() => library.close());
-    assert.ok((await library.run({ type: 'start', id: 'hello-bot' })).ok);
+    assert.ok((await library.run(prepareBot('hello-bot'))).ok);
     assert.ok((await library.add('project', project)).ok);
     const id = library.state.selectedId!;
     const child = Object.assign(new EventEmitter(), {
@@ -239,7 +243,7 @@ test('stop still cancels a pending bot start before activation', async t => {
     () => {},
   );
   t.after(() => library.close());
-  const starting = library.run({ type: 'start', id: 'hello-bot' });
+  const starting = library.run(prepareBot('hello-bot'));
   await library.run({ type: 'stop' });
   await starting;
   assert.equal(library.state.activeId, null);
@@ -781,7 +785,7 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   assert.equal(first.state.selectedId, 'allied-baseline');
   assert.equal(first.state.activeId, null);
   assert.deepEqual(started, []);
-  assert.ok((await first.run({ type: 'start', id: 'allied-baseline' })).ok);
+  assert.ok((await first.run(prepareBot('allied-baseline'))).ok);
   assert.equal(started[0], resolve('dist/main/allied-baseline.cjs'));
   await first.run({ type: 'stop' });
   assert.ok((await first.run({ type: 'select', id: 'hello-bot' })).ok);
@@ -789,16 +793,16 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   assert.equal(second.state.selectedId, 'hello-bot');
   assert.equal(second.state.activeId, null);
   assert.equal(started.length, 1);
-  assert.ok((await second.run({ type: 'start', id: 'hello-bot' })).ok);
+  assert.ok((await second.run(prepareBot('hello-bot'))).ok);
   assert.equal(started[1], resolve('dist/main/hello-bot.cjs'));
   await second.run({ type: 'stop' });
-  assert.ok((await second.run({ type: 'start', id: 'allied-infantry-rush' })).ok);
+  assert.ok((await second.run(prepareBot('allied-infantry-rush'))).ok);
   assert.equal(started[2], resolve('dist/main/allied-infantry-rush.cjs'));
   await second.run({ type: 'stop' });
-  assert.ok((await second.run({ type: 'start', id: 'allied-air-rush' })).ok);
+  assert.ok((await second.run(prepareBot('allied-air-rush'))).ok);
   assert.equal(started[3], resolve('dist/main/allied-air-rush.cjs'));
   await second.run({ type: 'stop' });
-  assert.ok((await second.run({ type: 'start', id: 'allied-armored-push' })).ok);
+  assert.ok((await second.run(prepareBot('allied-armored-push'))).ok);
   assert.equal(started[4], resolve('dist/main/allied-armored-push.cjs'));
   await second.run({ type: 'stop' });
   const script = join(dir, 'test.cjs');
@@ -817,6 +821,29 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   );
   await assert.rejects(load(), /robots\.json/);
   assert.equal(started.length, 5);
+});
+
+test('a command-line script starts without enabling automatic control or recording', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ra3-command-line-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const script = join(dir, 'bot.cjs');
+  await writeFile(script, 'module.exports = {}');
+  const entries: string[] = [];
+  const library = new LocalBotLibrary(
+    join(dir, 'robots.json'),
+    resolve('dist/main'),
+    bot => {
+      if (bot) entries.push(bot.entry);
+    },
+    () => {},
+    () => {},
+  );
+  t.after(() => library.close());
+  await library.load(script);
+  assert.deepEqual(entries, [await realpath(script)]);
+  assert.equal(library.state.activeId, library.state.selectedId);
+  assert.equal(library.state.autoControl, undefined);
+  assert.equal(library.state.recording, undefined);
 });
 
 test('script metadata refreshes on import, restart and reload without executing the entry or changing local IDs', async t => {
@@ -871,7 +898,7 @@ test('script metadata refreshes on import, restart and reload without executing 
   const item = () => restored.state.items.find(item => item.id === id)!;
   assert.deepEqual(item().metadata, meta);
   assert.deepEqual(starts, []);
-  assert.ok((await restored.run({ type: 'start', id })).ok);
+  assert.ok((await restored.run(prepareBot(id))).ok);
   meta.version = '1.2.0';
   await writeFile(script, source());
   assert.ok((await restored.run({ type: 'select', id })).ok);
@@ -917,7 +944,7 @@ test('projects prefer bot.json, detect incompatible APIs and fall back to legacy
   const item = () => library.state.items.find(item => item.id === id)!;
   assert.equal(item().name, '旧名称');
   assert.equal((await versions(dir, kit)).compatible, false);
-  assert.equal((await library.run({ type: 'start', id })).ok, false);
+  assert.equal((await library.run(prepareBot(id))).ok, false);
   const file = join(dir, 'bot.json');
   await writeFile(file, '{}');
   assert.equal((await library.add('project', dir)).ok, false);
@@ -929,7 +956,7 @@ test('projects prefer bot.json, detect incompatible APIs and fall back to legacy
   assert.equal((await versions(dir, kit)).compatible, true);
   meta.version = '2.1.0';
   await writeFile(file, JSON.stringify(meta));
-  assert.ok((await library.run({ type: 'start', id })).ok);
+  assert.ok((await library.run(prepareBot(id))).ok);
   assert.deepEqual(item().metadata, meta);
   assert.deepEqual(starts, ['新名称 v2.1.0']);
 });
@@ -1123,7 +1150,7 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
   ] as const) {
     assert.ok((await library.add(kind, file)).ok);
     const id = library.state.selectedId!;
-    assert.ok((await library.run({ type: 'start', id })).ok);
+    assert.ok((await library.run(prepareBot(id))).ok);
     assert.equal(library.state.items.find(item => item.id === id)?.metadata?.id, meta.id);
     await library.run({ type: 'stop' });
   }

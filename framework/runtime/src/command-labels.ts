@@ -187,7 +187,7 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
         target: building?.name ?? '盟军建造场',
         targetId: intent.buildingId,
         action: '升级二级盟军许可',
-        details: [intent.label ?? '装甲升级'],
+        details: [intent.label],
       };
     }
     if (action.type === 'train') {
@@ -199,10 +199,10 @@ export function describeAgent(intent: Intent, snapshot: Snapshot | null, labelFo
           '生产建筑',
         targetId: intent.buildingId,
         action: trainLabel(productName(action.kind), action.count),
-        details: [intent.label ?? '自动补员'],
+        details: [intent.label],
       };
     }
-    const details = [intent.label ?? '自动建造'];
+    const details = [intent.label];
     if (action.type === 'place') details.push(`世界坐标 ${point(action.position)}`);
     return {
       ...base,

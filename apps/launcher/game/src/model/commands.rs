@@ -61,14 +61,6 @@ pub fn attack_range(id: u32) -> Option<f64> {
     Some(f64::from(weapon_limits(id, false)?.ground.0))
 }
 
-pub fn attack_limit(id: u32, airborne: bool) -> Option<f64> {
-    Some(
-        *weapon_limits(id, false)?
-            .orders(airborne, WeaponState::default())?
-            .end(),
-    )
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnitOrder {
     Move([i32; 2]),
@@ -131,14 +123,6 @@ pub enum TargetUnitKind {
 /// Only a confirmed building may use `None`. Reject units with unknown kinds
 /// before calling. Existing anti-air orders cover flying forms and drones,
 /// but dedicated aircraft targets are reserved for air-only attackers.
-pub fn attack_target_limit(
-    id: u32,
-    kind: Option<TargetUnitKind>,
-    airborne_form: bool,
-) -> Option<f64> {
-    Some(*attack_target_range(id, kind, airborne_form, WeaponState::default())?.end())
-}
-
 pub fn attack_target_range(
     id: u32,
     kind: Option<TargetUnitKind>,

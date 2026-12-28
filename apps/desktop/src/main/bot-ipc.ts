@@ -52,8 +52,10 @@ export function registerBotHandlers(
           return { ok: false, reason: '原生模式需要 Windows。' };
         return await launcher.switchMode(request.mode, () => library.run({ type: 'stop' }));
       }
-      if (launcher.switching && ['start', 'reload', 'record'].includes(request.type))
+      if (launcher.switching && ['reload', 'record'].includes(request.type))
         return { ok: false, reason: '正在切换对局模式。' };
+      if (request.type === 'reload' && library.state.activeId !== request.id)
+        return { ok: false, reason: '只能重新加载正在运行的机器人。' };
       if (request.type === 'prepare') {
         if (!launcher.ready(request.mode)) return { ok: false, reason: '对局状态已变化，请稍后再试。' };
         if (window.isDestroyed() || library.state.selectedId !== request.id || library.state.activeId) {
@@ -243,7 +245,6 @@ function parseRequest(value: unknown): BotRequest | undefined {
     case 'versions':
     case 'upgrade':
     case 'select':
-    case 'start':
     case 'install':
     case 'reload':
     case 'remove':

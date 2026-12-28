@@ -268,7 +268,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
   if ('unitId' in action) {
     const { unitId } = action;
     if (unitActionReason(source, action)) return;
-    const base = { matchId, sequence, unitId, reason: 'task' as const, label };
+    const base = { matchId, sequence, unitId, label };
     if (action.type === 'evacuate') {
       const before = source.evacuations?.find(group => group.passengers.some(p => p.id === unitId));
       const group = before && sameEvacuation(world, unitId, before);

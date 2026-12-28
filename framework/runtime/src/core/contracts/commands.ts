@@ -19,11 +19,11 @@ export interface TrainIntent {
   buildingId: string;
   action: { type: 'train'; kind: TrainableKind; count?: TrainingCount };
   reserveCredits?: number;
-  label?: string;
+  label: string;
 }
 
 export interface ConstructionIntent {
-  label?: string;
+  label: string;
   matchId: string;
   sequence: number;
   buildingId: string;
@@ -55,7 +55,6 @@ export interface UnitIntent {
     | { type: 'return_to_base' }
     | { type: 'deploy_core'; typeId: string; buildingTypeId: string; position: Location; playerId: number }
     | { type: 'deploy'; position: Location };
-  reason: 'task';
   label: string;
 }
 

@@ -177,28 +177,28 @@ test('binding and submission recheck queue identity, status, completeness, match
   const { snapshot, frame } = capture(feed);
   const order = toIntent(pause, snapshot, frame, 'test')!;
   for (const change of [
-    (sample, queue) => {
+    (_sample, queue) => {
       queue[0].id = other;
     },
-    (sample, queue) => {
+    (_sample, queue) => {
       queue[0].typeId = 'AttackDog';
     },
-    (sample, queue) => {
+    (_sample, queue) => {
       queue[1].id = itemId;
     },
-    (sample, queue) => {
+    (_sample, queue) => {
       delete queue[0].id;
     },
-    (sample, queue) => {
+    (_sample, queue) => {
       delete queue[0].state;
     },
-    (sample, queue) => {
+    (_sample, queue) => {
       queue[0].state = 'paused';
     },
-    (sample, queue) => {
+    (_sample, queue) => {
       queue[0].state = 'queued';
     },
-    (sample, queue) => {
+    (_sample, queue) => {
       queue[0].state = 'ready_to_place';
     },
     sample => {

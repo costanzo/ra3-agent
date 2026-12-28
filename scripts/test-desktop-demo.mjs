@@ -155,8 +155,12 @@ try {
     return control.y === record.y && control.right < record.left;
   })()`));
   assert.equal(await evaluate("document.body.textContent.includes('内置小队指挥')"), false);
-  assert.ok(await evaluate(`['setAgentAssault', 'setAgentReinforcements', 'setAgentScouting', 'setAgentOpening']
+  assert.ok(await evaluate(`['setAgentAssault', 'setAgentReinforcements', 'setAgentScouting', 'setAgentOpening', 'resolveOrderTarget']
     .every(name => !(name in window.ra3))`));
+  assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => s.activeId)'), null);
+  for (const type of ['start', 'reload']) {
+    assert.equal(await evaluate("window.ra3.requestBot({type:'" + type + "', id:'allied-baseline'}).then(r => r.ok)"), false);
+  }
   assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => s.activeId)'), null);
   assert.ok((await evaluate("window.ra3.requestBot({type:'select', id:'allied-baseline'})")).ok);
   assert.equal(JSON.parse(await readFile(robots, 'utf8')).selectedId, 'allied-baseline');

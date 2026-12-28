@@ -134,7 +134,13 @@ test('invalid count or price never falls back to a single unit', async () => {
     assert.equal(validAction(invalid), false);
     assert.equal(building.train(kind, count as 5), undefined);
     assert.equal(toIntent(invalid, snapshot, frame, 'bad'), undefined);
-    await send(input, { matchId, sequence: 1, buildingId, action: { type: 'train', kind, count: count as 5 } });
+    await send(input, {
+      matchId,
+      sequence: 1,
+      buildingId,
+      label: 'bad',
+      action: { type: 'train', kind, count: count as 5 },
+    });
   }
   assert.equal(validAction({ type: 'sell', buildingId, count: 5 } as Action), false);
   for (const cost of [undefined, -1, 0.2, NaN, Number.MAX_SAFE_INTEGER]) assert.equal(trainingCost(cost, 5), undefined);

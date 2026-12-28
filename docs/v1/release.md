@@ -17,7 +17,7 @@ node scripts/stage-release.mjs docs/v1/v0.1.2.json artifacts/v0.1.2/frozen artif
 node scripts/stage-release.mjs --check docs/v1/v0.1.2.json artifacts/releases/v0.1.2
 ```
 
-工具按原样复制 ZIP，生成仅含一行的校验文件，拒绝额外文件、版本冲突和摘要不符。工具只整理本地文件。[v0.1.0](verification.md#pub01) 和 [v0.1.1](verification.md#pub03) 沿用各自的五件归档，仍可用原清单复验。
+工具按原样复制 ZIP，生成仅含一行的校验文件，拒绝额外文件、版本冲突和摘要不符。工具只整理本地文件。[v0.1.0](verification.md#pub01) 和 [v0.1.1](verification.md#pub03) 的五件归档保留原样。复验这两版时，使用提交 `934cbb5` 中的发布脚本和对应清单。
 
 <a id="pub02"></a>
 ## 创建 GitHub 内测版

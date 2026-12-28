@@ -2570,3 +2570,13 @@ python -B -m unittest discover -s scripts -p test_ra3_weapons.py
 - **隔离演示。** [独立 Runner](../../scripts/test-control-demo.mjs) 调用[契约校验](../../framework/scripts/check-bridge-contract.mjs)，从 OpenAPI 加载示例、请求、响应及请求头定义，对照实际 HTTP 交换，覆盖四个接口、移动攻击、队首暂停继续取消、协议冷却、无效格式、旧路由 404、无效租约、显式接管、独立观察和崩溃后恢复。[桌面双局演示](../../scripts/test-desktop-demo.mjs) 经 IPC 和 HTTP 核对模式重复设置、按乘员卸载、五连训及协议冷却的回执和快照，覆盖菜单、过期、退局清空、切局和录制回放。
 
 Windows 真实游戏待验证。接续 [HOST02](plan.md#hosts)、[LAUNCH02](plan.md#launcher) 和 UI02，用同一构建在 Steam TUC 1.12 单机遭遇战核对手动与自动指挥切换、移动攻击、整组卸载、训练入队、协议选择及延迟回执。按同一局的回执序号对照后续快照与实际效果，保留原有实机和发布任务的恢复位置。
+
+<a id="host05"></a>
+## 2026-12-28 · HOST05 · 清理闲置代码和旧入口
+
+基于 `934cbb5`。移除未使用的射程函数、命令固定字段与默认标签、顾问会话的空客户端分支、闲置组件和样式。桌面构建复用框架的契约生成步骤，删除重复工具依赖和未使用的 Zustand。[发布脚本](../../scripts/stage-release.mjs) 只处理 `RA3-Agent.zip` 和 `SHA256SUMS`，保留[历史归档及复验说明](release.md)。
+
+- **自动验证。** 两套 npm 依赖按锁文件重装。Rust 格式、工作区检查、macOS 构建、Windows MSVC 目标检查、框架格式、两端 TypeScript 未使用项检查和桌面构建通过。Rust 89 项、框架 349 项、桌面 Agent 20 项、对战 37 项、工作台 66 项和根目录脚本 30 项均通过。
+- **入口与界面。** [工作台](../../apps/desktop/src/main/workbench.test.ts) 覆盖命令行脚本启动。[桌面双局演示](../../scripts/test-desktop-demo.mjs) 验证预加载接口已去掉 `resolveOrderTarget`，拒绝 `start` 和对未运行机器人的 `reload`，覆盖正常准备、过期、退局、切局和回放。清理前后 1160 像素宽的首页截图一致，战场页在 1160 和 720 像素宽度下仅更新时间和资金数值不同。[独立 Runner 演示](../../scripts/test-control-demo.mjs) 通过控制权、并行观察和异常恢复检查。
+
+Windows 真实游戏待验证。接续 [HOST02](plan.md#hosts)、[LAUNCH02](plan.md#launcher) 和 UI02 的实机检查。

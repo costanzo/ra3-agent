@@ -47,7 +47,6 @@ const api: DesktopApi = {
     ipcRenderer.on(unitRosterChannels.changed, receive);
     return () => ipcRenderer.removeListener(unitRosterChannels.changed, receive);
   },
-  resolveOrderTarget: (matchId, name) => ipcRenderer.invoke(unitRosterChannels.resolve, matchId, name),
   setBackgroundSound: settings => ipcRenderer.invoke(feedChannels.sound, settings),
   orderBuilding: order => ipcRenderer.invoke(feedChannels.buildingOrder, order),
   orderPlayer: order => ipcRenderer.invoke(feedChannels.playerOrder, order),

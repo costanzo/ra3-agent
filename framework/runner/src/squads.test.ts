@@ -180,7 +180,6 @@ function journey(outcome: 'submitted' | 'unknown' = 'submitted') {
       {
         matchId: world.matchId,
         sequence: world.sequence,
-        reason: 'task',
         label: 'move',
         unitId,
         action: { type: 'move', target },
