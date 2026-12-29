@@ -26,6 +26,7 @@ npm.cmd run dev
 | `allied-infantry-rush` | 双兵营并训、按累计订单控制支出、侦察出生点与分波进攻。使用专用批量测试 `infantry-rush.json`，普通模拟按双矿评分 |
 | `allied-air-rush` | 优先选择先进航空学，双营首波配合维和轰炸机，受阻时合流补员。协议购买与空袭需要原生单机对局 |
 | `allied-armored-push` | 单营速重工，激流护矿，双矿升二级，守护者指示集火，步兵战车防空。车辆指挥和科技升级需要原生单机对局 |
+| `allied-joint-offensive` | 盟军三路合击 · 无限岛。双矿开局，重工增造矿车沿岸展开哨站，建船坞出海豚、水翼船及科技允许的突击驱逐舰。装甲走高地，激流绕海，机场支援 |
 
 也可在仓库根目录执行 `npm --prefix framework run build` 后直接运行示例，例如 `node framework/runner/dist/cli.cjs framework/examples/sentry-bot/dist/bot.cjs`。
 

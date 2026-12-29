@@ -172,7 +172,7 @@ export class FireControl {
     return previous && previous.until > this.now && previous.key === key(order);
   }
 
-  switchable(u: Fighter, alternate: boolean) {
+  switchable(u: Pick<Fighter, 'id' | 'alternateMode'>, alternate: boolean) {
     return u.alternateMode !== undefined && !this.rejectedModes.has(u.id + '/' + alternate);
   }
 }

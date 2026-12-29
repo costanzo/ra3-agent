@@ -59,7 +59,7 @@ export const warrior = (e: Enemy) =>
   alive(e) &&
   (e.typeId === '0x0FB02C55' || e.typeId === 'ImperialWarrior');
 export const tengu = (e: Enemy) => e.typeId === '0xC3986ED4' || e.typeId === 'MechaTengu';
-function seaRank(b: Building) {
+export function seaRank(b: Building) {
   if (mines.has(b.typeId ?? '')) return 0;
   if (shipyards.has(b.typeId ?? '')) return 1;
   return b.constructionYard ? 2 : 3;

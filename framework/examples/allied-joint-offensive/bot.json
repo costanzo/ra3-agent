@@ -1,0 +1,12 @@
+{
+  "$schema": "../../../contracts/bot.schema.json",
+  "id": "ra3-agent.allied-joint-offensive",
+  "name": "盟军三路合击 · 无限岛",
+  "version": "0.2.0",
+  "description": "无限岛双矿开局，沿岸展开哨站建船坞，海豚侦察、驱逐舰控海、水翼护航。重工装甲走高地，激流绕后，机场支援。",
+  "author": "RA3 Agent",
+  "faction": "allies",
+  "tags": ["无限岛", "双矿", "船坞", "海陆空"],
+  "distribution": {"order": 40},
+  "apiVersion": 2
+}

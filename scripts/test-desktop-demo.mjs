@@ -120,7 +120,7 @@ try {
     return !!mark?.getBoundingClientRect().width && getComputedStyle(mark).maskImage.includes('r3.svg');
   })()`));
   await until('saved bot selection', () => evaluate("document.querySelector('#battle-bot')?.value === 'allied-infantry-rush'"));
-  assert.ok(await evaluate(`['allied-infantry-rush', 'allied-air-rush', 'allied-armored-push']
+  assert.ok(await evaluate(`['allied-infantry-rush', 'allied-air-rush', 'allied-armored-push', 'allied-joint-offensive']
     .every(id => [...document.querySelector('#battle-bot').options].some(option => option.value === id))`));
   const nativeAvailable = await evaluate('window.ra3.getBotLibrary().then(s => s.nativeAvailable)');
   const waitForMode = mode => until('automatic ' + mode + ' connection', () => evaluate(`

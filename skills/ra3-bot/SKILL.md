@@ -26,6 +26,7 @@ description: "为 RA3 Agent（红色警戒 3 / Red Alert 3 单机遭遇战）编
 | 双兵营、累计订单、侦察和分波进攻 | `allied-infantry-rush`，保留多文件结构 |
 | 机场、轰炸机与协议选择 | `allied-air-rush` |
 | 重工、许可和装甲编队 | `allied-armored-push` |
+| 无限岛双矿、矿车展开哨站、建船坞、舰队护航、两栖绕后和空援 | `allied-joint-offensive` |
 
 新版本按模板清单发现示例。脚本作者只需在自己项目的 `src/` 下开发，可拆分多个模块。用 `gameObject` 和 `gameCatalog` 查静态目录，使用当帧的 `createWorld(frame)` 对象构造动作。遇到未开放的能力时先核对 SDK 版本、当前控制权、科技前置和队列，根据观测降级。新增原生操作属于平台开发，单独说明缺失的接口。
 

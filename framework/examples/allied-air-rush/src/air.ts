@@ -12,6 +12,14 @@ import { underway } from '../../allied-infantry-rush/src/movement';
 import { alive, antiInfantry, armor, factory, infantryProducer, tengu, warrior, type Threats } from './threats';
 
 type Target = Snapshot['enemies'][number] | Snapshot['buildings'][number];
+// Other openings can choose their own support axis while sharing all flight,
+// visibility, interception and retry checks. Ranks 0–3 are urgent, Infinity skips.
+interface Targeting {
+  rank(target: Target): number;
+  gap(target: Target): number;
+  track(plane: Aircraft, target: Target, phase: 'outbound' | 'pass'): void;
+  stalled(): void;
+}
 const key = (e: Target) => [e.playerId, 'ownership' in e ? 'building' : 'unit', e.id].join('/');
 const attemptKey = (plane: string, target?: string) => plane + '/' + (target ?? 'return');
 const reloadMs = 10000;
@@ -26,6 +34,7 @@ interface Flight {
   arrived?: number;
   building?: Point;
   missingSince?: number;
+  uncertain?: boolean;
 }
 
 export class AirWing {
@@ -91,6 +100,7 @@ export class AirWing {
       const flight = this.flights.get(id);
       if (flight) {
         flight.phase = 'recall';
+        flight.uncertain = status === 'unknown';
         flight.recalled = this.now;
         flight.recalls++;
       }
@@ -101,13 +111,14 @@ export class AirWing {
         building: this.sites.get(target!),
         recalls: 0,
         sent: this.now,
+        uncertain: status === 'unknown',
         departed: false,
         phase: 'outbound',
       });
     }
   }
 
-  step(frame: Snapshot, threats: Threats): Action[] {
+  step(frame: Snapshot, threats: Threats, targeting?: Targeting): Action[] {
     const now = (this.now = frame.capturedAt);
     const pads = frame.structures.filter(b => b.kind === 'airfield');
     const planes = frame.aircraft ?? [];
@@ -150,10 +161,13 @@ export class AirWing {
       flight.arrived = undefined;
       if (!docked && !flight.departed) {
         flight.departed = true;
+        flight.uncertain = false;
         this.retry.delete(attemptKey(p.id, flight.target));
       }
       const elapsed = now - flight.sent;
       if (!flight.departed && elapsed > 7000) {
+        targeting?.stalled();
+        if (targeting && flight.uncertain) continue;
         this.failed(p.id, flight.target, '未观察到离场', true);
         this.flights.delete(p.id);
         continue;
@@ -181,9 +195,11 @@ export class AirWing {
         // before issuing a fallback recall if it remains away from the airfield.
         if (distance(p.position, target.position) < 225) flight.phase = 'pass';
       }
+      if (flight.departed && target && flight.phase !== 'recall') targeting?.track(p, target, flight.phase);
       if (
         flight.phase === 'recall' &&
         flight.departed &&
+        !(targeting && flight.uncertain) &&
         now - (flight.recalled ?? -Infinity) > 12000 &&
         flight.recalls < 3 &&
         this.eligible(p.id)
@@ -203,6 +219,7 @@ export class AirWing {
     const seaIndex = (t: Target) => ('ownership' in t ? threats.offshore.indexOf(t) : -1);
     const density = (t: Target) => warriors.filter(w => distance(w.position, t.position) < 120).length;
     const rank = (t: Target) => {
+      if (targeting) return targeting.rank(t);
       if ('ownership' in t) {
         if (seaIndex(t) >= 0) return 7;
         if (factory(t)) return 5;
@@ -216,16 +233,18 @@ export class AirWing {
       return Infinity;
     };
     const choices = targets
-      .map(t => ({ t, rank: rank(t), gap: gap(t.position) }))
+      .map(t => ({ t, rank: rank(t), gap: targeting?.gap(t) ?? gap(t.position) }))
       .filter(({ t, rank, gap }) => {
         if (!t.id || t.playerId === undefined || !t.health || !Number.isFinite(rank)) return false;
         const sea = rank === 7;
-        if (engaged.has(key(t)) && (t.health.current < 500 || (!sea && rank > 1 && rank !== 5))) return false;
+        if (engaged.has(key(t)) && (t.health.current < 500 || (!targeting && !sea && rank > 1 && rank !== 5)))
+          return false;
         if (!('ownership' in t)) {
           if (now < this.quietUntil || now < (this.mobileFailures.get(t.playerId + '/' + t.id) ?? 0)) return false;
-          if (!threats.settled(t, now) || (tengu(t) && !local(t))) return false;
+          if (!threats.settled(t, now) || (!targeting && tengu(t) && !local(t))) return false;
           if (rank <= 3) return true;
         }
+        if (targeting) return true;
         if (vehicles.length) return false;
         if (rank === 4) return true;
         if (sea) return true;

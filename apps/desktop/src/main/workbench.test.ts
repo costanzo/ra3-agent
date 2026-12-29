@@ -896,6 +896,9 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
   assert.ok((await second.run(prepareBot('allied-armored-push'))).ok);
   assert.equal(started[4], resolve('dist/main/allied-armored-push.cjs'));
   await second.run({ type: 'stop' });
+  assert.ok((await second.run(prepareBot('allied-joint-offensive'))).ok);
+  assert.equal(started[5], resolve('dist/main/allied-joint-offensive.cjs'));
+  await second.run({ type: 'stop' });
   const script = join(dir, 'test.cjs');
   await writeFile(script, scriptHeader('test'));
   assert.ok((await second.add('script', script)).ok);
@@ -911,7 +914,7 @@ test('first launch selects Allied, remembers the choice and never auto-starts a 
     }),
   );
   await assert.rejects(load(), /robots\.json/);
-  assert.equal(started.length, 5);
+  assert.equal(started.length, 6);
 });
 
 test('a command-line script starts without enabling automatic control or recording', async t => {
