@@ -148,11 +148,7 @@ export class BridgeClient {
   }
 
   private refreshMap(feed: Feed) {
-    const id =
-      feed.connection === 'connected' &&
-      feed.status.source === 'native' &&
-      feed.status.gamePhase === 'in_match' &&
-      feed.status.matchId;
+    const id = feed.connection === 'connected' && feed.status.gamePhase === 'in_match' && feed.status.matchId;
     if (!id) {
       this.mapRequest = undefined;
       return;
@@ -181,7 +177,10 @@ export class BridgeClient {
     if (current?.matchId !== matchId) return null;
     const map = await current.result;
     if (!map || current !== this.mapRequest) return null;
-    const preview = await readMapPreview(matchId);
+    const preview =
+      this.current.connection === 'connected' && this.current.status.source === 'native'
+        ? await readMapPreview(matchId)
+        : null;
     return current === this.mapRequest ? { ...map, preview } : null;
   }
 

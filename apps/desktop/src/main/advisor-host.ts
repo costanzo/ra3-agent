@@ -132,7 +132,7 @@ export class AdvisorHost {
     try {
       if (!this.worker) this.start(frame.matchId, this.profiles.resolve(this.active));
       // Avoid cloning large static maps into the analysis worker on each poll.
-      const world = { ...frame.world, terrain: undefined, navigationGrid: undefined };
+      const world = { ...frame.world, terrain: undefined };
       this.post({ type: 'frame', frame: { ...frame, world } });
     } catch {
       this.fail();

@@ -14,6 +14,7 @@ import type { ReplayFrame } from '../../runtime/src/bot/replay';
 import { Scheduler, unitLaneBusy } from '../../runtime/src/bot/scheduler';
 import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/actions';
 import type { Intent, ReadyFrame, Submission } from '../../runtime/src/core/contracts';
+import { flatTerrain } from './fixtures';
 
 const move: Action = { type: 'move', target: { x: 200, y: 0 }, unitId: 'one' };
 const hold: Action = { type: 'set_stance', stance: 'hold_ground', unitId: 'one' };
@@ -28,7 +29,7 @@ function frame(sequence: number, credits = 1000): ReadyFrame {
     world: {
       matchId: 'm',
       source: 'demo',
-      navigationGrid: { originX: -100, originY: 0, rows: ['.....'] },
+      terrain: flatTerrain(400, 100),
       sequence,
       capturedAt: sequence * 100,
       visibleEnemies: [],

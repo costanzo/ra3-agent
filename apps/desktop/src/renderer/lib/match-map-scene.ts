@@ -1,11 +1,9 @@
 import {
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   Color,
   LineBasicMaterial,
   LineLoop,
-  LineSegments,
   Mesh,
   MeshBasicMaterial,
   MOUSE,
@@ -26,11 +24,8 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import type { Snapshot } from '../../feed';
-import type { Snapshot as BotSnapshot } from '../../../../../framework/sdk/src';
-import { cellCenter, gridCellSize, mapToWorld, type MapBounds } from '../../../../../framework/sdk/src/terrain';
+import { mapToWorld, type MapBounds, type Terrain } from '../../../../../framework/sdk/src/terrain';
 
-type Terrain = NonNullable<BotSnapshot['terrain']>;
-type Grid = NonNullable<BotSnapshot['navigationGrid']>;
 type Position = Snapshot['units'][number]['position'];
 
 export function decodeMapPreview(preview: ArrayBuffer | null | undefined): DataTexture | undefined {
@@ -98,7 +93,7 @@ export function mapSurfaces(bounds: MapBounds, terrain?: Terrain, texture?: Data
   return surfaces;
 }
 
-// Only the visible ground and water can be picked. Grid lines and diagnostics are decoration.
+// Only the visible ground and water can be picked. Borders and diagnostics are decoration.
 export function pickMapPoint(
   bounds: MapBounds,
   x: number,
@@ -113,7 +108,7 @@ export function pickMapPoint(
   if (hit) return { x: hit.point.x, y: -hit.point.z };
 }
 
-function addGrid(scene: Scene, bounds: MapBounds, terrain?: Terrain, grid?: Grid): void {
+function addBorder(scene: Scene, bounds: MapBounds, terrain?: Terrain): void {
   const level = terrain?.waterHeight ?? 0;
   const { x, y, width, height } = bounds;
   const corners = [
@@ -128,39 +123,12 @@ function addGrid(scene: Scene, bounds: MapBounds, terrain?: Terrain, grid?: Grid
       new LineBasicMaterial({ color: '#62786a' }),
     ),
   );
-
-  if (grid && !terrain) {
-    const lines: Vector3[] = [];
-    const interval = gridCellSize * 4;
-    for (let dx = interval; dx < width; dx += interval)
-      lines.push(new Vector3(x + dx, 1, -y), new Vector3(x + dx, 1, -y - height));
-    for (let dy = interval; dy < height; dy += interval)
-      lines.push(new Vector3(x, 1, -y - dy), new Vector3(x + width, 1, -y - dy));
-    scene.add(
-      new LineSegments(
-        new BufferGeometry().setFromPoints(lines),
-        new LineBasicMaterial({ color: '#8bad92', transparent: true, opacity: 0.2 }),
-      ),
-    );
-    const geometry = new BoxGeometry(gridCellSize, 32, gridCellSize);
-    const material = new MeshBasicMaterial({ color: '#18281d' });
-    grid.rows.forEach((row, y) => {
-      for (let x = 0; x < row.length; x++) {
-        if (row[x] !== '#') continue;
-        const block = new Mesh(geometry, material);
-        const center = cellCenter(grid, { x, y })!;
-        block.position.set(center.x, 16, -center.y);
-        scene.add(block);
-      }
-    });
-  }
 }
 
 export function createMapScene(
   stage: HTMLElement,
   bounds: MapBounds,
   terrain: Terrain | undefined,
-  grid: Grid | undefined,
   texture: DataTexture | undefined,
   onCameraChange: () => void,
   controlsElement?: HTMLElement,
@@ -173,7 +141,7 @@ export function createMapScene(
   scene.background = new Color('#1d302f');
   const surfaces = mapSurfaces(bounds, terrain, texture);
   scene.add(...surfaces);
-  addGrid(scene, bounds, terrain, grid);
+  addBorder(scene, bounds, terrain);
 
   const center = new Vector3(bounds.x + bounds.width / 2, 100, -bounds.y - bounds.height / 2);
   const extent = Math.max(bounds.width, bounds.height);
@@ -244,7 +212,7 @@ export function createMapScene(
       const geometries = new Set<BufferGeometry>();
       const materials = new Set<Material>();
       scene.traverse((child: Object3D) => {
-        if (child instanceof Mesh || child instanceof LineLoop || child instanceof LineSegments) {
+        if (child instanceof Mesh || child instanceof LineLoop) {
           geometries.add(child.geometry);
           for (const material of [child.material].flat()) materials.add(material);
         }

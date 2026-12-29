@@ -23,8 +23,46 @@ async fn request(state: HttpState, host: &str, body: &[u8]) -> (StatusCode, Stri
 async fn read_response(response: Response) -> (StatusCode, String) {
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let status = response.status();
-    let data = to_bytes(response.into_body(), 1024).await.unwrap();
+    let data = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
     (status, String::from_utf8(data.to_vec()).unwrap())
+}
+
+#[tokio::test]
+async fn demo_terrain_is_served_separately_and_scoped_to_the_active_match() {
+    use crate::{api::telemetry::GamePhase, demo::capture::demo_sample};
+
+    let game = Arc::new(GameState::new(Source::Demo));
+    let demo = Arc::new(DemoBackend::new(game.clone()));
+    let state = HttpState {
+        game: game.clone(),
+        commands: CommandService::demo(demo.clone()),
+    };
+    let map = || match_map(State(state.clone()));
+    assert_eq!(map().await.status(), StatusCode::NO_CONTENT);
+    game.begin_match(1, 2, None);
+    demo.publish(1, demo_sample(5000));
+    let id = game.match_id().unwrap();
+    let (status, body) = read_response(map().await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains(&id.to_string()));
+    assert!(body.contains(r#""elevations":["#));
+    let (_, sample) = read_response(snapshot(State(state.clone())).await).await;
+    assert!(sample.contains(&id.to_string()));
+    assert!(!sample.contains(r#""terrain":"#));
+    assert!(!sample.contains(r#""elevations":"#));
+
+    game.invalidate_snapshot();
+    assert_eq!(read_response(map().await).await.1, body);
+    game.set_phase(GamePhase::Menu);
+    assert_eq!(map().await.status(), StatusCode::NO_CONTENT);
+    game.begin_match(2, 2, None);
+    demo.publish(2, demo_sample(5000));
+    let next = game.match_id().unwrap();
+    assert_ne!(id, next);
+    assert_eq!(
+        read_response(map().await).await.1,
+        body.replace(&id.to_string(), &next.to_string())
+    );
 }
 
 #[tokio::test]

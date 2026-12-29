@@ -1,7 +1,8 @@
 import { isConstructionYard } from '@runtime/adapters/construction-adapter';
-import { gridCellSize } from '../../../../../framework/sdk/src/terrain';
+import { terrainAt } from '../../../../../framework/sdk/src/terrain';
+import { TerrainPathfinder } from '../../../../../framework/sdk/src/terrain-pathfinder';
 import type { AgentStatus } from '../../agent-api';
-import type { Feed, Snapshot, UnitOrder } from '../../feed';
+import type { Feed, MatchMap, Snapshot, UnitOrder } from '../../feed';
 import { unitObservationId } from '../../unit-roster';
 import type { BattleGroup } from './battle-report';
 import { canTakeControl } from './use-battle';
@@ -10,7 +11,7 @@ export const tasks = ['回防基地', '坚守阵地', '侵略姿态', '停止开
 const stances = { 坚守阵地: 'hold_ground', 侵略姿态: 'aggressive', 停止开火: 'hold_fire', 警戒: 'guard' } as const;
 type Action = Extract<UnitOrder['action'], { type: 'set_stance' } | { type: 'move'; target: unknown }>;
 type Member = { id: string; typeId: string; handle: string };
-export type OrderContext = { feed: Feed; agent: AgentStatus; groups: BattleGroup[] };
+export type OrderContext = { feed: Feed; agent: AgentStatus; groups: BattleGroup[]; map?: MatchMap };
 // Match the runtime's readFrame age limit even if a busy renderer misses feed changes.
 const sampleAgeLimit = 2500;
 export type FieldOrder = {
@@ -23,28 +24,30 @@ export type FieldOrder = {
   members: Member[];
 };
 
-// Only use a known passable cell beside a local yard. Never guess a rally point from the minimap.
-function rallyPoint(snapshot: Snapshot) {
-  const grid = snapshot.navigationGrid;
-  const yards = snapshot.buildings?.filter(b => isConstructionYard(b.typeId) && b.health?.current !== 0);
-  if (!grid || yards?.length !== 1) return;
-  const { x, y } = yards[0].position;
-  const cellX = Math.floor((x - grid.originX) / gridCellSize);
-  const cellY = Math.floor((y - grid.originY) / gridCellSize);
+// Estimate a dry approach beside the only local yard, using the same terrain as the map.
+function rallyPoint(snapshot: Snapshot, map?: MatchMap) {
+  if (map?.matchId !== snapshot.matchId || !snapshot.buildings) return;
+  if (snapshot.buildingCount !== undefined && snapshot.buildingCount !== snapshot.buildings.length) return;
+  const yards = snapshot.buildings.filter(b => isConstructionYard(b.typeId) && b.health?.current !== 0);
+  if (yards.length !== 1 || terrainAt(map, yards[0].position).surface !== 'land') return;
+  const yard = yards[0].position;
+  const path = new TerrainPathfinder(map.terrain);
+  const buildings = [
+    ...snapshot.buildings,
+    ...(snapshot.mapBuildings ?? []),
+    ...(snapshot.allies ?? []).flatMap(ally => ally.buildings ?? []),
+    ...(snapshot.enemies ?? []).flatMap(enemy => enemy.buildings?.filter(b => b.localVisibility === 'visible') ?? []),
+  ];
   for (const [dx, dy] of [
-    [2, 0],
-    [0, 2],
-    [-2, 0],
-    [0, -2],
+    [200, 0],
+    [0, 200],
+    [-200, 0],
+    [0, -200],
   ]) {
-    if (grid.rows[cellY + dy]?.[cellX + dx] !== '.') continue;
-    const target = {
-      x: grid.originX + (cellX + dx + 0.5) * gridCellSize,
-      y: grid.originY + (cellY + dy + 0.5) * gridCellSize,
-    };
+    const target = { x: Math.round(yard.x + dx), y: Math.round(yard.y + dy) };
     if (![target.x, target.y].every(v => v >= 0 && v <= 65536)) continue;
-    if (!snapshot.buildings?.some(b => Math.hypot(b.position.x - target.x, b.position.y - target.y) < 100))
-      return target;
+    if (!path.canCross(yard, target)) continue;
+    if (!buildings.some(b => Math.hypot(b.position.x - target.x, b.position.y - target.y) < 120)) return target;
   }
 }
 
@@ -63,7 +66,7 @@ function members(snapshot: Snapshot, group: BattleGroup, native: boolean, action
   return eligible;
 }
 
-export function planOrder(feed: Feed, group: BattleGroup, task: string): FieldOrder | string {
+export function planOrder(feed: Feed, group: BattleGroup, task: string, map?: MatchMap): FieldOrder | string {
   if (
     feed.connection !== 'connected' ||
     feed.status.gamePhase !== 'in_match' ||
@@ -77,8 +80,8 @@ export function planOrder(feed: Feed, group: BattleGroup, task: string): FieldOr
   const { snapshot, status } = feed;
   let action: Action;
   if (task === '回防基地') {
-    const target = rallyPoint(snapshot);
-    if (!target) return '无法确定唯一建造场附近的通行位置，请改用单位面板指定坐标。';
+    const target = rallyPoint(snapshot, map);
+    if (!target) return '无法确定唯一建造场附近的陆地落点，请改用单位面板指定坐标。';
     action = { type: 'move', target };
   } else {
     if (!Object.hasOwn(stances, task)) return '当前不支持这条编组指令。';
@@ -137,7 +140,7 @@ export async function executeOrder(order: FieldOrder, read: () => OrderContext |
     )
       return report('编组或单位状态已变化，请重新选择。');
     if (action.type === 'move') {
-      const target = rallyPoint(feed.snapshot);
+      const target = rallyPoint(feed.snapshot, context.map);
       if (!target || target.x !== action.target.x || target.y !== action.target.y)
         return report('回防位置已变化，请重新选择。');
     }

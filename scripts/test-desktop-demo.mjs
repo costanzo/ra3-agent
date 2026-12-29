@@ -362,6 +362,8 @@ try {
       s.recording && s.lastRecording?.file === s.recording.file && s.recording)`));
   };
   const firstClip = await recordedClip();
+  await until('current match terrain on the live map', () => evaluate(
+    "document.querySelector('.match-map-meta .map-name')?.textContent === '演示地图'"));
   const firstInput = JSON.parse((await readFile(join(recordings, firstClip.file), 'utf8')).split('\n')[0]);
   assert.equal(firstInput.snapshot.matchId, firstClip.matchId);
   assert.equal(firstInput.snapshot.mode, 'observe');
@@ -688,6 +690,10 @@ try {
   await until('two verified archives and one active recording', async () =>
     (await readdir(recordings)).sort().join() === expected.join());
   const rows = brotliDecompressSync(await readFile(join(recordings, archived(secondClip)))).toString('utf8');
+  const steps = rows.trim().split('\n').map(line => JSON.parse(line)).filter(row => row.snapshot);
+  assert.equal(steps.filter(row => row.snapshot.terrain).length, 1);
+  assert.equal(steps[0].snapshot.terrain.name, '演示地图');
+  assert.ok(steps.some(row => row.reuseTerrain && row.snapshot.capabilities.moveTo));
   const end = JSON.parse(rows.trim().split('\n').at(-1));
   assert.equal(end.type, 'match_end');
   assert.equal(end.matchId, firstClip.matchId);

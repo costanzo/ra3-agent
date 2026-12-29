@@ -28,7 +28,7 @@ import { canTakeControl, type Battle } from '@/lib/use-battle';
 import { AdvisorPanel, AdvisorSwitch, ModelReply, replyPreview, useBattleAdvisor } from './advisor';
 import { FieldData } from './field-data';
 import { RuntimeLog } from './runtime-log';
-import { MatchMapPanel } from './match-map-panel';
+import { MatchMapPanel, useMatchMap } from './match-map-panel';
 import { MapName } from './map-name';
 import { BattleBar } from './battle';
 import { RecentCommands } from './command-history';
@@ -176,6 +176,7 @@ export function BattleScreen(props: Props) {
   const groups = useMemo(() => battleGroups(snapshot, roster, agent), [snapshot, roster, agent]);
   const docked = !!props.dock.size;
   const viewMap = visible && tab === 'command';
+  const map = useMatchMap(matchId, feed.connection === 'connected' && !!feed.mapReady);
   const drawer = useAdvisorDrawer(!!profile && docked && viewMap && !large);
   const collapsed = docked && !drawer.isOpen;
   const active = groups.find(g => g.id === selected) ?? groups[0];
@@ -200,7 +201,7 @@ export function BattleScreen(props: Props) {
     [canIssue, authorized, battle.active?.id],
   );
   useLayoutEffect(() => {
-    context.current = canIssue && authorized ? { feed, agent, groups } : null;
+    context.current = canIssue && authorized ? { feed, agent, groups, map } : null;
     return () => {
       context.current = null;
     };
@@ -302,7 +303,7 @@ export function BattleScreen(props: Props) {
       return;
     }
     changeGroup(group.id);
-    const plan = planOrder(feed, group, task);
+    const plan = planOrder(feed, group, task, map);
     if (typeof plan === 'string' || agent?.mode === 'paused' || agent?.matchId !== matchId) {
       propose(undefined);
       append('手动指令', typeof plan === 'string' ? plan : '请先恢复观察，再拟定指令。');
@@ -499,10 +500,9 @@ export function BattleScreen(props: Props) {
             {viewMap && (
               <MatchMapPanel
                 matchId={matchId}
-                mapReady={feed.connection === 'connected' && !!feed.mapReady}
+                map={map}
                 snapshot={snapshot}
                 objects={objects}
-                source={status.source}
                 cameraEnabled={fresh && status.source === 'native'}
                 waiting={waiting}
                 openMap={large ? undefined : () => expand(true)}

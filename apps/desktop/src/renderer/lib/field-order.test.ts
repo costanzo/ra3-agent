@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { AgentStatus } from '../../agent-api';
-import type { DesktopApi, Feed, Snapshot, UnitOrder } from '../../feed';
+import type { DesktopApi, Feed, MatchMap, Snapshot, UnitOrder } from '../../feed';
 import type { BattleGroup } from './battle-report';
 import { executeOrder, planOrder } from './field-order';
 
@@ -55,13 +55,26 @@ function setup(native = false) {
     canControl: true,
     bot: { sequence: 1 },
   } as AgentStatus;
-  const read = () => ({ feed, agent, groups: [group] });
+  const map: MatchMap = {
+    matchId: snapshot.matchId,
+    terrain: {
+      name: 'test',
+      width: 400,
+      height: 400,
+      step: 50,
+      columns: 9,
+      rows: 9,
+      waterHeight: 0,
+      elevations: Array(81).fill(10),
+    },
+  };
+  const read = () => ({ feed, agent, groups: [group], map });
   const plan = (task = '坚守阵地') => {
-    const order = planOrder(feed, group, task);
+    const order = planOrder(feed, group, task, map);
     if (typeof order === 'string') assert.fail(order);
     return order;
   };
-  return { feed, snapshot, group, agent, read, plan };
+  return { feed, snapshot, group, agent, read, plan, map };
 }
 
 function stub(api: Partial<DesktopApi>) {
@@ -151,8 +164,8 @@ test('中途暂停或指令未确认后停止发送并明示部分结果', async
   assert.equal(calls, 2);
 });
 
-test('原生操作只使用 nativeId，姿态不隐式攻击，回防要求已知可通行的建造场邻格', async () => {
-  const { feed, group, snapshot, plan, read } = setup(true);
+test('原生操作只使用 nativeId，姿态不隐式攻击，确认回防时重新核对同局地形', async () => {
+  const { feed, group, snapshot, plan, read, map } = setup(true);
   const sent: unknown[] = [];
   stub({
     orderUnit: async order => {
@@ -169,7 +182,6 @@ test('原生操作只使用 nativeId，姿态不隐式攻击，回防要求已�
     { typeId: '0x61A093F6', name: '建造场', position: { x: 150, y: 150, z: 0 }, health: null, production: null },
   ];
   assert.equal(typeof planOrder(feed, group, '回防基地'), 'string');
-  snapshot.navigationGrid = { originX: 0, originY: 0, rows: ['####', '###.'] };
   const move = plan('回防基地');
   sent.length = 0;
   await executeOrder(move, read);
@@ -178,7 +190,41 @@ test('原生操作只使用 nativeId，姿态不隐式攻击，回防要求已�
     ['1', '2'].map(unitId => ({ matchId: 'one', unitId, action: { type: 'move', target: { x: 350, y: 150 } } })),
   );
   const retry = plan('回防基地');
-  snapshot.navigationGrid.rows[1] = '####';
+  map.matchId = 'two';
   assert.match(await executeOrder(retry, read), /0\/2/);
   assert.equal(sent.length, 2);
+});
+
+test('回防只采用唯一建造场附近有高程和水位依据的陆地，避开水面、陡坡和建筑', () => {
+  const { feed, group, snapshot, plan, map } = setup();
+  const yard = {
+    typeId: 'AlliedConstructionYard',
+    name: '建造场',
+    position: { x: 150, y: 150, z: 10 },
+    health: null,
+    production: null,
+  };
+  snapshot.buildings = [yard];
+  const refused = () => assert.equal(typeof planOrder(feed, group, '回防基地', map), 'string');
+  const { terrain } = map;
+  terrain.waterHeight = null;
+  refused();
+  terrain.waterHeight = 0;
+  snapshot.buildings.push(yard);
+  refused();
+  snapshot.buildings.pop();
+  snapshot.buildingCount = 2;
+  refused();
+  snapshot.buildingCount = 1;
+  // Only the east and north candidates are within the map.
+  const north = { type: 'move', target: { x: 150, y: 350 } };
+  terrain.elevations[3 * 9 + 5] = -10;
+  assert.deepEqual(plan('回防基地').action, north);
+  terrain.elevations[3 * 9 + 5] = 100;
+  assert.deepEqual(plan('回防基地').action, north);
+  terrain.elevations[3 * 9 + 5] = 10;
+  snapshot.mapBuildings = [{ ...yard, typeId: 'OilDerrick', position: { x: 350, y: 150, z: 10 } }];
+  assert.deepEqual(plan('回防基地').action, north);
+  terrain.elevations[7 * 9 + 3] = 0;
+  refused();
 });

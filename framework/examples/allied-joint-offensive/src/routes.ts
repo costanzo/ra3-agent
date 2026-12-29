@@ -68,8 +68,8 @@ export function passage(f: Snapshot, from: Point, to: Point, mode: 'water' | 'sh
   let prev: number | undefined;
   for (let i = 0; i <= samples; i++) {
     const pos = p(from.x + ((to.x - from.x) * i) / samples, from.y + ((to.y - from.y) * i) / samples);
-    const { surface, z, passability } = terrainAt(f, pos);
-    if (z === undefined || passability === 'blocked' || (mode !== 'shore' && surface !== mode)) return false;
+    const { surface, z } = terrainAt(f, pos);
+    if (z === undefined || (mode !== 'shore' && surface !== mode)) return false;
     const height = Math.max(level, z);
     if (prev !== undefined && Math.abs(height - prev) > (0.65 * length) / samples) return false;
     prev = height;

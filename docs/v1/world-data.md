@@ -28,7 +28,7 @@
 ## B01–B05 实现差异
 
 - [地图解析](../../apps/launcher/game/src/profiles/steam_tuc_112/terrain.rs)读取地图静态对象。新版 `/v1/map` 在 `terrain.landmarks` 提供 `starts` 和 `oreNodes`。它们表示地图文件中标注的位置，不包含玩家归属、矿量或当前占用。缺失时不能用中立建筑补齐。
-- [BridgeClient](../../framework/runtime/src/bridge-client.ts) 按局异步获取地图，两个宿主把对应地形送入 Bot。缺地形与缺导航网格分别处理，见[地图与自动建造](../../framework/sdk/README.md#地图与自动建造)。
+- [BridgeClient](../../framework/runtime/src/bridge-client.ts) 按局异步获取地图，两个宿主把对应地形送入 Bot。原生与演示都使用同局 `terrain`，地形未就绪时 `capabilities.moveTo` 为假，见[地图与自动建造](../../framework/sdk/README.md#地图与自动建造)。
 - `yards` 增加位置与禁用种类。SDK 中带 ID 的建造步骤按数量和目标位置分别确认，旧式无 ID 步骤按种类补齐。
 
 ## 先区分三种模型
@@ -51,7 +51,7 @@
 | 协议（AIR02） | 本方 `player.protocolPoints/protocols/selectableProtocols` 进入公开 `Snapshot` 与 `World.self`，见 [SDK](../../framework/sdk/src/protocols.ts) | 缺失与空数组含义不同。只允许在受支持的原生盟军单机对局中购买当前开放的一阶协议。以新快照中的已选 ID 确认 |
 | 训练 | `trainable/production` → `production.producers` → `producers`，包含可用成本与队列 | 空队列、未知队列和未知队列项不同。指令确认入队与单位生产完成分开跟踪 |
 | 建造 | 支持的原生构建读取盟军建造场、成本和队列 → `yards/structures`。目前识别发电厂、训练营和精炼厂 | `opening()` 和 `toIntent()` 均有同类建筑限制。多座建筑还需改计划、宿主校验及落地确认。SDK 未完整暴露禁用原因和建筑数据完整性 |
-| 位置与地图 | SDK `Point` 提供 XY，`Location` 含 Z。`/v1/map` 的地形独立于快照。演示有 `navigationGrid`，[原生采集](../../apps/launcher/bridge/src/native/runtime.rs) 当前置为 `None` | 地形预览不能证明可通行或可建造。缺网格时现有 `nextStep` 用直接方向。出生位、矿点、扩张点和建筑占地仍需来源与实测 |
+| 位置与地图 | SDK `Point` 提供 XY，`Location` 含 Z。`/v1/map` 的地形独立于快照。当时仅演示快照带通行网格，[现行实现](verification.md#terrain01)已统一使用地形 | 地形预览不能证明可通行或可建造。旧版 `nextStep` 缺网格时用直接方向。出生位、矿点、扩张点和建筑占地仍需来源与实测 |
 | 操作 | `canControl/canTrain/canBuild` 和各对象 `available` 表示候选资格。SDK 动作为 `move/hold_ground/train/build/place` | [宿主](../../framework/runtime/src/bot/manager.ts) 还会复核最新帧、控制权、在途指令与优先级。内置策略或桌面手动操作的能力不能直接视为外部 Bot 能力 |
 
 ## W02 的最小测试输入

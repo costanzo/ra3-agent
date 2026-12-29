@@ -21,9 +21,7 @@ const coordinates = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximum
 const counts = new Intl.NumberFormat('zh-CN');
 const observedTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
 
-function fallbackBounds(snapshot: Snapshot, markers: Marker[]): MapBounds {
-  const known = mapBounds({ navigationGrid: snapshot.navigationGrid });
-  if (known) return known;
+function fallbackBounds(markers: Marker[]): MapBounds {
   let left = 0;
   let bottom = 0;
   let right = 1000;
@@ -122,36 +120,11 @@ function labelPosition(origin: Point, labels: Point[], objects: Point[], width: 
   }
 }
 
-export function MatchMapPanel({
-  matchId,
-  mapReady,
-  snapshot,
-  objects,
-  source,
-  cameraEnabled,
-  waiting,
-  openMap,
-  onMapName,
-  ...overlay
-}: GroupOverlay & {
-  onMapName: (value: string) => void;
-  openMap?: () => void;
-  matchId: string;
-  mapReady: boolean;
-  snapshot: Snapshot | null;
-  objects: MapObjects;
-  source: 'native' | 'demo' | undefined;
-  cameraEnabled: boolean;
-  waiting: string;
-}) {
+export function useMatchMap(matchId: string, mapReady: boolean) {
   const [loaded, setLoaded] = useState<DesktopMatchMap>();
-  const map = source === 'native' && mapReady && loaded?.matchId === matchId ? loaded : undefined;
-  const name = map?.terrain.name;
+  const map = mapReady && loaded?.matchId === matchId ? loaded : undefined;
   useEffect(() => {
-    if (name) onMapName(name);
-  }, [name, onMapName]);
-  useEffect(() => {
-    if (!mapReady || source !== 'native' || map) return;
+    if (!mapReady || map) return;
     let active = true;
     void window.ra3.getMatchMap(matchId).then(
       result => {
@@ -164,7 +137,34 @@ export function MatchMapPanel({
     return () => {
       active = false;
     };
-  }, [matchId, source, mapReady, map]);
+  }, [matchId, mapReady, map]);
+  return map;
+}
+
+export function MatchMapPanel({
+  matchId,
+  map,
+  snapshot,
+  objects,
+  cameraEnabled,
+  waiting,
+  openMap,
+  onMapName,
+  ...overlay
+}: GroupOverlay & {
+  onMapName: (value: string) => void;
+  openMap?: () => void;
+  matchId: string;
+  map?: DesktopMatchMap;
+  snapshot: Snapshot | null;
+  objects: MapObjects;
+  cameraEnabled: boolean;
+  waiting: string;
+}) {
+  const name = map?.terrain.name;
+  useEffect(() => {
+    if (name) onMapName(name);
+  }, [name, onMapName]);
 
   if (!snapshot || snapshot.matchId !== matchId) {
     return (
@@ -228,8 +228,7 @@ function MapViewport({
   const preview = map?.preview;
   const stale = snapshot.freshness === 'stale';
   const markers = data.markers;
-  const [grid] = useState(snapshot.navigationGrid);
-  const [fallback] = useState(() => fallbackBounds(snapshot, data.markers));
+  const [fallback] = useState(() => fallbackBounds(data.markers));
   const bounds = useMemo(() => mapBounds({ terrain }) ?? fallback, [terrain, fallback]);
   const [tilted, setTilted] = useState(false);
   const [flat, setFlat] = useState(false);
@@ -313,7 +312,7 @@ function MapViewport({
     project.current = update;
     let fallbackObserver: ResizeObserver | undefined;
     try {
-      scene.current = createMapScene(container, bounds, terrain, grid, texture, update);
+      scene.current = createMapScene(container, bounds, terrain, texture, update);
       setFlat(false);
     } catch {
       setFlat(true);
@@ -341,7 +340,7 @@ function MapViewport({
       scene.current = null;
       project.current = null;
     };
-  }, [bounds, terrain, grid, preview]);
+  }, [bounds, terrain, preview]);
 
   useLayoutEffect(() => {
     marks.current = overlays(snapshot, map, layers, trace);
@@ -352,7 +351,7 @@ function MapViewport({
 
   useLayoutEffect(() => {
     scene.current?.setTilt(tilted);
-  }, [bounds, terrain, grid, preview, tilted]);
+  }, [bounds, terrain, preview, tilted]);
 
   function focusTerrain(event: React.MouseEvent) {
     if (!cameraEnabled || gesture.current.dragged || !(event.target instanceof HTMLCanvasElement)) return;
@@ -366,7 +365,7 @@ function MapViewport({
   return (
     <Card className="match-map gap-0 p-0 shadow-none">
       <div className="match-map-meta">
-        <MapName value={terrain?.name ?? (grid ? '演示地图' : '坐标视图')} />
+        <MapName value={terrain?.name ?? '坐标视图'} />
         {openMap ? (
           <button className="zoom-map" onClick={openMap} ref={expandRef} title="放大地图" aria-label="打开地图">
             <Maximize2 size={17} />

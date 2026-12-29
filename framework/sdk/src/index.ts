@@ -243,7 +243,6 @@ export interface Snapshot extends ProtocolView {
   readonly constructionComplete?: boolean;
   readonly structures: readonly { readonly kind: Structure; readonly position: Location }[];
   readonly economy: import('./economy').Funds;
-  readonly navigationGrid?: { readonly originX: number; readonly originY: number; readonly rows: readonly string[] };
 }
 
 /** Use the visible enemy's id and playerId. */
@@ -345,4 +344,5 @@ export * from './weapons';
 export * from './squads';
 export * from './squad-strategy';
 export { Collection } from './collection';
-export { nextStep, type PathStep, type PathLimit } from './navigation';
+export type { PathStep, PathLimit } from './navigation';
+export { nextStep } from './terrain-pathfinder';

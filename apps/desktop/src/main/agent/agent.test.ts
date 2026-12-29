@@ -65,10 +65,20 @@ function desktopSession(t: TestContext, confirmTakeover?: () => Promise<boolean>
       rosterSnapshot(sequence, units, {
         matchId: sessionMatch,
         capturedAt: new Date().toISOString(),
-        navigationGrid: { originX: 0, originY: 0, rows: ['....'] },
       }),
     ),
   );
+  const terrain = {
+    name: 'test',
+    width: 400,
+    height: 100,
+    step: 100,
+    columns: 5,
+    rows: 2,
+    waterHeight: 0,
+    elevations: Array(10).fill(10),
+  };
+  t.mock.getter(live.client, 'matchMap', () => ({ matchId: sessionMatch, terrain }));
   live.agent.receive(live.frame());
   return {
     live,

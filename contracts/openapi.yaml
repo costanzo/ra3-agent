@@ -103,7 +103,7 @@ paths:
       summary: Read the static terrain of the current match.
       responses:
         '200':
-          description: Downsampled terrain associated with the current match ID.
+          description: Static terrain associated with the current match ID. Available in both native and Demo matches.
           content:
             application/json:
               schema:
@@ -225,7 +225,7 @@ paths:
         - $ref: '#/components/parameters/ControlHeader'
       operationId: orderUnit
       summary: Order one local unit in the current match.
-      description: Move (including tactical modes), stop, scatter, plan routes, move in formation, attack, set stance, set mode or unload in Demo or a Steam 1.12 offline skirmish. Native moves to absolute coordinates require loaded terrain. Attacks require a visible, living enemy in range, and directAttack in native play. An unavailable or out-of-range enemy returns 422 target_unavailable. Native abilities must be advertised in the current snapshot. Demo attacks only support units. Unload takes a passenger ID and can unload the entire carrier or garrison in native play.
+      description: Move (including tactical modes), stop, scatter, plan routes, move in formation, attack, set stance, set mode or unload in Demo or a Steam 1.12 offline skirmish. Absolute coordinates require loaded terrain. Demo ground destinations must be above the water level. Attacks require a visible, living enemy in range, and directAttack in native play. An unavailable or out-of-range enemy returns 422 target_unavailable. Native abilities must be advertised in the current snapshot. Demo attacks only support units. Unload takes a passenger ID and can unload the entire carrier or garrison in native play.
       requestBody:
         required: true
         content:
@@ -259,7 +259,7 @@ paths:
         - $ref: '#/components/parameters/ControlHeader'
       operationId: orderBuilding
       summary: Order one local building in the current match.
-      description: Both sources support training and ground rally points at local unit producers. Native rally points require loaded terrain. A batch of five is subject to available queue space. Pause, resume and cancel require the current Demo queue head. Build, place, repair, sell and upgrade_clearance require a supported native skirmish. Allied clearance costs 1500 credits at an idle eligible yard. Allied refinery placement requires loaded terrain.
+      description: Both sources support training and ground rally points at local unit producers. Rally points require loaded terrain and must be above the water level in Demo. A batch of five is subject to available queue space. Pause, resume and cancel require the current Demo queue head. Build, place, repair, sell and upgrade_clearance require a supported native skirmish. Allied clearance costs 1500 credits at an idle eligible yard. Allied refinery placement requires loaded terrain.
       requestBody:
         required: true
         content:
@@ -912,8 +912,6 @@ components:
           description: Recognized unclaimed map technology structures, shared across the player views.
           items:
             $ref: '#/components/schemas/Building'
-        navigationGrid:
-          $ref: '#/components/schemas/NavigationGrid'
         allies:
           type: [array, 'null']
           description: Other players allied to the local player. Empty when there are no allies and null or absent when the roster is unavailable.
@@ -936,7 +934,7 @@ components:
       type: object
       additionalProperties: false
       required: [name, width, height, step, columns, rows, waterHeight, elevations]
-      description: Visual terrain sampled from the map file. The playable map starts at world X=0 and Y=0.
+      description: Terrain sampled from the map file or generated for Demo. The playable map starts at world X=0 and Y=0. Interpolate elevations bilinearly between samples.
       properties:
         name: { type: string }
         width: { type: integer, minimum: 1, description: Playable width in world units. }
@@ -978,22 +976,6 @@ components:
           description: Terrain elevations in world units in row-major order. Columns increase along X and rows increase along Y.
           maxItems: 37249
           items: { type: number }
-    NavigationGrid:
-      type: object
-      additionalProperties: false
-      required: [originX, originY, rows]
-      description: Ground movement cells, each 100 by 100 world units. The first cell starts at the given world origin. Columns increase along X and rows increase along Y. All rows have the same width. Omitted when ground traversability is unavailable.
-      properties:
-        originX: { type: number }
-        originY: { type: number }
-        rows:
-          type: array
-          minItems: 1
-          maxItems: 128
-          items:
-            type: string
-            pattern: '^[.#]{1,128}$'
-            description: A dot is passable and a hash is blocked.
     EnemySnapshot:
       type: object
       additionalProperties: false

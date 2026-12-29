@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import {
   AlliedHarvestMonitor,
-  cellCenter,
   createWorld,
   elevationAt,
   inspectSite,
@@ -18,7 +17,6 @@ import {
   ResourceManager,
   terrainAt,
   validTerrain,
-  worldToCell,
   worldToMap,
   type Action,
   type CommandResult,
@@ -117,7 +115,7 @@ function frame(s: Snapshot): ReadyFrame {
   };
 }
 
-test('map conversions round-trip with a clamped edge and offset grid, no inferred passability', () => {
+test('map conversions round-trip with a clamped edge and unknown or missing terrain', () => {
   const t = {
     ...terrain,
     width: 50,
@@ -133,16 +131,18 @@ test('map conversions round-trip with a clamped edge and offset grid, no inferre
   assert.equal(elevationAt(t, { x: 45, y: 20 }), 65);
   assert.equal(elevationAt(t, { x: 50, y: 40 }), 90);
   assert.equal(elevationAt(t, { x: 51, y: 0 }), undefined);
-  assert.deepEqual(terrainAt({ terrain: t }, { x: 0, y: 0 }), { z: 0, surface: 'water', passability: 'unknown' });
+  assert.deepEqual(terrainAt({ terrain: t }, { x: 0, y: 0 }), { z: 0, surface: 'water' });
+  assert.deepEqual(terrainAt({ terrain: t }, { x: 51, y: 0 }), { z: undefined, surface: 'unknown' });
+  assert.deepEqual(terrainAt({ terrain: { ...t, waterHeight: null } }, { x: 45, y: 20 }), {
+    z: 65,
+    surface: 'unknown',
+  });
   const bounds = mapBounds({ terrain: t })!;
+  assert.deepEqual(bounds, { x: 0, y: 0, width: 50, height: 40 });
   assert.deepEqual(worldToMap(bounds, { x: 50, y: 40 }), { x: 1, y: 0 });
-  const grid = { originX: -100, originY: 50, rows: ['.#', '..'] };
-  const p = cellCenter(grid, { x: 1, y: 0 })!;
-  assert.deepEqual(worldToCell(grid, p), { x: 1, y: 0 });
-  assert.equal(worldToCell(grid, { x: 100, y: 100 }), undefined);
-  assert.equal(terrainAt({ navigationGrid: grid }, p).passability, 'blocked');
-  const g = mapBounds({ navigationGrid: grid })!;
-  assert.deepEqual(mapToWorld(g, worldToMap(g, p)), p);
+  const p = { x: 45, y: 20 };
+  assert.deepEqual(mapToWorld(bounds, worldToMap(bounds, p)), p);
+  assert.deepEqual(terrainAt({}, p), { z: undefined, surface: 'unknown' });
   assert.equal(mapBounds({}), undefined);
 });
 
@@ -167,20 +167,21 @@ test('ground movement takes the ramp when the direct route crosses a cliff', () 
   map.onFrame(createWorld({ ...base, terrain: cliff }));
   const from = { x: 160, y: 160 };
   const goal = { x: 460, y: 160 };
-  assert.deepEqual(path.nextStep(from, goal), { state: 'move', target: goal });
+  assert.deepEqual(path.nextStep(from, goal), { state: 'move', target: { x: 160, y: 260 } });
   assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', target: { x: 160, y: 260 } });
   assert.deepEqual(path.nextGroundStep(from, goal, { origin: from, radius: 120 }), { state: 'unreachable' });
-  assert.equal(map.at(from).passability, 'unknown');
+  assert.deepEqual(map.at(from), { z: 210, surface: 'land' });
 
   map.onFrame(createWorld({ ...base, terrain: { ...cliff, waterHeight: 290 } }));
   assert.deepEqual(path.nextGroundStep(from, goal), { state: 'unreachable' });
-  map.onFrame(createWorld({ ...base, terrain: cliff, navigationGrid: { originX: 110, originY: 110, rows: ['....'] } }));
+  map.onFrame(createWorld({ ...base, terrain: { ...cliff, elevations: cliff.elevations.map(() => 210) } }));
   assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', target: { x: 260, y: 160 } });
   map.onFrame(createWorld({ ...base, terrain: undefined }));
+  assert.deepEqual(path.nextStep(from, goal), { state: 'move', target: goal });
   assert.deepEqual(path.nextGroundStep(from, goal), { state: 'move', target: goal });
 });
 
-test('Bridge shares a single terrain request, ignores late previous matches and clears on exit', async t => {
+test('Bridge shares terrain requests across polls, discards an old native map in demo and clears on exit', async t => {
   let current: string | null = 'one';
   let release!: () => void;
   let requests = 0;
@@ -189,7 +190,11 @@ test('Bridge shares a single terrain request, ignores late previous matches and 
   });
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url.endsWith('/status'))
-      return Response.json({ source: 'native', matchId: current, gamePhase: current ? 'in_match' : 'menu' });
+      return Response.json({
+        source: current === 'one' ? 'native' : 'demo',
+        matchId: current,
+        gamePhase: current ? 'in_match' : 'menu',
+      });
     if (url.endsWith('/map')) {
       const matchId = current;
       requests++;
@@ -213,7 +218,7 @@ test('Bridge shares a single terrain request, ignores late previous matches and 
     await poll();
     release();
     assert.equal(await stale, null);
-    assert.equal((await client.getMatchMap('two'))?.matchId, 'two');
+    assert.deepEqual(await client.getMatchMap('two'), { matchId: 'two', terrain, preview: null });
     await poll();
     assert.equal(client.matchMap?.matchId, 'two');
     assert.equal(requests, 2);
@@ -243,6 +248,8 @@ test('resource queries separate possible spawns, allies, known threats and ore f
   assert.equal(manager.resources.enemyStarts?.length, 0);
   assert.equal(manager.resources.allies.length, 1);
   assert.equal(manager.expansions(origin)?.[0].node.x, other.x);
+  manager.onFrame(createWorld({ ...base, terrain: { ...terrain, waterHeight: 220 } }));
+  assert.equal(manager.expansions(origin)?.[0].reachability, 'unreachable');
   manager.onFrame(createWorld({ ...base, terrain: undefined }));
   assert.equal(manager.resources.oreNodes, undefined);
   assert.equal(manager.expansions(origin), undefined);
@@ -303,7 +310,7 @@ test('a missing truck, manual takeover, rebuilding or a match boundary cannot ca
   }
 });
 
-test('placement checks full footprint, mine pairing, blocked tiles, reservations and latest occupancy', () => {
+test('placement checks full footprint, mine pairing, steep ground, reservations and latest occupancy', () => {
   const sites = placementCandidates(base, origin, power.kind);
   const point = sites.find(p => !p.reason)!.position;
   assert.equal(sites[0].reason, 'ore_conflict');
@@ -314,15 +321,12 @@ test('placement checks full footprint, mine pairing, blocked tiles, reservations
   );
   assert.equal(inspectSite({ ...base, terrain: undefined }, origin, power.kind, point), 'unknown');
   assert.equal(inspectSite({ ...base, terrain: { ...terrain, waterHeight: 220 } }, origin, power.kind, point), 'water');
-  assert.equal(
-    inspectSite(
-      { ...base, navigationGrid: { originX: point.x + 40, originY: point.y, rows: ['#'] } },
-      origin,
-      power.kind,
-      point,
-    ),
-    'blocked',
-  );
+  const slope = {
+    ...terrain,
+    elevations: terrain.elevations.map((z, i) => ((i % terrain.columns) * terrain.step > point.x + 40 ? z + 60 : z)),
+  };
+  assert.equal(elevationAt(slope, point), point.z);
+  assert.equal(inspectSite({ ...base, terrain: slope }, origin, power.kind, point), 'slope');
   assert.equal(inspectSite(base, origin, power.kind, { ...point, x: 2300 }), 'range');
   const request: Action = { type: 'place', kind: power.kind, position: point, buildingId: yard.id, autoSite: true };
   const before = { ...base, yards: [ready] };

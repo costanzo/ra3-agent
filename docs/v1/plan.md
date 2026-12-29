@@ -82,9 +82,9 @@
 <a id="building"></a>
 ## 第四阶段 · 地图分析与自动建造
 
-依赖 W04、M06、A02–A06。入口为 [导航](../../framework/sdk/src/navigation.ts)、[选址](../../framework/sdk/src/placement.ts)、[开局执行](../../framework/sdk/src/build-order.ts)和[建造适配器](../../framework/runtime/src/adapters/construction-adapter.ts)。先在一张已记录地图验证，再扩展地图。
+依赖 W04、M06、A02–A06。入口为 [地形寻路](../../framework/sdk/src/terrain-pathfinder.ts)、[选址](../../framework/sdk/src/placement.ts)、[开局执行](../../framework/sdk/src/build-order.ts)和[建造适配器](../../framework/runtime/src/adapters/construction-adapter.ts)。先在一张已记录地图验证，再扩展地图。
 
-- [x] **B01** 按对局加载地图边界、高度、水位与可用导航数据。统一世界坐标、格点和地图显示转换，区分陆地、水域、不可达与未知。切局丢弃旧地形，测试边缘和缺网格降级。
+- [x] **B01** 按对局加载地图边界、高度、水位与可用导航数据。统一世界坐标、格点和地图显示转换，区分陆地、水域、不可达与未知。切局丢弃旧地形，测试边缘和缺网格降级。导航格点已由 [TERRAIN01](#terrain) 取代。
 - [x] **B02** 建立出生位、己方与队友基地、候选敌方出生位、矿点与扩张点查询，接入 ResourceManager。按距离、可达性和已知威胁排序。用实机地图标注核对，区分推测和可见情报。
 - [x] **B03** 补建筑占地、建造范围、地形冲突、矿点配对及已预留地块校验。生成多个候选并解释淘汰原因。未知地形不保证可建，游戏拒绝后有限换点，无合法位置则报告阻塞。
 - [x] **B04** 扩展固定 `opening()` 为可配置 Build Order。加入步骤 ID、数量、前置条件、目标地点、取消与恢复。同步修改 `toIntent` 和建造确认。两座同类建筑分别验收，已有第一座不能使第二步提前完成。
@@ -203,6 +203,12 @@
 - [ ] **CMD07** 已实现出售、开始及停止维修。待实机核对建筑、资金和维修状态变化。
 - [ ] **CMD08** 已移除原生操作的旧执行分支和历史回调替换逻辑。Windows 测试包 `2d8073c` 的回调单测和隔离演示通过。待按 [HOST07 验证清单](verification.md#host07) 实机复核同版重连、旧回调拒绝、重启后恢复、通道不可用、手动接管和切局。
 - [ ] **CMD09** [首局](verification.md#cmd-db6d60c3)用户确认可完整重播，609/609 条已提交操作匹配。待多图、多个机器人连续对战。逐局保留原始游戏录像、Agent 录制和结算结果。退出 Agent 和启动器并重启原版游戏，逐局播放到结束，核对无不同步、胜负一致。
+
+<a id="terrain"></a>
+## 追加任务 · 统一地图地形
+
+- [x] **TERRAIN01** 2026-12-29 按用户要求统一原生、演示与离线地图。移除快照通行网格，改用 `terrain` 查询、估算陆路、校验落点和绘制地图。完成[自动回归、录制兼容与演示验证](verification.md#terrain01)。
+- [ ] **TERRAIN02** 待 Windows Steam TUC 1.12 单机实测。配套重建启动器、桌面端和机器人，按 TACTICS03 观察首帧等图、跨坡、回防和海空移动，退局后核对回放地形及新局地图。保留 CMD08、JOINT03–04 的原进度。
 
 <a id="tactics"></a>
 ## 追加任务 · 路径与编队

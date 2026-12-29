@@ -143,6 +143,12 @@ try {
     return status.gamePhase === 'in_match' && status.snapshotState === 'fresh' && status.matchId;
   });
   const unitId = 'starting-0';
+  const map = await request('map');
+  assert.equal(map.matchId, matchId);
+  const { terrain } = map;
+  const heightAt = (x, y) => terrain.elevations[(y / terrain.step) * terrain.columns + x / terrain.step];
+  assert.ok(heightAt(2850, 2850) <= terrain.waterHeight);
+  assert.ok(heightAt(3350, 2850) > terrain.waterHeight);
   await writeFile(
     script,
     metadataBanner({id:'control',name:'Control',version:'1.0.0',description:'Control demo',apiVersion:2}) + `
@@ -150,7 +156,8 @@ try {
       static apiVersion = 2;
       onStep(frame) {
         if (frame.source !== 'demo' || frame.matchId !== ${JSON.stringify(matchId)}) throw Error('Unexpected match');
-        if (frame.mode === 'control' && frame.units.some(u => u.id === '${unitId}' && u.available && u.stance === 'guard')) {
+        if (frame.mode === 'control' && frame.capabilities.moveTo && frame.terrain?.name === ${JSON.stringify(terrain.name)}
+          && frame.units.some(u => u.id === '${unitId}' && u.available && u.stance === 'guard')) {
           return { type: 'set_stance', stance: 'hold_ground', unitId: '${unitId}' };
         }
       }
@@ -248,6 +255,9 @@ try {
   const contained = { matchId, unitId: 'starting-1', action: attack };
   assert.deepEqual(await request('unit-command', contained, 409, lease.leaseId), { reason: 'unit_contained' });
   const move = { type: 'move', target: { x: position.x, y: position.y } };
+  assert.deepEqual(await request('unit-command', {
+    ...order, action: { ...move, target: { x: 2850, y: 2850 } },
+  }, 400, lease.leaseId), { reason: 'invalid_point' });
   await request('unit-command', { ...order, action: move }, 200, lease.leaseId);
   await request('unit-command', { ...order, action: attack }, 200, lease.leaseId);
   const tactical = (action, actor = unitId) =>

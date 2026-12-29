@@ -17,8 +17,9 @@ import type {
   Vehicle,
   WeaponState,
 } from './index';
-import { elevationAt, worldToCell } from './terrain';
-import { arrivalRadius, nextStep, type PathStep } from './navigation';
+import { terrainAt } from './terrain';
+import { arrivalRadius, type PathStep } from './navigation';
+import { nextStep } from './terrain-pathfinder';
 
 import { abilityReason } from './capabilities';
 import { deployCore, hasYard } from './deployment';
@@ -124,9 +125,11 @@ export function patrol(unitId: string, points: readonly Point[], mode?: MoveMode
   );
 }
 
-export function validFormation(leader: string, order: FormationOrder) {
+type DestinationMap = Partial<Pick<Snapshot, 'terrain' | 'source' | 'observedUnits'>>;
+
+export function validFormation(leader: string, order: FormationOrder, map?: DestinationMap) {
   const { members, columns, angle, target } = order;
-  return (
+  const valid =
     Array.isArray(members) &&
     members.length >= 1 &&
     members.length <= 31 &&
@@ -138,8 +141,11 @@ export function validFormation(leader: string, order: FormationOrder) {
     Number.isFinite(angle) &&
     Math.abs(angle) <= Math.PI &&
     !!target &&
-    [target.x, target.y].every(v => Number.isFinite(v) && v >= 0 && v <= 65536)
-  );
+    [target.x, target.y].every(v => Number.isFinite(v) && v >= 0 && v <= 65536);
+  if (!valid || !map) return valid;
+  // Native formations are projected by the game. Demo applies each slot directly.
+  if (map.source !== 'demo') return validDestination(map, target);
+  return formationSlots(order).every((point, i) => validDestination(map, point, i === 0 ? leader : members[i - 1]));
 }
 
 export function formationSlots(order: FormationOrder) {
@@ -153,13 +159,15 @@ export function formationSlots(order: FormationOrder) {
   });
 }
 
-export function validDestination(map: Pick<Snapshot, 'terrain' | 'navigationGrid'>, point: Point) {
-  const { terrain, navigationGrid: grid } = map;
-  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
-  if (terrain && elevationAt(terrain, point) === undefined) return false;
-  if (!grid) return !!terrain;
-  const cell = worldToCell(grid, point);
-  return !!cell && grid.rows[cell.y][cell.x] === '.';
+export function validDestination(map: DestinationMap, point: Point, unitId?: string) {
+  const { z, surface } = terrainAt(map, point);
+  if (z === undefined) return false;
+  // Native pathing depends on the unit's movement domain. Only demo ground orders require dry land.
+  if (map.source !== 'demo' || surface === 'land') return true;
+  return (
+    !!unitId &&
+    !!map.observedUnits?.some(u => u.ownership === 'local' && u.controlId === unitId && u.targetKind === 'aircraft')
+  );
 }
 
 export function movementFor(
@@ -171,7 +179,7 @@ export function movementFor(
   if (!frame.capabilities.moveTo) return;
   const step = route?.(unit, target, frame);
   if (step && step.state !== 'move') return;
-  if (!step && frame.navigationGrid && nextStep(unit.position, target, frame.navigationGrid).state === 'unreachable')
+  if (!step && frame.source === 'demo' && nextStep(unit.position, target, frame.terrain).state === 'unreachable')
     return;
   const action = moveTo(unit, step?.target ?? target);
   if (!unitActionReason(frame, action)) return action;
@@ -343,19 +351,14 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
     if (unit.alternateMode === action.alternate) return 'mode_already_set';
   }
   if (action.type === 'formation') {
-    if (
-      !snapshot.capabilities.moveTo ||
-      !validFormation(action.unitId, action) ||
-      !validDestination(snapshot, action.target)
-    )
-      return 'invalid_formation';
+    if (!snapshot.capabilities.moveTo || !validFormation(action.unitId, action, snapshot)) return 'invalid_formation';
     for (const unitId of action.members) {
       if (unitActionReason(snapshot, { type: 'stop', unitId })) return 'unit_unavailable';
     }
   }
   if (action.type === 'move') {
     if (!snapshot.capabilities.moveTo) return 'move_to_unsupported';
-    if (!validDestination(snapshot, action.target)) return 'invalid_point';
+    if (!validDestination(snapshot, action.target, action.unitId)) return 'invalid_point';
     if (action.mode !== undefined && !moveModes.includes(action.mode)) return 'invalid_move_mode';
     if (action.mode === 'reverse') {
       const observed = snapshot.observedUnits.find(row => row.ownership === 'local' && row.controlId === action.unitId);

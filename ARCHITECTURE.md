@@ -124,7 +124,7 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 | --- | --- |
 | `GET /v1/status` | 返回 `200`，包含数据来源、构建及兼容状态、对局阶段、快照状态、当前对局 ID、已识别的本地玩家 ID，以及可用的本地玩家金额。 |
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
-| `GET /v1/map`、`GET /v1/map/{matchId}/preview` | 读取当局地形和预览。未就绪或不可用时返回 `204`。 |
+| `GET /v1/map`、`GET /v1/map/{matchId}/preview` | 原生与演示共用按局加载的 `terrain`，高程数据不随 HTTP 快照重复传输。仅原生对局提供预览图。未就绪或不可用时返回 `204`。 |
 | `GET /sound`、`PUT /sound` | 读取失焦音频状态，或使用当前 `sessionId` 更新后台声音设置。 |
 | `POST /v1/control` | 为当前对局申请、续期、释放或显式接管指挥权。Bridge 在同一把写锁内校验对局与租约。`control_busy` 返回本次冲突的 `conflictId`，只可用于确认接管。 |
 | `POST /v1/camera` | 预览功能。按 `matchId` 和 `target: {x, y}` 校验当前单机遭遇战的新鲜快照、地图和坐标。按游戏镜头边界限制中心，读取游戏计算出的视角中心后确认。成功回显请求，无法确认时返回 `command_unconfirmed`。不经过 Bot 指挥、选中或手动接管逻辑。[原生实现](apps/launcher/game/src/profiles/steam_tuc_112/camera.rs) |

@@ -1,4 +1,4 @@
-import { recorded } from './fixtures';
+import { flatTerrain, recorded } from './fixtures';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -82,6 +82,7 @@ function capture(overrides: Partial<BridgeSnapshot> = {}, native = false, reserv
     },
     1000,
     native,
+    { matchId: snapshot.matchId, terrain: flatTerrain(400, 100) },
   );
   assert.ok(frame.world);
   return snapshotForBot({ frame, mode: 'observe', manualUnits: new Set(reserved) });
@@ -145,6 +146,7 @@ test('native production reads factory unlocks, unfinished costs and non-controll
 test('World keeps zero-unit players, separates visibility from ownership and never reveals enemy totals', () => {
   const snapshot = capture();
   const world: World = createWorld(snapshot);
+  assert.deepEqual(world.map, { terrain: snapshot.terrain });
   assert.equal(world.player(0), world.self);
   assert.equal(world.self.id, 0);
   assert.equal(world.self.units.count, 2);
@@ -303,7 +305,7 @@ test('SDK examples load in the worker and return action handles, not observation
     const worker = new BotProcess(resolve('examples', name, 'dist/bot.cjs'));
     try {
       const result = await worker.step({
-        snapshot: capture({ ...sample, navigationGrid: { originX: 0, originY: 0, rows: ['....'] } }),
+        snapshot: capture(),
         results: [],
       });
       assert.ok(

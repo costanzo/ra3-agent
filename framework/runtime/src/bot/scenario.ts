@@ -87,7 +87,7 @@ export class Scenario {
     for (let i = start; i < start + 8; i++) {
       const angle = (i * Math.PI) / 4;
       const point = { x: x + 100 * Math.cos(angle), y: y + 100 * Math.sin(angle) };
-      if (validDestination(this.map, point)) return point;
+      if (validDestination({ source: 'demo', terrain: this.map.terrain }, point)) return point;
     }
   }
 
@@ -344,8 +344,6 @@ export class Scenario {
       return snapshot.producers.some(p => p.id === action.buildingId) && validDestination(snapshot, action.target)
         ? undefined
         : 'rally_unavailable';
-    if (action.type === 'formation' && !formationSlots(action).every(p => validDestination(snapshot, p)))
-      return 'invalid_point';
     if (action.type === 'scatter' && !this.scatter(action.unitId)) return 'invalid_point';
     if (action.type === 'train') {
       const price = snapshot.producers.find(p => p.id === action.buildingId)?.costs[action.kind];

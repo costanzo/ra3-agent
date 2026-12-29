@@ -139,7 +139,6 @@ fn telemetry(player: Player, sample: MatchUnits) -> Telemetry {
                 .collect()
         }),
         map_building_count: sample.map_structures.count,
-        navigation_grid: None,
         map_buildings: sample
             .map_structures
             .buildings

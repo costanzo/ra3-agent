@@ -61,7 +61,7 @@ export interface World {
     readonly buildingCount?: number;
     readonly buildingsComplete?: boolean;
   };
-  readonly map: Pick<Snapshot, 'navigationGrid' | 'terrain'>;
+  readonly map: Pick<Snapshot, 'terrain'>;
   player(id: number): Player | undefined;
 }
 
@@ -146,19 +146,7 @@ export function createWorld(input: Snapshot): World {
   const snapshot = staticTerrain(input.terrain)
     ? freeze({ ...structuredClone({ ...input, terrain: undefined }), terrain: input.terrain })
     : freeze(structuredClone(input));
-  const {
-    roster,
-    matchId,
-    sequence,
-    capturedAt,
-    mode,
-    capabilities,
-    navigationGrid,
-    economy,
-    producers,
-    yards,
-    structures,
-  } = snapshot;
+  const { roster, matchId, sequence, capturedAt, mode, capabilities, economy, producers, yards, structures } = snapshot;
   const units = new Collection(worldUnits(snapshot));
   const available = new Set(
     [
@@ -228,7 +216,7 @@ export function createWorld(input: Snapshot): World {
       buildingCount: roster?.neutralBuildingCount,
       buildingsComplete: roster?.neutralBuildingsComplete,
     }),
-    map: Object.freeze({ navigationGrid, terrain: snapshot.terrain }),
+    map: Object.freeze({ terrain: snapshot.terrain }),
     player: (id: number) => players.get(id),
   });
 }

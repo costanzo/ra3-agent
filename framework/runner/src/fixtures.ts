@@ -1,6 +1,22 @@
 import { metadataBanner } from '../../scripts/bot-metadata.mjs';
 import { apiVersion, gameObject, type Snapshot } from '../../sdk/src';
 import type { Recording, Step } from '../../runtime/src/bot/protocol';
+import type { MatchMap } from '../../runtime/src/feed';
+
+export function flatTerrain(width: number, height: number, step = 100): MatchMap['terrain'] {
+  const columns = Math.ceil(width / step) + 1;
+  const rows = Math.ceil(height / step) + 1;
+  return {
+    name: 'flat',
+    width,
+    height,
+    step,
+    columns,
+    rows,
+    waterHeight: 0,
+    elevations: Array(columns * rows).fill(10),
+  };
+}
 
 export const botBanner =
   metadataBanner({

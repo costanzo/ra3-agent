@@ -31,7 +31,7 @@ export default class Guard extends Bot {
 1. 坐标用地图世界 XY。若需求是“从起点右移 100”，在控制模式记下起始单位和固定终点。每帧从当前单位重算偏移会把终点持续推远。
 2. `movementFor(frame, unit, target)` 的第二个参数是 `frame.units` 中的单位或 World 的 `control`，返回动作或 `undefined`。它使用绝对坐标，缺少 `capabilities.moveTo` 时返回空。直接构造 `move` 必须填写 `target`。返回空也可能是正在移动或路径受阻。
 3. 按实际距离 `Math.hypot(unit.position.x - target.x, unit.position.y - target.y) <= arrivalRadius` 判定到达。SDK 默认半径 30。检查 `unit.movement` 时先核对目标。`moving` 等待，`stuck` 允许受限重试，`failed` 改路或停止。手动接管时停止争用。
-4. `mapBounds(frame)`、`terrainAt(frame, point)` 辅助选点。原生地形可能迟到且没有完整导航格。`resourceView(frame).enemyStarts` 是候选出生位，侦察可用 `scout(route, { trainIfMissing: true })`。若经济模块已负责警犬，只传路线。
+4. `mapBounds(frame)`、`terrainAt(frame, point)` 辅助选点。原生和演示地图均可能晚于首帧。检查 `frame.capabilities.moveTo`，地面单位可用 `nextStep(from, target, frame.terrain)` 估算下一步，结合回执与位置判断实际进度。`resourceView(frame).enemyStarts` 是候选出生位，侦察可用 `scout(route, { trainIfMissing: true })`。若经济模块已负责警犬，只传路线。
 
 ## 交战与小队
 

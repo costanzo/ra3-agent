@@ -488,6 +488,53 @@ mod tests {
         );
         assert!(control.order(units, id, order(9000)).is_err());
         assert_eq!(units[0].object.position.x, 3350.);
+        let aircraft = units[5].control.as_ref().unwrap().instance_id.clone();
+        control.order(units, aircraft.clone(), order(2850)).unwrap();
+        assert!(control.order(units, aircraft, order(9000)).is_err());
+    }
+
+    #[test]
+    fn ground_destinations_and_rallies_follow_the_published_shoreline() {
+        use crate::api::{production::Action::Rally, unit_command::MoveTarget};
+
+        let state = GameState::new(Source::Demo);
+        state.begin_match(1, 2, None);
+        let map = state.match_map().unwrap().terrain;
+        assert_eq!(map.columns, map.width.div_ceil(map.step) + 1);
+        assert_eq!(map.rows, map.height.div_ceil(map.step) + 1);
+        assert_eq!(map.elevations.len(), (map.columns * map.rows) as usize);
+        let mut sample = capture::demo_sample(5000);
+        let mut sim = Simulation::default();
+        let barracks = &mut sample.local.buildings[1];
+        for (x, y, land) in [
+            (2100., 2850., false),
+            (2250., 1750., false),
+            (2200., 2850., false),
+            (2201., 2850., true),
+            (2799., 2850., true),
+            (2800., 2850., false),
+            (2850., 2850., false),
+            (2901., 2850., true),
+            (2850., 3001., true),
+            (3350., 2850., true),
+        ] {
+            assert_eq!(
+                map.elevation_at(x, y).unwrap() > map.water_height.unwrap(),
+                land
+            );
+            let target = MoveTarget { x, y };
+            assert_eq!(
+                sim.production.order(barracks, Rally { target }).is_ok(),
+                land
+            );
+            let action = Action::Move(Movement::Destination { target });
+            assert_eq!(
+                sim.units
+                    .order(&mut sample.local.units, "starting-0".into(), action)
+                    .is_ok(),
+                land
+            );
+        }
     }
 
     #[test]

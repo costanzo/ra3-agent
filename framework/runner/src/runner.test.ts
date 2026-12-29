@@ -1,4 +1,4 @@
-import { botBanner, recorded } from './fixtures';
+import { botBanner, flatTerrain, recorded } from './fixtures';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -161,7 +161,7 @@ function frame(sequence: number, matchId = 'a'): ReadyFrame {
       sequence,
       capturedAt: sequence * 100,
       source: 'demo',
-      navigationGrid: { originX: 0, originY: 0, rows: ['......', '......', '......'] },
+      terrain: flatTerrain(600, 300),
       visibleEnemies: [],
       observedUnits: [
         {
@@ -375,8 +375,6 @@ test('the Bot receives destination progress and manual interruption, and stale f
     const current = frame(sequence);
     current.world = {
       ...current.world,
-      source: 'demo',
-      navigationGrid: { originX: 0, originY: 0, rows: ['....'] },
       soldiers: new Map([['one', { ...current.world.soldiers.get('one')!, position: { x, y: 0 } }]]),
     };
     agent.receive(current);
@@ -451,7 +449,6 @@ test('the hello template keeps the original destination and holds only after arr
         sequence,
         capturedAt: sequence * 100,
         capabilities: { ...original.capabilities, moveTo: true },
-        navigationGrid: { originX: 0, originY: 0, rows: ['...'] },
         units: [
           {
             ...original.units[0],
@@ -580,6 +577,7 @@ test('live CLI handles first-frame control, group interruption and recording fai
     }
     const matchId = '3a091702-f334-4d24-b418-1661ef700176'
     const leaseId = '8a661431-ccc1-4a4d-80d8-7fa303b5cdfb'
+    let mapRequested = false
     globalThis.fetch = async (url, options) => {
       const path = new URL(url).pathname
       if (path === '/sound') return Response.json({state: 'unavailable', reason: 'audio_not_ready'})
@@ -588,7 +586,7 @@ test('live CLI handles first-frame control, group interruption and recording fai
           if (fault === 'match_end') return Response.json({ source: 'demo', gamePhase: 'menu' })
           setImmediate(() => process.emit('SIGINT'))
         }
-        return Response.json({source: 'demo', gamePhase: 'in_match', matchId, snapshotState: 'fresh'})
+        return Response.json({source: 'demo', gamePhase: 'in_match', matchId, snapshotState: mapRequested ? 'fresh' : 'pending'})
       }
       if (path === '/v1/control') {
         const request = JSON.parse(options.body)
@@ -596,10 +594,15 @@ test('live CLI handles first-frame control, group interruption and recording fai
         if (request.action === 'release') return new Response(null, { status: 204 })
         return Response.json({matchId, leaseId})
       }
+      if (path === '/v1/map') {
+        mapRequested = true
+        return Response.json({matchId, terrain: ${JSON.stringify(flatTerrain(400, 100))}})
+      }
+      // Let the independent map request finish before the first available snapshot.
+      if (path === '/v1/snapshot' && !mapRequested) return Response.json({reason: 'waiting_for_sample'}, {status: 503})
       if (path === '/v1/snapshot') return Response.json({
         matchId, freshness: 'fresh', sequence: 1, capturedAt: new Date().toISOString(),
         player: {id: 1, credits: 1000}, unitCount: 1, buildings: [],
-        navigationGrid: {originX:0,originY:0,rows:['....']},
         units: [{typeId: 'Peacekeeper', position: {x: 1, y: 1}, control: {instanceId: 'one', stance: 'guard'}}]
       })
       if (path === '/v1/unit-command') {
@@ -1014,9 +1017,16 @@ test('public behaviors account for queue and budget, preserve priority and route
     }),
     undefined,
   );
-  assert.deepEqual(nextStep({ x: 0, y: 0 }, { x: 200, y: 0 }, { originX: 0, originY: 0, rows: ['.#.', '...'] }), {
+  const coast = flatTerrain(200, 100);
+  coast.elevations[1] = -10;
+  assert.deepEqual(nextStep({ x: 0, y: 0 }, { x: 200, y: 0 }, coast), {
     state: 'move',
-    target: { x: 50, y: 150 },
+    target: { x: 0, y: 100 },
+  });
+  coast.elevations[1] = 10;
+  assert.deepEqual(nextStep({ x: 0, y: 0 }, { x: 200, y: 0 }, coast), {
+    state: 'move',
+    target: { x: 100, y: 0 },
   });
 });
 

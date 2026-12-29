@@ -133,7 +133,8 @@ impl GameState {
                 id: Uuid::new_v4(),
                 lease: None,
                 snapshot: None,
-                terrain: None,
+                terrain: (state.source == Source::Demo)
+                    .then(|| crate::demo::capture::TERRAIN.clone()),
                 map_preview: None,
             });
         } else if let Some(current) = state.current_match.as_mut() {
@@ -413,7 +414,6 @@ mod tests {
             enemies: Some(Vec::new()),
             map_building_count: 0,
             map_buildings: Vec::new(),
-            navigation_grid: None,
         }
     }
 

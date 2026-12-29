@@ -120,7 +120,16 @@ function frame(matchId: string, sequence = 1): ReadyFrame {
       capturedAt: Date.now(),
       visibleEnemies: [],
       power: { generated: 50, consumed: 100 },
-      navigationGrid: { originX: 0, originY: 0, rows: ['.'] },
+      terrain: {
+        name: 'private-map',
+        width: 100,
+        height: 100,
+        step: 100,
+        columns: 2,
+        rows: 2,
+        waterHeight: 0,
+        elevations: [10, 10, 10, 10],
+      },
       soldiers: new Map([
         ['private-unit', { id: 'private-unit', kind: 'peacekeeper', name: 'private-name', position: { x: 1, y: 2 } }],
       ]),
@@ -302,7 +311,7 @@ test('Responses worker sends redacted evidence and publishes only the final reco
   const { host, states, response, calls } = await pending(t, 'responses');
   const payload = JSON.parse(calls[0].body);
   assert.equal(calls[0].authorization, 'Bearer ' + key);
-  assert.doesNotMatch(calls[0].body, /private-|navigationGrid|previous_response_id/);
+  assert.doesNotMatch(calls[0].body, /private-|elevations|previous_response_id/);
   assert.equal(payload.store, false);
   assert.deepEqual(payload.text.format, { type: 'json_object' });
   assert.ok(JSON.parse(payload.input.at(-1).content).some((e: { id: string }) => e.id === 'power'));
@@ -334,7 +343,7 @@ test('Responses worker sends redacted evidence and publishes only the final reco
 test('Chat worker sends only evidence and publishes validated advice, fresh sources and usage', async t => {
   const { host, states, response, calls } = await pending(t);
   assert.equal(calls[0].authorization, 'Bearer ' + key);
-  assert.doesNotMatch(calls[0].body, /private-|navigationGrid/);
+  assert.doesNotMatch(calls[0].body, /private-|elevations/);
   const payload = JSON.parse(calls[0].body);
   assert.deepEqual(payload.response_format, { type: 'json_object' });
   assert.ok(JSON.parse(payload.messages.at(-1).content).some((e: { id: string }) => e.id === 'power'));
@@ -397,7 +406,7 @@ test('typed questions are bound to the active profile and match, redacted and se
   assert.equal(authorization, 'Bearer ' + key);
   const payload = JSON.parse(body);
   assert.equal(JSON.parse(payload.messages[1].content).question, request.question);
-  assert.doesNotMatch(body, /private-|navigationGrid|sample-private-key/);
+  assert.doesNotMatch(body, /private-|elevations|sample-private-key/);
   assert.ok(!body.includes(request.id) && !body.includes(request.profileId));
   const content = JSON.stringify({ answer: '供电不足，先补电。', evidence: ['power'] });
   response.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));

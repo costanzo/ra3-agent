@@ -26,21 +26,13 @@ export function ReplayMap({
   const [flat, setFlat] = useState(false);
   const [pointer, setPointer] = useState<{ x: number; y: number }>();
   const clearPointer = () => setPointer(undefined);
-  const { bounds, terrain, grid } = battle;
+  const { bounds, terrain } = battle;
   useLayoutEffect(() => {
     const stage = container.current!;
     const update = () => setSize({ width: stage.clientWidth, height: stage.clientHeight });
     try {
       // Keep pan, zoom and marker inspection on the same viewport.
-      scene.current = createMapScene(
-        stage,
-        bounds,
-        terrain,
-        terrain ? undefined : grid,
-        undefined,
-        update,
-        viewport.current!,
-      );
+      scene.current = createMapScene(stage, bounds, terrain, undefined, update, viewport.current!);
       return () => {
         scene.current?.dispose();
         scene.current = null;
@@ -77,7 +69,7 @@ export function ReplayMap({
   const to = order?.to && project(order.to);
   const attack = selected?.action.type === 'attack';
   const color = attack ? '#ff9479' : '#dafb93';
-  const map = terrain?.name === 'offline' ? '模拟地图' : (terrain?.name ?? (grid ? '演示地图' : '坐标视图'));
+  const map = terrain?.name === 'offline' ? '模拟地图' : (terrain?.name ?? '坐标视图');
   function caption() {
     if (!selected) return frame.discarded ?? (frame.recordedCandidates ? '本帧未选中指令' : '本帧无决策记录');
     const action = selected.action;
@@ -189,7 +181,7 @@ export function ReplayMap({
         <div className="review-map-title">
           <MapIcon size={15} />
           <MapName value={map} />
-          {flat && (terrain || grid) && ' · 坐标视图'}
+          {flat && terrain && ' · 坐标视图'}
         </div>
         {!flat && (
           <button

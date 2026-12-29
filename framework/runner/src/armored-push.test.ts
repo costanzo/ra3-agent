@@ -1,4 +1,4 @@
-import { battleSnapshot } from './fixtures';
+import { battleSnapshot, flatTerrain } from './fixtures';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -617,10 +617,10 @@ function native(): Native {
   };
 }
 
+const matchMap = { matchId: 'armor', terrain: flatTerrain(terrain.width, terrain.height) };
 function capture(feed: Native) {
-  const frame = readFrame(feed, 1000, true);
-  assert.ok(frame.world);
-  const ready = { ...frame, world: { ...frame.world, terrain } };
+  const ready = readFrame(feed, 1000, true, matchMap);
+  assert.ok(ready.world);
   const manualUnits = new Set<string>();
   const read = () => snapshotForBot({ frame: ready, mode: 'control', manualUnits });
   return { ready, manualUnits, read };
@@ -656,6 +656,7 @@ test('native vehicles use dedicated handles and current production unlocks at ev
     const outcome = await sendIntent(
       {
         feed,
+        matchMap,
         orderUnit: async request => {
           sent.push(request);
           return { ok: true, receipt: { status: 'submitted', sequence: 2 } };

@@ -251,10 +251,10 @@ fn movement_elevation_respects_partial_cells_and_edges() {
         landmarks: None,
         elevations: vec![100., 150., 200., 200., 250., 300.],
     };
-    assert_eq!(elevation_at(&map, 125., 50.), Some(225.));
-    assert_eq!(elevation_at(&map, 150., 100.), Some(300.));
-    assert_eq!(elevation_at(&map, 151., 100.), None);
-    assert_eq!(elevation_at(&map, f32::NAN, 0.), None);
+    assert_eq!(map.elevation_at(125., 50.), Some(225.));
+    assert_eq!(map.elevation_at(150., 100.), Some(300.));
+    assert_eq!(map.elevation_at(151., 100.), None);
+    assert_eq!(map.elevation_at(f32::NAN, 0.), None);
 }
 
 #[test]

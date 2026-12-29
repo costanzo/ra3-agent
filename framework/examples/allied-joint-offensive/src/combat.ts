@@ -140,7 +140,6 @@ export class Combat {
       if (moving(u) && distance(u.movement!.target, point) < distance(u.position, point)) return;
       const step = this.path.nextGroundStep(u.position, point);
       if (step.state === 'move' && valid(step.target)) point = step.target;
-      else if (f.navigationGrid && step.state === 'unreachable') return;
     }
     this.send(moveTo(u, point), id, priority, source);
   }

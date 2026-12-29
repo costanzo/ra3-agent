@@ -125,7 +125,7 @@ export default class WatchBot extends Bot {
 | `world.player(id)` | 查询本局玩家，未知返回 `undefined`。各玩家有 `units/buildings`，恰好观测到一座建造场时提供 `mainBase` |
 | `world.allies`、`world.enemies` | 玩家列表、合并后的单位及建筑集合。名单已知时 `rosterKnown` 为 true，零单位玩家也保留。敌方集合只含本地可见对象 |
 | `world.neutral.buildings` | 未被占领的中立科技建筑，不代表矿点 |
-| `world.map.navigationGrid` | 可选通行网格。当前原生对局可能没有此数据 |
+| `world.map.terrain` | 本局的静态地形，地图加载完成前为 `undefined` |
 
 ### 单位和建筑集合
 
@@ -209,7 +209,7 @@ export default class MonitorBot extends Bot {
 | `building` | BuildingManager | `buildings`、`mainBase` |
 | `economy` | EconomyManager | `economy`、`powerMargin` |
 | `production` | ProductionManager | `production`、`idleProducers` |
-| `map` | MapManager | `bounds`、`terrain`、`at(point)`、`navigationGrid`、`neutralBuildings` |
+| `map` | MapManager | `bounds`、`terrain`、`at(point)`、`neutralBuildings` |
 | `resource` | ResourceManager | `resources` 和 `expansions(from)`，依赖 `map`、`building` |
 | `path` | PathManager | `nextStep(from, target, limit?)`、`nextGroundStep(from, target, limit?)`，依赖 `map` |
 | `enemy` | EnemyManager | `units`、`buildings`、`nearby(point, radius)` |
@@ -294,7 +294,7 @@ export default class AirPatrol extends Bot {
 | `producers`、`yards`、`structures` | 训练单位的建筑、建造建筑的生产者和已识别的可建建筑。同一建筑可能出现在两组生产者中。生产队列为 `null` 表示未知 |
 | `capabilities` | `canControl`、`canTrain`、`canBuild` 和可选 `moveTo`、`directAttack`、`directBuildingAttack` 表示本帧能力。原生指定攻击还需检查 `unit.directAttack`。基地车展开另查 `deployment`，核心展开查 `actors` |
 | `deployment`、`manualUnits` | 可选的三阵营基地车及其位置、可用性，以及宿主已接管的单位 ID。基地车与普通步兵控制集合分开 |
-| `navigationGrid` | 可选的地面通行网格。缺失时 `nextStep` 返回目标坐标或到达状态。地面单位可用 `nextGroundStep` 根据地形估算路线 |
+| `terrain` | 本局的地图范围、高程、水位和可选地标。原生与演示模式都按局加载，缺图时先等待 `capabilities.moveTo` |
 
 按优先级从高到低返回最多 128 个候选。每份快照最多提交一条自动命令，其余动作在下次决策重新评估。宿主会核对单位归属、手动接管、当前队列、余额、在途命令和快照有效性。动作示例如下。
 
@@ -313,7 +313,7 @@ export default class AirPatrol extends Bot {
 
 ### 坐标移动
 
-使用配套的启动器和宿主。原生对局加载地图后可指定绝对世界坐标。Bridge 用本局地形插值计算目标高度，向游戏提交一个移动终点，由游戏选择实际路线。无需对齐建筑网格。原生缺少权威通行网格，地图范围内的点仍可能不可达，[无限岛跨坡短测](../../docs/v1/verification.md#move06)已通过。Demo 校验终点格，离线模拟校验地图范围，两者直接更新位置。
+使用配套的启动器和宿主。原生对局加载地图后可指定绝对世界坐标。Bridge 用本局地形插值计算目标高度，向游戏提交移动终点，由游戏选择实际路线。地图范围内的点仍可能不可达，见[无限岛跨坡短测](../../docs/v1/verification.md#move06)。演示和离线模拟直接更新位置，地面移动与集结点需要陆地，演示飞机可以飞到地图范围内的水面上方。
 
 ```ts
 import { Bot, createWorld, unitActionReason, type Snapshot } from '@ra3-agent/sdk';
@@ -335,7 +335,7 @@ export default class RallyBot extends Bot {
 - 目标相差不超过 30 视作同一目标。行进中抑制重复请求。已提交后 5 秒未起步，或起步后 5 秒仍未离开上一个进度点的 30 单位范围，记作 `stuck`。策略可再次提出同目标一次，重试仍受阻记作 `failed`。更换目标可重新规划。实际发送结果未知仍受通道保护。接管标记 `interrupted`，快照失效、暂停、切局或单位消失时清除跟踪。清理跟踪不会给游戏发停止指令。
 - `movementFor(frame, unit, point)` 需要 `capabilities.moveTo` 和有效的地图数据。目标不可达或动作不可用时返回 `undefined`。`AlliedSquads` 的自定义 `route` 可返回 `{ state: "move", target }` 指定下一处坐标，返回 `undefined` 时使用默认路线。
 
-可用 `compose(...behaviors)` 组合行为，前面的行为有较高优先级。内置行为包括 `sentry()`、`rally(point)`、`scout(route)`、`baseDefense(radius)`、`autoReinforcement(targets, reserve)` 和 `opening(steps)`。用 `nearby(items, center, radius)` 查询附近对象，用 `nextStep(from, target, world.navigationGrid)` 查询下一步。返回的状态为 `move`、`arrived` 或 `unreachable`。
+可用 `compose(...behaviors)` 组合行为，前面的行为有较高优先级。内置行为包括 `sentry()`、`rally(point)`、`scout(route)`、`baseDefense(radius)`、`autoReinforcement(targets, reserve)` 和 `opening(steps)`。用 `nearby(items, center, radius)` 查询附近对象，用 `nextStep(from, target, frame.terrain)` 估算地面单位的下一步。返回的状态为 `move`、`arrived` 或 `unreachable`。
 
 ### 路径点、巡逻和多单位计划
 
@@ -636,16 +636,18 @@ SDK 和 `allied-baseline` 默认自动放置精炼厂，包括扩张与补建。
 ### 查询地形和资源
 
 - `snapshot.terrain` 与 `world.map.terrain` 包含地图名、宽高、采样步长、行列数、高度与水位。地图按局异步加载，首帧和不支持的地图可能没有地形。高度为双线性插值，最后一行和一列对齐地图边缘。录制仅在首次取得或重新载入时写完整地形，后续 `reuseTerrain` 依赖同局前文。
-- 用 `mapBounds(snapshot)` 取范围，`worldToMap(bounds, point)` 与 `mapToWorld` 在世界坐标与左上角为原点的 0–1 平面坐标之间转换。`worldToCell(grid, point)` 与 `cellCenter` 使用边长 100 的导航格。超出格网返回 undefined。
-- `terrainAt(snapshot, point)` 分别返回高度 `z`、地表 `surface` 和通行性 `passability`。缺水位或高度时地表未知。原生暂缺导航网格，陆地的通行性仍为 unknown。演示网格能识别阻塞格，但没有原生建造能力。
-- `nextGroundStep` 优先使用导航网格。只提供高程时，按每次移动的步长估算可走的陆路，避开水面和陡坡，尽量寻找坡道。建筑、单位和其他动态阻挡可能让估算路线失效。它不会将高程推断结果写入通行网格。地图数据缺失时仅返回直达目标的建议，提交前仍需检查移动能力和终点。
+- 用 `mapBounds(snapshot)` 取范围，`worldToMap(bounds, point)` 与 `mapToWorld` 在世界坐标与左上角为原点的 0–1 平面坐标之间转换。缺图时范围为 `undefined`。
+- `terrainAt(snapshot, point)` 返回高度 `z` 和地表 `surface`。缺图或越界时高度为 `undefined`。缺水位或高度时地表为 `unknown`，其余位置按水位分为 `land` 和 `water`。
+- `nextStep(from, target, terrain?, limit?)`、`managers.get('path').nextStep(from, target, limit?)` 和 `nextGroundStep` 使用同一套陆路估算，按高程、水位和坡度避开水面与陡坡。建筑和单位可能阻挡路线。缺图时只检查距离与范围限制，可能直接建议目标点。发令前检查 `capabilities.moveTo` 和终点。海空单位应按自身移动方式选点。
 - `managers.get('resource').resources` 或 `resourceView(snapshot)` 提供 `self/allies/visibleEnemies` 建造场、`starts` 出生位、`enemyStarts` 候选位置和 `oreNodes`。出生槽号不代表玩家 ID。只在附近明确看到敌方基地时标为 visible_base，其他候选为 possible。缺少标注时相关字段为 undefined。
-- `expansions(from)` 给出矿点、预计精炼厂中心、占用对象、通行性、500 单位内已知威胁数和距离，优先未观测到占用、可达、威胁少且近的地点。未知占用和不可见敌人不能据此排除。
+- `expansions(from)` 给出矿点、预计精炼厂中心、占用对象、陆路可达性、500 单位内已知威胁数和距离。水面标为 `unreachable`，其余为 `unknown`。优先未观测到占用、非水面、威胁少且近的地点。
+
+**旧脚本迁移**　移除 `navigationGrid` 后，把 `nextStep` 的第三个参数改为 `frame.terrain` 或 `world.map.terrain`。格点转换函数和 `terrainAt(...).passability` 已移除，改用世界坐标查询地表，结合移动回执判断实际通行情况。修改源码后请重新构建机器人。
 
 ### 配置和恢复计划
 
 - 步骤按数组顺序执行，`id` 唯一，`requires` 只引用前面的步骤。可指定 `yardId`、偏好位置 `near`、数量 `count`（1–128）或精确位置 `position: { x, y, z }`。精确位置每步一座。已有建筑只能匹配一次，同类多座可用 `count: 2` 或分成两个步骤。固定位置步骤同样必须有 `id`。
-- `new BuildOrder(steps, reservedPlots)` 可传入预留地块 `{ kind, position }`。自动选址也会避让后续明确指定的位置。用 `order.candidates` 或 `placementCandidates(snapshot, yard.position, kind)` 检查各候选与淘汰原因。自动选择使用 450 世界单位范围（精炼厂放宽到 465）、估计占地、坡度、水面、导航障碍及已知建筑。按矿点朝向偏移 180 估计配对中心。参数仅供盟军开局筛选，最终由游戏验证。手填坐标使用步骤的 `position` 字段，需自行确认地形与矿点。
+- `new BuildOrder(steps, reservedPlots)` 可传入预留地块 `{ kind, position }`。自动选址也会避让后续明确指定的位置。用 `order.candidates` 或 `placementCandidates(snapshot, yard.position, kind)` 检查各候选与淘汰原因。自动选择使用 450 世界单位范围（精炼厂放宽到 465）、估计占地、坡度、水面及已知建筑。按矿点朝向偏移 180 估计配对中心。参数仅供盟军开局筛选，最终由游戏验证。手填坐标使用步骤的 `position` 字段，需自行确认地形与矿点。
 - `order.status` 提供步骤、序号、目标、状态和原因。`order.committed` 表示当前步骤有待确认指令或已入队。预算或科技不足、建造场失联、接管、无合适位置时等待，条件恢复后重新评估。默认在自动放置被明确拒绝后最多换点两次，未知结果不自动重发。确认入队后等待可放置状态。自动放置或显式指定坐标时，只有完整新快照在目标附近 75 单位内看到相应建筑才完成该次放置。
 - 需要在连续三次拒绝后继续寻找厂址时，可在自动选址步骤传入 `placementRecovery: new PlacementRecovery()`。同一任务的后续计划复用这个实例，按对局、建造场和建筑类型记住被拒位置。原队列仍就绪时，最多再尝试三个新位置，每次间隔至少 1000 毫秒，排除距拒绝点不足 60 单位的位置和规划半径内有可见存活单位的位置。没有合适地点时等待，不消耗次数。控制模式下请转交每条回执，恢复阶段在收到回执前不会再提议放置。普通仲裁跳过允许重新评估，累计六次明确拒绝后停止。未入队的建造请求、指定坐标和手动放置不走此流程。
 - `placementCandidates` 返回世界坐标。地形采样网格用于计算高度并检查坡度和水面。SDK 暂无原生建造网格吸附，游戏仍校验放置是否合法。精炼厂落地后，矿车的停靠和卸货由游戏处理。

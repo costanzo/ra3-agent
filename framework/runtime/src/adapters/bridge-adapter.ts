@@ -30,22 +30,6 @@ import type { Actor, BuildingControl, Aircraft, TrainableKind, Vehicle, WeaponSt
 
 const MAX_SAMPLE_AGE_MS = 2500;
 
-function readNavigationGrid(grid: Snapshot['navigationGrid']): Snapshot['navigationGrid'] {
-  if (
-    !grid ||
-    !Number.isFinite(grid.originX) ||
-    !Number.isFinite(grid.originY) ||
-    !Array.isArray(grid.rows) ||
-    !grid.rows.length ||
-    grid.rows.length > 128
-  )
-    return;
-  if (
-    grid.rows.every(row => typeof row === 'string' && /^[.#]{1,128}$/.test(row) && row.length === grid.rows[0].length)
-  )
-    return grid;
-}
-
 // Native detail rows are capped. Keep identity-only records separate from actionable actors.
 function overflowIdentities({ units, unitCount, unitRoster }: Snapshot) {
   if (units.length >= unitCount || unitRoster?.length !== unitCount) return;
@@ -514,7 +498,6 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       observedUnits,
       visibleEnemies,
       buildings: observeBuildings(snapshot),
-      navigationGrid: readNavigationGrid(snapshot.navigationGrid),
       power: snapshot.player.power ?? undefined,
       protocols: snapshot.player.protocols,
       activatableProtocols:
@@ -703,7 +686,7 @@ export async function sendIntent(
       if (
         step.type === 'attack'
           ? checkAttack(frame, step.unitId, step)
-          : !controllableUnit(frame.world, step.unitId) || !validDestination(frame.world, step.target)
+          : !controllableUnit(frame.world, step.unitId) || !validDestination(frame.world, step.target, step.unitId)
       )
         return { kind: 'busy', reason: 'target_unavailable' };
     }
@@ -717,9 +700,12 @@ export async function sendIntent(
   }
   const unit = controllableUnit(frame.world, unitId);
   if (!unit || (unit.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };
+  if (action.type === 'move') {
+    if (!frame.world.terrain) return { kind: 'busy', reason: 'snapshot_changed' };
+    if (!validDestination(frame.world, action.target, unitId)) return { kind: 'rejected', reason: 'invalid_point' };
+  }
   if (action.type === 'formation') {
-    if (!validFormation(unitId, action) || !validDestination(frame.world, action.target))
-      return { kind: 'rejected', reason: 'invalid_request' };
+    if (!validFormation(unitId, action, frame.world)) return { kind: 'rejected', reason: 'invalid_request' };
     for (const id of action.members) {
       const member = controllableUnit(frame.world, id);
       if (!member || (member.health?.current ?? 1) <= 0) return { kind: 'busy', reason: 'unit_unavailable' };

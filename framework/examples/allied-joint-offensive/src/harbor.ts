@@ -74,8 +74,7 @@ function safeShore(f: Snapshot, p: Point) {
   for (const dx of [-60, 0, 60])
     for (const dy of [-60, 0, 60]) {
       const t = terrainAt(f, { x: p.x + dx, y: p.y + dy });
-      if (t.surface !== 'land' || t.passability === 'blocked' || t.z === undefined || Math.abs(t.z - center.z) > 12)
-        return false;
+      if (t.surface !== 'land' || t.z === undefined || Math.abs(t.z - center.z) > 12) return false;
     }
   return true;
 }
@@ -96,7 +95,7 @@ function sites(f: Snapshot, center: Point, coast: Coast, rejected: Point[]) {
     if (reason || danger(f, position) || usable.some(p => distance(p, position) < 60)) continue;
     const water = (dx: number, dy: number) => {
       const t = terrainAt(f, { x: position.x + dx, y: position.y + dy * outward });
-      return t.surface === 'water' && t.passability !== 'blocked';
+      return t.surface === 'water';
     };
     if (!outward || ![150, 210, 270].every(dy => [-60, 0, 60].every(dx => water(dx, dy)))) continue;
     usable.push(position);

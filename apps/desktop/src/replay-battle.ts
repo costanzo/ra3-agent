@@ -30,23 +30,9 @@ export interface ReplayBattle {
   offset: number;
   source?: Snapshot['source'];
   terrain?: Snapshot['terrain'];
-  grid?: Snapshot['navigationGrid'];
   bounds: MapBounds;
   objects: ReplayObject[];
   samples: ReplaySample[];
-}
-
-function gridOf(grid: Snapshot['navigationGrid']) {
-  if (
-    grid &&
-    Number.isFinite(grid.originX) &&
-    Number.isFinite(grid.originY) &&
-    Array.isArray(grid.rows) &&
-    grid.rows.length &&
-    grid.rows.length <= 128 &&
-    grid.rows.every(row => typeof row === 'string' && /^[.#]{1,128}$/.test(row) && row.length === grid.rows[0].length)
-  )
-    return grid;
 }
 
 function count(value: number | null | undefined) {
@@ -94,13 +80,6 @@ export class ReplayBuilder {
       battle.terrain = s.terrain;
       battle.bounds = mapBounds({ terrain: s.terrain })!;
       bytes += Buffer.byteLength(JSON.stringify(s.terrain));
-    }
-    if (!battle.terrain && !battle.grid) {
-      battle.grid = gridOf(s.navigationGrid);
-      if (battle.grid) {
-        battle.bounds = mapBounds({ navigationGrid: battle.grid })!;
-        bytes += Buffer.byteLength(JSON.stringify(battle.grid));
-      }
     }
 
     const last = battle.samples.at(-1);
@@ -155,7 +134,7 @@ export class ReplayBuilder {
           ? Math.min(100, Math.max(hp.current > 0 ? 1 : 0, Math.round((100 * hp.current) / hp.max)))
           : null;
       sample.positions.push([object, Math.round(x), Math.round(y), health]);
-      if (!battle.terrain && !battle.grid) {
+      if (!battle.terrain) {
         const b = battle.bounds;
         const left = Math.min(b.x, x - 150),
           bottom = Math.min(b.y, y - 150);

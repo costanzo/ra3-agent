@@ -24,10 +24,6 @@ import { canAfford, clearanceCost, trainingCost, validTrainingCount } from '../.
 import { controllableUnit, type Intent, type ReadyFrame, type WorldView } from '../core/contracts';
 import { validWorldPoint } from '../core/placement';
 
-function supportsDestination(world: WorldView) {
-  return world.source === 'native' ? !!world.terrain : world.source === 'demo' && !!world.navigationGrid;
-}
-
 export interface SnapshotContext {
   frame: ReadyFrame;
   mode: Snapshot['mode'];
@@ -84,7 +80,7 @@ export function snapshotForBot({
       canBuild,
       directAttack,
       directBuildingAttack: frame.directBuildingAttack,
-      moveTo: supportsDestination(world),
+      moveTo: !!world.terrain,
     },
     deployment:
       world.deployment && [...world.deployment].map(([id, position]) => ({ id, position, available: available(id) })),
@@ -134,7 +130,6 @@ export function snapshotForBot({
     yards,
     structures: world.construction?.owned ?? [],
     constructionComplete: world.construction?.complete,
-    navigationGrid: world.navigationGrid,
     terrain: world.terrain,
     economy: {
       credits: world.production?.credits ?? null,
@@ -291,7 +286,8 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
           if (checkAttack(frame, step.unitId, step)) return;
         } else {
           const current = controllableUnit(world, step.unitId);
-          if (!current || (current.health?.current ?? 1) <= 0 || !validDestination(world, step.target)) return;
+          if (!current || (current.health?.current ?? 1) <= 0 || !validDestination(world, step.target, step.unitId))
+            return;
         }
       }
       return { ...base, action: { type: 'route', mode: action.mode, steps: routeSteps(action.steps) } };
@@ -382,7 +378,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
         target: { x, y },
       } = action;
       if (
-        !validDestination(world, { x, y }) ||
+        !validFormation(unitId, action, world) ||
         members.some(id => {
           const current = controllableUnit(world, id);
           return !current || (current.health?.current ?? 1) <= 0;
@@ -392,7 +388,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       return { ...base, action: { type: 'formation', members: [...members], columns, angle, target: { x, y } } };
     }
     if (action.type === 'move') {
-      if (!validDestination(world, action.target)) return;
+      if (!validDestination(world, action.target, unitId)) return;
       const { x, y } = action.target;
       return { ...base, action: { type: 'move', target: { x, y }, ...(action.mode && { mode: action.mode }) } };
     }
@@ -521,7 +517,6 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       inspectSite(
         {
           terrain: world.terrain,
-          navigationGrid: world.navigationGrid,
           buildings: world.buildings ?? [],
           structures: world.construction.owned,
           enemies: world.visibleEnemies,

@@ -21,7 +21,10 @@ function probe(matchId, { threat = false, manual = false, credits = 2000, queue 
     source: 'demo',
     mode: 'control',
     capabilities: { canControl: true, canTrain: true, canBuild: false, moveTo: true, directAttack: true },
-    navigationGrid: { originX: 0, originY: 0, rows: Array(16).fill('.'.repeat(16)) },
+    terrain: {
+      name: 'probe', width: 1600, height: 1600, step: 1600, columns: 2, rows: 2,
+      waterHeight: 0, elevations: [10, 10, 10, 10],
+    },
     roster: {
       self: { id: 1, unitCount: 1, buildingCount: 2, unitsComplete: true, buildingsComplete: true },
       allies: [],

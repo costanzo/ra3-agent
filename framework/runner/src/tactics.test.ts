@@ -14,6 +14,7 @@ import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/act
 import { Scenario } from '../../runtime/src/bot/scenario';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
 import type { ReadyFrame, Submission } from '../../runtime/src/core/contracts';
+import { flatTerrain } from './fixtures';
 
 const a = { x: 220, y: 280 },
   b = { x: 430, y: 360 };
@@ -37,7 +38,7 @@ function ready(): ReadyFrame {
       capturedAt: 250,
       soldiers: new Map(soldiers.map(s => [s.id, s])),
       visibleEnemies: [],
-      navigationGrid: { originX: 0, originY: 0, rows: Array(6).fill('......') },
+      terrain: flatTerrain(600, 600),
       production: {
         credits: 5000,
         remainingQueueCost: 0,

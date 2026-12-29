@@ -1,6 +1,4 @@
 import type { Point, Snapshot } from './index';
-// Navigation grid coordinates use 100 world units per cell.
-export const gridCellSize = 100;
 
 export type OreNode = Point & { readonly angle: number };
 export type StartPoint = Point & { readonly slot: number };
@@ -22,8 +20,7 @@ export interface MapBounds extends Point {
   readonly height: number;
 }
 
-type MapData = Pick<Snapshot, 'terrain' | 'navigationGrid'>;
-type Grid = NonNullable<Snapshot['navigationGrid']>;
+type MapData = Pick<Snapshot, 'terrain'>;
 
 export function validTerrain(t?: Terrain): t is Terrain {
   if (
@@ -59,15 +56,8 @@ export function validTerrain(t?: Terrain): t is Terrain {
   );
 }
 
-export function mapBounds({ terrain, navigationGrid: grid }: MapData): MapBounds | undefined {
+export function mapBounds({ terrain }: MapData): MapBounds | undefined {
   if (terrain) return { x: 0, y: 0, width: terrain.width, height: terrain.height };
-  if (grid?.rows[0]?.length)
-    return {
-      x: grid.originX,
-      y: grid.originY,
-      width: grid.rows[0].length * gridCellSize,
-      height: grid.rows.length * gridCellSize,
-    };
 }
 
 /** Normalized display coordinates have their origin at the top left. */
@@ -77,20 +67,6 @@ export function worldToMap(bounds: MapBounds, point: Point): Point {
 
 export function mapToWorld(bounds: MapBounds, point: Point): Point {
   return { x: bounds.x + point.x * bounds.width, y: bounds.y + (1 - point.y) * bounds.height };
-}
-
-export function worldToCell(grid: Grid, point: Point): Point | undefined {
-  const x = Math.floor((point.x - grid.originX) / gridCellSize);
-  const y = Math.floor((point.y - grid.originY) / gridCellSize);
-  if (grid.rows[y]?.[x] !== undefined) return { x, y };
-}
-
-export function cellCenter(grid: Grid, cell: Point): Point | undefined {
-  if (grid.rows[cell.y]?.[cell.x] !== undefined)
-    return {
-      x: grid.originX + (cell.x + 0.5) * gridCellSize,
-      y: grid.originY + (cell.y + 0.5) * gridCellSize,
-    };
 }
 
 /** Bilinear interpolation. The last interval can be shorter than the sampling step. */
@@ -106,11 +82,9 @@ export function elevationAt(t: Terrain, point: Point): number | undefined {
   return Number.isFinite(z) ? z : undefined;
 }
 
-export function terrainAt({ terrain, navigationGrid }: MapData, point: Point) {
-  const cell = navigationGrid && worldToCell(navigationGrid, point);
-  const tile = navigationGrid && cell && navigationGrid.rows[cell.y][cell.x];
+export function terrainAt({ terrain }: MapData, point: Point) {
   const z = terrain && elevationAt(terrain, point);
   const surface =
     z === undefined || terrain?.waterHeight == null ? 'unknown' : z > terrain.waterHeight ? 'land' : 'water';
-  return { z, surface, passability: tile === '#' ? 'blocked' : tile === '.' ? 'passable' : 'unknown' } as const;
+  return { z, surface } as const;
 }

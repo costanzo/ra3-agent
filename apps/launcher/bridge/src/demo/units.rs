@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
-use super::capture::demo_navigation_grid;
+use super::capture::TERRAIN;
 use crate::{
-    api::telemetry::{Position, Unit},
+    api::telemetry::{Position, TargetUnitKind, Unit},
     api::unit_command::{Action, Capabilities, Movement, Stance},
     commands::Reason,
 };
@@ -72,7 +72,7 @@ impl DemoUnits {
                 let mut position = unit.object.position.clone();
                 position.x = f64::from(target.x) - 60. * (row as f64 * cos + offset * sin);
                 position.y = f64::from(target.y) + 60. * (offset * cos - row as f64 * sin);
-                if !in_bounds(&position) || !passable(&position) {
+                if !valid_position(unit, &position) {
                     return Err(Reason::InvalidPoint);
                 }
                 updates.push((member, position));
@@ -104,10 +104,8 @@ impl DemoUnits {
                         mode: crate::api::unit_command::MoveMode::Reverse,
                         ..
                     }
-                ) && !matches!(
-                    unit.target_kind,
-                    Some(crate::api::telemetry::TargetUnitKind::Vehicle)
-                ) {
+                ) && unit.target_kind != Some(TargetUnitKind::Vehicle)
+                {
                     return Err(Reason::CommandRejected);
                 }
                 match movement {
@@ -119,12 +117,9 @@ impl DemoUnits {
                     Movement::Destination { target } | Movement::Tactical { target, .. } => {
                         position.x = target.x.into();
                         position.y = target.y.into();
-                        if !in_bounds(&position) {
-                            return Err(Reason::InvalidPoint);
-                        }
                     }
                 }
-                if unit.object.type_id != "ApolloFighter" && !passable(&position) {
+                if !valid_position(unit, &position) {
                     return Err(Reason::InvalidPoint);
                 }
                 unit.object.position = position.clone();
@@ -147,7 +142,7 @@ impl DemoUnits {
                     let (sin, cos) = (i as f64 * std::f64::consts::FRAC_PI_4).sin_cos();
                     point.x = unit.object.position.x + 100. * cos;
                     point.y = unit.object.position.y + 100. * sin;
-                    if in_bounds(&point) && passable(&point) {
+                    if valid_position(unit, &point) {
                         found = true;
                         break;
                     }
@@ -192,23 +187,19 @@ fn set_mode(unit: &mut Unit, alternate: bool) -> bool {
     true
 }
 
-fn in_bounds(position: &Position) -> bool {
-    let grid = demo_navigation_grid();
-    (grid.origin_x..grid.origin_x + grid.rows[0].len() as f64 * 100.0).contains(&position.x)
-        && (grid.origin_y..grid.origin_y + grid.rows.len() as f64 * 100.0).contains(&position.y)
+fn valid_position(unit: &Unit, position: &Position) -> bool {
+    let (x, y) = (position.x as f32, position.y as f32);
+    if unit.target_kind == Some(TargetUnitKind::Aircraft) {
+        TERRAIN.elevation_at(x, y).is_some()
+    } else {
+        on_land(x, y)
+    }
 }
 
-pub(super) fn passable(position: &Position) -> bool {
-    let grid = demo_navigation_grid();
-    let x = ((position.x - grid.origin_x) / 100.0).floor();
-    let y = ((position.y - grid.origin_y) / 100.0).floor();
-    x >= 0.0
-        && y >= 0.0
-        && grid
-            .rows
-            .get(y as usize)
-            .and_then(|row| row.as_bytes().get(x as usize))
-            == Some(&b'.')
+pub(super) fn on_land(x: f32, y: f32) -> bool {
+    TERRAIN
+        .elevation_at(x, y)
+        .is_some_and(|z| TERRAIN.water_height.is_some_and(|water| z > water))
 }
 
 pub fn configure(unit: &mut Unit, id: String) {
@@ -221,7 +212,6 @@ pub fn configure(unit: &mut Unit, id: String) {
     if let Some((default, _)) = modes {
         unit.weapon_mode.get_or_insert(default);
     }
-    use crate::api::telemetry::TargetUnitKind;
     unit.target_kind = Some(match unit.object.type_id.as_str() {
         "GuardianTank" | "Prospector" => TargetUnitKind::Vehicle,
         "ApolloFighter" => TargetUnitKind::Aircraft,

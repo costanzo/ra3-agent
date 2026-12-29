@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 地图地形 | 2026-12-29 [TERRAIN01](verification.md#terrain01) 已统一使用 `terrain`。SDK 旧脚本见[迁移说明](../../framework/sdk/README.md#查询地形和资源)。下一步 [TERRAIN02](plan.md#terrain) 使用重建后的配套组件，结合 TACTICS03 在单机核对等图、坡道、回防和换局。保留 JOINT03–04 与 CMD08 的原恢复位置。 |
 | 路径与编队 | 2026-12-28 [TACTICS01–02](plan.md#tactics) 已接入单位、建筑、SDK 和桌面面板，完成[隔离演示和离线验证](verification.md#tactics)。Windows 预览为 `artifacts/tactics-01/preview/RA3-Agent.zip`。更新前完全退出游戏。下一步 TACTICS03 在 Steam TUC 1.12 单机验证路径点、循环、队形与回放。保留 JOINT03–04 和 CMD08 的恢复位置。 |
 | 盟军三路合击 · 无限岛 | 2026-12-29 [JOINT02B v0.2.0](../strategies/allied-joint-offensive.md) 默认建船坞，海豚、驱逐舰、水翼船和激流协同。[离线回归、18 组模拟和隔离演示](verification.md#joint02b)通过。配套 Windows 预览为 `artifacts/joint-02b/preview/RA3-Agent.zip`，同版单文件为 `artifacts/joint-02b/allied-joint-offensive.cjs`。[JOINT03–04](plan.md#joint) 待双侧实测返矿、哨站范围、船坞放置与实际出船、舰队开火、越坡、登陆和投弹。保留 TACTICS03、CMD08、ARM01、AIR04 与 GEN06–10 的原进度。 |
 | Windows 启动器 | 2026-12-28 [HOST07](verification.md#host07) 已移除八种历史回调的识别和替换逻辑。升级或回退启动器前须完全退出游戏。Windows 测试包 `artifacts/host-07/2d8073c/preview/RA3-Agent.zip` 已通过解压演示。按 [CMD08](plan.md#player-commands) 关闭自动指挥，先在单机遭遇战确认移动、姿态和训练，再验证同版重连、旧回调拒绝和重启后恢复。 |

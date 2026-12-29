@@ -23,7 +23,6 @@ export type SiteFailure =
   | 'no_ore'
   | 'outside'
   | 'unknown'
-  | 'blocked'
   | 'water'
   | 'land'
   | 'slope'
@@ -85,7 +84,6 @@ export function inspectSite(
     for (let j = -steps; j <= steps; j++) {
       const sample = terrainAt(input, { x: position.x + (i * radius) / steps, y: position.y + (j * radius) / steps });
       if (sample.z === undefined) return 'outside';
-      if (sample.passability === 'blocked') return 'blocked';
       if (sample.surface === 'water' && !water) return 'water';
       if (water && sample.surface === 'land') return 'land';
       if (sample.surface === 'unknown') return 'unknown';

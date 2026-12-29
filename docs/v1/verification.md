@@ -2766,3 +2766,23 @@ cargo test --locked --manifest-path apps/launcher/Cargo.toml -p ra3-agent-game c
 - `preview/RA3-Agent.zip`　`6a7ab9401aff802a59fb2590bf46f7cbb2e6a698e6d2187a1c87797c1d9324ae`
 
 **实机待验**　JOINT03 与 JOINT04 使用同一配套预览包，在 Windows Steam TUC 1.12 单机左右各一局。核对实际收入、指挥哨站建造范围、放置高度与队列清空、船坞科技、舰艇自主射击、登陆、投弹和自然胜负。哨站连续满血 2 秒仅为完工估计。若放置受阻，保留具体落点、指令回执和录像。TACTICS03、CMD08 的原生恢复位置不变。
+
+<a id="terrain01"></a>
+## 2026-12-29 · TERRAIN01 · 统一地图地形
+
+[SDK 迁移说明](../../framework/sdk/README.md#查询地形和资源) · [地形寻路](../../framework/sdk/src/terrain-pathfinder.ts) · [实机清单](plan.md#terrain)
+
+基于 `7bb26af` 工作树。移除快照中的通行网格，原生与演示通过 `/v1/map` 按局提供 `terrain`。SDK 用高程、水位和坡度估算陆路，实际通行以游戏反馈为准。桌面地图与回防共用本局地形。旧脚本需更新地图参数并重新构建。
+
+| 验证项 | 结果 |
+| --- | --- |
+| Windows 启动器 | Cargo 格式、锁定依赖的工作区检查及测试通过。Bridge 59、Game 55、CLI 3，共 117 项通过。另 2 项默认忽略，分别需要交互式桌面和指定游戏映像 |
+| 框架 | `npm --prefix framework run format:check` 和 `npm --prefix framework test` 通过，393/393。覆盖缺图、换局后旧图迟到、坡度与水面绕行、空地混合编队各站位及发送前复核 |
+| 桌面 | 框架测试结束后运行 `npm --prefix apps/desktop run build`，构建成功。`test:agent` 21/21、`test:battle` 38/38、`test:workbench` 66/66 |
+| 演示控制 | `node scripts/test-control-demo.mjs` 通过。核对 HTTP 契约、等图后移动、水面落点拒绝、陆地移动与路线队形回执、独占控制 |
+| 桌面演示 | `node scripts/test-desktop-demo.mjs` 在隔离目录核对菜单、读图、入局、快照过期、退局、下一局、录制地形复用及历史回放。一次等待回放推进超时，原脚本独立重跑全部通过。已查看实况地图和回放截图 |
+| 录制兼容 | 分别用变更前与当前的 `skills/ra3-bot/scripts/probe.mjs` 生成 Bot API v2 样例，调用桌面 `readRecording` 读取。两份均为 6 局 6 帧，所有对象坐标均在显示范围内。旧样例由对象位置推断范围，新样例使用地形。更早缺少有效调度记录或决策配对的文件仍无法回放 |
+
+**复核材料**　工作区 `artifacts/terrain-01/` 下的 `cargo.log`、`framework.log`、`build.log`、`agent.log`、`battle.log`、`workbench.log`、`control.log`、`desktop.log`、`desktop-retry.log`、`compat.log`、`map.png` 与 `replay.png`。自动化测试共 635 项通过，2 项忽略，演示与录制检查单列。
+
+**实机待验**　TERRAIN02 使用配套重建的启动器、桌面和机器人，在 Windows Steam TUC 1.12 单机核对首帧等图、跨坡、回防、海空移动、退局回放及新局地形。此次未操作真实游戏。

@@ -1,4 +1,4 @@
-import { recorded, observedEnemies } from './fixtures';
+import { flatTerrain, recorded, observedEnemies } from './fixtures';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -12,6 +12,7 @@ import {
   ContactMemory,
   createWorld,
   moveTo,
+  plan,
   scout,
   SquadManager,
   unitActionReason,
@@ -23,7 +24,7 @@ import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/act
 import { BotProcess } from '../../runtime/src/bot/process';
 import type { Decision } from '../../runtime/src/bot/protocol';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
-import type { Feed, Snapshot as BridgeSnapshot } from '../../runtime/src/feed';
+import type { Feed, MatchMap, Snapshot as BridgeSnapshot } from '../../runtime/src/feed';
 
 const position = { x: 10, y: 10, z: 12 };
 const health = { current: 80, max: 100 };
@@ -48,9 +49,10 @@ const opponents = (units: NonNullable<BridgeSnapshot['enemies']>[number]['units'
   { playerId: 2, units, unitCount: units.length, buildings: [], buildingCount: 0 },
 ];
 const yard = { name: 'Base', typeId: 'AlliedConstructionYard', position, health, production: null };
-const navigationGrid = { originX: 0, originY: 0, rows: ['.#....', '......', '......'] };
+const coast = flatTerrain(600, 300, 50);
+coast.elevations[3] = -10; // Water around (150, 0), with a dry route around it.
 const goal = { x: 475.5, y: 195 };
-function capture(overrides: Partial<BridgeSnapshot> = {}, native = false) {
+function capture(overrides: Partial<BridgeSnapshot> = {}, native = false, terrain?: MatchMap['terrain']) {
   const input: BridgeSnapshot = {
     capturedAt: new Date(1000).toISOString(),
     matchId: 'first',
@@ -78,14 +80,14 @@ function capture(overrides: Partial<BridgeSnapshot> = {}, native = false) {
     snapshot: input,
     snapshotReason: null,
   };
-  const frame = readFrame(feed, 1000, native);
+  const frame = readFrame(feed, 1000, native, terrain && { matchId: input.matchId, terrain });
   assert.ok(frame.world);
   const snapshot = snapshotForBot({ frame, mode: 'control' });
   return { frame, snapshot, feed };
 }
 
 test('world unit and squad orders use real destinations, discard Z and reject illegal input', async () => {
-  const { snapshot, frame } = capture({ navigationGrid });
+  const { snapshot, frame, feed } = capture({}, false, coast);
   const world = createWorld(snapshot);
   const available = world.self.units.available.first!;
   const target = { ...goal, z: 80, slot: 2 };
@@ -105,13 +107,15 @@ test('world unit and squad orders use real destinations, discard Z and reject il
   assert.equal(validAction({ ...order, direction: 'left' } as unknown as Action), false);
   assert.equal(validAction(moveTo(available.control, { x: Infinity, y: 0 })), false);
   assert.equal(unitActionReason(capture().snapshot, order), 'move_to_unsupported');
-  for (const x of [-1, 600, 150]) {
+  const stale = readFrame(feed, 1000, false, { matchId: 'previous', terrain: coast });
+  assert.ok(stale.world);
+  assert.equal(snapshotForBot({ frame: stale, mode: 'control' }).capabilities.moveTo, false);
+  assert.equal(toIntent(order, snapshot, stale, 'missing'), undefined);
+  assert.ok(toIntent(moveTo('one', { x: 600, y: 300 }), snapshot, frame, 'edge'));
+  for (const x of [-1, 601]) {
     assert.equal(toIntent(moveTo('one', { x, y: 10 }), snapshot, frame, 'invalid'), undefined);
   }
-  assert.equal(
-    toIntent(order, snapshot, capture({ navigationGrid: { ...navigationGrid, rows: ['.'] } }).frame, 'changed'),
-    undefined,
-  );
+  assert.equal(toIntent(order, snapshot, capture({}, false, flatTerrain(100, 100)).frame, 'changed'), undefined);
   const manager = new SquadManager().create('team', [{ id: 'lead', kind: 'peacekeeper', count: 1 }]);
   manager.onFrame(world);
   manager.reinforce('team');
@@ -122,15 +126,20 @@ test('world unit and squad orders use real destinations, discard Z and reject il
     manager.movement('team', snapshot, () => ({ state: 'unreachable' })),
     [],
   );
-  const native = capture({ units: [{ ...actor, nativeControl: { stance: 'guard' }, nativeId: 42 }] }, true);
+  const native = capture({ units: [{ ...actor, nativeControl: { stance: 'guard' }, nativeId: 42 }] }, true, coast);
   const reject = async (): Promise<never> => {
     throw Error('unexpected send');
   };
   const intent = toIntent(order, snapshot, frame, 'test')!;
   assert.ok('unitId' in intent);
+  assert.deepEqual(await sendIntent({ feed, orderUnit: reject, orderBuilding: reject }, intent, 1000, false), {
+    kind: 'busy',
+    reason: 'snapshot_changed',
+  });
   const result = await sendIntent(
     {
       feed: native.feed,
+      matchMap: { matchId: native.frame.matchId, terrain: coast },
       orderBuilding: reject,
       async orderUnit(request) {
         assert.deepEqual(request, { matchId: 'first', unitId: '42', action: { type: 'move', target: goal } });
@@ -144,8 +153,70 @@ test('world unit and squad orders use real destinations, discard Z and reject il
   assert.equal(result.kind, 'submitted');
 });
 
+test('demo checks each mover against water, while native orders only require a target inside the map', async () => {
+  const air = {
+    ...actor,
+    typeId: 'Vindicator',
+    targetKind: 'aircraft' as const,
+    control: { ...actor.control, instanceId: 'plane' },
+  };
+  const sample = { units: [actor, air], unitCount: 2 };
+  const demo = capture(sample, false, coast);
+  const dry = capture(sample, false, flatTerrain(600, 300));
+  const native = capture({ units: [{ ...actor, nativeControl: { stance: 'guard' }, nativeId: 42 }] }, true, coast);
+  const water = { x: 150, y: 10 };
+  const outside = { x: 601, y: 10 };
+  const orders = (id: string, target: typeof water) => [
+    moveTo(id, target),
+    plan([moveTo(id, goal), moveTo(id, target)]),
+  ];
+  for (const order of orders('one', water)) {
+    assert.equal(unitActionReason(demo.snapshot, order), 'invalid_point');
+    assert.equal(toIntent(order, demo.snapshot, demo.frame, 'water'), undefined);
+    assert.ok(toIntent(order, dry.snapshot, dry.frame, 'dry'));
+    assert.equal(toIntent(order, dry.snapshot, demo.frame, 'changed'), undefined);
+  }
+  for (const [id, { snapshot, frame }] of [
+    ['plane', demo],
+    ['42', native],
+  ] as const) {
+    for (const order of orders(id, water)) assert.ok(toIntent(order, snapshot, frame, 'water'));
+    for (const order of orders(id, outside)) assert.equal(toIntent(order, snapshot, frame, 'outside'), undefined);
+  }
+  // The first slot is in water and the second on land, even though the center is dry.
+  const group = {
+    type: 'formation' as const,
+    unitId: 'one',
+    members: ['plane'],
+    columns: 2,
+    angle: 0,
+    target: { x: 150, y: 40 },
+  };
+  assert.equal(unitActionReason(demo.snapshot, group), 'invalid_formation');
+  assert.equal(toIntent(group, dry.snapshot, demo.frame, 'changed'), undefined);
+  assert.ok(toIntent({ ...group, unitId: 'plane', members: ['one'] }, demo.snapshot, demo.frame, 'air'));
+  const mixed = plan([moveTo('one', goal), moveTo('plane', water)]);
+  const intent = toIntent(mixed, demo.snapshot, demo.frame, 'mixed');
+  assert.ok(intent);
+  const result = await sendIntent(
+    {
+      feed: demo.feed,
+      matchMap: { matchId: demo.frame.matchId, terrain: coast },
+      orderBuilding: async () => assert.fail('unexpected building order'),
+      async orderUnit(request) {
+        assert.equal(request.action.type, 'route');
+        return { ok: true, receipt: { status: 'applied', sequence: 2 } } as const;
+      },
+    },
+    intent,
+    1000,
+    false,
+  );
+  assert.equal(result.kind, 'submitted');
+});
+
 test('a moving scout keeps its waypoint until arrival and skips a failed destination', () => {
-  const { snapshot } = capture({ navigationGrid });
+  const { snapshot } = capture({}, false, coast);
   const dog = { ...snapshot.units[0], kind: 'attack_dog' as const };
   const next = { x: 300, y: 230 };
   for (const state of ['arrived', 'failed'] as const) {
@@ -163,7 +234,7 @@ test('a moving scout keeps its waypoint until arrival and skips a failed destina
 });
 
 function journey(outcome: 'submitted' | 'unknown' = 'submitted') {
-  const { frame } = capture({ navigationGrid });
+  const { frame } = capture({}, false, coast);
   let world = frame.world;
   const states: string[] = [];
   const host = new CommandExecutor(
@@ -235,7 +306,7 @@ test('stalled movement permits one fresh retry, a different destination or takeo
   advance(100, 50);
   assert.equal(state(), 'interrupted');
   assert.ok(await send());
-  host.moves.observe(capture({ navigationGrid, matchId: 'next' }).frame.world);
+  host.moves.observe(capture({ matchId: 'next' }, false, coast).frame.world);
   assert.equal(state(), undefined);
 });
 
@@ -719,16 +790,19 @@ test('stance, mode, attack and deployment need a subsequent effect, with an exte
 });
 
 function team(size: number, sequence = 1): Snapshot {
-  return capture({
-    sequence,
-    unitCount: size,
-    navigationGrid: { originX: -1500, originY: -1500, rows: Array(30).fill('.'.repeat(30)) },
-    enemies: [],
-    units: Array.from({ length: size }, (_, i) => ({
-      ...actor,
-      control: { instanceId: String(i), stance: 'hold_ground' },
-    })),
-  }).snapshot;
+  return capture(
+    {
+      sequence,
+      unitCount: size,
+      enemies: [],
+      units: Array.from({ length: size }, (_, i) => ({
+        ...actor,
+        control: { instanceId: String(i), stance: 'hold_ground' },
+      })),
+    },
+    false,
+    flatTerrain(1500, 1500),
+  ).snapshot;
 }
 
 test('squad ownership distinguishes busy, missing, manual, released and lost members', () => {
@@ -757,7 +831,7 @@ test('squad ownership distinguishes busy, missing, manual, released and lost mem
   assert.equal(manager.reinforce('a')[0].unitId, '0');
   manager.rally('a', { x: 400, y: 10 });
   assert.equal(manager.movement('a', team(1))[0].task?.priority, 52);
-  manager.retreat('a', { x: -400, y: 10 });
+  manager.retreat('a', { x: 10, y: 400 });
   assert.equal(manager.movement('a', team(1))[0].task?.priority, 90);
   assert.deepEqual(manager.movement('a', team(1, 2)), []);
   manager.disband('a');
@@ -826,12 +900,14 @@ test('CLI replay never attacks a lost contact or moves through a blocked route',
     const file = resolve(directory, 'match.jsonl');
     const initial = team(3);
     const contact = capture().snapshot.enemies[0];
+    const channel = flatTerrain(500, 100);
+    for (let i = 0; i < channel.rows; i++) channel.elevations[i * channel.columns + 2] = -10;
     const frames = [
       { enemies: [contact] },
       { enemies: [] },
       {
         enemies: [{ ...contact, id: 'new', position: { x: 400, y: 10 } }],
-        navigationGrid: { originX: 0, originY: 0, rows: ['.###.'] },
+        terrain: channel,
       },
       { enemies: [{ ...contact, id: 'new' }] },
       { matchId: 'second', sequence: 1, enemies: [] },

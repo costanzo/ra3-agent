@@ -20,7 +20,6 @@ export function observation(input: Snapshot | ReadyFrame) {
   return createWorld({
     ...s,
     terrain: undefined,
-    navigationGrid: undefined,
     observedUnits: [
       ...s.observedUnits.filter(unit => unit.ownership === 'local'),
       ...enemies.map(unit => ({ ...unit, ownership: 'enemy' as const, contained: false })),

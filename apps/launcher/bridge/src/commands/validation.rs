@@ -101,12 +101,10 @@ pub(crate) fn prepare_production(
                 if matches!(id, 0 | u32::MAX) || id.to_string() != building_id {
                     return Err(Reason::InvalidRequest);
                 }
-                let z = elevation_at(
-                    terrain.ok_or(Reason::SnapshotUnavailable)?,
-                    target.x,
-                    target.y,
-                )
-                .ok_or(Reason::InvalidPoint)?;
+                let z = terrain
+                    .ok_or(Reason::SnapshotUnavailable)?
+                    .elevation_at(target.x, target.y)
+                    .ok_or(Reason::InvalidPoint)?;
                 return Ok((id, ProductionOrder::Rally([target.x, target.y, z])));
             }
             if matches!(action, Action::UpgradeClearance {}) {
@@ -273,32 +271,6 @@ fn production_order(
     Ok((id, order))
 }
 
-fn elevation_at(map: &Terrain, x: f32, y: f32) -> Option<f32> {
-    let step = map.step as f32;
-    let (width, height) = (map.width as f32, map.height as f32);
-    if !(0.0..=width).contains(&x)
-        || !(0.0..=height).contains(&y)
-        || step == 0.0
-        || map.columns < 2
-        || map.rows < 2
-    {
-        return None;
-    }
-    // The last row and column can be closer than one full sample step.
-    let i = ((x / step).floor() as u32).min(map.columns - 2);
-    let j = ((y / step).floor() as u32).min(map.rows - 2);
-    let left = i as f32 * step;
-    let bottom = j as f32 * step;
-    let dx = (x - left) / step.min(width - left);
-    let dy = (y - bottom) / step.min(height - bottom);
-    let row = |index: u32| -> Option<f32> {
-        let start = index as usize * map.columns as usize + i as usize;
-        Some(map.elevations.get(start)? * (1.0 - dx) + map.elevations.get(start + 1)? * dx)
-    };
-    let height = row(j)? * (1.0 - dy) + row(j + 1)? * dy;
-    height.is_finite().then_some(height)
-}
-
 pub(crate) fn validate_unit(
     state: &GameState,
     match_id: Uuid,
@@ -343,7 +315,7 @@ fn prepare_step(
     } = order
     {
         let map = terrain.ok_or(Reason::SnapshotUnavailable)?;
-        *z = elevation_at(map, *x, *y).ok_or(Reason::InvalidPoint)?;
+        *z = map.elevation_at(*x, *y).ok_or(Reason::InvalidPoint)?;
     }
     Ok(())
 }

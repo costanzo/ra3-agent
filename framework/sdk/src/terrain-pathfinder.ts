@@ -1,6 +1,6 @@
 import type { Point } from './index';
 import { directPathStep, neighbors, type PathLimit, type PathStep } from './navigation';
-import { elevationAt, type Terrain } from './terrain';
+import { elevationAt, validTerrain, type Terrain } from './terrain';
 
 const nodeSpacing = 100;
 // A heuristic for ground units when the game exposes only an elevation map.
@@ -85,16 +85,17 @@ export class TerrainPathfinder {
     return unreachable;
   }
 
-  private canCross(from: Point, to: Point): boolean {
+  canCross(from: Point, to: Point): boolean {
     const { terrain } = this;
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const length = Math.hypot(dx, dy);
+    if (!Number.isFinite(length)) return false;
+    let previous = elevationAt(terrain, from);
+    if (previous === undefined || (terrain.waterHeight !== null && previous <= terrain.waterHeight)) return false;
     if (!length) return true;
     const segments = Math.ceil(length / Math.min(maximumSampleSpacing, terrain.step / 2));
     const spacing = length / segments;
-    let previous = elevationAt(terrain, from);
-    if (previous === undefined) return false;
     for (let i = 1; i <= segments; i++) {
       const elevation = elevationAt(terrain, {
         x: from.x + (dx * i) / segments,
@@ -110,4 +111,19 @@ export class TerrainPathfinder {
     }
     return true;
   }
+}
+
+// The worker freezes static terrain once per match. Never reuse a path for a changed map.
+const paths = new WeakMap<Terrain, TerrainPathfinder>();
+
+/** Estimate a ground step from elevation and water level. With no map, only check distance and limits. */
+export function nextStep(from: Point, target: Point, terrain?: Terrain, limit?: PathLimit): PathStep {
+  if (!terrain) return directPathStep(from, target, limit);
+  let finder = paths.get(terrain);
+  if (!finder) {
+    if (!validTerrain(terrain)) return unreachable;
+    finder = new TerrainPathfinder(terrain);
+    if (Object.isFrozen(terrain) && Object.isFrozen(terrain.elevations)) paths.set(terrain, finder);
+  }
+  return finder.nextStep(from, target, limit);
 }

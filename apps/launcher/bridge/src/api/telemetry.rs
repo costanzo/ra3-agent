@@ -130,6 +130,34 @@ pub(crate) struct Terrain {
     pub landmarks: Option<Landmarks>,
 }
 
+impl Terrain {
+    pub(crate) fn elevation_at(&self, x: f32, y: f32) -> Option<f32> {
+        let step = self.step as f32;
+        let (width, height) = (self.width as f32, self.height as f32);
+        if !(0.0..=width).contains(&x)
+            || !(0.0..=height).contains(&y)
+            || step == 0.0
+            || self.columns < 2
+            || self.rows < 2
+        {
+            return None;
+        }
+        // The last row and column can be closer than one full sample step.
+        let i = ((x / step).floor() as u32).min(self.columns - 2);
+        let j = ((y / step).floor() as u32).min(self.rows - 2);
+        let left = i as f32 * step;
+        let bottom = j as f32 * step;
+        let dx = (x - left) / step.min(width - left);
+        let dy = (y - bottom) / step.min(height - bottom);
+        let row = |index: u32| -> Option<f32> {
+            let start = index as usize * self.columns as usize + i as usize;
+            Some(self.elevations.get(start)? * (1.0 - dx) + self.elevations.get(start + 1)? * dx)
+        };
+        let height = row(j)? * (1.0 - dy) + row(j + 1)? * dy;
+        height.is_finite().then_some(height)
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Landmarks {
@@ -188,16 +216,6 @@ pub struct Telemetry {
     pub enemies: Option<Vec<EnemyTelemetry>>,
     pub map_building_count: u32,
     pub map_buildings: Vec<Building>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub navigation_grid: Option<NavigationGrid>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NavigationGrid {
-    pub origin_x: f64,
-    pub origin_y: f64,
-    pub rows: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]

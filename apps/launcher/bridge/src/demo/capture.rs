@@ -1,17 +1,51 @@
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 
 use tokio::time::{MissedTickBehavior, interval};
 
 use super::{DemoBackend, production::BARRACKS_IDS, units as demo_units};
 use crate::api::telemetry::{
-    BuildSupport, Building, EnemyTelemetry, Faction, GamePhase, Health, NavigationGrid, Player,
-    PlayerTelemetry, Position, Power, ProductionItem, Protocol, ProtocolState, TargetUnitKind,
-    Telemetry, Unit, Visibility, WorldObject,
+    BuildSupport, Building, EnemyTelemetry, Faction, GamePhase, Health, Player, PlayerTelemetry,
+    Position, Power, ProductionItem, Protocol, ProtocolState, TargetUnitKind, Telemetry, Terrain,
+    Unit, Visibility, WorldObject,
 };
 use crate::{runtime::CAPTURE_INTERVAL, state::GameState};
 
 const DEMO_PLAYER_ID: u32 = 2;
 const DEMO_CYCLE_MS: u128 = 44_000;
+
+pub(crate) static TERRAIN: LazyLock<Terrain> = LazyLock::new(|| {
+    let (width, height, step) = (5800, 4600, 50);
+    let (columns, rows) = (width / step + 1, height / step + 1);
+    let mut elevations = Vec::with_capacity((columns * rows) as usize);
+    for row in 0..rows {
+        for col in 0..columns {
+            let (x, y) = ((col * step) as i32, (row * step) as i32);
+            // Keep the starting area on land and the short obstacle west of it under water.
+            // Sample the shoreline at water level so interpolation preserves its position.
+            let coast = (x - 2200)
+                .min(y - 1800)
+                .min(width as i32 - x)
+                .min(height as i32 - y);
+            let pond = ((x - 2850).abs() - 50).max((y - 2850).abs() - 150);
+            elevations.push(match coast.min(pond) {
+                ..0 => -10.0,
+                0 => 0.0,
+                _ => 22.1,
+            });
+        }
+    }
+    Terrain {
+        name: "演示地图".into(),
+        width,
+        height,
+        step,
+        columns,
+        rows,
+        water_height: Some(0.0),
+        elevations,
+        landmarks: None,
+    }
+});
 
 pub async fn run(state: Arc<GameState>, demo: Arc<DemoBackend>) {
     state.set_build(Some("demo-ra3".into()), BuildSupport::Supported);
@@ -448,24 +482,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
         }]),
         map_building_count: map_buildings.len() as u32,
         map_buildings,
-        navigation_grid: Some(demo_navigation_grid().clone()),
     }
-}
-
-pub(super) fn demo_navigation_grid() -> &'static NavigationGrid {
-    static GRID: OnceLock<NavigationGrid> = OnceLock::new();
-    GRID.get_or_init(|| {
-        let mut rows = vec![".".repeat(36); 28];
-        // A short impassable wall west of the starting area.
-        for row in &mut rows[9..12] {
-            row.replace_range(6..7, "#");
-        }
-        NavigationGrid {
-            origin_x: 2200.0,
-            origin_y: 1800.0,
-            rows,
-        }
-    })
 }
 
 fn demo_object(

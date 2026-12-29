@@ -1,4 +1,3 @@
-import { routeActors } from '../../../sdk/src/unit-actions';
 import type { CommandUpdate } from '../command-history';
 import type { AttackOrder, Commitment } from '../../../sdk/src';
 import { canAfford, clearanceCost, trainingCost } from '../../../sdk/src/economy';
@@ -8,7 +7,7 @@ import { deploymentObserver, sameDeployment } from './deployment';
 import { checkAttack } from './attack';
 import { evacuationIds, sameEvacuation } from './evacuation';
 import { currentQueueTarget, queueTransitionObserved } from './production-queue';
-import { arrivalRadius, validDestination } from '../../../sdk/src/unit-actions';
+import { arrivalRadius, routeActors, validDestination, validFormation } from '../../../sdk/src/unit-actions';
 import { MoveTracker, stallMs, startDistance } from './move-tracker';
 import {
   controllableUnit,
@@ -346,14 +345,15 @@ export class CommandExecutor {
             !this.uncertainTargets.has('unit:' + step.unitId) &&
             (step.type === 'attack'
               ? !checkAttack(frame, step.unitId, step)
-              : !!controllableUnit(frame.world, step.unitId) && validDestination(frame.world, step.target)),
+              : !!controllableUnit(frame.world, step.unitId) &&
+                validDestination(frame.world, step.target, step.unitId)),
         )
       );
     if (intent.action.type === 'formation')
       return (
         frame.canControl &&
         !!controllableUnit(frame.world, intent.unitId) &&
-        validDestination(frame.world, intent.action.target) &&
+        validFormation(intent.unitId, intent.action, frame.world) &&
         intent.action.members.every(
           id => !this.uncertainTargets.has('unit:' + id) && !!controllableUnit(frame.world, id),
         )
@@ -361,7 +361,7 @@ export class CommandExecutor {
     if (intent.action.type === 'move') {
       return (
         frame.canControl &&
-        validDestination(frame.world, intent.action.target) &&
+        validDestination(frame.world, intent.action.target, intent.unitId) &&
         this.moves.canStart(intent.unitId, intent.action.target, frame.world, intent.action.mode)
       );
     }

@@ -166,10 +166,7 @@ impl DemoProduction {
         let queue = &mut self.queues[index];
         match action {
             Action::Rally { target } => {
-                let mut point = building.object.position.clone();
-                point.x = target.x.into();
-                point.y = target.y.into();
-                if !demo_units::passable(&point) {
+                if !demo_units::on_land(target.x, target.y) {
                     return Err(Reason::InvalidPoint);
                 }
                 self.rallies[index] = Some(target);

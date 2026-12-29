@@ -1,6 +1,5 @@
 import type { Point, Snapshot } from './index';
 import { queryType } from './catalog';
-import { nextStep } from './navigation';
 import { terrainAt, type OreNode } from './terrain';
 
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -21,10 +20,10 @@ export function pairedOreNode(nodes: readonly OreNode[] | undefined, site: Point
   return match;
 }
 
-export type ResourceInput = Pick<Snapshot, 'terrain' | 'navigationGrid' | 'buildings' | 'enemies'>;
+export type ResourceInput = Pick<Snapshot, 'terrain' | 'buildings' | 'enemies'>;
 
 export function resourceView(input: ResourceInput) {
-  const { buildings, terrain, navigationGrid } = input;
+  const { buildings, terrain } = input;
   const bases = buildings.filter(b => b.constructionYard);
   const self = bases.filter(b => b.ownership === 'local');
   const allies = bases.filter(b => b.ownership === 'ally');
@@ -43,15 +42,9 @@ export function resourceView(input: ResourceInput) {
     return oreNodes
       ?.map(node => {
         const position = refinerySite(node);
-        const { surface, passability } = terrainAt(input, position);
-        const blocked = passability === 'blocked' || surface === 'water';
-        const reachability = blocked
-          ? 'unreachable'
-          : !navigationGrid || passability === 'unknown' || terrainAt(input, from).passability !== 'passable'
-            ? 'unknown'
-            : nextStep(from, position, navigationGrid).state === 'unreachable'
-              ? 'unreachable'
-              : 'reachable';
+        // Static height samples cannot establish that a ground unit can reach the site.
+        const reachability =
+          terrainAt(input, position).surface === 'water' ? ('unreachable' as const) : ('unknown' as const);
         const occupied = buildings.find(
           b =>
             distance(b.position, position) <= 90 ||
@@ -77,4 +70,4 @@ export function resourceView(input: ResourceInput) {
   return { self, allies, visibleEnemies, starts, enemyStarts, oreNodes, expansions };
 }
 
-const reachRank = { reachable: 0, unknown: 1, unreachable: 2 };
+const reachRank = { unknown: 0, unreachable: 1 };
