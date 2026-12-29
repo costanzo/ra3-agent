@@ -1,7 +1,6 @@
 import type { Action, Behavior, CommandResult, Location, Point, Snapshot, Structure } from './index';
 import { distance } from './resources';
 import { canAfford } from './economy';
-import { waitForPlacement } from './debug';
 import { placementCandidates, type Plot, type SiteCandidate } from './placement';
 
 export interface BuildStep {
@@ -12,8 +11,6 @@ export interface BuildStep {
   readonly position?: Location;
   readonly near?: Point;
   readonly yardId?: string;
-  /** Queue normally, then let the player choose the actual site in game. */
-  readonly manualPlacement?: boolean;
   /** Share between successive orders for the same automatic expansion task. */
   readonly placementRecovery?: PlacementRecovery;
 }
@@ -29,7 +26,6 @@ export type BuildState =
   | 'building'
   | 'ready_to_build'
   | 'ready_to_place'
-  | 'waiting_for_placement'
   | 'submitted'
   | 'unknown'
   | 'rejected'
@@ -236,8 +232,7 @@ export class BuildOrder implements Behavior {
       const { step } = job;
       const missing = step.requires?.find(id => this.jobs.some(j => j.step.id === id && !this.matched.has(j)));
       if (missing) return this.set('waiting_for_prerequisite', missing);
-      // An automatic candidate is only a suggestion for a manual placement.
-      const target = step.manualPlacement ? step.position : (job.site ?? step.position);
+      const target = job.site ?? step.position;
       const existing = input.structures.find(
         b =>
           b.kind === step.kind &&
@@ -251,10 +246,7 @@ export class BuildOrder implements Behavior {
           job.queued && job.yard && input.yards.find(y => y.id === job.yard)?.queue.some(q => q.kind === step.kind);
         // The economy takes over as soon as the opening completes. Its own
         // BuildOrder cannot see our clearing map when expanding to mine two.
-        if (
-          clearing &&
-          (step.manualPlacement || step.placementRecovery || (step.kind === 'refinery' && job === this.jobs.at(-1)))
-        ) {
+        if (clearing && (step.placementRecovery || (step.kind === 'refinery' && job === this.jobs.at(-1)))) {
           return this.set('waiting_for_queue', 'placement_observed');
         }
         this.matched.set(job, existing.position);
@@ -280,10 +272,6 @@ export class BuildOrder implements Behavior {
       if (!queued && job.queued) return this.set('waiting_for_queue', 'queue_disappeared');
       if (yard.queue.length && !queued) return this.set('waiting_for_queue');
       if (queued && !queued.ready) return this.set('building');
-      if (queued && step.manualPlacement) {
-        waitForPlacement(input, yard.id, step.kind);
-        return this.set('waiting_for_placement');
-      }
       if (!queued && yard.disabled?.includes(step.kind)) return this.set('waiting_for_tech');
       if (!queued && !canAfford(input.economy, yard.costs[step.kind]!)) return this.set('waiting_for_funds');
       const recovering = step.placementRecovery && job.rejected.length >= normalAttempts;

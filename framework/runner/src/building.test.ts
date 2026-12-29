@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import {
-  AlliedHarvestMonitor,
   createWorld,
   elevationAt,
   inspectSite,
@@ -264,52 +263,6 @@ test('automatic refinery sites require one unambiguous ore axis', () => {
   assert.ok(placementCandidates(ambiguous, origin, 'refinery').every(p => p.reason === 'no_ore'));
 });
 
-function harvestFrame(sequence: number, position = refinerySite(mine), overrides: Partial<Snapshot> = {}): Snapshot {
-  return {
-    ...base,
-    sequence,
-    capturedAt: sequence * 500,
-    buildings: [
-      { ...base.buildings[0], id: '245', typeId: '0x8ECE261C', constructionYard: false, position: refinerySite(mine) },
-    ],
-    observedUnits: [{ id: '246', typeId: '0x2A196E71', ownership: 'local', contained: false, position }],
-    ...overrides,
-  };
-}
-
-test('only flags the center after an ore visit, separates a sustained stay from entry and ignores duplicate frames', () => {
-  const monitor = new AlliedHarvestMonitor();
-  const observe = (n: number, pos = refinerySite(mine)) => monitor.observe(harvestFrame(n, pos));
-  assert.deepEqual(observe(1), []);
-  assert.deepEqual(observe(2, mine), []);
-  assert.deepEqual(observe(3, { ...refinerySite(mine), x: refinerySite(mine).x + 30 }), []);
-  assert.deepEqual(observe(4), [{ truckId: '246', refineryId: '245', reason: 'center_entry' }]);
-  assert.deepEqual(observe(4), []);
-  assert.deepEqual(observe(20), []); // capture gap resets the observation timer
-  for (let i = 21; i < 30; ++i) assert.deepEqual(observe(i), []);
-  assert.deepEqual(observe(30), [{ truckId: '246', refineryId: '245', reason: 'center_hold' }]);
-  assert.deepEqual(observe(31), []);
-  assert.deepEqual(
-    observe(32, { x: -1, y: 500 }).map(w => w.reason),
-    ['outside_map'],
-  );
-  assert.deepEqual(observe(33, { x: -2, y: 500 }), []);
-});
-
-test('a missing truck, manual takeover, rebuilding or a match boundary cannot carry an old return into a new one', () => {
-  for (const overrides of [
-    { observedUnits: [] },
-    { manualUnits: ['246'] },
-    { matchId: 'next' },
-    { buildings: [{ ...harvestFrame(1).buildings[0], id: 'new' }] },
-  ]) {
-    const monitor = new AlliedHarvestMonitor();
-    monitor.observe(harvestFrame(1, mine));
-    assert.deepEqual(monitor.observe(harvestFrame(2, undefined, overrides)), []);
-    assert.deepEqual(monitor.observe(harvestFrame(3)), []);
-  }
-});
-
 test('placement checks full footprint, mine pairing, steep ground, reservations and latest occupancy', () => {
   const sites = placementCandidates(base, origin, power.kind);
   const point = sites.find(p => !p.reason)!.position;
@@ -458,29 +411,27 @@ test('explicit rejection permits at most two alternate sites and never repeats t
   assert.equal(order.status.state, 'rejected');
 });
 
-test('manual placement accepts the actual site, waits out the old queue and never rebuilds on cancellation', () => {
-  const order = opening([{ id: 'ore', kind: 'refinery', manualPlacement: true }]);
+test('a ready refinery waits for yard control and only completes at its selected site', () => {
+  const kind = 'refinery' as const;
+  const order = opening([{ id: 'ore', kind }]);
   const build = order.onStep(base);
   assert.ok(build?.type === 'build');
-  const queued = { ...yard, queue: [{ kind: 'refinery' as const, ready: true }] };
-  const otherSite = placementCandidates(base, origin, 'refinery').find(
+  order.onCommandResult({ id: 'ore', action: build, status: 'confirmed' });
+  const queued = { ...yard, queue: [{ kind, ready: true }] };
+  assert.equal(order.onStep({ ...base, sequence: 2, yards: [{ ...queued, available: false }] }), undefined);
+  assert.equal(order.status.state, 'waiting_for_yard');
+  const place = order.onStep({ ...base, sequence: 3, yards: [queued] });
+  assert.ok(place?.type === 'place' && place.autoSite);
+  assert.deepEqual(place.position, build.position);
+  const otherSite = placementCandidates(base, origin, kind).find(
     c => !c.reason && Math.hypot(c.position.x - build.position.x, c.position.y - build.position.y) > 100,
   )!;
-  const structures = [{ kind: 'refinery' as const, position: otherSite.position }];
-  for (const sequence of [2, 3]) {
-    assert.equal(order.onStep({ ...base, terrain: undefined, sequence, yards: [queued] }), undefined);
-    assert.equal(order.status.state, 'waiting_for_placement');
-  }
-  assert.equal(order.onStep({ ...base, sequence: 4 }), undefined);
+  const structures = [{ kind, position: otherSite.position }];
+  assert.equal(order.onStep({ ...base, sequence: 4, structures }), undefined);
   assert.equal(order.status.reason, 'queue_disappeared');
-  assert.equal(order.onStep({ ...base, sequence: 5, structures, constructionComplete: false }), undefined);
-  assert.equal(order.status.state, 'waiting_for_snapshot');
-  assert.equal(order.onStep({ ...base, sequence: 6, structures, yards: [queued] }), undefined);
-  assert.equal(order.status.reason, 'placement_observed');
-  assert.equal(order.onStep({ ...base, sequence: 7, structures }), undefined);
+  structures.push({ kind, position: place.position });
+  assert.equal(order.onStep({ ...base, sequence: 5, structures }), undefined);
   assert.equal(order.status.state, 'complete');
-  assert.equal(order.onStep({ ...base, matchId: 'new' })?.type, 'build');
-  assert.equal(opening([{ id: 'auto', kind: 'refinery' }]).onStep({ ...base, yards: [queued] })?.type, 'place');
 });
 
 test('native baseline places both refineries and rebuilds a loss without reusing a pending order', async () => {
@@ -508,9 +459,7 @@ test('native baseline places both refineries and rebuilds a loss without reusing
       const build = (await step([])).actions[0];
       assert.ok(build?.type === 'build' && build.kind === 'refinery');
       assert.deepEqual((await step([{ kind: 'refinery', ready: false }])).actions, []);
-      const decision = await step(ready);
-      assert.equal(decision.manualPlacement, undefined);
-      const action = decision.actions[0];
+      const action = (await step(ready)).actions[0];
       assert.ok(action?.type === 'place' && action.kind === 'refinery' && action.autoSite);
       assert.equal(action.buildingId, yard.id);
       assert.deepEqual(action.position, build.position);

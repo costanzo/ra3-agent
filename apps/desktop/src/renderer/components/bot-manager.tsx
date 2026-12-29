@@ -1,6 +1,5 @@
 import { BenchmarkPanel, type BenchmarkResult } from './bot-benchmark';
 import type { OpenReplay } from './bot-inspector';
-import { placementHint } from './placement-hint';
 import type { Versions } from '../../bot-api';
 import { useEffect, useState } from 'react';
 import type { AgentMode } from '../../agent-api';
@@ -62,10 +61,6 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
   const work = selected && library?.work[selected.id];
   const status = feed.connection === 'connected' ? feed.status : undefined;
   const bot = isActive ? agent?.bot : undefined;
-  const placement =
-    isActive && status?.matchId === agent?.matchId && status?.gamePhase === 'in_match'
-      ? placementHint(agent)
-      : undefined;
   const waiting = !status
     ? '等待对局数据'
     : status.gamePhase !== 'in_match'
@@ -198,11 +193,6 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                   {activity}
                 </span>
               </header>
-              {placement && (
-                <p className="placement-hint" role="status">
-                  {placement}
-                </p>
-              )}
               {selected.kind === 'project' && !isActive && (
                 <p className="bot-path">
                   入口 {entry} · {work?.entry ? '已构建' : '待构建'}

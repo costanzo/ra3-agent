@@ -47,7 +47,6 @@ export type Reply =
       rssBytes?: number;
       timings?: import('../../../sdk/src').Timing[];
       drawings?: import('../../../sdk/src').Drawing[];
-      manualPlacement?: { buildingId: string; kind: import('../../../sdk/src').Structure };
       squads?: { id: string; memberIds: string[] }[];
     };
 

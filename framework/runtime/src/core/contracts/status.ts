@@ -1,10 +1,8 @@
-import type { Structure } from '../../../../sdk/src';
 import type { Frame } from './world';
 
 export type AgentMode = 'paused' | 'observe' | 'control';
 
 export interface BotStatus {
-  manualPlacement?: { kind: Structure; number: number };
   trace?: import('../../bot/scheduler').Arbitration;
   feedback?: readonly import('../../../../sdk/src').CommandResult[];
   name: string;

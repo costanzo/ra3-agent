@@ -99,7 +99,6 @@ export class BotManager {
   }
 
   private invalidateDecision(reason: string) {
-    this.status.manualPlacement = undefined;
     this.status.trace = undefined;
     this.discard(reason);
     if (this.evaluation) this.evaluation.invalidReason ??= reason;
@@ -189,7 +188,6 @@ export class BotManager {
   }
 
   private fault(message: string) {
-    this.status.manualPlacement = undefined;
     this.squads = [];
     this.discard(message);
     this.status.error = message;
@@ -208,24 +206,6 @@ export class BotManager {
     this.status.skipped = [];
     if (decision.logs.length) this.status.logs = [...this.status.logs, ...decision.logs].slice(-8);
     const { world } = context.frame;
-    // A worker response may arrive after the player has already placed the item.
-    const handoff = decision.manualPlacement;
-    const construction = world.construction;
-    this.status.manualPlacement = undefined;
-    if (
-      handoff &&
-      construction?.complete &&
-      context.mode === 'control' &&
-      context.frame.canBuild &&
-      world.capturedAt - source.capturedAt <= 1000 &&
-      !context.manualBuildings.has(handoff.buildingId) &&
-      construction.yards.get(handoff.buildingId)?.queue.some(q => q.ready && q.kind && q.kind === handoff.kind)
-    ) {
-      const count = construction.owned.filter(b => b.kind === handoff.kind).length;
-      if (count === source.structures.filter(b => b.kind === handoff.kind).length) {
-        this.status.manualPlacement = { kind: handoff.kind, number: count + 1 };
-      }
-    }
     const taken = new Set(context.manualUnits);
     this.squads = [];
     if (Array.isArray(decision.squads) && world.capturedAt - source.capturedAt <= 1000) {

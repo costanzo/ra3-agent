@@ -1,7 +1,6 @@
 import {
   measure,
   AlliedEconomy,
-  AlliedHarvestMonitor,
   AlliedSquads,
   Bot,
   ProductionPlan,
@@ -38,7 +37,6 @@ function constructionPlans() {
 }
 
 export default class AlliedBot extends Bot {
-  private readonly harvest = new AlliedHarvestMonitor();
   private squads!: AlliedSquads;
   private readonly demoProduction = new ProductionPlan(
     [
@@ -72,14 +70,6 @@ export default class AlliedBot extends Bot {
   }
 
   onStep(snapshot: Snapshot) {
-    for (const { truckId, refineryId, reason } of this.harvest.observe(snapshot)) {
-      const message = {
-        center_entry: '返厂时进入厂中心',
-        center_hold: '连续采样 5 秒仍在厂中心',
-        outside_map: '位置已超出地图',
-      };
-      this.context?.log(`精炼厂 ${refineryId} · 矿车 ${truckId} · ${message[reason]}`);
-    }
     const actions: Action[] = [];
     if (snapshot.source === 'native' || snapshot.capabilities.canBuild) {
       if (!this.lastProgress && !snapshot.yards.length) {

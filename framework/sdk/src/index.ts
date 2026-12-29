@@ -329,7 +329,6 @@ export * from './behaviors';
 export * from './world';
 export * from './terrain';
 export { resourceView, refinerySite } from './resources';
-export * from './harvest';
 export * from './placement';
 export * from './build-order';
 export * from './economy';

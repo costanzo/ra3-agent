@@ -1,13 +1,11 @@
 import type { AgentStatus } from '../../agent-api';
 import { namedUnitLabel, type UnitRosterView } from '../../unit-roster';
-import { placementHint } from './placement-hint';
 
 type Props = { agent: AgentStatus; status: string; roster?: UnitRosterView };
 
 export function SquadReport({ agent, status, roster }: Props) {
   const { bot } = agent;
   if (!bot) return null;
-  const placement = placementHint(agent);
   const squads = roster && roster.matchId === agent.matchId ? roster.squads : [];
   const namedUnits = new Map(roster?.units.map(unit => [unit.id, unit]));
 
@@ -21,12 +19,7 @@ export function SquadReport({ agent, status, roster }: Props) {
       </div>
       {agent.canObserve && agent.mode !== 'paused' && bot.sequence !== undefined && (
         <div className="agent-detail agent-task-detail bot-report">
-          {placement && (
-            <span className="placement-hint" role="status">
-              {placement}
-            </span>
-          )}
-          {bot.actions.length ? <span>计划 {bot.actions.join('、')}</span> : !placement && <span>本次无需操作</span>}
+          <span>{bot.actions.length ? '计划 ' + bot.actions.join('、') : '本次无需操作'}</span>
           {!!bot.skipped.length && (
             <details>
               <summary>跳过 {bot.skipped.length} 项</summary>

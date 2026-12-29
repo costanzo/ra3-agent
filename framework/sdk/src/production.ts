@@ -158,7 +158,6 @@ export interface AlliedPolicy {
   readonly minimumPower: number;
   readonly maxPowerPlants: number;
   readonly refineries: number;
-  readonly manualRefineryPlacement?: boolean;
   readonly warFactory?: boolean;
 }
 
@@ -247,7 +246,6 @@ export class AlliedEconomy implements Behavior {
               kind,
               count: count(kind) + 1,
               placementRecovery: kind === 'power_plant' || kind === 'war_factory' ? this.recovery : undefined,
-              manualPlacement: kind === 'refinery' && this.policy.manualRefineryPlacement,
             },
           ]),
         };
@@ -274,7 +272,7 @@ export class AlliedEconomy implements Behavior {
         this.state = kind + ':waiting_for_reserve';
         return;
       }
-      if (order.status.state === 'waiting_for_funds' || order.status.state === 'waiting_for_placement') return;
+      if (order.status.state === 'waiting_for_funds') return;
       // A lost yard cannot restore the desired margin. Keep the plan for its
       // return, but let surviving producers train when actual power suffices.
       const lostYard = order.status.state === 'waiting_for_yard' && input.yards.length === 0;

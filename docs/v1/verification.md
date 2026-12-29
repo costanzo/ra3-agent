@@ -2786,3 +2786,21 @@ cargo test --locked --manifest-path apps/launcher/Cargo.toml -p ra3-agent-game c
 **复核材料**　工作区 `artifacts/terrain-01/` 下的 `cargo.log`、`framework.log`、`build.log`、`agent.log`、`battle.log`、`workbench.log`、`control.log`、`desktop.log`、`desktop-retry.log`、`compat.log`、`map.png` 与 `replay.png`。自动化测试共 635 项通过，2 项忽略，演示与录制检查单列。
 
 **实机待验**　TERRAIN02 使用配套重建的启动器、桌面和机器人，在 Windows Steam TUC 1.12 单机核对首帧等图、跨坡、回防、海空移动、退局回放及新局地形。此次未操作真实游戏。
+
+<a id="dock05"></a>
+## 2026-12-29 · DOCK05 · 移除矿车位置告警
+
+移除 SDK 矿车监测器及其告警类型、盟军基线示例的逐帧日志和两项专项测试。使用过该监测器的外部 Bot 需删除导入和调用后重新构建。精炼厂选址与经济决策保持原样。返厂轨迹可用[离线采矿审计](../../scripts/audit-harvest.mjs)复查。
+
+框架格式检查通过，`npm --prefix framework test` 391/391，`node --test scripts/audit-harvest.test.mjs` 11/11。清理两份旧编译文件后重建桌面端，核对离线 SDK 包、运行时导出、模板源码及内置盟军基线脚本，均无监测器残留。日志保存在 `artifacts/dock-05/`。此次未运行真实游戏，双矿实测仍见 [JOINT04](plan.md#joint)。
+
+<a id="dock06"></a>
+## 2026-12-29 · DOCK06 · 建造计划统一自动放置
+
+移除 SDK 等待玩家放置的配置和状态、Runtime 决策中的放置通知，以及机器人管理和小队动态里的提示。使用过旧配置的项目需按 [SDK 迁移说明](../../framework/sdk/README.md#地图与自动建造)更新并重新构建。
+
+- 框架格式检查通过，`npm --prefix framework test` 390/390。[建造回归](../../framework/runner/src/building.test.ts)覆盖建造场不可用时等待、恢复后自动放置、其他矿位的同类建筑不误判为完成、队列消失不重复生产，以及双矿扩张和补建。
+- 随后运行 `npm --prefix apps/desktop run build` 成功。桌面 `test:battle` 38/38、`test:agent` 21/21、`test:workbench` 66/66，共计 515 项框架与桌面测试通过。检查离线 SDK、Runner 包、模板、桌面运行代码和样式，旧配置只在迁移说明中保留。
+- 在隔离目录使用带截图的 `scripts/test-desktop-demo.mjs` 副本。首次等待历史回放推进超时，第二次展开小队动态并记录回放窗口状态，完整演示通过。已查看机器人管理和展开的小队动态，确认计划、自动指挥状态与手动指令回执可见。演示覆盖菜单、读图、入局、快照过期、退局、换局和回放。
+
+日志和截图见 `artifacts/dock-06/`，包括 `desktop.log`、`expanded.log`、`bot-manager.png` 与 `squads.png`。此次未运行真实游戏，双矿与船坞实测仍见 [JOINT04](plan.md#joint)。
