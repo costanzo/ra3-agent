@@ -29,6 +29,7 @@ struct Veterancy {
 #[derive(Deserialize)]
 struct Object {
     id: String,
+    template: String,
     name: String,
     faction: String,
     category: String,
@@ -51,6 +52,17 @@ struct Object {
     abilities: Vec<Ability>,
     attack: Option<Attack>,
     mode: Option<Mode>,
+}
+
+#[derive(Deserialize)]
+struct WeaponCatalog {
+    loadouts: BTreeMap<String, Loadout>,
+}
+
+#[derive(Deserialize)]
+struct Loadout {
+    #[serde(rename = "kindOf")]
+    kinds: HashSet<String>,
 }
 
 #[derive(Deserialize)]
@@ -149,11 +161,17 @@ fn emit(name: &str, source: String) {
 
 fn main() {
     let path = "../../../contracts/game-catalog.json";
+    let weapon_path = "../../../contracts/weapon-catalog.json";
     println!("cargo:rerun-if-changed={path}");
+    println!("cargo:rerun-if-changed={weapon_path}");
     let data: Catalog = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let catalog: WeaponCatalog =
+        serde_json::from_str(&fs::read_to_string(weapon_path).unwrap()).unwrap();
     let objects: BTreeMap<_, _> = data.objects.iter().map(|o| (hash(&o.id), o)).collect();
     let mut ids = HashSet::new();
     let mut units = String::new();
+    let mut submarines = String::new();
+    let mut water_vehicles = String::new();
     let mut variants = String::new();
     let mut buildings = String::new();
     let mut neutral = String::new();
@@ -187,6 +205,18 @@ fn main() {
                 _ => panic!("missing faction {id}"),
             };
             units += &format!("({id},{name:?},{faction}),");
+            let kinds = &catalog.loadouts[&obj.template].kinds;
+            if kinds.contains("SUBMARINE") {
+                submarines += &format!("{id},");
+            }
+            if kinds.contains("VEHICLE")
+                && !kinds.contains("INFANTRY")
+                && ["SHIP", "AMPHIBIOUS", "SUBMARINE"]
+                    .iter()
+                    .any(|k| kinds.contains(*k))
+            {
+                water_vehicles += &format!("{id},");
+            }
         } else {
             assert_eq!(obj.category, "building");
             let rows = if obj.faction == "neutral" {
@@ -316,7 +346,13 @@ fn main() {
     }
     emit(
         "units",
-        format!("const TEMPLATES: &[(u32,&str,Faction)]=&[{units}];"),
+        format!(
+            "
+            const TEMPLATES: &[(u32,&str,Faction)]=&[{units}];
+            pub(crate) const SUBMARINES: &[u32]=&[{submarines}];
+            const WATER_VEHICLES: &[u32]=&[{water_vehicles}];
+        "
+        ),
     );
     emit("buildings",format!("
         pub(crate) fn canonical_id(id:u32)->u32 {{ match id {{ {variants} _=>id }} }}

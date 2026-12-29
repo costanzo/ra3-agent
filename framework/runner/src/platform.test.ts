@@ -16,7 +16,7 @@ import { CommandExecutor } from '../../runtime/src/core/command-executor';
 import { AgentRuntime } from '../../runtime/src/core/runtime';
 import { BotManager } from '../../runtime/src/bot/manager';
 import type { Intent } from '../../runtime/src/core/contracts';
-import type { Feed, Snapshot as Sample } from '../../runtime/src/feed';
+import type { Feed, MatchMap, Snapshot as Sample } from '../../runtime/src/feed';
 
 const position = { x: 100, y: 200, z: 0 };
 const site = { ...position, x: 400 };
@@ -69,8 +69,8 @@ function native(building = gameObject('airfield')!) {
   return feed;
 }
 
-function capture(feed: Feed, manual = new Set<string>()) {
-  const frame = readFrame(feed, 1000, true);
+function capture(feed: Feed, manual = new Set<string>(), matchMap?: MatchMap) {
+  const frame = readFrame(feed, 1000, true, matchMap);
   assert.ok(frame.world);
   const snapshot = snapshotForBot({ frame, mode: 'control', manualUnits: manual, manualBuildings: manual });
   const world = createWorld(snapshot);
@@ -83,11 +83,12 @@ function capture(feed: Feed, manual = new Set<string>()) {
   return { frame, snapshot, world, intent, building: world.self.buildings.first! };
 }
 
-async function send(feed: Feed, order: Intent, expected?: unknown) {
+async function send(feed: Feed, order: Intent, expected?: unknown, matchMap?: MatchMap) {
   const sent: unknown[] = [];
   const result = await sendIntent(
     {
       feed,
+      matchMap,
       orderUnit: async request => {
         sent.push(request);
         return { ok: true, receipt: { status: 'submitted', sequence: 2 } };
@@ -342,6 +343,144 @@ test('observed weapons distinguish a firing garrison from passengers with NO_ATT
   assert.equal(snapshot.units[0].directAttack, false);
 });
 
+function navalBattle(template: string) {
+  const feed = airBattle();
+  const sample = feed.snapshot!;
+  const def = gameObject(template)!;
+  assert.ok(def.faction !== 'neutral');
+  sample.player.faction = def.faction;
+  sample.units = [
+    {
+      nativeId: 30,
+      name: def.name,
+      typeId: def.id,
+      health,
+      position,
+      overWater: true,
+      airborne: false,
+      nativeControl: {
+        abilities: [...(def.abilities ?? [])],
+        ...(def.mode && { mode: { alternate: false, nextLabel: def.mode.alternate } }),
+      },
+    },
+  ];
+  sample.unitCount = 1;
+  Object.assign(sample.enemies![0].units[0], {
+    typeId: '0x8D0A384A',
+    name: '阿库拉潜艇',
+    overWater: true,
+    airborne: false,
+    submerged: false,
+  });
+  return feed;
+}
+
+test('naval powers and rapid launch require native control and grant no direct attack', async () => {
+  for (const [template, abilityId] of [
+    ['SovietAntiNavyShipTech2', 'super_torpedoes'],
+    ['JapanAntiAirShip', 'transform'],
+    ['JapanAntiVehicleShip', 'torpedo_spread'],
+    ['SovietAntiNavyShipTech1', 'tesla_nova'],
+  ]) {
+    const feed = navalBattle(template);
+    const { world, intent } = capture(feed);
+    const unit = world.self.units.first!;
+    assert.equal(unit.attack(world.enemies.units.first!), undefined);
+    assert.equal(unit.useAbility(abilityId, { type: 'position', ...position }), undefined);
+    const order = intent(unit.useAbility(abilityId));
+    await send(feed, order, {
+      matchId,
+      unitId: '30',
+      action: { type: 'use_ability', abilityId, target: { type: 'none' } },
+    });
+    if (abilityId === 'tesla_nova') feed.snapshot!.units[0].overWater = false;
+    else feed.snapshot!.units[0].nativeControl!.abilities = [];
+    await send(feed, order);
+  }
+  const feed = navalBattle('SovietAntiStructureShip');
+  const { world, intent } = capture(feed);
+  await send(feed, intent(world.self.units.first!.setMode(true)), {
+    matchId,
+    unitId: '30',
+    action: { type: 'set_mode', alternate: true },
+  });
+});
+
+test('naval kamikaze rejects unconfirmed, submerged, airborne or lost targets at every step', async () => {
+  const feed = navalBattle('JapanNavyScoutShip');
+  const { world, intent, snapshot } = capture(feed);
+  const target = { type: 'unit', playerId: 2, targetId: '50' } as const;
+  const unit = world.self.units.first!;
+  assert.equal(unit.useAbility('kamikaze', { ...target, playerId: 1 }), undefined);
+  const action = unit.useAbility('kamikaze', target)!;
+  const order = intent(action);
+  await send(feed, order, {
+    matchId,
+    unitId: '30',
+    action: { type: 'use_ability', abilityId: 'kamikaze', target: { type: 'unit', targetId: '50' } },
+  });
+  for (const change of [
+    { localVisibility: 'hidden' },
+    { observationId: '51' },
+    { targetKind: 'infantry' },
+    { submerged: true },
+    { submerged: undefined },
+    { airborne: true },
+    { airborne: undefined },
+    { typeId: '0xB142DEC6', weaponMode: '天翼形态', airborne: true },
+    { typeId: '0xB142DEC6', weaponMode: '海翼形态', submerged: undefined },
+    { typeId: '0xC3986ED4', weaponMode: '战机形态', airborne: undefined },
+    { overWater: false },
+    { overWater: undefined },
+    { typeId: '0x07B91527' },
+    { health: null },
+  ]) {
+    const next = structuredClone(feed);
+    Object.assign(next.snapshot!.enemies![0].units[0], change);
+    const current = capture(next);
+    assert.equal(current.world.self.units.first!.useAbility('kamikaze', target), undefined);
+    assert.equal(toIntent(action, snapshot, current.frame, 'lost surface target'), undefined);
+    await send(next, order);
+  }
+  Object.assign(feed.snapshot!.enemies![0].units[0], { typeId: '0x1A2CA9AB', submerged: undefined });
+  assert.ok(capture(feed).world.self.units.first!.useAbility('kamikaze', target));
+  assert.equal(capture(feed, new Set(['30'])).world.self.units.first!.useAbility('kamikaze', target), undefined);
+});
+
+test('naval ramming uses only water locations on the current map', async () => {
+  const feed = navalBattle('JapanAntiStructureShip');
+  const target = { type: 'position', ...position } as const;
+  const matchMap = {
+    matchId,
+    terrain: {
+      name: 'coast',
+      width: 500,
+      height: 500,
+      rows: 2,
+      columns: 2,
+      step: 500,
+      waterHeight: 0,
+      elevations: [-10, 10, -10, 10],
+    },
+  };
+  const { world, intent } = capture(feed, undefined, matchMap);
+  const unit = world.self.units.first!;
+  assert.equal(unit.useAbility('ramming_speed', { ...target, x: 400 }), undefined);
+  assert.equal(capture(feed).world.self.units.first!.useAbility('ramming_speed', target), undefined);
+  const order = intent(unit.useAbility('ramming_speed', target));
+  await send(
+    feed,
+    order,
+    {
+      matchId,
+      unitId: '30',
+      action: { type: 'use_ability', abilityId: 'ramming_speed', target },
+    },
+    matchMap,
+  );
+  await send(feed, order);
+});
+
 test('native abilities require a controlled actor, advertised skill and compatible live target', async () => {
   const feed = airBattle();
   const { world, intent, snapshot } = capture(feed);
@@ -528,14 +667,21 @@ test('Apollo requires a live, identified air target at each host boundary', asyn
   assert.equal(toIntent(action, snapshot, capture(changed).frame, 'new actor'), undefined);
 });
 
-test('air-only attacks track transforming vehicles and Burst Drones', async () => {
-  for (const mode of ['战机形态', '直升机形态', '天翼形态', 'drone']) {
+test('air-only attacks track transforming vehicles, Burst Drones and Rocket Angels', async () => {
+  for (const [typeId, mode] of [
+    ['0xC3986ED4', '战机形态'],
+    ['0x6E8C5FFF', '直升机形态'],
+    ['0xB142DEC6', '天翼形态'],
+    ['0x12E7D7A4', undefined],
+    ['0xD81C1012', undefined],
+  ] as const) {
     const feed = interception();
     const target = feed.snapshot!.enemies![0].units[0];
-    target.targetKind = mode === 'drone' ? 'infantry' : 'vehicle';
-    target.typeId = mode === 'drone' ? '0x12E7D7A4' : '0xCEDA61FD';
-    if (mode !== 'drone') target.weaponMode = mode;
+    target.targetKind = typeId === '0xD81C1012' ? 'infantry' : 'vehicle';
+    target.typeId = typeId;
+    target.weaponMode = mode;
     const { world, intent, snapshot } = capture(feed);
+    assert.equal(world.enemies.units.first!.airborne, true);
     const action = world.self.units.ofType(plane).first!.attack(world.enemies.units.first!)!;
     const order = intent(action);
     await send(feed, order, {
@@ -543,7 +689,7 @@ test('air-only attacks track transforming vehicles and Burst Drones', async () =
       unitId: '30',
       action: { type: 'attack', targetId: '50', playerId: 2, targetType: 'unit' },
     });
-    if (mode === 'drone') continue;
+    if (!mode) continue;
     target.weaponMode = '地面形态';
     assert.equal(toIntent(action, snapshot, capture(feed).frame, 'landed'), undefined);
     await send(feed, order);

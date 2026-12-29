@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { abilityTargets } from '../../ability-targets';
 import type { NativeAbility, AbilityTarget, Snapshot } from '../../feed';
 
 const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0, useGrouping: false });
@@ -24,17 +25,8 @@ export function UnitAbilityControls({
   const [targetId, setTargetId] = useState('');
   const [position, setPosition] = useState({ x: '', y: '', z: '' });
   const selected = abilities.find(ability => ability.id === selectedId);
-  const enemyUnits = snapshot.enemies?.flatMap(player => player.units) ?? [];
   const infantry = selected?.target === 'infantry';
-  const candidates = infantry
-    ? [...snapshot.units, ...(snapshot.allies?.flatMap(player => player.units) ?? []), ...enemyUnits]
-    : enemyUnits;
-  const targets = candidates.filter(
-    candidate =>
-      candidate.targetId !== undefined &&
-      candidate.targetId !== unit.nativeId &&
-      candidate.targetKind === (infantry ? 'infantry' : 'vehicle'),
-  );
+  const targets = abilityTargets(snapshot, unit, selected);
   const target = targets.find(candidate => String(candidate.targetId) === targetId)?.targetId;
   const positionValid = axes.every(
     axis =>

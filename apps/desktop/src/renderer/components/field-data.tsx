@@ -440,16 +440,15 @@ function UnitTable({
           const isExpanded = id === expanded;
           const triggerId = id === undefined ? undefined : `unit-trigger-${id}`;
           const panelId = `unit-panel-${id}`;
-          const containment = unit.containment === 'garrisoned' ? '驻防中' : unit.containment ? '搭乘中' : undefined;
           return (
             <Fragment key={observationId ?? id ?? index}>
               <TableRow data-expanded={isExpanded || undefined}>
                 {showNames && <TableCell className="unit-name">{named?.name ?? '—'}</TableCell>}
                 <HealthCell health={unit.health} />
                 <TableCell className="object-detail">
-                  {containment ? <span className="unit-containment">{containment}</span> : (unit.weaponMode ?? '—')}
+                  <UnitMode unit={unit} />
                 </TableCell>
-                <PositionCell position={unit.position} />
+                <PositionCell position={unit.position} facing={unit.containment ? undefined : unit.facing} />
                 {localSnapshot && (
                   <TableCell className="unit-action-cell">
                     <button
@@ -460,7 +459,7 @@ function UnitTable({
                       aria-label={`操作${displayName}，坐标 ${formatPosition(unit.position)}`}
                       aria-expanded={isExpanded}
                       aria-controls={isExpanded ? panelId : undefined}
-                      title={containment ?? (id === undefined ? '该单位暂时无法操作' : undefined)}
+                      title={containmentLabel(unit) ?? (id === undefined ? '该单位暂时无法操作' : undefined)}
                       onClick={() => setExpanded(isExpanded ? null : (id ?? null))}
                     >
                       {isExpanded ? '收起' : '操作'}
@@ -618,8 +617,32 @@ function formatPosition({ x, y, z }: Unit['position']): string {
   return `(${[x, y, z].map(value => coordinate.format(value)).join(', ')})`;
 }
 
-function PositionCell({ position }: { position: Unit['position'] }) {
-  return <TableCell className="position">{formatPosition(position)}</TableCell>;
+function containmentLabel(unit: Unit) {
+  return unit.containment === 'garrisoned' ? '驻防中' : unit.containment ? '搭乘中' : undefined;
+}
+
+function UnitMode({ unit }: { unit: Unit }) {
+  const containment = containmentLabel(unit);
+  if (containment) return <span className="unit-containment">{containment}</span>;
+  const state = unit.submerged ? '潜航' : unit.airborne ? '空中目标' : undefined;
+  const mode = unit.weaponMode;
+  return (
+    <>
+      {mode ?? state ?? '—'}
+      {mode && state && mode !== state && <span className="unit-pose">{state}</span>}
+    </>
+  );
+}
+
+function PositionCell({ position, facing }: Pick<Unit, 'position' | 'facing'>) {
+  return (
+    <TableCell className="position">
+      {formatPosition(position)}
+      {facing !== undefined && Number.isFinite(facing) && (
+        <span className="unit-pose">机体朝向 {coordinate.format((facing * 180) / Math.PI)}°</span>
+      )}
+    </TableCell>
+  );
 }
 
 function ProductionQueue({ items, summaryOnly = false }: { items: Building['production']; summaryOnly?: boolean }) {

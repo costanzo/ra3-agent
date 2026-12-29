@@ -10,20 +10,19 @@ use std::io;
 
 // Resolve the current opponent from the roster independently of the cached
 // HTTP snapshot. An observation from an earlier frame is not a target handle.
-pub(super) fn arguments(
+fn visible_enemy(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     base: usize,
     actor: &Actor<'_>,
-    player_id: u32,
+    player_id: Option<u32>,
     target_id: u32,
-    building: bool,
-) -> Result<[u32; 6], InputError> {
-    use InputError::{CommandRejected, TargetUnavailable, UnitUnavailable};
+) -> Result<[u8; THING_BYTES], InputError> {
+    use InputError::TargetUnavailable;
     let local = actor.expected;
     if matches!(target_id, 0 | u32::MAX)
         || target_id == word(actor.thing, OBJECT_ID)
         || local.player_id as usize >= players::MAX_PLAYERS
-        || local.player_id == player_id
+        || Some(local.player_id) == player_id
     {
         return Err(TargetUnavailable);
     }
@@ -38,13 +37,57 @@ pub(super) fn arguments(
         },
     )
     .map_err(|_| TargetUnavailable)?;
-    let owner = roster
-        .enemies
-        .iter()
-        .flatten()
-        .find(|p| p.id == player_id)
-        .ok_or(TargetUnavailable)?
-        .address;
+    let mut target = [0; THING_BYTES];
+    read(address as usize, &mut target).map_err(|_| TargetUnavailable)?;
+    if word(&target, 0) != word(actor.thing, 0)
+        || word(&target, OBJECT_ID) != target_id
+        || !roster.enemies.iter().flatten().any(|p| {
+            player_id.is_none_or(|id| id == p.id) && p.address == word(&target, OWNER) as usize
+        })
+        || units::containment(&target).is_some()
+        || !alive(read, &target)
+        || object_details::read_local_visibility(read, address, &target, local.player_id)
+            != Some(Visibility::Visible)
+    {
+        return Err(TargetUnavailable);
+    }
+    Ok(target)
+}
+
+pub(super) fn check_kamikaze(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    actor: &Actor<'_>,
+    target_id: u32,
+) -> Result<(), InputError> {
+    use InputError::TargetUnavailable;
+    if !alive(read, actor.thing) {
+        return Err(InputError::UnitUnavailable);
+    }
+    let target = visible_enemy(read, base, actor, None, target_id)?;
+    let template = word(&target, TEMPLATE) as usize;
+    let mut get = |offset| read_value(read, template, offset).map_err(|_| TargetUnavailable);
+    let hash = get(TEMPLATE_HASH as usize)?;
+    let low = get(0xc0)?;
+    let pose = unit_modes::pose(hash, &target, Some(low));
+    if target_unit_kind(hash, low, get(0xd8)?) != Some(crate::TargetUnitKind::Vehicle)
+        || !crate::can_target_kamikaze(hash, pose.over_water, pose.airborne, pose.submerged)
+    {
+        return Err(TargetUnavailable);
+    }
+    Ok(())
+}
+
+pub(super) fn arguments(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    actor: &Actor<'_>,
+    player_id: u32,
+    target_id: u32,
+    building: bool,
+) -> Result<[u32; 6], InputError> {
+    use InputError::{CommandRejected, TargetUnavailable, UnitUnavailable};
+    let target = visible_enemy(read, base, actor, Some(player_id), target_id)?;
     let hash = read_value(
         read,
         word(actor.thing, TEMPLATE) as usize,
@@ -57,31 +100,20 @@ pub(super) fn arguments(
     {
         return Err(UnitUnavailable);
     }
-    let mut target = [0; THING_BYTES];
-    read(address as usize, &mut target).map_err(|_| TargetUnavailable)?;
-    if word(&target, 0) != word(actor.thing, 0)
-        || word(&target, OBJECT_ID) != target_id
-        || word(&target, OWNER) as usize != owner
-        || units::containment(&target).is_some()
-        || !alive(read, &target)
-        || object_details::read_local_visibility(read, address, &target, local.player_id)
-            != Some(Visibility::Visible)
-    {
-        return Err(TargetUnavailable);
-    }
     let template = word(&target, TEMPLATE);
     let mut get =
         |offset| read_value(read, template as usize, offset).map_err(|_| TargetUnavailable);
     let target_hash = get(TEMPLATE_HASH as usize)?;
-    let kind = if building {
+    let (kind, airborne) = if building {
         buildings::name(target_hash).ok_or(TargetUnavailable)?;
-        None
+        (None, false)
     } else {
         catalog::name(target_hash).ok_or(TargetUnavailable)?;
-        Some(target_unit_kind(target_hash, get(0xc0)?, get(0xd8)?).ok_or(TargetUnavailable)?)
+        let low = get(0xc0)?;
+        let kind = target_unit_kind(target_hash, low, get(0xd8)?).ok_or(TargetUnavailable)?;
+        let pose = unit_modes::pose(target_hash, &target, Some(low));
+        (Some(kind), pose.airborne.ok_or(TargetUnavailable)?)
     };
-    let airborne = !building
-        && (target_hash == 0x12E7_D7A4 || unit_modes::airborne_form(target_hash, &target));
     let weapon = crate::WeaponState {
         alternate: unit_modes::toggle_active(actor.thing),
         veterancy: unit_modes::veterancy(read, base, actor.address, actor.thing),
@@ -96,12 +128,12 @@ pub(super) fn arguments(
     }
     // One validation word shared with .Lattack_visible. The player message
     // itself still receives only the target ID. Promotions never reduce reach.
-    let player = u8::try_from(local.player_id).map_err(|_| CommandRejected)?;
+    let player = u8::try_from(actor.expected.player_id).map_err(|_| CommandRejected)?;
     let flags = u8::from(weapon.alternate) | (u8::from(weapon.shrunk) << 1);
     let [low, high] = (*range.start() as u16).to_le_bytes();
     Ok([
-        address,
-        owner as u32,
+        actor.target.ok_or(TargetUnavailable)?,
+        word(&target, OWNER),
         target_id,
         template,
         u32::from_le_bytes([player, flags, low, high]),
@@ -118,8 +150,9 @@ pub(super) fn alive(
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Order, encoding, profile::Profile, protocol::*};
     use super::*;
-    use crate::{ATTACK_DOG, model::LocalMatch};
+    use crate::{ATTACK_DOG, AbilityTarget, UnitOrder, model::LocalMatch};
     use std::collections::BTreeMap;
 
     const BASE: usize = 0x400000;
@@ -136,6 +169,22 @@ mod tests {
     const BODY_B: usize = 0x890000;
 
     fn prepare(building: bool, changes: &[(usize, u32)]) -> Result<[u32; 6], InputError> {
+        let (kind, args) = prepare_order(
+            UnitOrder::Attack {
+                player_id: 4,
+                target_id: 261,
+                building,
+            },
+            changes,
+        )?;
+        assert_eq!(kind, ATTACK);
+        Ok(args)
+    }
+
+    fn prepare_order(
+        order: UnitOrder,
+        changes: &[(usize, u32)],
+    ) -> Result<(u32, [u32; 6]), InputError> {
         let local = LocalMatch {
             player_id: 2,
             player: LOCAL,
@@ -207,7 +256,102 @@ mod tests {
             batched: false,
             target: Some(TARGET as u32),
         };
-        arguments(&mut read, BASE, &actor, 4, 261, building)
+        encoding::encode(
+            &mut read,
+            BASE,
+            &actor,
+            &Profile::default(),
+            Order::Unit(order),
+        )
+    }
+
+    #[test]
+    fn naval_powers_use_verified_target_kinds_and_recheck_water() {
+        let invoke = |id: &str, target, template, water| {
+            prepare_order(
+                UnitOrder::UseAbility {
+                    id: id.into(),
+                    target,
+                },
+                &[
+                    (TEMPLATE_A + 8, template),
+                    (OBJECT + 0x94, if water { 1 << 3 } else { 0 }),
+                ],
+            )
+        };
+        for (template, name, power) in [
+            (0x8D0A_384A, "super_torpedoes", 0x6A97_9C94),
+            (0xB142_DEC6, "transform", 0x147D_5DD5),
+            (0x1A2C_A9AB, "torpedo_spread", 0xD326_6E24),
+            (0xAFF6_2E78, "tesla_nova", 0xCE1F_3606),
+        ] {
+            assert_eq!(
+                invoke(name, AbilityTarget::None, template, true).unwrap(),
+                (POWER_ON_SELF, [power, 4, 0, 0, 0, 0])
+            );
+            assert!(invoke(name, AbilityTarget::Unit(261), template, true).is_err());
+            assert!(crate::attack_range(template).is_none());
+        }
+        assert!(invoke("tesla_nova", AbilityTarget::None, 0xAFF6_2E78, false).is_err());
+        let point = AbilityTarget::Position([100., 50., 25.]);
+        assert_eq!(
+            invoke("ramming_speed", point, 0xFC5E_3314, true).unwrap(),
+            (
+                POWER_ON_LOCATION,
+                [
+                    0x8AB1_35F4,
+                    3,
+                    100f32.to_bits(),
+                    50f32.to_bits(),
+                    25f32.to_bits(),
+                    0
+                ]
+            )
+        );
+        assert!(invoke("ramming_speed", AbilityTarget::Unit(261), 0xFC5E_3314, true).is_err());
+        assert!(invoke("kamikaze", point, 0xCEDA_61FD, true).is_err());
+        let rapid = unit_modes::toggle_mode(0xBCEF_51B9).unwrap();
+        assert_eq!(
+            (rapid.power_hash, rapid.alternate),
+            (0xEC5B_EF3E, "快速发射")
+        );
+    }
+
+    #[test]
+    fn naval_kamikaze_resolves_a_live_surface_enemy_before_dispatch() {
+        let invoke = |changes: &[(usize, u32)]| {
+            let mut data = vec![
+                (TEMPLATE_A + 8, 0xCEDA_61FD),
+                (TEMPLATE_B + 8, 0x8D0A_384A),
+                (TARGET + 0x94, 1 << 3),
+            ];
+            data.extend_from_slice(changes);
+            prepare_order(
+                UnitOrder::UseAbility {
+                    id: "kamikaze".into(),
+                    target: AbilityTarget::Unit(261),
+                },
+                &data,
+            )
+        };
+        assert_eq!(
+            invoke(&[]).unwrap(),
+            (POWER_ON_OBJECT, [0x8FC6_3407, 2, 261, 0, 0, 0])
+        );
+        for invalid in [
+            (TARGET + 0x94, 0),
+            (TARGET + 0x98, 1),
+            (TARGET + OWNER, LOCAL as u32),
+            (SIGHT + object_details::SHROUD_STATES + 8, 0),
+            (TARGET + OBJECT_ID, 262),
+            (TARGET + GARRISON_WORD, GARRISON_MASK),
+            (BODY_B + 4, 0),
+            (TEMPLATE_B + 8, 0x07B9_1527),
+            (TEMPLATE_B + 0xc0, 1 << 10),
+        ] {
+            assert!(invoke(&[invalid]).is_err(), "{invalid:?}");
+        }
+        assert!(invoke(&[(TEMPLATE_B + 8, 0xB142_DEC6), (TARGET + 0x98, 1 << 3)]).is_err());
     }
 
     #[test]
@@ -360,6 +504,26 @@ mod tests {
         let mut ifv = aircraft.to_vec();
         ifv.push((TEMPLATE_A + 8, 0xBB06_395A));
         assert!(prepare(false, &ifv).is_err());
+    }
+
+    #[test]
+    fn rocket_angels_use_anti_air_reach_while_keeping_the_infantry_class() {
+        let shot = |actor, distance: f32| {
+            prepare(
+                false,
+                &[
+                    (TEMPLATE_A + 8, actor),
+                    (TEMPLATE_B + 8, 0xD81C_1012),
+                    (TEMPLATE_B + 0xc0, (1 << 10) | (1 << 14)),
+                    (TARGET + POSITION, distance.to_bits()),
+                ],
+            )
+        };
+        assert!(shot(ATTACK_DOG, 40.).is_err());
+        assert!(shot(0xB74F_8348, 40.).is_err());
+        assert!(shot(0x3C82_B910, 1000.).is_ok());
+        assert!(shot(0x9C5D_3BB8, 300.).is_ok());
+        assert!(shot(0x9C5D_3BB8, 301.).is_err());
     }
 
     #[test]

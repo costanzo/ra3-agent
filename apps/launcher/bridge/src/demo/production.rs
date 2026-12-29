@@ -131,6 +131,7 @@ impl DemoProduction {
                 position.y = target.y.into();
             }
             let mut trained = Unit {
+                pose: None,
                 object: WorldObject {
                     type_id: unit.type_id.to_string(),
                     veterancy: None,

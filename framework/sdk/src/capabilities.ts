@@ -1,7 +1,51 @@
 import type { AbilityOrder, Actor, BuildingControl, MaintenanceOrder, Snapshot } from './index';
-import { gameObject } from './catalog';
+import { gameObject, weaponLoadout } from './catalog';
+import { terrainAt } from './terrain';
 
 const validId = (id: string) => typeof id === 'string' && /^[1-9]\d{0,9}$/.test(id) && Number(id) < 0xffffffff;
+
+export function flightMode(mode?: string | null) {
+  return mode === '战机形态' || mode === '直升机形态' || mode === '天翼形态';
+}
+
+/** Preserve unknowns in older recordings. Infantry classification alone misses Rocket Angels. */
+export function observedAirborne(unit: {
+  readonly typeId?: string;
+  readonly targetKind?: string;
+  readonly weaponMode?: string | null;
+  readonly airborne?: boolean;
+}) {
+  if (unit.airborne !== undefined) return unit.airborne;
+  if (unit.targetKind === 'aircraft' || flightMode(unit.weaponMode)) return true;
+  const template = gameObject(unit.typeId)?.template;
+  if (template === 'JapanScoutInfantry' || template === 'JapanAntiVehicleInfantryTech3') return true;
+}
+
+/** Check the surface vehicle subset of SpecialPower_KamikazeAttack on a visible enemy. */
+export function canTargetKamikaze(target: {
+  readonly typeId?: string;
+  readonly targetKind?: string;
+  readonly overWater?: boolean;
+  readonly airborne?: boolean;
+  readonly submerged?: boolean;
+  readonly health?: { readonly current: number } | null;
+}) {
+  const definition = gameObject(target.typeId);
+  const kinds = definition?.category === 'unit' && weaponLoadout(definition.id)?.kindOf;
+  return !!(
+    kinds &&
+    kinds.includes('VEHICLE') &&
+    !kinds.includes('INFANTRY') &&
+    kinds.some(kind => kind === 'SHIP' || kind === 'AMPHIBIOUS' || kind === 'SUBMARINE') &&
+    target.targetKind === 'vehicle' &&
+    target.overWater === true &&
+    target.airborne === false &&
+    target.submerged !== true &&
+    (!kinds.includes('SUBMARINE') || target.submerged === false) &&
+    Number.isFinite(target.health?.current) &&
+    (target.health?.current ?? 0) > 0
+  );
+}
 
 export function validAbility(order: AbilityOrder) {
   const { target, abilityId } = order;
@@ -30,6 +74,7 @@ export function abilityReason(
   enemies: Snapshot['enemies'],
   roster: Snapshot['roster'],
   observations?: Snapshot['observedUnits'],
+  terrain?: Snapshot['terrain'],
 ) {
   if (!actor || !validId(actor.id) || !Number.isFinite(actor.health?.current) || !(actor.health.current > 0))
     return 'unit_unavailable';
@@ -41,6 +86,11 @@ export function abilityReason(
     return 'ability_unavailable';
   // Direct unload would bypass passenger and container takeovers, even on incomplete snapshots.
   if (abilityId === 'unload') return 'use_evacuate';
+  if (abilityId === 'tesla_nova' && actor.overWater !== true) return 'ability_unavailable';
+  if (abilityId === 'ramming_speed' && target.type === 'position') {
+    if (terrain?.waterHeight == null) return 'snapshot_unavailable';
+    if (terrainAt({ terrain }, target).surface !== 'water') return 'invalid_point';
+  }
   // Dedicated actions bind the position and verify the resulting building.
   if (abilityId === 'deploy' && actor.deploying) return 'deployment_unavailable';
   if (abilityId === 'deploy' && target.type === 'position' && (target.x < 0 || target.y < 0)) return 'invalid_point';
@@ -76,6 +126,8 @@ export function abilityReason(
     (enemy.health?.current ?? 0) <= 0
   )
     return 'target_unavailable';
+  if (abilityId === 'kamikaze' && (enemy.targetable !== true || !canTargetKamikaze(enemy)))
+    return 'target_incompatible';
   if (skill.target === 'enemy_vehicle' && enemy.targetKind === 'vehicle') return;
   if (skill.target === 'infantry' && enemy.targetKind === 'infantry') return;
   return 'target_incompatible';

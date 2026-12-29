@@ -130,6 +130,7 @@ export default class WatchBot extends Bot {
 ### 单位和建筑集合
 
 - 用 `ofType(typeId)`、`excludeType(typeId)`、`filter(fn)`、`take(n)` 链式筛选。可按目录中的模板名、ID、旧短名或演示名称查询。使用 `construction_yard` 匹配三阵营建造场，使用具体模板限定阵营。未知对象按原始 ID 匹配。
+- 用 `ofFamily('牛蛙载具')` 合并陆地与海上出厂的模板。`ofType('riptide')` 保留两种激流，传完整模板名或十六进制 ID 时仅取对应变体。`withTag('SUBMARINE')` 匹配阿库拉、长枪、海翼三个模板，包含变形后的天翼。
 - 用 `count`、`exists`、`first`、`items`、`map(fn)` 或 `for...of` 读取结果。`damaged` 只包含已知受损对象，`healthPercentage` 范围 0 到 1，未知为 `undefined`。
 - `closestTo(target)`、`furthestFrom(target)`、`withinDistance(target, radius)` 和 `sortedByDistance(target)` 接受 XY 点或有 `position` 的对象。按世界坐标平面距离计算，半径含边界，同距保持输入顺序。无效坐标不参加空间计算，负数或非有限半径返回空集合。空集合的极值、`first` 和 `center` 返回 `undefined`。
 - `world.self.units` 包含只能观测的对象。`available` 筛选可提交候选的对象，不表示空闲。用筛选后单位的 **`control.id`** 发令，`id` 是可能缺失的观测标识。建筑的 `available` 表示关联了可用的本地生产、建造或维护能力。各项操作分别检查队列、成本、状态和余额。
@@ -489,6 +490,68 @@ export default class CoreBuilder extends Bot {
 
 `building.productionQueue` 按顺序列出本地项目，字段包括可选 `id`、`typeId`、可选 `kind`、`name`、`progress`（0–100 或 `null`）及可选 `state`。空数组表示空闲，`null` 表示无法读取，字段缺失表示该来源未提供。原生模式只读。演示模式可对有可靠 UUID 的队首返回 `building.pauseProduction(id)`、`resumeProduction(id)` 或 `cancelProduction(id)`。每帧重新取队首，避免误操作同名项目。
 
+### 单位资料、朝向和潜艇
+
+`unitProfile(unit)` 可以传入单位、模板名、十六进制 ID、目录短名或图鉴中英文全名。名称指向家族基础模板，已知的 `typeId` 优先。未知对象和建筑返回 `undefined`。`gameCatalog.units` 提供 77 个家族的 89 个只读形态，包括 5 个仅供查询的伴生和战役模板。生产选项和控制权限仍按本帧检查。
+
+```ts
+import { createWorld, unitDomain, unitProfile, type Snapshot } from '@ra3-agent/sdk';
+
+export function observeSubmarines(frame: Snapshot) {
+  return createWorld(frame).enemies.units.withTag('SUBMARINE').map(unit => ({
+    id: unit.id,
+    name: unitProfile(unit)?.name,
+    facing: unit.facing, // 机体角度，单位为弧度。0 是有效读数。
+    height: unit.position.z,
+    domain: unitDomain(unit),
+    submerged: unit.submerged,
+  }));
+}
+```
+
+- `faction` 表示模板阵营，所属玩家看 `playerId` 和 `ownership`。`facing` 与行进方向、编队角度、炮塔朝向相互独立。桌面单位明细按度数显示。原生坐标零方向和转向正负待实测。
+- `overWater` 表示位于水域上方，`airborne` 表示按空中目标处理，两者可以同时为真。后者无法证明飞机已经离开机场。`submerged` 为潜艇模板的潜航标志，`false` 仅表示标志清除，过渡动作仍可能在进行。
+- `unitDomain(unit)` 综合读数和已知模式，返回 `ground`、`water`、`air`、`submerged` 或 `undefined`。旧帧只有「海翼形态」时无法判断浮潜。静态标签、未重新确认的敌方可见性、驻载和过期快照都不能证明当前朝向或浮潜。
+- `health`、`price`、`buildSeconds` 为基础值。当前血量、生产报价和可用性看快照。`sight`、`shroudRange`、`detectionRange` 分别为视野、探图和反隐距离，反隐距离不能直接用于反潜。`transportCapacity` 是载员上限。`geometry` 记录形状、尺寸与偏移。`powers` 提供家族技能模板和基础冷却秒数。
+- `locomotorProfile(unit, condition?)` 根据水陆、空中状态和可选移动条件选出移动器。多种移动器仍匹配时返回 `undefined`。`value` 是标称速度，`turnSeconds` 是转向参数。完整条件、受损和倒车参数见 `unitProfile(unit)?.speeds`。
+
+### 护甲、碾压和命中估算
+
+```ts
+import { armorProfile, crushMatchup, crushProfile, estimateDamage, weaponProfiles } from '@ra3-agent/sdk';
+
+const shield = armorProfile({ kind: 'peacekeeper', alternateMode: true });
+// shield?.damage.GUN 为 20，rear 为 500，均按百分比记录。
+const miner = { typeId: 'AlliedMiner', overWater: true };
+const levels = crushProfile(miner); // 水面碾压 1，抗压 20
+const result = crushMatchup('guardian', 'peacekeeper'); // comparison 为 higher
+const bomb = weaponProfiles({ kind: 'vindicator' }, miner)[0]?.damageParts[0];
+const hit = bomb && estimateDamage(bomb, miner);
+// 120 × 0.28，正面 33.6，侧面 35.28，背面约 36.96。未计爆炸衰减。
+```
+
+`armorProfile` 预览普通、缩小、飞行、举盾和掘地等护甲。可传 `armorCondition: 'SECONDARY_DAMAGE'` 等明确指定 XML 条件。没有状态时从常态开始，多个特殊条件同时命中且优先级未知时返回 `undefined`。所有绑定见 `unitProfile(unit)?.armors`。分类型承伤优先于 `default`，0 表示该类型承伤为零。
+
+`crushProfile` 返回主动碾压 `crusherLevel`、抗压门槛 `crushableLevel` 和匹配条件。可用 `modelConditions: ['ATTACKING']` 预演掘地攻击。同一声明按原文顺序首个匹配，跨继承层冲突返回 `undefined`。`crushMatchup` 仅比较等级，结果为 `higher`、`equal` 或 `lower`。同级效果、接触、地形与速度需另查，速度门槛和碾压武器在 `crusher` 中。
+
+`estimateDamage(part, target, options?)` 仅估算对同一目标筛选过的一个普通生命伤害分量。先用 `weaponProfiles` 处理攻击者加成和升级，再按目标、护甲及命中面计算。可传 `{ side: 'rear' }` 指定背击。未知方向时看 `hits.front/side/rear` 和 `min/max`，只有值确定时才给出 `damage`。方向区间仅覆盖正侧后差异，不含弹头落点、伤害衰减、多发命中或持续次数。
+
+纳米装甲、反应装甲和黑洞装甲模式会带入对应属性修正。已知目标被标记时可传 `armorModifier: 'AttributeMod_TargetPainted'`。多项修正的叠加、缺失必要的敌我关系、AI 估值、治疗、冻结积累和百分比扣血均不返回普通伤害估算。查看单项目标倍率可用 `targetDamageMultiplier(part, target)`。
+
+### 海军技能
+
+从 `world.self.units.available` 取单位，核对 `unit.abilities` 和返回的动作。以下为原生模式下的提案写法。提交成功后仍需观察游戏效果，静态冷却时间不能证明当前技能就绪。
+
+| 单位 | 写法 | 限制 |
+| --- | --- | --- |
+| 阿库拉潜艇 | `unit.useAbility('super_torpedoes')` | 超级鱼雷，无目标 |
+| 长枪迷你潜艇 | `unit.useAbility('kamikaze', { type: 'unit', playerId, targetId })` | 只接受当前可见、可指定、存活、未驻载的敌方水面载具。需确认在水面且未飞行，潜艇还需明确 `submerged === false`。排除建筑和中立对象 |
+| 海翼 | `unit.useAbility('transform')` | 观察后续形态、空中与潜航标志 |
+| 电鳐快艇 | `unit.useAbility('tesla_nova')` | 仅在水上施放 |
+| 薙刀巡洋舰 | `unit.useAbility('torpedo_spread')` | 扇形鱼雷，无目标 |
+| 将军战舰 | `unit.useAbility('ramming_speed', { type: 'position', x, y, z })` | 当前地图已知的水面坐标 |
+| 无畏级战舰 | `unit.setMode(true)` | 快速发射，传 `false` 恢复常规发射，需要本帧提供模式控制 |
+
 ### 三阵营武器查询
 
 脚本可查询三阵营单位、建筑和可见敌军。传入本帧的 `WorldUnit`、建筑、`frame.observedUnits` 中的观察项或可控单位。也可以用十六进制 ID、目录短名或 EA 模板名模拟条件。
@@ -518,13 +581,15 @@ const weapons = slots.map(slot => gameCatalog.weaponCatalog.weapons[slot.weapon]
 
 每个挂点的 `weapon` 保存基础参数。`clip` 为弹夹容量，0 表示无限。`timings` 按秒记录预热、发射、间隔和装填的最小与最大值。`rateOfFireMultiplier` 是射速倍率。计算每秒伤害还需要考虑装填方式、连射和命中。`damageParts` 分列爆炸半径、持续伤害、百分比扣血、次级伤害和 AI 估值（`estimate`）。`appliedModifiers` 列出命中效果，例如守护者指示器的普通或高科技增伤。
 
+分量中的 `radius`、`minRadius`、`lineWidth`、`arcDegrees`、`atSelfPosition` 和 `radiusAffects` 描述作用范围、起点和波及对象。`damageTaperOff` 保留原始衰减参数，尚未校准距离曲线。`targetScalars` 保存目标倍率规则。`weapon.killsOwner` 表示另有自身摧毁效果。互斥升级和自毁效果不要累加到普通弹头。
+
 快照有读数时提供 `veterancy`、`shrunk`、`weaponMode`、`noAttack`。被禁止攻击时不返回作战武器。已确认可开火的驻军使用驻军修正，标枪与苏联防空步兵的普通防空槽按 XML 不兼容条件排除。步兵战车和多功能炮塔靠乘员更换武器，未知载员模式不会回退为空载导弹。
 
 没有读数时按基础形态估算。可用 `garrisoned`、`statuses`、`upgrades`、`modifiers` 显式预演 XML 条件。缴获武器、部分协议、即时弹药量、视野与几何等无法完整从快照获知。带 `scaleRangeByAmmo` 的武器返回标称射程。查询结果不能保证命中。
 
 ### 指定目标攻击
 
-通过 `world.self.units.ofType('AlliedFighterAircraft')` 获取阿波罗。它只指定 `targetKind === 'aircraft'` 的飞机、确认飞行形态的变形单位和爆裂无人机。飞机分类根据模板识别，无法证明是否已经离开机场。变形载具保留 `vehicle` 分类，按当前形态复核。16384 是下令距离上限，武器射程与实际开火需单独观察。旧的 `frame.aircraft` 仍只含维和轰炸机。
+通过 `world.self.units.ofType('AlliedFighterAircraft')` 获取阿波罗。它只指定空中目标，包括飞机、确认飞行形态的变形单位、爆裂无人机和火箭天使。火箭天使保留 `infantry` 分类，变形载具保留 `vehicle` 分类，按 `airborne` 复核。16384 是下令距离上限，武器射程与实际开火需单独观察。旧的 `frame.aircraft` 仍只含维和轰炸机。
 
 `attack` 指定一名己方单位和一个目标。`unitId` 使用己方控制 ID，`playerId` 为敌方玩家编号，`targetId` 为当帧目标的字符串 ID。必须指定 `targetType`。攻击单位时传 `unit`，从 `enemies` 取目标，跳过 `targetable === false` 的对象。指定建筑时传 `building`，从 `buildings` 中选择 `ownership === 'enemy'` 的对象，并检查 `directBuildingAttack`。
 

@@ -1,4 +1,4 @@
-import { gameObject, queryType } from './catalog';
+import { gameObject, queryType, unitProfile, weaponLoadout } from './catalog';
 import type { Point } from './index';
 
 interface Item {
@@ -13,6 +13,9 @@ type Target = Point | { readonly position: Point };
 // The generic construction_yard selector spans factions. A specific template does not.
 function matchesType(requested: string) {
   const definition = gameObject(requested);
+  // The two Riptide producers share a short name, but their template IDs are distinct.
+  if (definition?.category === 'unit' && (requested === definition.template || requested === definition.id))
+    return (id: string | undefined) => gameObject(id) === definition;
   const key = queryType(requested);
   return (id: string | undefined) => (definition?.yard ? gameObject(id) === definition : queryType(id) === key);
 }
@@ -61,6 +64,15 @@ export class Collection<T extends Item> implements Iterable<T> {
   ofType(type: string) {
     const matches = matchesType(type);
     return this.filter(item => matches(item.typeId));
+  }
+  /** Include all production variants and alternate forms of the requested unit. */
+  ofFamily(type: string) {
+    const family = unitProfile(type)?.family;
+    return this.filter(item => family !== undefined && unitProfile(item.typeId)?.family === family);
+  }
+  /** EA KindOf is static. For example, SUBMARINE includes a transformed Sky-Wing. */
+  withTag(tag: string) {
+    return this.filter(item => weaponLoadout(item.typeId)?.kindOf.includes(tag) === true);
   }
   excludeType(type: string) {
     const matches = matchesType(type);

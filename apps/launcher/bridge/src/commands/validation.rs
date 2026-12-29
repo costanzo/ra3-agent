@@ -327,6 +327,26 @@ fn prepare_step(
         let map = terrain.ok_or(Reason::SnapshotUnavailable)?;
         *z = map.elevation_at(*x, *y).ok_or(Reason::InvalidPoint)?;
     }
+    if let UnitOrder::UseAbility {
+        id,
+        target: ra3_agent_game::AbilityTarget::Position([x, y, z]),
+    } = order
+        && id == "ramming_speed"
+    {
+        let map = terrain.ok_or(Reason::SnapshotUnavailable)?;
+        let water = map
+            .water_height
+            .filter(|v| v.is_finite() && v.abs() <= 65_536.)
+            .ok_or(Reason::SnapshotUnavailable)?;
+        if ![*x, *y, *z]
+            .iter()
+            .all(|v| v.is_finite() && v.abs() <= 65_536.)
+            || map.elevation_at(*x, *y).is_none_or(|height| height > water)
+        {
+            return Err(Reason::InvalidPoint);
+        }
+        *z = water;
+    }
     Ok(())
 }
 
@@ -394,15 +414,30 @@ fn unit_order(
     }
     if let ra3_agent_game::UnitOrder::UseAbility { id, target } = order {
         use crate::api::unit_command::AbilityTargetKind;
+        use ra3_agent_game::AbilityTarget;
         let ability = unit
             .native_control
             .as_ref()
             .and_then(|control| control.abilities.iter().find(|ability| ability.id == id))
             .ok_or(Reason::CommandRejected)?;
+        if matches!(unit_id, 0 | u32::MAX) || !alive(&unit.object) {
+            return Err(Reason::UnitUnavailable);
+        }
+        if !matches!(
+            (&ability.target, target),
+            (AbilityTargetKind::None, AbilityTarget::None)
+                | (AbilityTargetKind::Position, AbilityTarget::Position(_))
+                | (
+                    AbilityTargetKind::EnemyVehicle | AbilityTargetKind::Infantry,
+                    AbilityTarget::Unit(_)
+                )
+        ) {
+            return Err(Reason::TargetUnavailable);
+        }
+        if id == "tesla_nova" && !unit.pose.is_some_and(|pose| pose.over_water) {
+            return Err(Reason::CommandRejected);
+        }
         if id == "deploy" {
-            if matches!(unit_id, 0 | u32::MAX) || !alive(&unit.object) {
-                return Err(Reason::UnitUnavailable);
-            }
             if unit.weapon_mode == Some("部署中")
                 || !matches!(ability.target, AbilityTargetKind::Position)
             {
@@ -423,6 +458,9 @@ fn unit_order(
             }
         }
         if let ra3_agent_game::AbilityTarget::Unit(target_id) = *target {
+            if matches!(target_id, 0 | u32::MAX) || target_id == unit_id {
+                return Err(Reason::TargetUnavailable);
+            }
             let enemy_units = sample
                 .telemetry
                 .enemies
@@ -435,6 +473,7 @@ fn unit_order(
                 AbilityTargetKind::EnemyVehicle => enemy_units.into_iter().any(|enemy| {
                     enemy.target_id == target_id
                         && enemy.target_kind == Some(TargetUnitKind::Vehicle)
+                        && (id != "kamikaze" || valid_kamikaze_target(enemy))
                 }),
                 AbilityTargetKind::Infantry => enemy_units
                     .chain(&sample.telemetry.local.units)
@@ -458,6 +497,26 @@ fn unit_order(
         }
     }
     Ok(())
+}
+
+fn valid_kamikaze_target(unit: &Unit) -> bool {
+    let Some(pose) = unit.pose else {
+        return false;
+    };
+    let Some(hash) = unit
+        .object
+        .type_id
+        .strip_prefix("0x")
+        .and_then(|id| u32::from_str_radix(id, 16).ok())
+    else {
+        return false;
+    };
+    unit.containment.is_none()
+        && alive(&unit.object)
+        && unit
+            .target_id
+            .is_some_and(|id| unit.observation_id.as_deref() == Some(id.to_string().as_str()))
+        && ra3_agent_game::can_target_kamikaze(hash, pose.over_water, pose.airborne, pose.submerged)
 }
 
 fn alive(object: &WorldObject) -> bool {
@@ -526,8 +585,11 @@ fn validate_attack(
                 Some((
                     &u.object,
                     Some(u.target_kind?.into()),
-                    u.object.type_id == "0x12E7D7A4"
-                        || matches!(u.weapon_mode, Some("战机形态" | "直升机形态" | "天翼形态")),
+                    u.pose.and_then(|pose| pose.airborne).unwrap_or_else(|| {
+                        // Previous snapshots only indicated air targets through form and type.
+                        matches!(u.object.type_id.as_str(), "0x12E7D7A4" | "0xD81C1012")
+                            || matches!(u.weapon_mode, Some("战机形态" | "直升机形态" | "天翼形态"))
+                    }),
                 ))
             })
     }

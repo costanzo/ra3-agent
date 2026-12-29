@@ -1,4 +1,4 @@
-import snapshot from './units.json';
+import snapshot from '../../../../contracts/unit-catalog.json';
 import game from '../../../../contracts/game-catalog.json';
 import { route } from './project';
 
@@ -52,12 +52,21 @@ export function producerName(building: string, faction: Faction) {
 
 export const conditions: Record<string, string> = {
   NORMAL: '常规',
+  SHRINK_EFFECT: '缩小',
+  SECONDARY_DAMAGE: '冻结',
+  IN_SPIDER_HOLE: '掘地',
+  PLAYER_UPGRADE: '技能或升级',
   AIRBORNE: '飞行',
   AIRBORNE_TARGET: '飞行形态',
   SUPERSONIC: '飞行',
   SURFACED: '上浮',
   SUBMERGED: '潜航',
   OVER_WATER: '水面',
+  WATER_LOCOMOTOR_ACTIVE: '水面',
+  ATTACHED: '附着',
+  SPECIALABILITY_ACTIVE: '技能生效',
+  SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING: '技能施放中',
+  SPECIAL_WEAPON_ONE: '特殊武器生效',
   GENERIC_TOGGLE_STATE: '切换状态',
   WEAPON_UPGRADED_01: '武器升级状态',
   WEAPON_UPGRADED_02: '武器升级状态',
@@ -88,6 +97,11 @@ export const damageTypes: Record<string, string> = {
   RADIATION: '辐射',
   HEALING: '治疗',
   CRUSH: '碾压',
+  CONCUSSIVE: '冲击波',
+  MAGIC: '特殊伤害',
+  KI: '念力',
+  UNRESISTABLE: '不可抵抗',
+  UNDEFINED: '未分类',
   DEFAULT: '默认',
 };
 
@@ -95,6 +109,8 @@ const attackTargets: Record<string, string> = {
   ANTI_GROUND: '地面',
   ANTI_STRUCTURE: '建筑',
   ANTI_WATER: '水面',
+  ANTI_INFANTRY: '步兵',
+  ANTI_VEHICLE: '载具',
   ANTI_SUBMERGED: '潜航',
   ANTI_AIRBORNE_VEHICLE: '飞行器',
   ANTI_AIRBORNE_INFANTRY: '飞行步兵',

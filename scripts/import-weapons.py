@@ -1,6 +1,7 @@
 """Build the SDK's offline weapon catalog from the base Red Alert 3 Mod SDK."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 from ra3_weapons import JOIN, _read, load_weapons
@@ -19,8 +20,22 @@ EFFECTS = {
 }
 
 
+def expand_kind_of(value, defines, stack=()):
+    """The base game uses references, aliases and one optional quoted suffix."""
+    if not value.startswith("="):
+        return value
+    match = re.fullmatch(r"=\$(\w+)(?:\+'([^']*)')?", value)
+    if not match or match[1] not in defines or match[1] in stack:
+        raise ValueError(f"Invalid KindOf reference: {value}")
+    name, suffix = match.groups()
+    return expand_kind_of(defines[name], defines, (*stack, name)) + (suffix or "")
+
+
 def objects(source):
     assets, paths = {}, {}
+    defines = {d.attrib["name"]: d.attrib["value"]
+               for file in ("GlobalData/GlobalDefines.xml", "BaseObjects/BaseEgg.xml")
+               for d in _read(source / file).findall("Defines/Define")}
     folders = [source / f / d for f in FACTIONS for d in DIRECTORIES]
     folders += [source / "Neutral/Structures", source / "BaseObjects"]
     files = [p for folder in folders for p in folder.glob("*.xml")]
@@ -31,6 +46,8 @@ def objects(source):
             key = obj.attrib["id"]
             if key in assets:
                 raise ValueError(f"Duplicate GameObject: {key}")
+            if "KindOf" in obj.attrib:
+                obj.set("KindOf", expand_kind_of(obj.attrib["KindOf"], defines))
             assets[key] = obj
             paths[key] = path.relative_to(source).as_posix()
     return assets, paths

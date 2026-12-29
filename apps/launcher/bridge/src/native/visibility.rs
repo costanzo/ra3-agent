@@ -20,8 +20,9 @@ impl EnemyVisibility {
                 if matches!(unit.object_id, 0 | u32::MAX) {
                     continue;
                 }
-                // A cached sighting cannot confirm the enemy's current weapon state.
+                // A cached sighting cannot confirm the current pose or weapon state.
                 if unit.local_visibility.is_none() {
+                    unit.pose = None;
                     unit.weapon_mode = None;
                     unit.object.veterancy = None;
                     unit.object.shrunk = None;
@@ -60,6 +61,12 @@ mod tests {
             units: vec![Unit {
                 object_id: 23,
                 faction: Faction::Soviet,
+                pose: Some(ra3_agent_game::UnitPose {
+                    facing: Some(-0.5),
+                    over_water: false,
+                    submerged: None,
+                    airborne: Some(false),
+                }),
                 object: WorldObject {
                     template_hash: 0x19ab_11af,
                     name: "动员兵",
@@ -91,6 +98,7 @@ mod tests {
             enemy_unit_telemetry(sample[0].units.pop().unwrap())
         };
         let cannot_target = |unit: crate::api::telemetry::Unit| {
+            assert!(unit.pose.is_none());
             assert!(unit.observation_id.is_none());
             assert!(unit.target_kind.is_none());
             assert!(unit.target_id.is_none());
@@ -102,6 +110,7 @@ mod tests {
         );
         let cached = published(499, None);
         assert_eq!(cached.target_id, Some(23));
+        assert!(cached.pose.is_none());
         assert_eq!(cached.weapon_mode, None);
         assert_eq!(cached.object.veterancy, None);
         assert_eq!(cached.object.shrunk, None);
@@ -122,6 +131,7 @@ mod tests {
             plane.object.template_hash = 0x7F54_CED1;
             plane.object.name = "米格战斗机";
             plane.target_kind = Some(TargetUnitKind::Aircraft);
+            plane.pose.as_mut().unwrap().airborne = Some(true);
             let body = Json(enemy_unit_telemetry(plane))
                 .into_response()
                 .into_body();
@@ -134,6 +144,10 @@ mod tests {
                 assert!(json.contains(r#""shrunk":false"#));
                 assert!(json.contains(r#""noAttack":false"#));
                 assert!(json.contains(r#""weaponMode":"步枪""#));
+                assert!(json.contains(r#""facing":-0.5"#));
+                assert!(json.contains(r#""overWater":false"#));
+                assert!(json.contains(r#""airborne":true"#));
+                assert!(!json.contains("submerged"));
             } else {
                 assert!(!json.contains("targetKind"));
                 assert!(!json.contains("targetId"));
@@ -141,6 +155,9 @@ mod tests {
                 assert!(!json.contains("shrunk"));
                 assert!(!json.contains("noAttack"));
                 assert!(json.contains(r#""weaponMode":null"#));
+                assert!(!json.contains("facing"));
+                assert!(!json.contains("overWater"));
+                assert!(!json.contains("airborne"));
             }
         }
     }

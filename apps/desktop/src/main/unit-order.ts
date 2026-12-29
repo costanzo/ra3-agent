@@ -6,9 +6,11 @@ import {
   routeSteps,
 } from '../../../../framework/sdk/src/unit-actions';
 import { nativeId } from '../../../../framework/sdk/src/deployment';
+import { gameObject } from '../../../../framework/sdk/src/catalog';
 import { terrainAt } from '../../../../framework/sdk/src/terrain';
 import { readFrame } from '@runtime/adapters/bridge-adapter';
 import { checkAttack } from '@runtime/core/attack';
+import { abilityTargets } from '../ability-targets';
 import type { AbilityTarget, Feed, MatchMap, OrderReason, UnitOrder } from '../feed';
 
 // IPC input is untrusted. Rebuild only the fields the Bridge accepts before taking over a unit.
@@ -179,6 +181,21 @@ export function unitOrderFailure(
     return;
   }
   if (!native) return 'unsupported_source';
-  if (action.target.type === 'unit' && !nativeId(action.target.targetId)) return 'invalid_request';
-  if (!unit.nativeControl?.abilities?.some(ability => ability.id === action.abilityId)) return 'command_rejected';
+  if (!nativeId(unitId) || !Number.isFinite(unit.health?.current)) return 'unit_unavailable';
+  const ability = unit.nativeControl?.abilities?.find(a => a.id === action.abilityId);
+  if (!ability || !gameObject(unit.typeId)?.abilities?.some(a => a.id === ability.id && a.target === ability.target))
+    return 'command_rejected';
+  const { target } = action;
+  if (target.type === 'unit') {
+    if (!nativeId(target.targetId)) return 'invalid_request';
+    if (!abilityTargets(feed.snapshot, unit, ability).some(u => String(u.targetId) === target.targetId))
+      return 'target_unavailable';
+    return;
+  }
+  if (target.type !== ability.target) return 'target_unavailable';
+  if (ability.id === 'tesla_nova' && unit.overWater !== true) return 'command_rejected';
+  if (ability.id === 'ramming_speed' && target.type === 'position') {
+    if (map?.matchId !== order.matchId || map.terrain.waterHeight == null) return 'snapshot_unavailable';
+    if (terrainAt(map, target).surface !== 'water') return 'invalid_point';
+  }
 }

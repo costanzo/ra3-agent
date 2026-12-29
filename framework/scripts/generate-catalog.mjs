@@ -3,6 +3,56 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 const snapshot = JSON.parse(await readFile(new URL('../../contracts/weapon-catalog.json', import.meta.url), 'utf8'));
+const roster = JSON.parse(await readFile(new URL('../../contracts/unit-catalog.json', import.meta.url), 'utf8'));
+
+// Only ship the mechanical data, not the site's prose or its separate weapon summaries.
+function unitProfiles(objects, weapons, catalog) {
+  if (catalog.sourceRevision !== weapons.sourceRevision) throw new Error('Unit and weapon XML revisions differ');
+  const seen = new Set();
+  const profiles = [];
+  const factions = { allies: 'allies', soviets: 'soviet', empire: 'japan' };
+  for (const unit of catalog.units) {
+    const faction = factions[unit.faction];
+    if (!faction) throw new Error('Invalid unit faction ' + unit.template);
+    for (const { id, ...form } of unit.forms) {
+      const loadout = weapons.loadouts[id];
+      if (seen.has(id) || !loadout || loadout.path !== form.path) throw new Error('Invalid unit profile ' + id);
+      seen.add(id);
+      const { crusher, armors } = form;
+      if (
+        ![form.sight, form.shroudRange, form.health, crusher?.crusherLevel, crusher?.crushableLevel].every(
+          Number.isFinite,
+        ) ||
+        !form.geometry.length ||
+        !form.speeds.length ||
+        (crusher.weapon && !Object.hasOwn(weapons.weapons, crusher.weapon)) ||
+        loadout.kindOf.some(tag => tag.includes('$')) ||
+        !armors.some(armor => armor.condition === 'NORMAL') ||
+        new Set(armors.map(armor => armor.condition)).size !== armors.length ||
+        armors.some(
+          a =>
+            ![a.default, a.scalar, a.side, a.rear, ...Object.values(a.damage)].every(n => Number.isFinite(n) && n >= 0),
+        )
+      )
+        throw new Error('Incomplete unit profile ' + id);
+      profiles.push({
+        template: id,
+        family: unit.template,
+        name: unit.name,
+        english: unit.english,
+        category: unit.category,
+        faction,
+        kindOf: loadout.kindOf,
+        ...form,
+        powers: unit.powers.map(({ id, target, reload }) => ({ id, target, reload })),
+      });
+    }
+    if (!unit.forms.some(f => f.id === unit.template)) throw new Error('Missing base form ' + unit.template);
+  }
+  for (const o of objects)
+    if (o.category === 'unit' && !seen.has(o.template)) throw new Error('Missing unit profile ' + o.template);
+  return profiles;
+}
 
 function validateWeapons({ objects, veterancy, shrinkRay }, { loadouts, weapons, modifiers, unmapped }) {
   const shrink = modifiers.AttributeMod_AlliedSupportAircraftShrinkRay;
@@ -24,7 +74,7 @@ function validateWeapons({ objects, veterancy, shrinkRay }, { loadouts, weapons,
   }
 }
 
-export function generate({ objects, protocols, veterancy, shrinkRay }, weapons = snapshot) {
+export function generate({ objects, protocols, veterancy, shrinkRay }, weapons = snapshot, units = roster) {
   if (
     ![veterancy?.veteranDamage, veterancy?.heroicRange, veterancy?.heroicRateOfFire].every(
       n => Number.isFinite(n) && n >= 1,
@@ -126,6 +176,7 @@ export function generate({ objects, protocols, veterancy, shrinkRay }, weapons =
     }
   }
   validateWeapons({ objects, veterancy, shrinkRay }, weapons);
+  const profiles = unitProfiles(objects, weapons, units);
   const union = category =>
     Array.from(
       new Set(
@@ -142,9 +193,12 @@ export function generate({ objects, protocols, veterancy, shrinkRay }, weapons =
     mode: mode && { normal: mode.normal, alternate: mode.alternate },
   }));
   return [
-    '// Generated from contracts/game-catalog.json and contracts/weapon-catalog.json',
+    '// Generated from contracts/game-catalog.json, contracts/unit-catalog.json and contracts/weapon-catalog.json',
     "import type { GameObjectDefinition, ProtocolDefinition } from '../catalog';",
+    "import type { UnitProfile } from '../unit-profile';",
     "import type { WeaponCatalog } from '../weapon-catalog';",
+    'export type UnitTemplate = ' + profiles.map(u => JSON.stringify(u.template)).join(' | ') + ';',
+    'export const units: readonly UnitProfile[] = ' + JSON.stringify(profiles) + ';',
     'export const weaponCatalog: WeaponCatalog = ' + JSON.stringify(weapons) + ';',
     'export type TrainableKind = ' + union('unit') + ';',
     'export type Structure = ' + union('building') + ';',

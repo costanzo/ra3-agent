@@ -57,7 +57,7 @@ JapanAntiVehicleVehicleTech3	king-oni	鬼王机甲	King Oni	vehicle	使用双眼
 JapanAntiStructureVehicle	wave-force-artillery	波能坦克	Wave-Force Artillery	vehicle	需要蓄能的远程攻城武器，光束能贯穿路径上的目标。	提前发射	在完全蓄能前释放光束，缩短等待并降低本次攻击威力。
 JapanMCV	imperial-mcv	帝国基地车	Imperial MCV	support	两栖基地车，展开后可生产部署建筑的纳米核心。	展开建造场	在可建造地点展开，建造场也可再收起为基地车。
 JapanNavyScoutShip	yari-mini-sub	长枪迷你潜艇	Yari Mini-Sub	naval	廉价快速的潜艇，适合侦察和袭击水面船只。	自爆突袭	驾驶潜艇撞向指定目标，引爆潜艇。
-JapanAntiAirShip	sea-wing	海翼	Sea-Wing / Sky-Wing	naval	潜航时可从水面提供防空，飞行时可攻击地面目标。	变形	在对空潜艇海翼和对地飞行器天翼之间切换。
+JapanAntiAirShip	sea-wing	海翼	Sea-Wing / Sky-Wing	naval	潜航时隐蔽接近，浮出水面后发射防空导弹，变形升空后可攻击地面目标。	变形	在对空潜艇海翼和对地飞行器天翼之间切换。
 JapanAntiVehicleShip	naginata-cruiser	薙刀巡洋舰	Naginata Cruiser	naval	以鱼雷对付水面目标的主力战舰。	扇形鱼雷	向前方呈扇形发射一组鱼雷，适合打击成群舰艇。
 JapanAntiStructureShip	shogun-battleship	将军战舰	Shogun Battleship	naval	用重型舰炮轰击远处的海上与陆上目标。	撞击速度	短距离加速并撞击航线上的船只。
 JapanPowerPlantEgg	generator-core	电厂核心	Instant Generator Core	core	可移动的两栖核心，部署后成为发电设施。	展开电厂	在合适地点部署电厂，为基地提供电力。

@@ -1,10 +1,14 @@
 //! Unit mode rules from the EA Red Alert 3 Mod SDK and the Steam TUC 1.12 image.
 
-use crate::memory::{read_value, valid_pointer, word};
+use crate::{
+    catalogs::abilities::{has_airborne_form, is_aircraft},
+    memory::{read_value, valid_pointer, word},
+    model::UnitPose,
+};
 use std::io;
 
 use super::{
-    layout::{MODULES, TEMPLATE, TEMPLATE_HASH, THING_VTABLE_RVA},
+    layout::{FACING, MODULES, TEMPLATE, TEMPLATE_HASH, THING_VTABLE_RVA},
     object_details::MODULE_LIMIT,
 };
 
@@ -62,6 +66,35 @@ pub(super) fn shrunk(thing: &[u8]) -> bool {
 
 pub(super) fn no_attack(thing: &[u8]) -> bool {
     has_status(thing, NO_ATTACK)
+}
+
+pub(super) fn over_water(thing: &[u8]) -> bool {
+    has_status(thing, OVER_WATER)
+}
+
+pub(super) fn submerged(thing: &[u8]) -> bool {
+    has_status(thing, SUBMERGED)
+}
+
+pub(super) fn pose(template: u32, thing: &[u8], kind_low: Option<u32>) -> UnitPose {
+    let angle = f32::from_bits(word(thing, FACING));
+    // The Sea-Wing's transformation and the Yari's charge can mask SUBMERGED
+    // in the mode label. Preserve the status independently for all three subs.
+    let submarine = crate::catalogs::units::SUBMARINES.contains(&template);
+    let airborne = if has_airborne_form(template) {
+        Some(airborne_form(template, thing))
+    } else if template == 0x12E7_D7A4 {
+        Some(true) // Burst Drone
+    } else {
+        // Rocket Angels are both infantry and aircraft.
+        kind_low.map(is_aircraft)
+    };
+    UnitPose {
+        facing: angle.is_finite().then_some(angle),
+        over_water: over_water(thing),
+        submerged: submarine.then(|| submerged(thing)),
+        airborne,
+    }
 }
 
 // WeaponSetUpdate in AlliedBaseDefense, JapanBaseDefense and
@@ -177,7 +210,6 @@ pub(super) fn read_mode(
         0x94B3_590B => (Object(SWITCHED_WEAPONS), "主炮", "吸血光束"),
         0x9E45_383C => (toggle, "双联主炮", "磁力鱼叉"),
         0x8213_81DE => (toggle, "单弹头", "集束弹头"),
-        0xBCEF_51B9 => (toggle, "常规发射", "快速发射"),
         0xFFA8_11AE | 0x8D1B_7107 => (toggle, "常规航行", "加力推进"),
         0xF6DA_C2A4 | 0x9517_64B9 => (toggle, "采矿", "反应装甲"),
         0xD741_D327 => (Object(WEAPON_UPGRADED_02), "钻入", "静滞射线"),
@@ -223,12 +255,65 @@ pub(super) fn read_mode(
 }
 
 pub(super) fn airborne_form(template: u32, thing: &[u8]) -> bool {
-    crate::catalogs::abilities::has_airborne_form(template)
-        && has_status(thing, TRANSFORMATION_TOGGLE_STATE)
+    has_airborne_form(template) && has_status(thing, TRANSFORMATION_TOGGLE_STATE)
 }
 
 fn has_status(thing: &[u8], index: usize) -> bool {
     word(thing, OBJECT_STATUS + index / 32 * 4) & (1 << (index % 32)) != 0
+}
+
+#[cfg(test)]
+#[test]
+fn pose_keeps_submersion_independent_of_the_current_form_and_ability() {
+    use super::layout::THING_BYTES;
+    let mut thing = [0; THING_BYTES];
+    let flag = |thing: &mut [u8], index: usize| {
+        thing[OBJECT_STATUS + index / 8] |= 1 << (index % 8);
+    };
+    let mode =
+        |template, thing: &[u8]| read_mode(&mut |_, _| unreachable!(), 0, template, 0, thing);
+    let akula = pose(0x8D0A_384A, &thing, Some(0));
+    assert_eq!(akula.facing, Some(0.));
+    assert_eq!(akula.submerged, Some(false));
+    assert_eq!(akula.airborne, Some(false));
+    flag(&mut thing, OVER_WATER);
+    flag(&mut thing, SUBMERGED);
+    flag(&mut thing, SPECIAL_ABILITY_ACTIVE);
+    thing[FACING..FACING + 4].copy_from_slice(&(-1.5f32).to_le_bytes());
+    for (template, label) in [
+        (0x8D0A_384A, "潜航"),
+        (0xCEDA_61FD, "自爆突袭"),
+        (0xB142_DEC6, "海翼形态"),
+    ] {
+        let current = pose(template, &thing, Some(0));
+        assert_eq!(current.facing, Some(-1.5));
+        assert!(current.over_water);
+        assert_eq!(current.submerged, Some(true));
+        assert_eq!(current.airborne, Some(false));
+        assert_eq!(mode(template, &thing), Some(label));
+    }
+    thing[OBJECT_STATUS + SUBMERGED / 8] &= !(1 << (SUBMERGED % 8));
+    flag(&mut thing, TRANSFORMATION_TOGGLE_STATE);
+    let sky = pose(0xB142_DEC6, &thing, None);
+    assert_eq!(sky.submerged, Some(false));
+    assert_eq!(sky.airborne, Some(true));
+    assert_eq!(mode(0xB142_DEC6, &thing), Some("天翼形态"));
+}
+
+#[cfg(test)]
+#[test]
+fn pose_omits_invalid_angles_and_unavailable_target_classes() {
+    let mut thing = [0; super::layout::THING_BYTES];
+    for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        thing[FACING..FACING + 4].copy_from_slice(&invalid.to_le_bytes());
+        let tank = pose(0x94B3_590B, &thing, None);
+        assert_eq!(tank.facing, None);
+        assert_eq!(tank.airborne, None);
+        assert_eq!(tank.submerged, None);
+    }
+    let angel = pose(0xD81C_1012, &thing, Some((1 << 10) | (1 << 14)));
+    assert_eq!(angel.airborne, Some(true));
+    assert_eq!(pose(0x12E7_D7A4, &thing, None).airborne, Some(true));
 }
 
 #[cfg(test)]

@@ -12,12 +12,13 @@ mod profiles;
 mod session;
 
 pub use catalogs::buildings::ALLIED_REFINERY;
+pub use catalogs::units::can_target_kamikaze;
 pub use model::{
     ATTACK_DOG, AbilityTarget, Building, BuildingControl, Clearance, Containment, EnemyUnits,
     Faction, Health, InputError, LocalMatch, MapLandmarks, MapTerrain, MatchUnits, MoveMode,
     NativeCapabilities, Observation, Power, ProductionItem, ProductionOffer, ProductionOption,
     ProductionOrder, Protocol, ProtocolState, RouteMode, SoundOutput, SoundStatus, Stance,
-    StructuresSnapshot, TargetKind, TargetUnitKind, Unit, UnitOrder, UnitSnapshot,
+    StructuresSnapshot, TargetKind, TargetUnitKind, Unit, UnitOrder, UnitPose, UnitSnapshot,
     UpgradeRequirement, Visibility, WeaponState, WorldObject, alternate_weapon_label, attack_range,
     attack_target_range,
 };

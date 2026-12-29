@@ -29,10 +29,13 @@ export { evacuate, type Evacuation } from './evacuation';
 export const apiVersion = 2;
 export type UnitKind = 'peacekeeper' | 'javelin' | 'attack_dog';
 export type VehicleKind = 'riptide' | 'ifv' | 'guardian';
-export type { Structure, TrainableKind } from './generated/catalog';
+export type { Structure, TrainableKind, UnitTemplate } from './generated/catalog';
+export * from './unit-profile';
+export * from './unit-combat';
 export {
   gameCatalog,
   gameObject,
+  unitProfile,
   isTrainableKind,
   isStructure,
   type GameObjectDefinition,
@@ -69,10 +72,27 @@ export interface WeaponState {
   readonly weaponMode?: string;
 }
 
-export interface Unit extends WeaponState {
+/** Unit observations can be missing in older recordings or during a visibility update. */
+export interface UnitState extends WeaponState {
+  /** Template faction, independent of the current owner. */
+  readonly faction?: 'allies' | 'soviet' | 'japan';
+  /** Body orientation in world-space radians, independent of movement and turret aim. */
+  readonly facing?: number;
+  /** Current OVER_WATER flag. This can also be true while flying. */
+  readonly overWater?: boolean;
+  /** SUBMERGED flag on submarine templates, independent of form and ability mode. */
+  readonly submerged?: boolean;
+  /** Air target classification, including airborne forms and Burst Drones. */
+  readonly airborne?: boolean;
+}
+
+/** Native snapshots include height. A synthetic or historical point can be 2D. */
+export type UnitPosition = Point & { readonly z?: number };
+
+export interface Unit extends UnitState {
   readonly id: string;
   readonly kind: UnitKind;
-  readonly position: Point;
+  readonly position: UnitPosition;
   readonly movement?: Movement;
   readonly health?: Health;
   readonly stance?: Stance;
@@ -92,7 +112,7 @@ export interface Vehicle extends Omit<Unit, 'kind'> {
 }
 
 /** Kept out of infantry formations and ground navigation. No ammunition reading is available. */
-export interface Aircraft extends WeaponState {
+export interface Aircraft extends UnitState {
   readonly id: string;
   readonly kind: 'vindicator';
   readonly position: Location;
@@ -103,7 +123,7 @@ export interface Aircraft extends WeaponState {
 }
 
 /** Controls advertised on a live, local, uncontained actor. */
-export interface Actor extends WeaponState {
+export interface Actor extends UnitState {
   readonly id: string;
   readonly typeId: string;
   readonly directAttack?: boolean;
@@ -143,11 +163,10 @@ export interface Contact extends WeaponState {
 }
 
 /** A classification never implies the observing unit can attack this contact. */
-export interface UnitContact extends Contact {
+export interface UnitContact extends Contact, UnitState {
+  readonly position: UnitPosition;
   readonly targetKind?: 'infantry' | 'vehicle' | 'aircraft';
   readonly targetable?: boolean;
-  /** Confirmed aircraft, airborne form or Burst Drone. */
-  readonly airborne?: boolean;
 }
 
 /** Totals refer to captured objects, not necessarily the number of detail rows. */

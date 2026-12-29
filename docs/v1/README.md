@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 单位数据与海军 | 2026-12-29 [UNIT01–04](verification.md#unit-data) 已完成共享目录、姿态观测、伤害估算、海军技能和自动验证。见[原始核对表](../RA3-单位数据对照.xlsx)与 [SDK 示例](../../framework/sdk/README.md#单位资料朝向和潜艇)。下一步 [UNIT05](plan.md#unit-data) 用本次重建的配套组件在 Steam TUC 1.12 单机验证读数、技能、实际掉血与重播。既有 GROUP02、RANGE02、RANGE04 等实机任务独立保留。 |
 | 数字编组 | 2026-12-29 [GROUP01](verification.md#groups) 完成[桌面框选](../../apps/README.md#框选编组)和 [SDK 编组](../../framework/sdk/README.md#数字编组与统一下令)。Windows 预览 `artifacts/groups-01/windows/RA3-Agent.zip`。下一步 [GROUP02](plan.md#groups) 完全退出游戏后用同包组件在单机核对一条指令调动两名成员、玩家手选恢复和重播。保留 TACTICS03、TERRAIN02、JOINT03–04、CMD08 与 UI02。 |
 | 建造与采矿 | 2026-12-29 [DOCK06](verification.md#dock06) 建造计划统一自动放置，保留玩家接管。旧项目见 [SDK 迁移说明](../../framework/sdk/README.md#地图与自动建造)。[DOCK05](verification.md#dock05) 已移除实时矿车告警，可用[离线采矿审计](../../scripts/audit-harvest.mjs)复查返厂轨迹。 |
 | 地图地形 | 2026-12-29 [TERRAIN01](verification.md#terrain01) 已统一使用 `terrain`。SDK 旧脚本见[迁移说明](../../framework/sdk/README.md#查询地形和资源)。下一步 [TERRAIN02](plan.md#terrain) 使用重建后的配套组件，结合 TACTICS03 在单机核对等图、坡道、回防和换局。保留 JOINT03–04 与 CMD08 的原恢复位置。 |

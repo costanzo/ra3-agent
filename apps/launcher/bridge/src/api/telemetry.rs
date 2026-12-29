@@ -309,6 +309,8 @@ pub struct Power {
 pub struct Unit {
     #[serde(flatten)]
     pub object: WorldObject,
+    #[serde(flatten)]
+    pub pose: Option<UnitPose>,
     pub weapon_mode: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub containment: Option<&'static str>,
@@ -330,6 +332,18 @@ pub struct Unit {
     pub native_control: Option<unit_command::NativeCapabilities>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<unit_command::Capabilities>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnitPose {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facing: Option<f32>,
+    pub over_water: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub submerged: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub airborne: Option<bool>,
 }
 
 #[derive(Clone, Copy, Serialize)]

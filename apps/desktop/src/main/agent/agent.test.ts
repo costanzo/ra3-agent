@@ -4,6 +4,7 @@ import { LiveSession } from '@runtime/live-session';
 import { MatchControl } from '@runtime/control';
 import type { CommandHistoryChange } from '../../command-history';
 import type { Feed, BuildingOrder, Snapshot } from '../../feed';
+import { abilityTargets } from '../../ability-targets';
 import { readFrame, sendIntent } from '@runtime/adapters/bridge-adapter';
 import { CommandGate } from '@runtime/core/command-executor';
 import { BotManager } from '@runtime/bot/manager';
@@ -680,6 +681,127 @@ test('group IPC rejects nested commands and rechecks all members before takeover
   delete wing.containment;
   wing.nativeId = 27;
   assert.equal(unitOrderFailure(feed, order, true, map), 'unit_unavailable');
+});
+
+test('manual Yari targeting rechecks visibility, identity and surface form before taking control', () => {
+  const ability = { id: 'kamikaze', label: '自爆突袭', target: 'enemy_vehicle' } as const;
+  const health = { current: 100, max: 100 };
+  const actor = rosterUnit('12', {
+    typeId: '0xCEDA61FD',
+    nativeId: 12,
+    health,
+    nativeControl: { abilities: [ability] },
+  });
+  const enemy = rosterUnit('13', {
+    typeId: '0x8D0A384A',
+    health,
+    targetId: 13,
+    targetKind: 'vehicle',
+    localVisibility: 'visible',
+    overWater: true,
+    submerged: false,
+    airborne: false,
+  });
+  const snapshot = rosterSnapshot(1, [actor], { enemies: [{ playerId: 2, unitCount: 1, units: [enemy] }] });
+  const feed = rosterFeed(snapshot, 'native');
+  const action = { type: 'use_ability', abilityId: ability.id, target: { type: 'unit', targetId: '13' } } as const;
+  const order = { matchId: snapshot.matchId, unitId: '12', action };
+  assert.deepEqual(abilityTargets(snapshot, actor, ability), [enemy]);
+  assert.deepEqual(parseUnitOrder(order), order);
+  assert.equal(unitOrderFailure(feed, order, true), undefined);
+  // A group must never contain an ability or implicitly take over the rest of the fleet.
+  const nested = { ...order, action: { type: 'group', members: ['14'], order: action } };
+  assert.equal(parseUnitOrder(nested as unknown as typeof order), undefined);
+  const invalid: Partial<RosterUnit>[] = [
+    { submerged: true },
+    { submerged: undefined },
+    { airborne: true },
+    { airborne: undefined },
+    { overWater: false },
+    { typeId: '0x07B91527' },
+    { targetKind: 'infantry' },
+    { localVisibility: 'hidden' },
+    { localVisibility: 'unknown' },
+    { containment: 'transported' },
+    { observationId: '31' },
+    { health: null },
+  ];
+  for (const fields of invalid) {
+    snapshot.enemies![0].units = [{ ...enemy, ...fields }];
+    assert.deepEqual(abilityTargets(snapshot, actor, ability), []);
+    assert.equal(unitOrderFailure(feed, order, true), 'target_unavailable');
+  }
+  snapshot.enemies = [];
+  snapshot.allies = [{ player: { ...snapshot.player, id: 3 }, unitCount: 1, units: [enemy] }];
+  assert.equal(unitOrderFailure(feed, order, true), 'target_unavailable');
+});
+
+test('manual naval powers enforce advertised target types, current water state and same-match terrain', () => {
+  const actor = rosterUnit('12', { nativeId: 12, health: { current: 100, max: 100 }, overWater: true });
+  const feed = rosterFeed(rosterSnapshot(1, [actor]), 'native');
+  for (const [typeId, abilityId] of [
+    ['0xB142DEC6', 'transform'],
+    ['0x1A2CA9AB', 'torpedo_spread'],
+    ['0x8D0A384A', 'super_torpedoes'],
+    ['0xAFF62E78', 'tesla_nova'],
+  ]) {
+    actor.typeId = typeId;
+    actor.nativeControl = { abilities: [{ id: abilityId, label: abilityId, target: 'none' }] };
+    const action = { type: 'use_ability', abilityId, target: { type: 'none' } } as const;
+    const order = { matchId: 'one', unitId: '12', action };
+    assert.equal(unitOrderFailure(feed, order, true), undefined);
+    const wrong = { ...action, target: { type: 'unit' as const, targetId: '13' } };
+    assert.equal(unitOrderFailure(feed, { ...order, action: wrong }, true), 'target_unavailable');
+    if (abilityId === 'tesla_nova') {
+      actor.overWater = false;
+      assert.equal(unitOrderFailure(feed, order, true), 'command_rejected');
+      actor.overWater = true;
+    }
+    actor.nativeControl = {};
+    assert.equal(unitOrderFailure(feed, order, true), 'command_rejected');
+  }
+  actor.typeId = '0xFC5E3314';
+  actor.nativeControl = { abilities: [{ id: 'ramming_speed', label: '撞击速度', target: 'position' }] };
+  const action = {
+    type: 'use_ability',
+    abilityId: 'ramming_speed',
+    target: { type: 'position', x: 5, y: 5, z: 0 },
+  } as const;
+  const order = { matchId: 'one', unitId: '12', action };
+  const terrain = {
+    name: 'sea',
+    width: 10,
+    height: 10,
+    step: 10,
+    columns: 2,
+    rows: 2,
+    waterHeight: 0,
+    elevations: [-1, -1, -1, -1],
+  };
+  assert.equal(unitOrderFailure(feed, order, true), 'snapshot_unavailable');
+  assert.equal(unitOrderFailure(feed, order, true, { matchId: 'next', terrain }), 'snapshot_unavailable');
+  assert.equal(unitOrderFailure(feed, order, true, { matchId: 'one', terrain }), undefined);
+  terrain.elevations.fill(1);
+  assert.equal(unitOrderFailure(feed, order, true, { matchId: 'one', terrain }), 'invalid_point');
+});
+
+test('the naval target filter preserves friendly disguise and enemy land shrink targets', () => {
+  const health = { current: 100, max: 100 };
+  const actor = rosterUnit('12', { nativeId: 12, health });
+  const friend = rosterUnit('13', { targetId: 13, nativeId: 13, health, targetKind: 'infantry' });
+  const tank = rosterUnit('14', {
+    targetId: 14,
+    health,
+    targetKind: 'vehicle',
+    typeId: '0x07B91527',
+    localVisibility: 'visible',
+    overWater: false,
+  });
+  const snapshot = rosterSnapshot(1, [actor, friend], { enemies: [{ playerId: 2, unitCount: 1, units: [tank] }] });
+  const disguise = { id: 'disguise', label: '伪装', target: 'infantry' } as const;
+  const shrink = { id: 'shrink_ray', label: '缩小光线', target: 'enemy_vehicle' } as const;
+  assert.deepEqual(abilityTargets(snapshot, actor, disguise), [friend]);
+  assert.deepEqual(abilityTargets(snapshot, actor, shrink), [tank]);
 });
 
 test('manual orders use only the current source control ID and check containment before handoff', () => {

@@ -26,8 +26,16 @@ import { sameDeployment } from '../core/deployment';
 import { sameEvacuation } from '../core/evacuation';
 import { currentQueueTarget } from '../core/production-queue';
 import { productionReason } from '../../../sdk/src/technology';
-import { abilityReason, maintenanceReason } from '../../../sdk/src/capabilities';
-import type { Actor, BuildingControl, Aircraft, TrainableKind, Vehicle, WeaponState } from '../../../sdk/src';
+import { abilityReason, maintenanceReason, observedAirborne } from '../../../sdk/src/capabilities';
+import type {
+  Actor,
+  BuildingControl,
+  Aircraft,
+  TrainableKind,
+  UnitState,
+  Vehicle,
+  WeaponState,
+} from '../../../sdk/src';
 
 const MAX_SAMPLE_AGE_MS = 2500;
 
@@ -99,6 +107,19 @@ function weaponState({
   };
 }
 
+function unitState(unit: Snapshot['units'][number]): UnitState {
+  const state = { ...weaponState(unit), ...(unit.faction && { faction: unit.faction }) };
+  if (unit.containment) return state;
+  const airborne = observedAirborne(unit);
+  return {
+    ...state,
+    ...(Number.isFinite(unit.facing) && { facing: unit.facing }),
+    ...(unit.overWater !== undefined && { overWater: unit.overWater }),
+    ...(unit.submerged !== undefined && { submerged: unit.submerged }),
+    ...(airborne !== undefined && { airborne }),
+  };
+}
+
 function observeUnits(
   snapshot: Snapshot,
   handles: ReadonlyMap<Snapshot['units'][number], string>,
@@ -117,21 +138,15 @@ function observeUnits(
         String(unit.targetId) === unit.observationId &&
         !unit.containment &&
         (unit.nativeId === undefined || unit.nativeId === unit.targetId);
-      const airborne =
-        unit.targetKind === 'aircraft' ||
-        unit.typeId === '0x12E7D7A4' ||
-        ['战机形态', '直升机形态', '天翼形态'].includes(unit.weaponMode ?? '');
       const observation = {
-        ...weaponState(unit),
+        ...unitState(unit),
         ...(unit.containment && { containment: unit.containment }),
         id: unit.observationId ?? unit.nativeId?.toString() ?? unit.control?.instanceId,
         playerId,
         typeId: unit.typeId,
-        faction: unit.faction,
         position: unit.position,
         health: unit.health ?? undefined,
         ...(unit.targetKind && { targetKind: unit.targetKind }),
-        ...(airborne && { airborne: true }),
         ...(ownership === 'local' && unit.weaponMode === '部署中' && { deploying: true }),
         ...(!demo && { targetable }),
       };
@@ -321,6 +336,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       const id = unit.control.instanceId;
       handles.set(unit, id);
       actors.set(id, {
+        ...unitState(unit),
         id,
         typeId: unit.typeId,
         health: unit.health,
@@ -331,7 +347,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       continue;
     }
     const definition = gameObject(unit.typeId);
-    const weapon = weaponState(unit);
+    const state = unitState(unit);
     const attackEnabled = unit.nativeControl?.directAttack === true && !unit.noAttack;
     if (
       canUseNative &&
@@ -358,7 +374,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
           definition.abilities?.some(d => d.id === a.id && d.target === a.target),
       );
       actors.set(id, {
-        ...weapon,
+        ...state,
         id,
         typeId: unit.typeId,
         position: unit.position,
@@ -385,7 +401,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
     ) {
       const id = String(unit.nativeId);
       vehicles.set(id, {
-        ...weapon,
+        ...state,
         id,
         kind: vehicle,
         position: unit.position,
@@ -421,7 +437,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       const id = String(unit.nativeId);
       const canReturn = !!unit.nativeControl.abilities?.some(a => a.id === 'return' && a.target === 'none');
       aircraft.set(id, {
-        ...weapon,
+        ...state,
         id,
         kind: 'vindicator',
         position: unit.position,
@@ -445,7 +461,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       directAttack ||= canAttack;
       directBuildingAttack ||= canAttack && infantry;
       (infantry ? soldiers : dogs).set(id, {
-        ...weapon,
+        ...state,
         id,
         kind,
         name: unit.name,
@@ -654,6 +670,7 @@ export async function sendIntent(
       frame.world.visibleEnemies,
       frame.world.roster,
       frame.world.observedUnits,
+      frame.world.terrain,
     );
     if (!frame.canControl || frame.world.source !== 'native' || reason)
       return { kind: 'unavailable', reason: reason ?? 'ability_unavailable' };

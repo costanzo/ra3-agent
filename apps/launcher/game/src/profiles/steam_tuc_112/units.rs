@@ -110,10 +110,18 @@ pub(super) fn read_snapshots(
                     } else {
                         None
                     };
+                    let template = word(thing, TEMPLATE) as usize;
+                    let kind_low = if skirmish && containment.is_none() {
+                        read_value(read, template, 0xc0).ok()
+                    } else {
+                        None
+                    };
                     sample.units.push(Unit {
                         object_id,
                         faction,
                         object,
+                        pose: (observed && containment.is_none())
+                            .then(|| unit_modes::pose(template_hash, thing, kind_low)),
                         local_visibility,
                         weapon_mode,
                         containment,
@@ -125,14 +133,10 @@ pub(super) fn read_snapshots(
                         can_unload: orders_available
                             && player == Some(0)
                             && object_details::can_unload(read, image_base, address, thing),
-                        target_kind: (skirmish && containment.is_none())
-                            .then(|| {
-                                let template = word(thing, TEMPLATE) as usize;
-                                let kind_low = read_value(read, template, 0xc0).ok()?;
-                                let kind_vehicle = read_value(read, template, 0xd8).ok()?;
-                                target_unit_kind(template_hash, kind_low, kind_vehicle)
-                            })
-                            .flatten(),
+                        target_kind: kind_low.and_then(|kind_low| {
+                            let kind_vehicle = read_value(read, template, 0xd8).ok()?;
+                            target_unit_kind(template_hash, kind_low, kind_vehicle)
+                        }),
                         native_control: (orders_available && player == Some(0))
                             .then(|| {
                                 unit_orders::read_capabilities(
@@ -492,6 +496,7 @@ mod tests {
             set_tracker(&mut memory, index, UNIT_TEMPLATE);
             let thing = address(index);
             let unit = memory.get_mut(&thing).unwrap();
+            unit[FACING..FACING + 4].copy_from_slice(&(-0.75f32).to_le_bytes());
             unit[0x80..0x84].copy_from_slice(&words(&[1 << 5]));
             unit[0x88..0x8c].copy_from_slice(&words(&[1 << 20]));
             unit[0x8c..0x90].copy_from_slice(&words(&[1 << 5]));
@@ -515,17 +520,29 @@ mod tests {
         let local = &sample.players[0].units[0];
         assert!(local.native_control.is_none());
         for unit in [local, visible] {
+            assert_eq!(unit.pose.unwrap().facing, Some(-0.75));
             assert_eq!(unit.object.veterancy, Some(3));
             assert_eq!(unit.object.shrunk, Some(true));
             assert_eq!(unit.object.no_attack, Some(true));
             assert_eq!(unit.weapon_mode, Some("吸血光束"));
         }
         for unit in [hidden, unknown] {
+            assert!(unit.pose.is_none());
             assert_eq!(unit.object.veterancy, None);
             assert_eq!(unit.object.shrunk, None);
             assert_eq!(unit.object.no_attack, None);
             assert_eq!(unit.weapon_mode, None);
         }
+    }
+
+    #[test]
+    fn contained_objects_do_not_publish_an_independent_pose() {
+        let mut memory = fixture(&[(LOCAL, UNIT_TEMPLATE, 15.0)]);
+        memory.get_mut(&address(0)).unwrap()[CONTAINER_ID..CONTAINER_ID + 4]
+            .copy_from_slice(&2u32.to_le_bytes());
+        let sample = snapshot(&memory).unwrap();
+        assert_eq!(sample.units[0].containment, Some(Containment::Transported));
+        assert!(sample.units[0].pose.is_none());
     }
 
     #[test]

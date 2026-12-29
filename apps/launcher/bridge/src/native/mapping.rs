@@ -2,8 +2,8 @@ use crate::api::{
     production::{ProductionRequirements, QueueState, TrainingOption},
     telemetry::{
         Building, BuildingControl, Faction, Health, Player, PlayerTelemetry, Position, Power,
-        ProductionItem, Protocol, ProtocolState, TargetUnitKind, Unit, UnitIdentity, Visibility,
-        WorldObject,
+        ProductionItem, Protocol, ProtocolState, TargetUnitKind, Unit, UnitIdentity, UnitPose,
+        Visibility, WorldObject,
     },
     unit_command::{NativeAbility, NativeCapabilities, NativeMode, Stance},
 };
@@ -163,6 +163,15 @@ fn unit_telemetry(
     let publish_weapon = local_visibility.is_none() || (observed && unit.containment.is_none());
     Unit {
         object: world_object(unit.object, publish_weapon),
+        pose: unit
+            .pose
+            .filter(|_| observed && unit.containment.is_none())
+            .map(|pose| UnitPose {
+                facing: pose.facing,
+                over_water: pose.over_water,
+                submerged: pose.submerged,
+                airborne: pose.airborne,
+            }),
         weapon_mode: unit.weapon_mode.filter(|_| publish_weapon),
         containment: unit.containment.map(|state| match state {
             ra3_agent_game::Containment::Transported => "transported",
@@ -344,6 +353,12 @@ fn attack_capability_requires_a_live_local_unit_and_game_support() {
         let unit = game::Unit {
             object_id,
             faction: game::Faction::Allies,
+            pose: Some(game::UnitPose {
+                facing: Some(0.),
+                over_water: false,
+                submerged: None,
+                airborne: Some(false),
+            }),
             object: game::WorldObject {
                 template_hash: 0x139CBC97,
                 name: "维和步兵",
@@ -367,6 +382,10 @@ fn attack_capability_requires_a_live_local_unit_and_game_support() {
             can_unload: false,
         };
         let mapped = unit_telemetry(unit, local, None);
+        assert_eq!(
+            mapped.pose.is_some(),
+            object_id != 0 && containment.is_none()
+        );
         assert_eq!(mapped.object.veterancy, Some(3));
         assert_eq!(mapped.object.shrunk, Some(false));
         mapped.native_control.unwrap().direct_attack

@@ -14,7 +14,6 @@ import type {
   Snapshot,
   Stance,
   Unit,
-  UnitContact,
   Vehicle,
   WeaponState,
 } from './index';
@@ -22,7 +21,7 @@ import { terrainAt } from './terrain';
 import { arrivalRadius, type PathStep } from './navigation';
 import { nextStep } from './terrain-pathfinder';
 
-import { abilityReason } from './capabilities';
+import { abilityReason, observedAirborne } from './capabilities';
 import { deployCore, hasYard } from './deployment';
 import { evacuate } from './evacuation';
 import { gameObject } from './catalog';
@@ -243,15 +242,10 @@ type Attacker = WeaponState &
   Pick<Unit, 'position' | 'directAttack'> &
   Pick<Unit, 'alternateMode'> &
   (Pick<Unit | Aircraft | Vehicle, 'kind'> | Pick<Actor, 'typeId'>);
-type AttackTarget = Pick<UnitContact, 'targetKind' | 'airborne' | 'typeId'>;
-
-function flying(enemy?: AttackTarget) {
-  return enemy?.targetKind === 'aircraft' || enemy?.airborne === true || enemy?.typeId === '0x12E7D7A4';
-}
 
 export function attackReason(unit: Attacker, enemy?: Snapshot['enemies'][number]) {
   if (!enemy || enemy.targetable === false || !alive(enemy)) return 'target_unavailable';
-  const airborne = flying(enemy);
+  const airborne = observedAirborne(enemy);
   const def = gameObject('typeId' in unit ? unit.typeId : unit.kind);
   const attack = def?.attack;
   if (attack?.airOnly && !airborne) return 'target_incompatible';
@@ -372,7 +366,7 @@ export function unitActionReason(snapshot: Snapshot, action: UnitAction): string
       snapshot.manualUnits?.includes(actor.id)
     )
       return 'unit_unavailable';
-    return abilityReason(actor, action, snapshot.enemies, snapshot.roster, snapshot.observedUnits);
+    return abilityReason(actor, action, snapshot.enemies, snapshot.roster, snapshot.observedUnits, snapshot.terrain);
   }
   const plane = snapshot.aircraft?.find(item => item.id === action.unitId);
   if (action.type === 'return_to_base') {

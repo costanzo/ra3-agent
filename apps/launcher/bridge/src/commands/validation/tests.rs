@@ -381,6 +381,8 @@ fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
     attacker.object.type_id = "0x9C5D3BB8".into();
     let owner = &mut sample.enemies.as_mut().unwrap()[0];
     let enemy = &mut owner.units[0];
+    // Exercise the legacy type/mode fallback except where a current pose is supplied.
+    enemy.pose = None;
     enemy.target_id = Some(261);
     enemy.observation_id = Some("261".into());
     enemy.object.position = attacker.object.position.clone();
@@ -500,6 +502,24 @@ fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
     change(|u, _| u.object.type_id = "0x3C82B910".into());
     assert!(matches!(tank(), Err(Reason::TargetUnavailable)));
     assert!(matches!(yard(), Err(Reason::TargetUnavailable)));
+    change(|u, e| {
+        e.units[0].object.type_id = "0xD81C1012".into();
+        e.units[0].target_kind = Some(TargetUnitKind::Infantry);
+        e.units[0].object.position.x = u.object.position.x + 300.;
+    });
+    tank().unwrap();
+    change(|u, e| {
+        u.object.type_id = "0x3C82B910".into();
+        e.units[0].pose = Some(crate::api::telemetry::UnitPose {
+            facing: None,
+            over_water: false,
+            submerged: None,
+            airborne: Some(true),
+        });
+        e.units[0].object.type_id = "0xB142DEC6".into();
+        e.units[0].weapon_mode = None;
+    });
+    tank().unwrap();
     change(|u, e| {
         u.object.type_id = "0x3C82B910".into();
         e.units[0].object.type_id = "0xC3986ED4".into();
@@ -760,6 +780,136 @@ fn object_abilities_require_visible_enemies_but_allow_friendly_infantry() {
     }
     use_on("disguise", 81).unwrap();
     use_on("disguise", 82).unwrap();
+}
+
+#[test]
+fn naval_kamikaze_requires_a_visible_living_surface_vehicle() {
+    use crate::api::telemetry::UnitPose;
+    use ra3_agent_game::{AbilityTarget, UnitOrder};
+    use unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities};
+
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    let mut sample = capture::demo_sample(5000);
+    let actor = &mut sample.local.units[0];
+    actor.native_id = Some(40);
+    actor.object.type_id = "0xCEDA61FD".into();
+    actor.native_control = Some(NativeCapabilities {
+        direct_attack: None,
+        stance: None,
+        mode: None,
+        abilities: vec![NativeAbility {
+            id: "kamikaze",
+            label: "自爆突袭",
+            target: AbilityTargetKind::EnemyVehicle,
+        }],
+    });
+    let enemy = &mut sample.enemies.as_mut().unwrap()[0].units[0];
+    enemy.object.type_id = "0x8D0A384A".into();
+    enemy.target_id = Some(90);
+    enemy.observation_id = Some("90".into());
+    enemy.target_kind = Some(TargetUnitKind::Vehicle);
+    enemy.local_visibility = Some(Visibility::Visible);
+    enemy.pose = Some(UnitPose {
+        facing: None,
+        over_water: true,
+        airborne: Some(false),
+        submerged: Some(false),
+    });
+    let submit = |target| {
+        validate_unit(
+            &state,
+            id,
+            40,
+            &mut UnitOrder::UseAbility {
+                id: "kamikaze".into(),
+                target,
+            },
+        )
+    };
+    let target = AbilityTarget::Unit(90);
+    state.publish(1, sample.clone());
+    submit(target).unwrap();
+    assert_eq!(submit(AbilityTarget::None), Err(Reason::TargetUnavailable));
+    for change in [
+        |unit: &mut Unit| unit.pose = None,
+        |unit: &mut Unit| unit.pose.as_mut().unwrap().over_water = false,
+        |unit: &mut Unit| unit.pose.as_mut().unwrap().airborne = None,
+        |unit: &mut Unit| unit.pose.as_mut().unwrap().airborne = Some(true),
+        |unit: &mut Unit| unit.pose.as_mut().unwrap().submerged = None,
+        |unit: &mut Unit| unit.pose.as_mut().unwrap().submerged = Some(true),
+        |unit: &mut Unit| unit.local_visibility = Some(Visibility::Hidden),
+        |unit: &mut Unit| unit.object.health = None,
+        |unit: &mut Unit| unit.object.type_id = "0x07B91527".into(),
+        |unit: &mut Unit| unit.observation_id = Some("91".into()),
+        |unit: &mut Unit| unit.containment = Some("transported"),
+    ] {
+        let mut next = sample.clone();
+        change(&mut next.enemies.as_mut().unwrap()[0].units[0]);
+        state.publish(1, next);
+        assert_eq!(submit(target), Err(Reason::TargetUnavailable));
+    }
+}
+
+#[test]
+fn naval_ramming_requires_water_and_normalizes_the_height() {
+    use ra3_agent_game::{AbilityTarget, MapTerrain, UnitOrder};
+    use unit_command::{AbilityTargetKind, NativeAbility, NativeCapabilities};
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    let mut sample = capture::demo_sample(5000);
+    let actor = &mut sample.local.units[0];
+    actor.native_id = Some(40);
+    actor.object.type_id = "0xFC5E3314".into();
+    actor.native_control = Some(NativeCapabilities {
+        direct_attack: None,
+        stance: None,
+        mode: None,
+        abilities: vec![NativeAbility {
+            id: "ramming_speed",
+            label: "撞击速度",
+            target: AbilityTargetKind::Position,
+        }],
+    });
+    let ram = |x| {
+        let mut order = UnitOrder::UseAbility {
+            id: "ramming_speed".into(),
+            target: AbilityTarget::Position([x, 25., 999.]),
+        };
+        validate_unit(&state, id, 40, &mut order)?;
+        assert!(matches!(
+            order,
+            UnitOrder::UseAbility {
+                target: AbilityTarget::Position([_, _, 150.]),
+                ..
+            }
+        ));
+        Ok::<(), Reason>(())
+    };
+    state.publish(1, sample.clone());
+    assert_eq!(ram(0.), Err(Reason::SnapshotUnavailable));
+    state.set_match_terrain(
+        1,
+        MapTerrain {
+            name: "coast".into(),
+            width: 100,
+            height: 100,
+            step: 100,
+            columns: 2,
+            rows: 2,
+            water_height: Some(150.),
+            elevations: vec![100., 200., 100., 200.],
+            landmarks: None,
+            preview: None,
+        },
+    );
+    state.publish(1, sample);
+    ram(25.).unwrap();
+    for x in [75., -1., 101., f32::NAN] {
+        assert_eq!(ram(x), Err(Reason::InvalidPoint));
+    }
 }
 
 #[test]

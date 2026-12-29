@@ -82,6 +82,10 @@ pub(super) fn read_capabilities(
 // Both observation and final order validation use the current unit state.
 pub(super) fn available_abilities(hash: u32, thing: &[u8]) -> &'static [Ability] {
     let abilities = abilities::for_unit(hash);
+    // SpecialPower_TeslaNova requires OVER_WATER. Recheck on dispatch as well.
+    if hash == 0xAFF6_2E78 && !unit_modes::over_water(thing) {
+        return &[];
+    }
     if unit_modes::unpacking(thing) && abilities.iter().any(|ability| ability.id == "deploy") {
         return &[];
     }

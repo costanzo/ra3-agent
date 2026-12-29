@@ -706,6 +706,7 @@ components:
         target:
           type: string
           enum: [none, position, enemy_vehicle, infantry]
+          description: Target category only. Kamikaze requires a visible enemy surface vehicle. Ramming speed requires a water position. Tesla nova requires the actor to be on water.
     UnitControl:
       type: object
       additionalProperties: false
@@ -1185,7 +1186,7 @@ components:
         targetKind:
           type: string
           enum: [infantry, vehicle, aircraft]
-          description: Unit classification for abilities and direct attacks. Only Apollos can directly target the aircraft class. Transforming vehicles retain their vehicle classification and use their current weaponMode to determine whether they are airborne.
+          description: Unit classification for abilities and direct attacks. Only Apollos can directly target the aircraft class. See airborne for air targeting. Transforming vehicles retain the vehicle class and Rocket Angels retain the infantry class.
         control:
           $ref: '#/components/schemas/UnitControl'
         typeId:
@@ -1199,6 +1200,18 @@ components:
           anyOf:
             - $ref: '#/components/schemas/Health'
             - type: 'null'
+        facing:
+          type: number
+          description: Native body orientation in world-space radians, independent of movement and turret aim. Omitted when unavailable, contained or outside current sight.
+        overWater:
+          type: boolean
+          description: Current OVER_WATER status. Independent of submersion, flight and amphibious capability. Omitted when contained or outside current sight.
+        submerged:
+          type: boolean
+          description: Current SUBMERGED status for submarine templates, independent of form and ability mode. False means the flag is clear, not necessarily that the unit has surfaced. Omitted when unavailable, contained or outside current sight.
+        airborne:
+          type: boolean
+          description: Air target classification including airborne forms and the Burst Drone. Does not indicate altitude. Omitted when unknown, contained or outside current sight.
         weaponMode:
           type: [string, 'null']
           description: Observed weapon, form or deployment mode. A known occupied IFV can report 载员模式 when its weapon is unknown. Null means unavailable. This observation does not grant mode-switching or attack capability.

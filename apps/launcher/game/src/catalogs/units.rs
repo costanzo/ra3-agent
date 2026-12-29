@@ -19,6 +19,21 @@ pub(crate) fn template(hash: u32) -> Option<(&'static str, Faction)> {
 
 include!(concat!(env!("OUT_DIR"), "/units.rs"));
 
+// SpecialPower_KamikazeAttack also allows some structures and neutral objects.
+// Only enemy unit handles have a verified targeting path here.
+pub fn can_target_kamikaze(
+    template: u32,
+    over_water: bool,
+    airborne: Option<bool>,
+    submerged: Option<bool>,
+) -> bool {
+    WATER_VEHICLES.contains(&template)
+        && over_water
+        && airborne == Some(false)
+        && submerged != Some(true)
+        && (!SUBMARINES.contains(&template) || submerged == Some(false))
+}
+
 #[cfg(test)]
 #[test]
 fn unit_ability_targets_agree_with_their_catalog_metadata() {

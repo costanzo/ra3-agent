@@ -33,6 +33,7 @@ pub struct Unit {
     pub object_id: u32,
     pub faction: Faction,
     pub object: WorldObject,
+    pub pose: Option<UnitPose>,
     pub local_visibility: Option<Visibility>,
     pub weapon_mode: Option<&'static str>,
     pub native_control: Option<NativeCapabilities>,
@@ -40,6 +41,18 @@ pub struct Unit {
     pub containment: Option<Containment>,
     pub container_id: Option<u32>,
     pub can_unload: bool,
+}
+
+/// Current, uncontained unit. Never reconstructed from movement or weapon labels.
+#[derive(Clone, Copy, Debug)]
+pub struct UnitPose {
+    /// World-space body angle in radians. Independent of turret aim and velocity.
+    pub facing: Option<f32>,
+    pub over_water: bool,
+    /// SUBMERGED applies to submarine templates only.
+    pub submerged: Option<bool>,
+    /// Air-target classification, not a measurement of altitude.
+    pub airborne: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

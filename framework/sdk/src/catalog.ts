@@ -1,6 +1,7 @@
 import type { UnitKind, VehicleKind } from './index';
 import {
   objects,
+  units,
   protocols,
   shrinkRay,
   veterancy,
@@ -74,8 +75,9 @@ function freeze<T>(value: T): T {
 }
 
 /** Static metadata only. Availability always comes from the current frame. */
-export const gameCatalog = freeze({ objects, protocols, veterancy, shrinkRay, weaponCatalog });
+export const gameCatalog = freeze({ objects, units, protocols, veterancy, shrinkRay, weaponCatalog });
 const byKey = new Map<string, GameObjectDefinition>();
+const profiles = new Map<string, (typeof units)[number]>();
 const trained = new Set<string>();
 const built = new Set<string>();
 const productIds = new Set(objects.flatMap(item => item.products ?? []));
@@ -112,6 +114,23 @@ for (const o of objects) {
   }
 }
 
+// Display names resolve to the family's base template. Exact IDs always retain their variant.
+for (const profile of units) {
+  profiles.set(profile.template, profile);
+  if (profile.template !== profile.family) continue;
+  const definition = byKey.get(profile.template);
+  for (const alias of [profile.name, profile.english]) {
+    profiles.set(alias, profile);
+    if (definition && !byKey.has(alias)) byKey.set(alias, definition);
+  }
+}
+
+/** Static data for one exact template. Includes non-trainable and spawned forms. */
+export function unitProfile(unit: string | { readonly typeId?: string; readonly kind?: string } | undefined) {
+  const key = typeof unit === 'string' ? unit : (unit?.typeId ?? unit?.kind);
+  return key === undefined ? undefined : profiles.get(byKey.get(key)?.template ?? key);
+}
+
 export function isTrainableKind(value: unknown): value is TrainableKind {
   return typeof value === 'string' && trained.has(value);
 }
@@ -126,7 +145,7 @@ export function gameObject(type: string | undefined) {
 
 /** An empty slots array is distinct from an unknown or unmapped template. */
 export function weaponLoadout(type: string | undefined) {
-  const name = gameObject(type)?.template ?? type;
+  const name = gameObject(type)?.template ?? unitProfile(type)?.template ?? type;
   if (name && Object.hasOwn(weaponCatalog.loadouts, name)) return weaponCatalog.loadouts[name];
 }
 

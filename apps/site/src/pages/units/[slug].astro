@@ -31,9 +31,25 @@ const timings: Record<string, string> = { firing: '开火', reload: '装填', wi
 function timeRange([min, max]: (number | null)[]) {
   return min != null && max != null && min !== max ? `${number(min)}–${number(max)} 秒` : `${number(min ?? max)} 秒`;
 }
-function speedLabel(condition: string, locomotor: string) {
-  if (condition === 'NORMAL' && /water/i.test(locomotor)) return '水面';
+function speedLabel(condition: string, surfaces: string[]) {
+  if (condition === 'NORMAL') {
+    if (surfaces.includes('GROUND')) return surfaces.includes('WATER') ? '水陆' : '陆地';
+    if (surfaces.includes('WATER') || surfaces.includes('DEEP_WATER')) return '水面';
+    if (surfaces.includes('AIR')) return '飞行';
+  }
   return conditions[condition] ?? condition;
+}
+function conditionLabel(condition: string) {
+  if (condition === 'USER_6') return unit.template === 'JapanAntiVehicleInfantry' ? '掘地' : '冲撞';
+  if (condition === 'USER_1') return '冲撞';
+  if (condition === 'PLAYER_UPGRADE' && unit.template === 'AlliedAntiInfantryInfantry') return '举盾';
+  return conditions[condition] ?? condition;
+}
+type Damage = Unit['weapons'][number]['damage'][number];
+function damageValue(d: Damage) {
+  const amount = number(d.value) + (d.unit === 'percentMaxHealth' ? '%' : '');
+  const count = d.count > 1 ? ` × ${d.count}` : '';
+  return (d.estimate ? '≈' : '') + amount + count;
 }
 ---
 
@@ -87,7 +103,7 @@ function speedLabel(condition: string, locomotor: string) {
           <h2>武器与伤害</h2>
           {unit.weapons.length ? (
             <>
-              <p class="section-note">武器名称右侧显示各组件的基础伤害。实际扣血还受目标装甲、弹头和技能影响。</p>
+              <p class="section-note">右侧为基础伤害。斜线分隔不同组件或升级条件，乘号后为弹头数。实际扣血还受命中位置和目标装甲影响。</p>
               <div class="weapon-list grid">
                 {[...standardWeapons, ...conditionalWeapons].map((weapon, index) => (
                   <details class="weapon" open={index === 0}>
@@ -97,23 +113,31 @@ function speedLabel(condition: string, locomotor: string) {
                         {weapon.modes.length > 0 && <small>{weapon.modes.map((mode) => conditions[mode] ?? mode).join(' · ')}</small>}
                       </span>
                       <span class="weapon-value">
-                        {weapon.damage.length ? weapon.damage.map(({ value }) => number(value)).join(' / ') : '—'}
+                        {weapon.damage.length ? weapon.damage.map(damageValue).join(' / ') : '—'}
                       </span>
                     </summary>
                     <div class="weapon-body">
                       <dl>
-                        <div><dt>射程</dt><dd>{number(weapon.range)}</dd></div>
+                        <div><dt>射程</dt><dd>{weapon.minRange > 0 && weapon.range != null && `${number(weapon.minRange)}–`}{number(weapon.range)}</dd></div>
                         <div><dt>目标</dt><dd>{targetLabels(weapon.targets) || '—'}</dd></div>
                         {weapon.clip != null && weapon.clip > 0 && <div><dt>弹匣</dt><dd>{number(weapon.clip)}</dd></div>}
+                        {weapon.killsOwner && <div><dt>施放后</dt><dd>自身摧毁</dd></div>}
                         {Object.entries(weapon.timings).map(([key, values]) => <div><dt>{timings[key]}</dt><dd>{timeRange(values)}</dd></div>)}
                       </dl>
                       {weapon.damage.length > 0 && (
                         <ul class="damage-list" aria-label="伤害组件">
                           {weapon.damage.map((damage) => (
                             <li>
-                              <span>{damage.type ? (damageTypes[damage.type] ?? damage.type) : '伤害'}</span>
-                              <strong>{number(damage.value)}</strong>
+                              <span>{damage.unit === 'secondary' ? '冻结积累' : (damageTypes[damage.type] ?? damage.type)}</span>
+                              <strong>{damageValue(damage)}</strong>
+                              {damage.unit === 'percentMaxHealth' && <small>按最大生命值</small>}
+                              {damage.estimate && <small>AI 估值</small>}
+                              {damage.forbiddenUpgrade && <small>升级前</small>}
+                              {damage.requiredUpgrade && <small>升级后</small>}
                               {damage.radius != null && damage.radius > 0 && <small>半径 {number(damage.radius)}</small>}
+                              {damage.atSelfPosition && <small>以自身为起点</small>}
+                              {damage.arcDegrees != null && damage.arcDegrees < 360 && <small>扇角 {number(damage.arcDegrees)}°</small>}
+                              {damage.damageTaperOff != null && <small>衰减参数 {number(damage.damageTaperOff)}</small>}
                               {weapon.delayed && <small>引爆时</small>}
                             </li>
                           ))}
@@ -143,19 +167,28 @@ function speedLabel(condition: string, locomotor: string) {
                       {form.requirements.length > 0 && <div><dt>科技与条件</dt><dd>{form.requirements.map(requirementLabel).join('、')}</dd></div>}
                     </>
                   )}
-                  {form.shroudRange != null && <div><dt>探图距离</dt><dd>{number(form.shroudRange)}</dd></div>}
-                  {form.speeds.map(({ value, condition, locomotor }) => (
-                    <div><dt>速度 · {speedLabel(condition, locomotor)}</dt><dd>{number(value)}</dd></div>
+                  <div><dt>探图距离</dt><dd>{number(form.shroudRange)}</dd></div>
+                  {form.detectionRange != null && <div><dt>反隐距离</dt><dd>{number(form.detectionRange)}</dd></div>}
+                  {form.transportCapacity != null && <div><dt>载员上限</dt><dd>{form.transportCapacity}</dd></div>}
+                  <div><dt>碾压等级</dt><dd>{form.crusher.crusherLevel}</dd></div>
+                  <div><dt>抗压等级</dt><dd>{form.crusher.crushableLevel}</dd></div>
+                  {form.crusher.conditions.map((rule) => (
+                    <div><dt>{conditionLabel(rule.condition)} · 碾压 / 抗压</dt><dd>{rule.crusherLevel} / {rule.crushableLevel}</dd></div>
+                  ))}
+                  {form.speeds.map(({ value, condition, surfaces }) => (
+                    <div><dt>速度 · {speedLabel(condition, surfaces)}</dt><dd>{number(value)}</dd></div>
                   ))}
                 </dl>
-                {form.armors.map((armor) => (
+                {form.armors.toSorted((a, b) => Number(b.condition === 'NORMAL') - Number(a.condition === 'NORMAL')).map((armor) => (
                   <div class="armor">
-                    <h3>承伤比例 · {conditions[armor.condition] ?? armor.condition}</h3>
+                    <h3>承伤比例 · {conditionLabel(armor.condition)}</h3>
                     <dl>
                       {Object.entries(armor.damage).map(([type, value]) => (
                         <div><dt>{damageTypes[type] ?? type}</dt><dd>{value == null ? '—' : `${number(value)}%`}</dd></div>
                       ))}
-                      {armor.default != null && <div><dt>其他类型</dt><dd>{number(armor.default)}%</dd></div>}
+                      <div><dt>其他类型</dt><dd>{number(armor.default)}%</dd></div>
+                      {armor.side !== 100 && <div><dt>侧面倍率</dt><dd>{number(armor.side)}%</dd></div>}
+                      {armor.rear !== 100 && <div><dt>背面倍率</dt><dd>{number(armor.rear)}%</dd></div>}
                     </dl>
                   </div>
                 ))}

@@ -2818,3 +2818,30 @@ cargo test --locked --manifest-path apps/launcher/Cargo.toml -p ra3-agent-game c
 - Windows 预览 `artifacts/groups-01/windows/RA3-Agent.zip`，SHA-256 为 `12251858524790b4ea03edde2a6f70e25b1ab7f78a63ed2f0cbc626360f4bff6`。打包时将开发指南中的仓库内 SDK 链接转换为包内相对链接，解压后检查 18 个本地链接，核对启动器、主进程、渲染脚本与样式的哈希，用解压出的启动器重跑整组指令演示通过。
 
 本次未启动红警 3。接续 [GROUP02](plan.md#groups) 时先完全退出游戏，启动同包组件，核对整组实际行动、原有单选和多选恢复、混编开火与重播同步。原生回执仅表示指令提交情况，未确认时先核对游戏画面，避免重复下令。
+
+<a id="unit-data"></a>
+### 2026-12-29 · UNIT01–04 · 单位数据与海军
+
+以 `d7ae416` 为工作区基线。保留[开发前的单位对照工作簿](../RA3-单位数据对照.xlsx)，SHA-256 为 `4D128DB4523631738EB6518CA4DC6E9CD3D59D9AC7B4E52EA1E980423A381F49`。官网与 SDK 从 [EA 固定提交](https://github.com/electronicarts/CnC_Modding_Support/tree/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml)生成[单位快照](../../contracts/unit-catalog.json)和[武器快照](../../contracts/weapon-catalog.json)。在仓库根目录将 `$xml` 指向该提交的 `Red Alert 3/Xml`，运行以下命令和[工作区验证](#自动化与构建)。
+
+```powershell
+python -B apps/site/scripts/import-units.py $xml --check
+python -B scripts/import-weapons.py $xml --check
+python -B -m unittest discover -s scripts -p "test_ra3*.py"
+npm --prefix apps/site run build
+npm --prefix apps/desktop run test:battle
+npm --prefix apps/desktop run test:workbench
+```
+
+- 两份快照与 XML 一致，Python 13/13。图鉴共 77 个家族、89 个形态、255 条护甲绑定和 161 组移动参数。原生登记范围为 84 个模板，其中 81 个出厂，合计 240 条护甲绑定、96 条条件碾压声明。另 5 个伴生和战役模板仅供查询。补全升阳核心标签、探图常量和护甲侧后倍率。武器目录含 218 个对象、345 个武器和 212 个挂点。图鉴去重后 149 个武器与 SDK 逐分量比对，包含替换弹头、分弹头、升级与自毁。
+- 框架格式和 412/412 测试通过。首次测试暴露两个伴生轰炸机的探图距离可为 0，已修正测试并保留登记范围的正值检查。旧帧、未知条件、同级碾压、掘地攻击优先级、维和盾牌和矿车目标倍率见 [SDK 回归](../../framework/runner/src/unit-profile.test.ts)、[观测回归](../../framework/runner/src/unit-observation.test.ts)与[武器回归](../../framework/runner/src/weapon-damage.test.ts)。维和轰炸机对盟军采矿车单个 120 分量按 28% 计算，正面 33.6、背面约 36.96，未计距离衰减。
+- Windows Rust 工作区格式、锁定依赖检查和调试构建通过，133 项测试通过，2 项默认忽略。长枪对潜艇需本帧确认水上、非飞行且潜航标志清除，缺失读数拒绝。将军冲撞限水面坐标，电鳐扩散限水上。火箭天使保留步兵分类，按空中目标复核射程。现有指定攻击仍为 9 个模板的 8 类盟军单位。牛蛙直接弹射仍需处理整组乘员接管。
+- 桌面构建、Agent 25/25、战报 41/41、工作台 66/66 通过。初次执行受临时目录和 npm 缓存权限影响，改用工作区临时目录和缓存后可构建。解包桌面套件中的 SDK，单独以严格模式编译并运行[两个公开示例](../../framework/sdk/README.md#单位资料朝向和潜艇)。旧原生录制 `artifacts/dock03-auto-01/native.jsonl` 第 13641 行、序号 6939，筛出 3 艘长枪和 1 架海翼，朝向与潜航保持未知。另验 12 帧历史快照。未从旧录制获得阿库拉实机样本。
+- 本地无头 Chrome 使用合成数据渲染桌面单位明细，检查 1250、840、690、450 像素宽度。官网 82 页构建通过，77 个图鉴详情页逐一检查 1280、768、390、320 像素及键盘展开，未见横向溢出。截图和本地验证脚本在 `artifacts/unit-01/`。
+- 隔离启动 `--demo` 并用 OpenAPI 校验只读响应。菜单与加载返回 503，首局从 1 开始，序号 31 核对巡逻坦克 π/2、天狗变形、高度与驻载字段省略。快照过期时 250 和采集时间冻结，退局后清空，下一局 ID 更新且序号重置。进程停止并释放端口。演示没有模拟潜艇技能或实际掉血。
+
+**[UNIT05](plan.md#unit-data) 待实机。** 本次未启动真实游戏。完全退出游戏后，使用本次重建的启动器、桌面端和 SDK 在 Steam TUC 1.12 单机复核。保留同局录制和重播，每次只改变一个条件。
+
+1. 静止、倒车、原地转炮、上下水和离开视野，校准机体角度的零方向、正负与范围，复查缓存和退局清空。核对阿库拉、长枪开火浮出与海翼变形过渡。潜航标志清除并不能证明浮出动画已结束。
+2. 固定星级与距离，分别记录正侧后、维和举盾、矿车与铁锤、爆心与边缘的实际掉血。复核方向阈值、衰减曲线、属性叠加、同级碾压、缩小加水面以及掘地攻击时的碰撞。
+3. 对照[海军技能表](../../framework/sdk/README.md#海军技能)逐一确认目标、指挥权、施放、实际冷却、快速发射耗血与重播同步。缺少通用炮塔朝向、反潜侦测、弹药余量和逐帧冷却依据的字段继续保持未知。

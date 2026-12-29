@@ -1,6 +1,6 @@
 use super::super::{
     capabilities as unit_orders,
-    layout::{MODULES, OBJECT_ID, TEMPLATE, TEMPLATE_HASH},
+    layout::{FACING, MODULES, OBJECT_ID, TEMPLATE, TEMPLATE_HASH},
     object_details, unit_modes, units,
 };
 use super::{
@@ -160,7 +160,7 @@ pub(super) fn encode(
                         .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0) =>
                 {
                     let [x, y, z] = position.map(f32::to_bits);
-                    let angle = word(thing, 0x44);
+                    let angle = word(thing, FACING);
                     if !f32::from_bits(angle).is_finite() {
                         return Err(InputError::TargetUnavailable);
                     }
@@ -170,6 +170,9 @@ pub(super) fn encode(
                     TargetKind::EnemyVehicle | TargetKind::Infantry,
                     AbilityTarget::Unit(target_id),
                 ) if target_id != 0 && target_id != u32::MAX && target_id != object_id => {
+                    if id == "kamikaze" {
+                        super::attack::check_kamikaze(read, base, actor, target_id)?;
+                    }
                     (POWER_ON_OBJECT, [hash, target_type, target_id, 0, 0, 0])
                 }
                 _ => return Err(InputError::TargetUnavailable),
@@ -249,7 +252,7 @@ pub(super) fn encode(
                         .iter()
                         .all(|axis| axis.is_finite() && axis.abs() <= 65_536.0) =>
                 {
-                    let angle = facing.unwrap_or_else(|| f32::from_bits(word(thing, 0x44)));
+                    let angle = facing.unwrap_or_else(|| f32::from_bits(word(thing, FACING)));
                     if !angle.is_finite() {
                         return Err(InputError::TargetUnavailable);
                     }

@@ -384,6 +384,7 @@ export class CommandExecutor {
           frame.world.visibleEnemies,
           frame.world.roster,
           frame.world.observedUnits,
+          frame.world.terrain,
         )
       );
     if (intent.action.type === 'deploy' || intent.action.type === 'deploy_core')

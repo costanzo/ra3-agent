@@ -1,5 +1,6 @@
 import type { WeaponState } from './index';
 import { gameCatalog, gameObject, weaponLoadout } from './catalog';
+import { flightMode } from './capabilities';
 import type {
   WeaponDamage,
   WeaponFilter,
@@ -13,6 +14,9 @@ import type {
 export interface WeaponUser extends WeaponState {
   readonly typeId?: string;
   readonly kind?: string;
+  readonly submerged?: boolean;
+  readonly overWater?: boolean;
+  readonly airborne?: boolean;
   readonly alternateMode?: boolean;
   readonly containment?: 'transported' | 'garrisoned';
   readonly garrisoned?: boolean;
@@ -23,9 +27,14 @@ export interface WeaponUser extends WeaponState {
 
 export interface WeaponTarget {
   readonly typeId?: string;
+  readonly kind?: string;
   readonly targetKind?: 'infantry' | 'vehicle' | 'aircraft' | 'building';
   readonly airborne?: boolean;
+  readonly submerged?: boolean;
+  readonly overWater?: boolean;
   readonly domain?: 'ground' | 'water' | 'air' | 'submerged';
+  /** Relationship to the firing player, for conditional damage scalars. */
+  readonly relationship?: 'ALLIES' | 'ENEMIES' | 'NEUTRALS' | 'SELF';
   readonly statuses?: readonly string[];
   readonly weaponMode?: string;
 }
@@ -106,7 +115,8 @@ function conditions(user: WeaponUser, name: string, loadout: WeaponLoadout) {
   if (statuses.has('SHRUNK') && !modifiers.has('AttributeMod_AlliedSupportAircraftShrinkRay_HighTechnology'))
     modifiers.add('AttributeMod_AlliedSupportAircraftShrinkRay');
   if (alternate && switched(alternate)) statuses.add('GENERIC_TOGGLE_STATE');
-  if (mode === '水上形态') statuses.add('WATER_LOCOMOTOR_ACTIVE');
+  if (user.overWater ?? mode === '水上形态') statuses.add('WATER_LOCOMOTOR_ACTIVE');
+  else if (user.overWater === false) statuses.delete('WATER_LOCOMOTOR_ACTIVE');
   if (upgrades.has('Upgrade_JapanAdvancedMissilePacks')) statuses.add('ADVANCED_MISSILE_PACKS');
   switch (base) {
     case 'AlliedAntiAirVehicleTech1':
@@ -130,14 +140,14 @@ function conditions(user: WeaponUser, name: string, loadout: WeaponLoadout) {
       break;
     case 'SovietAntiNavyShipTech2':
     case 'JapanNavyScoutShip':
-      if (switched('潜航')) statuses.add('SUBMERGED');
+      if (user.alternateMode) statuses.add('SUBMERGED');
       if (mode === '自爆突袭') statuses.add('SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING');
       break;
     case 'JapanAntiAirShip':
     case 'JapanAntiAirVehicleTech1':
     case 'JapanAntiInfantryVehicle':
-      if (user.alternateMode ?? (mode === '天翼形态' || mode === '直升机形态' || mode === '战机形态'))
-        statuses.add('TRANSFORMATION_TOGGLE_STATE');
+      if (user.airborne ?? user.alternateMode ?? flightMode(mode)) statuses.add('TRANSFORMATION_TOGGLE_STATE');
+      else if (user.airborne === false) statuses.delete('TRANSFORMATION_TOGGLE_STATE');
       if (statuses.has('TRANSFORMATION_TOGGLE_STATE')) statuses.add('AIRBORNE_TARGET');
       break;
     case 'JapanAntiVehicleInfantry':
@@ -151,17 +161,27 @@ function conditions(user: WeaponUser, name: string, loadout: WeaponLoadout) {
       if (switched('冲撞')) statuses.add('SPECIALABILITY_ACTIVE');
       break;
   }
-  if (loadout.kindOf.includes('SUBMARINE') && !statuses.has('SUBMERGED') && !statuses.has('AIRBORNE_TARGET'))
-    statuses.add('SURFACED');
   if (loadout.statusUpgrades)
     for (const upgrade of upgrades)
       if (Object.hasOwn(loadout.statusUpgrades, upgrade))
         for (const flag of loadout.statusUpgrades[upgrade]) statuses.add(flag);
+  // A Sea-Wing's sea form alone cannot distinguish submerged and surfaced firing states.
+  if (
+    user.submerged ??
+    (!user.airborne && user.alternateMode !== false && mode === '潜航' && loadout.kindOf.includes('SUBMARINE'))
+  )
+    statuses.add('SUBMERGED');
+  else if (user.submerged === false || user.airborne) statuses.delete('SUBMERGED');
+  if (statuses.has('SUBMERGED') || user.airborne === false) statuses.delete('AIRBORNE_TARGET');
+  else if (user.airborne) statuses.add('AIRBORNE_TARGET');
+  if (statuses.has('SUBMERGED') || statuses.has('AIRBORNE_TARGET')) statuses.delete('SURFACED');
+  else if (loadout.kindOf.includes('SUBMARINE')) statuses.add('SURFACED');
   return { statuses, upgrades, modifiers };
 }
 
 function targetInfo(target: WeaponTarget) {
-  const name = gameObject(target.typeId)?.template ?? target.typeId;
+  const type = target.typeId ?? target.kind;
+  const name = gameObject(type)?.template ?? type;
   const kinds = new Set(weaponLoadout(name)?.kindOf);
   const statuses = new Set(target.statuses);
   if (target.targetKind === 'building') kinds.add('STRUCTURE');
@@ -171,23 +191,16 @@ function targetInfo(target: WeaponTarget) {
   const mode = target.weaponMode;
   if (mode === '盾牌') statuses.add('RIOT_SHIELDED');
   if (mode === '掘地') statuses.add('IN_SPIDER_HOLE');
+  const submerged = target.submerged ?? (!target.airborne && (mode === '潜航' || statuses.has('SUBMERGED')));
   const air =
     target.airborne ??
-    (kinds.has('AIRCRAFT') ||
-      name === 'JapanScoutInfantry' ||
-      statuses.has('AIRBORNE_TARGET') ||
-      mode === '战机形态' ||
-      mode === '直升机形态' ||
-      mode === '天翼形态');
-  const domain =
-    target.domain ??
-    (air
-      ? 'air'
-      : mode === '潜航' || statuses.has('SUBMERGED')
-        ? 'submerged'
-        : kinds.has('SHIP') || kinds.has('SUBMARINE') || mode === '水上形态'
-          ? 'water'
-          : 'ground');
+    (kinds.has('AIRCRAFT') || name === 'JapanScoutInfantry' || statuses.has('AIRBORNE_TARGET') || flightMode(mode));
+  const water = target.overWater ?? (kinds.has('SHIP') || kinds.has('SUBMARINE') || mode === '水上形态');
+  const domain = target.domain ?? (submerged ? 'submerged' : air ? 'air' : water ? 'water' : 'ground');
+  statuses.delete('SUBMERGED');
+  statuses.delete('SURFACED');
+  statuses.delete('AIRBORNE_TARGET');
+  if (domain === 'water' && kinds.has('SUBMARINE')) statuses.add('SURFACED');
   const masks = new Set<string>();
   if (domain === 'air') {
     statuses.add('AIRBORNE_TARGET');
@@ -216,6 +229,25 @@ function accepts(filter: WeaponFilter, { name, kinds, statuses }: TargetInfo) {
   // A broad domain alone cannot disambiguate infantry, armor and other KindOf filters.
   if (!kinds.size) return true;
   return !filter.include?.length || filter.include.some(kind => kinds.has(kind));
+}
+
+/** DamageScalarDetails for this component. Unknown target identity or relationship can leave it unresolved. */
+export function targetDamageMultiplier(part: WeaponDamage, target: WeaponTarget): number | undefined {
+  if (!part.targetScalars?.length) return 1;
+  const info = targetInfo(target);
+  for (const { multiplier, filter } of part.targetScalars) {
+    if (filter.relationship?.length) {
+      if (!target.relationship) return;
+      if (!filter.relationship.includes(target.relationship)) continue;
+    }
+    if (filter.includeThings?.length) {
+      if (!info.name) return;
+      if (!filter.includeThings.includes(info.name)) continue;
+    }
+    if (filter.include?.length && !info.kinds.size) return;
+    if (accepts(filter, info)) return multiplier;
+  }
+  return 1;
 }
 
 function compatible(weapon: WeaponTemplate, target: TargetInfo) {

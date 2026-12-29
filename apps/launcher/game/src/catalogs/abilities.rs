@@ -24,6 +24,10 @@ pub(crate) fn has_airborne_form(template: u32) -> bool {
     matches!(template, 0xC398_6ED4 | 0x6E8C_5FFF | 0xB142_DEC6)
 }
 
+pub(crate) fn is_aircraft(kind_low: u32) -> bool {
+    kind_low & (1 << 14) != 0
+}
+
 pub(crate) fn target_unit_kind(
     template: u32,
     kind_low: u32,
@@ -34,7 +38,7 @@ pub(crate) fn target_unit_kind(
         return Some(TargetUnitKind::Infantry);
     }
     // A transforming vehicle's template alone cannot confirm it is airborne.
-    if kind_low & (1 << 14) != 0 && !has_airborne_form(template) {
+    if is_aircraft(kind_low) && !has_airborne_form(template) {
         return Some(TargetUnitKind::Aircraft);
     }
     let is_vehicle = kind_low & (1 << 15) != 0 || kind_vehicle & (1 << (204 % 32)) != 0;

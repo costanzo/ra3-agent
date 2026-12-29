@@ -134,6 +134,12 @@
 .field-data .units td:is(.unit-name, .object-detail) {
   overflow-wrap: anywhere;
 }
+.field-data .unit-pose {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .field-data .units :is(.unit-control-row, .building-detail-row) > td {
   padding: 0;
   white-space: normal;

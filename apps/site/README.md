@@ -30,12 +30,14 @@ Vercel 域名设置将 `ra3agent.com` 永久跳转到 `www.ra3agent.com`。[路�
 
 ## 图鉴数据
 
-`src/data/unit-notes.tsv` 保存中文名、英文名和原创介绍。`src/data/units.json` 保存生成的数值与原始模板引用，随站点源码提交，让常规构建只使用锁定的数据快照。
+`src/data/unit-notes.tsv` 保存中文名、英文名和原创介绍。图鉴和 SDK 共用[单位快照](../../contracts/unit-catalog.json)。图鉴武器与 [SDK 武器快照](../../contracts/weapon-catalog.json)复用同一份[弹头解析器](../../scripts/ra3_weapons.py)。常规构建直接读取仓库内的快照。
 
 更新时取得 [EA 的 Modding Support 仓库](https://github.com/electronicarts/CnC_Modding_Support) 的 `3aad8e412961ab543192ae70f8503dc8e178e095` 提交，再运行以下命令。
 
 ```sh
 python3 apps/site/scripts/import-units.py "/path/to/CnC_Modding_Support/Red Alert 3/Xml"
+python3 scripts/import-weapons.py "/path/to/CnC_Modding_Support/Red Alert 3/Xml"
+python3 -m unittest discover -s scripts -p "test_ra3*.py"
 ```
 
-导入器检查每个生产模板是否有图鉴条目，以及三阵营可生产名单与关键字段。更新源提交前须复核 EA 许可条款与原版 1.12 实机差异。运行 `npm --prefix framework test` 可核对所有出厂模板及基础价格。陆地和水上出厂的同一单位分别校验，图鉴中仍共用详情页。
+两条导入命令都支持追加 `--check` 只读比对。导入器检查生产模板、引用、继承、宏和关键字段。更新源提交前须复核 EA 许可条款与原版 1.12 实机差异。运行 `npm --prefix framework test` 可核对出厂模板、基础价格、护甲与武器引用。陆地和水上出厂的同一单位分别校验，图鉴中仍共用详情页。

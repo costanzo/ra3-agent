@@ -351,7 +351,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
       if (
         !original ||
         !frame.canControl ||
-        abilityReason(current, action, world.visibleEnemies, world.roster, world.observedUnits)
+        abilityReason(current, action, world.visibleEnemies, world.roster, world.observedUnits, world.terrain)
       )
         return;
       return {

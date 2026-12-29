@@ -32,14 +32,11 @@ export interface ObservedUnit extends UnitContact {
   readonly playerId: number;
   readonly ownership: Ownership;
   readonly typeId: string;
-  readonly faction?: Faction;
   readonly contained: boolean;
   readonly containment?: 'transported' | 'garrisoned';
 }
 
-export interface VisibleEnemy extends UnitContact {
-  readonly faction?: Faction;
-}
+export type VisibleEnemy = UnitContact;
 
 export interface ObservedBuilding extends WeaponState {
   readonly productionOptions?: readonly ProductionOption[];

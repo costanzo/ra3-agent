@@ -13,6 +13,18 @@ export interface WeaponDamage extends EffectCondition {
   readonly value: number;
   readonly unit?: 'percentMaxHealth' | 'secondary';
   readonly radius?: number;
+  readonly minRadius?: number;
+  /** Raw DamageTaperOff parameter. No falloff curve is assumed. */
+  readonly damageTaperOff?: number;
+  readonly lineWidth?: number;
+  /** XML DamageArc in degrees. Defaults to 360. */
+  readonly arcDegrees?: number;
+  /** Radius is centered on the firing object when true. */
+  readonly atSelfPosition?: boolean;
+  /** RadiusDamageAffects flags from the actual payload. Defaults to ENEMIES. */
+  readonly radiusAffects?: readonly string[];
+  /** Target-specific factors, before armor and independent of the nominal value. */
+  readonly targetScalars?: readonly { readonly multiplier: number; readonly filter: WeaponFilter }[];
   readonly delay?: number;
   readonly interval?: number;
   readonly duration?: number;
@@ -40,6 +52,8 @@ export interface WeaponTemplate {
   readonly continueRange?: number;
   readonly scaleRangeByAmmo?: boolean;
   readonly canFireWhileMoving?: boolean;
+  /** This weapon has a separate owner-only kill effect when triggered. */
+  readonly killsOwner?: boolean;
   readonly targets: readonly string[];
   readonly forbiddenTargets: readonly string[];
   readonly requiredStatus?: readonly string[];

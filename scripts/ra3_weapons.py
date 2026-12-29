@@ -76,7 +76,11 @@ def _number(raw):
     return int(value) if value.is_integer() else value
 
 
-def _damage(source, nugget):
+def _damage(source, weapon, nugget):
+    # Owner-only effects can carry a nominal Damage (e.g. JapanBalloonBombSuicideWeapon).
+    # Never attribute that value to a target.
+    if nugget.get("OnlyKillOwnerWhenTriggered", "").lower() == "true":
+        return None
     part = {"source": source, "mechanism": nugget.tag,
             "type": nugget.get("DamageType", "UNDEFINED")}
     if nugget.tag == "StripMaxHealthPercentNugget":
@@ -88,22 +92,30 @@ def _damage(source, nugget):
         part["value"] = _number(nugget.attrib["Damage"])
     else:
         return None
-    for attr, field in (("Radius", "radius"), ("DelayTimeSeconds", "delay"),
-                        ("DamageInterval", "interval"), ("DamageDuration", "duration")):
+    for attr, field in (("Radius", "radius"), ("MinRadius", "minRadius"),
+                        ("DamageTaperOff", "damageTaperOff"), ("LineWidth", "lineWidth"),
+                        ("DelayTimeSeconds", "delay"), ("DamageInterval", "interval"),
+                        ("DamageDuration", "duration")):
         if attr in nugget.attrib:
             part[field] = _number(nugget.attrib[attr])
+    if arc := nugget.get("DamageArc"):
+        part["arcDegrees"] = _number(arc.removesuffix("d"))
+    # These properties belong to the actual warhead, which can differ from the launcher.
+    if affects := weapon.get("RadiusDamageAffects"):
+        part["radiusAffects"] = affects.split()
+    if weapon.get("DamageDealtAtSelfPosition", "").lower() == "true":
+        part["atSelfPosition"] = True
+    for scalar in nugget.findall("DamageScalarDetails"):
+        part.setdefault("targetScalars", []).append({
+            "multiplier": _number(scalar.attrib["Scalar"].removesuffix("%")) / 100,
+            "filter": _object_filter(source, scalar.tag, scalar.find("Filter")),
+        })
     return part
 
 
-def _target_filter(source, nugget):
-    # Each SpecialObjectFilter constrains one effect. Include and Exclude
-    # are KindOf masks, while IncludeThing and ExcludeThing name templates.
-    node = nugget.find("SpecialObjectFilter")
-    if node is None:
-        if not nugget.get("ForbiddenTargetObjectStatus"):
-            return None
-        node = ET.Element("SpecialObjectFilter")
-    result = {"source": source, "mechanism": nugget.tag, "rule": node.get("Rule", "NONE")}
+def _object_filter(source, mechanism, node):
+    # Include and Exclude are KindOf masks; IncludeThing and ExcludeThing name templates.
+    result = {"source": source, "mechanism": mechanism, "rule": node.get("Rule", "NONE")}
     for key, field in (("Include", "include"), ("Exclude", "exclude"),
                        ("Relationship", "relationship"), ("StatusBitFlags", "status"),
                        ("StatusBitFlagsExclude", "forbiddenStatus")):
@@ -112,6 +124,16 @@ def _target_filter(source, nugget):
     for tag, field in (("IncludeThing", "includeThings"), ("ExcludeThing", "excludeThings")):
         if things := node.findall(tag):
             result[field] = [el.text.strip() for el in things]
+    return result
+
+
+def _target_filter(source, nugget):
+    node = nugget.find("SpecialObjectFilter")
+    if node is None:
+        if not nugget.get("ForbiddenTargetObjectStatus"):
+            return None
+        node = ET.Element("SpecialObjectFilter")
+    result = _object_filter(source, nugget.tag, node)
     if forbidden := nugget.get("ForbiddenTargetObjectStatus"):
         result.setdefault("forbiddenStatus", []).extend(forbidden.split())
     return result
@@ -143,6 +165,8 @@ def _stats(node):
     ):
         if key in node.attrib:
             result[field] = parse(node.attrib[key])
+    if any(n.get("OnlyKillOwnerWhenTriggered", "").lower() == "true" for n in node.findall("Nuggets/*")):
+        result["killsOwner"] = True
     return result
 
 
@@ -194,7 +218,7 @@ def load_weapons(xml_root: Path) -> dict[str, dict]:
             for tag in ("RequiredUpgrade", "ForbiddenUpgrade"):
                 if upgrade := nugget.findtext(tag):
                     criteria[tag[0].lower() + tag[1:]] = upgrade.strip()
-            if part := _damage(identifier, nugget):
+            if part := _damage(identifier, node, nugget):
                 damage.append(part | criteria)
             if modifier := nugget.get("AttributeModifierName"):
                 modifiers.append({"id": modifier, **criteria})

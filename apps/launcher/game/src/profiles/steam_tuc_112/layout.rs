@@ -6,6 +6,8 @@ pub(super) const THING_LIST: usize = 0xb4;
 pub(super) const TEMPLATE: usize = 0x04;
 pub(super) const TEMPLATE_HASH: u32 = 0x08;
 pub(super) const POSITION: usize = 0x38;
+// The object's angle used by position abilities and default placement.
+pub(super) const FACING: usize = 0x44;
 pub(super) const NEXT: usize = 0x7c;
 pub(super) const OBJECT_ID: usize = 0xdc;
 pub(super) const PREVIOUS: usize = 0xe0;

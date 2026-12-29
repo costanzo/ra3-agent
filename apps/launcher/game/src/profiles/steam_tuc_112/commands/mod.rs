@@ -105,6 +105,10 @@ pub(crate) fn dispatch(
         let mut object = None;
         let target_id = match &order {
             Order::Unit(UnitOrder::Attack { target_id, .. }) => Some(*target_id),
+            Order::Unit(UnitOrder::UseAbility {
+                id,
+                target: crate::AbilityTarget::Unit(target_id),
+            }) if id == "kamikaze" => Some(*target_id),
             _ => None,
         };
         let mut target = None;

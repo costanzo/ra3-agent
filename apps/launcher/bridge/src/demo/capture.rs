@@ -6,7 +6,7 @@ use super::{DemoBackend, production::BARRACKS_IDS, units as demo_units};
 use crate::api::telemetry::{
     BuildSupport, Building, EnemyTelemetry, Faction, GamePhase, Health, Player, PlayerTelemetry,
     Position, Power, ProductionItem, Protocol, ProtocolState, TargetUnitKind, Telemetry, Terrain,
-    Unit, Visibility, WorldObject,
+    Unit, UnitPose, Visibility, WorldObject,
 };
 use crate::{runtime::CAPTURE_INTERVAL, state::GameState};
 
@@ -108,6 +108,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
         .enumerate()
         .map(|(index, (type_id, name, health, weapon_mode))| {
             let mut unit = Unit {
+                pose: None,
                 object: demo_object(
                     type_id,
                     name,
@@ -244,6 +245,13 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
         .into_iter()
         .enumerate()
         .map(|(index, visibility)| Unit {
+            // Scripted land patrol facing +Y. Never publish the other two tanks' poses.
+            pose: matches!(visibility, Visibility::Visible).then_some(UnitPose {
+                facing: Some(std::f32::consts::FRAC_PI_2),
+                over_water: false,
+                submerged: None,
+                airborne: Some(false),
+            }),
             object: demo_object(
                 "TsunamiTank",
                 "海啸坦克",
@@ -265,6 +273,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
         })
         .collect::<Vec<_>>();
     enemy_units.push(Unit {
+        pose: None,
         object: demo_object(
             "ImperialWarrior",
             "帝国武士",
@@ -387,6 +396,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
                 },
                 unit_count: 1,
                 units: vec![Unit {
+                    pose: None,
                     object: demo_object(
                         "HammerTank",
                         "铁锤坦克",
@@ -444,6 +454,12 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
                 },
                 unit_count: 1,
                 units: vec![Unit {
+                    pose: Some(UnitPose {
+                        facing: None,
+                        over_water: false,
+                        submerged: None,
+                        airborne: Some(switched),
+                    }),
                     object: demo_object(
                         "MechaTengu",
                         "天狗机甲",
@@ -499,5 +515,31 @@ fn demo_object(
         veterancy: None,
         shrunk: None,
         no_attack: None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn demo_pose_tracks_scripted_units_only() {
+    for (time, airborne) in [(5_000, false), (8_000, true)] {
+        let sample = demo_sample(time);
+        let tengu = sample
+            .allies
+            .iter()
+            .flatten()
+            .flat_map(|ally| &ally.units)
+            .find(|unit| unit.object.type_id == "MechaTengu")
+            .unwrap();
+        let pose = tengu.pose.unwrap();
+        assert_eq!(pose.airborne, Some(airborne));
+        assert_eq!(pose.facing, None);
+        assert_eq!(pose.submerged, None);
+        assert_eq!(tengu.object.position.z, if airborne { 84. } else { 22.1 });
+        let tanks = &sample.enemies.unwrap()[0].units;
+        let visible = tanks[0].pose.unwrap();
+        assert_eq!(visible.facing, Some(std::f32::consts::FRAC_PI_2));
+        assert_eq!(visible.airborne, Some(false));
+        assert!(!visible.over_water);
+        assert!(tanks.iter().skip(1).all(|unit| unit.pose.is_none()));
     }
 }

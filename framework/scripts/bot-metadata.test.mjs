@@ -143,7 +143,7 @@ test('a new nested example and its shared files need no changes to the kit or ho
 
 test('production templates and base prices agree with the EA snapshot used by the site', async () => {
   const { objects } = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
-  const { units } = JSON.parse(await readFile('../apps/site/src/data/units.json', 'utf8'));
+  const { units } = JSON.parse(await readFile('../contracts/unit-catalog.json', 'utf8'));
   const products = new Set(objects.flatMap(object => object.products ?? []));
   const prices = new Map(
     objects.filter(o => o.category === 'unit' && products.has(o.id)).map(o => [o.template, o.cost]),
@@ -162,7 +162,7 @@ test('production templates and base prices agree with the EA snapshot used by th
 
 test('attacker ranges and warheads agree with the EA weapon snapshot used by the site', async () => {
   const { objects } = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
-  const { units } = JSON.parse(await readFile('../apps/site/src/data/units.json', 'utf8'));
+  const { units } = JSON.parse(await readFile('../contracts/unit-catalog.json', 'utf8'));
   const weapons = new Map(units.flatMap(u => u.weapons.map(w => [w.id, w])));
   for (const [kind, mode, id] of [
     ['guardian', 'ground', 'AlliedAntiVehicleVehicleTech1Cannon'],
@@ -188,11 +188,26 @@ test('attacker ranges and warheads agree with the EA weapon snapshot used by the
   }
 });
 
+test('unit profiles reject missing units, invalid armor, duplicates and incompatible XML snapshots', async () => {
+  const { generate } = await import('./generate-catalog.mjs');
+  const game = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
+  const roster = JSON.parse(await readFile('../contracts/unit-catalog.json', 'utf8'));
+  const remaining = roster.units.filter(u => u.template !== 'AlliedMiner');
+  assert.throws(() => generate(game, undefined, { ...roster, units: remaining }), /Missing unit profile AlliedMiner/);
+  assert.throws(() => generate(game, undefined, { ...roster, sourceRevision: 'older' }), /revisions differ/);
+  const forms = roster.units[0].forms;
+  forms.push(forms[0]);
+  assert.throws(() => generate(game, undefined, roster), /Invalid unit profile/);
+  forms.pop();
+  forms[0].armors[0].rear = null;
+  assert.throws(() => generate(game, undefined, roster), /Incomplete unit profile/);
+});
+
 test('weapon snapshot covers the EA roster and rejects missing mounts and modifier drift', async () => {
   const { generate } = await import('./generate-catalog.mjs');
   const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
   const snapshot = JSON.parse(await readFile('../contracts/weapon-catalog.json', 'utf8'));
-  const { units, sourceRevision } = JSON.parse(await readFile('../apps/site/src/data/units.json', 'utf8'));
+  const { units, sourceRevision } = JSON.parse(await readFile('../contracts/unit-catalog.json', 'utf8'));
   assert.equal(snapshot.sourceRevision, sourceRevision);
   for (const form of units.flatMap(u => u.forms)) {
     assert.equal(snapshot.loadouts[form.id]?.path, form.path, form.id);
