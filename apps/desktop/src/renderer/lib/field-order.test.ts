@@ -4,12 +4,14 @@ import type { AgentStatus } from '../../agent-api';
 import type { DesktopApi, Feed, MatchMap, Snapshot, UnitOrder } from '../../feed';
 import type { BattleGroup } from './battle-report';
 import { executeOrder, planOrder } from './field-order';
+import { availableMembers, inBox, refreshSelections, selectionGroup } from './control-groups';
 
 function setup(native = false) {
   const units: Snapshot['units'] = [1, 2, 3].map(n => ({
     typeId: 'Peacekeeper',
     name: '维和步兵',
     observationId: 'u' + n,
+    health: { current: 100, max: 100 },
     position: { x: 100, y: 200, z: 0 },
     ...(native
       ? { nativeId: n, nativeControl: { stance: 'guard' as const } }
@@ -84,7 +86,7 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, 'window');
 });
 
-test('只给原拟令时可控的单位串行发送，驻防与新加入的成员不参与，重复确认无效', async () => {
+test('整组只提交一次，驻防与新加入的成员不参与，重复确认无效', async () => {
   const { plan, group, read, snapshot } = setup();
   const proposal = plan();
   assert.equal(proposal.count, 2);
@@ -105,10 +107,60 @@ test('只给原拟令时可控的单位串行发送，驻防与新加入的成�
   });
   assert.match(await executeOrder(proposal, read), /2\/2/);
   await executeOrder(proposal, read);
+  assert.deepEqual(sent, [
+    {
+      matchId: 'one',
+      unitId: 'id1',
+      action: { type: 'group', members: ['id2'], order: { type: 'set_stance', stance: 'hold_ground' } },
+    },
+  ]);
+});
+
+test('手动框选只收编可控成员，明细截断保留编号，死亡和控制 ID 变化清理所有引用', () => {
+  const { snapshot } = setup();
+  const available = availableMembers(snapshot, false);
+  const actors = [...available.values()];
   assert.deepEqual(
-    sent,
-    ['id1', 'id2'].map(unitId => ({ matchId: 'one', unitId, action: { type: 'set_stance', stance: 'hold_ground' } })),
+    actors.map(a => a.handle),
+    ['id1', 'id2'],
   );
+  const state = {
+    current: { slot: 0, actors },
+    saved: new Map([
+      [0, actors],
+      [9, actors],
+    ]),
+  };
+  assert.equal(selectionGroup(state.current, snapshot)?.slot, 0);
+  const incomplete = { ...snapshot, units: snapshot.units.slice(1) };
+  assert.equal(refreshSelections(state, incomplete, availableMembers(incomplete, false)), state);
+  snapshot.units[0].control!.instanceId = 'replacement';
+  const changed = refreshSelections(state, snapshot, availableMembers(snapshot, false));
+  assert.deepEqual(changed.current.actors, [actors[1]]);
+  assert.deepEqual(changed.saved.get(9), [actors[1]]);
+  snapshot.units[1].health = { current: 0, max: 100 };
+  const lost = refreshSelections(changed, snapshot, availableMembers(snapshot, false));
+  assert.equal(lost.saved.size, 0);
+  assert.equal(selectionGroup(lost.current, snapshot), undefined);
+  assert.ok(inBox({ x: 15, y: 2 }, { x: 2, y: 10 }, { x: 3, y: 10 }));
+  assert.ok(!inBox({ x: 2, y: 10 }, { x: 15, y: 2 }, { x: 16, y: 9 }));
+});
+
+test('手动编组可统一混合姿态，选定的目标点不使用回防落点', async () => {
+  const { read, plan, snapshot } = setup();
+  const stance = plan();
+  snapshot.units[0].control!.stance = 'hold_ground';
+  const sent: UnitOrder[] = [];
+  stub({
+    orderUnit: async order => {
+      sent.push(order);
+      return { ok: true, receipt: { status: 'applied', sequence: 2 } };
+    },
+  });
+  assert.match(await executeOrder(stance, read), /2\/2/);
+  const move = { type: 'move' as const, mode: 'attack' as const, target: { x: 25, y: 31 } };
+  assert.match(await executeOrder({ ...stance, task: '行进攻击', action: move }, read), /2\/2/);
+  assert.deepEqual(sent[1].action, { type: 'group', members: ['id2'], order: move });
 });
 
 test('权限变更、快照过期、切局或成员身份变化时不发送，拒绝未知指令', async () => {
@@ -141,8 +193,18 @@ test('没有机器人或未收到首次决策时，不允许通过编组指令�
   }
 });
 
-test('中途暂停或指令未确认后停止发送并明示部分结果', async () => {
-  const { agent, read, plan } = setup();
+test('超过 32 个单位时按批校验，暂停或指令未确认后停止发送并明示部分结果', async () => {
+  const { agent, read, plan, group, snapshot } = setup();
+  for (let i = 4; i <= 34; i++) {
+    const id = 'u' + i;
+    group.memberIds.push(id);
+    snapshot.units.push({
+      ...snapshot.units[0],
+      observationId: id,
+      control: { instanceId: 'id' + i, stance: 'guard' },
+    });
+  }
+  snapshot.unitCount = group.count = snapshot.units.length;
   let calls = 0;
   stub({
     orderUnit: async () => {
@@ -151,7 +213,7 @@ test('中途暂停或指令未确认后停止发送并明示部分结果', async
       return { ok: true, receipt: { status: 'applied', sequence: 2 } };
     },
   });
-  assert.match(await executeOrder(plan(), read), /1\/2/);
+  assert.match(await executeOrder(plan(), read), /32\/33/);
   assert.equal(calls, 1);
   agent.mode = 'control';
   stub({
@@ -160,7 +222,7 @@ test('中途暂停或指令未确认后停止发送并明示部分结果', async
       throw new Error('offline');
     },
   });
-  assert.match(await executeOrder(plan(), read), /0\/2.*可能已转为手动/);
+  assert.match(await executeOrder(plan(), read), /0\/33.*可能已转为手动/);
   assert.equal(calls, 2);
 });
 
@@ -174,10 +236,13 @@ test('原生操作只使用 nativeId，姿态不隐式攻击，确认回防时�
     },
   });
   await executeOrder(plan('侵略姿态'), read);
-  assert.deepEqual(
-    sent,
-    ['1', '2'].map(unitId => ({ matchId: 'one', unitId, action: { type: 'set_stance', stance: 'aggressive' } })),
-  );
+  assert.deepEqual(sent, [
+    {
+      matchId: 'one',
+      unitId: '1',
+      action: { type: 'group', members: ['2'], order: { type: 'set_stance', stance: 'aggressive' } },
+    },
+  ]);
   snapshot.buildings = [
     { typeId: '0x61A093F6', name: '建造场', position: { x: 150, y: 150, z: 0 }, health: null, production: null },
   ];
@@ -185,14 +250,17 @@ test('原生操作只使用 nativeId，姿态不隐式攻击，确认回防时�
   const move = plan('回防基地');
   sent.length = 0;
   await executeOrder(move, read);
-  assert.deepEqual(
-    sent,
-    ['1', '2'].map(unitId => ({ matchId: 'one', unitId, action: { type: 'move', target: { x: 350, y: 150 } } })),
-  );
+  assert.deepEqual(sent, [
+    {
+      matchId: 'one',
+      unitId: '1',
+      action: { type: 'group', members: ['2'], order: { type: 'move', target: { x: 350, y: 150 } } },
+    },
+  ]);
   const retry = plan('回防基地');
   map.matchId = 'two';
   assert.match(await executeOrder(retry, read), /0\/2/);
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 1);
 });
 
 test('回防只采用唯一建造场附近有高程和水位依据的陆地，避开水面、陡坡和建筑', () => {

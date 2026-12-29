@@ -5,6 +5,7 @@ import { protocolAllowed } from './protocols';
 import { abilityReason, maintenanceReason } from '../../../sdk/src/capabilities';
 import { deploymentObserver, sameDeployment } from './deployment';
 import { checkAttack } from './attack';
+import { checkGroup } from './group';
 import { evacuationIds, sameEvacuation } from './evacuation';
 import { currentQueueTarget, queueTransitionObserved } from './production-queue';
 import { arrivalRadius, routeActors, validDestination, validFormation } from '../../../sdk/src/unit-actions';
@@ -161,6 +162,7 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
     return before ? { intent, submissionOnly: true, confirms: () => false } : undefined;
   // Neither the attacker nor the return command has attributable execution telemetry.
   if (
+    action.type === 'group' ||
     action.type === 'use_ability' ||
     action.type === 'return_to_base' ||
     (action.type === 'attack' && world.source === 'native')
@@ -276,7 +278,7 @@ export class CommandExecutor {
     const targets = new Set(this.uncertainTargets);
     for (const { intent } of this.pending.values()) {
       targets.add(this.target(intent));
-      if (intent.action.type === 'formation' || intent.action.type === 'route')
+      if (intent.action.type === 'formation' || intent.action.type === 'route' || intent.action.type === 'group')
         for (const id of routeActors(intent.action)) targets.add('unit:' + id);
       if (intent.action.type === 'evacuate') {
         for (const id of evacuationIds(intent.action)) targets.add('unit:' + id);
@@ -330,6 +332,13 @@ export class CommandExecutor {
     if ('buildingId' in intent)
       return !this.productionBusy && (intent.action.type === 'train' ? frame.canTrain : frame.canBuild);
     if (this.unitBusy) return false;
+    if (intent.action.type === 'group') {
+      if (checkGroup(frame, intent.unitId, intent.action)) return false;
+      const { order, members } = intent.action;
+      return [intent.unitId, ...members].every(
+        id => !this.uncertainTargets.has('unit:' + id) && (order.type !== 'attack' || this.attackReady(id, order)),
+      );
+    }
     if (intent.action.type === 'evacuate') {
       const blocked = this.reservations();
       return (
@@ -387,8 +396,11 @@ export class CommandExecutor {
       );
     if (intent.action.type !== 'attack') return frame.canControl;
     if (checkAttack(frame, intent.unitId, intent.action)) return false;
-    const previous = this.lastAttacks.get(intent.unitId);
-    const { targetType, targetId, playerId } = intent.action;
+    return this.attackReady(intent.unitId, intent.action);
+  }
+
+  private attackReady(id: string, { targetType, targetId, playerId }: AttackOrder) {
+    const previous = this.lastAttacks.get(id);
     return (
       !previous ||
       previous.until <= this.now() ||
@@ -450,18 +462,20 @@ export class CommandExecutor {
       // A native attack has no attributable damage telemetry. Throttle only
       // repeated orders on the same target and let the unit move immediately.
       if ('unitId' in intent) {
-        if (intent.action.type === 'attack') {
-          this.lastAttacks.set(intent.unitId, {
-            action: intent.action,
-            until: pending.receipt.receivedAt + ATTACK_REPEAT_MS,
-          });
-        } else this.lastAttacks.delete(intent.unitId);
-        if (outcome.kind === 'submitted') this.moves.interrupt(intent.unitId);
-        if ((intent.action.type === 'formation' || intent.action.type === 'route') && outcome.kind === 'submitted')
-          for (const id of routeActors(intent.action)) {
-            this.moves.interrupt(id);
-            this.lastAttacks.delete(id);
-          }
+        const { action } = intent;
+        const order = action.type === 'group' ? action.order : action;
+        const ids = new Set([intent.unitId]);
+        if (
+          action.type === 'group' ||
+          (outcome.kind === 'submitted' && (action.type === 'formation' || action.type === 'route'))
+        )
+          for (const id of routeActors(action)) ids.add(id);
+        for (const id of ids) {
+          if (order.type === 'attack')
+            this.lastAttacks.set(id, { action: order, until: pending.receipt.receivedAt + ATTACK_REPEAT_MS });
+          else if (order.type !== 'set_stance') this.lastAttacks.delete(id);
+          if (outcome.kind === 'submitted' && order.type !== 'set_stance') this.moves.interrupt(id);
+        }
       }
       this.onCommand?.(
         intent,

@@ -109,7 +109,10 @@ pub(super) fn arguments(
     ])
 }
 
-fn alive(read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>, thing: &[u8]) -> bool {
+pub(super) fn alive(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    thing: &[u8],
+) -> bool {
     object_details::read_health(read, word(thing, BODY)).is_some_and(|health| health.current > 0.0)
 }
 
@@ -201,7 +204,7 @@ mod tests {
             address: OBJECT as u32,
             expected: &local,
             thing: &thing,
-            planned: false,
+            batched: false,
             target: Some(TARGET as u32),
         };
         arguments(&mut read, BASE, &actor, 4, 261, building)

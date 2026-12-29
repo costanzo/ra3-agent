@@ -25,7 +25,9 @@ pub(super) const SELECT_PROTOCOL: u32 = 12;
 pub(super) const UPGRADE_CLEARANCE: u32 = 13;
 pub(super) const RALLY: u32 = 14;
 pub(super) const FORMATION: u32 = 15;
-pub(super) const ROUTE: u32 = 16;
+pub(super) const BATCH: u32 = 16;
+// Internal only. A shared order never enters the game's order planning mode.
+pub(super) const GROUP_MODE: u32 = 0;
 pub(super) const ROUTE_LIMIT: usize = 32;
 pub(super) const STEP_WORDS: usize = 9;
 pub(super) const PLAYER_ORDER_MODE: usize = 0x1248;

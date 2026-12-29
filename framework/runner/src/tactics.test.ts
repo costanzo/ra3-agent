@@ -7,11 +7,17 @@ import {
   plan,
   waypoints,
   destinationReason,
+  GroupManager,
+  WorldDiffer,
+  validGroup,
   unitActionReason,
   type Action,
 } from '../../sdk/src';
 import { snapshotForBot, toIntent, validAction } from '../../runtime/src/bot/actions';
 import { Scenario } from '../../runtime/src/bot/scenario';
+import { ManagerPipeline } from '../../sdk/src/manager-pipeline';
+import { Scheduler } from '../../runtime/src/bot/scheduler';
+import { describe, describeAgent } from '../../runtime/src/command-labels';
 import { CommandExecutor } from '../../runtime/src/core/command-executor';
 import type { ReadyFrame, Submission } from '../../runtime/src/core/contracts';
 import { flatTerrain } from './fixtures';
@@ -73,7 +79,13 @@ test('group commands respect takeover, stale actors, reservations and submitted-
   const manual = snapshotForBot({ frame, mode: 'control', manualUnits: new Set(['v']) });
   const changed = ready();
   const missing = { ...changed, world: { ...changed.world, soldiers: new Map([['u', soldiers[0]]]) } };
-  for (const action of [route, group]) {
+  const selection = {
+    type: 'group' as const,
+    unitId: 'u',
+    members: ['v'],
+    order: { type: 'move' as const, target: a },
+  };
+  for (const action of [route, group, selection]) {
     assert.equal(toIntent(action, manual, frame, 'test'), undefined);
     assert.equal(toIntent(action, source, missing, 'test'), undefined);
     const intent = toIntent(action, source, frame, 'test')!;
@@ -102,6 +114,120 @@ test('group commands respect takeover, stale actors, reservations and submitted-
       'test',
     ),
   );
+});
+
+test('numbered groups retain mixed units across frames and revoke old handles on replacement and match changes', async () => {
+  const pipeline = new ManagerPipeline();
+  const groups = pipeline.get('groups');
+  const diff = new WorldDiffer();
+  await pipeline.start({ matchId: 'm', log: msg => assert.fail(msg) });
+  const game = new Scenario();
+  game.units = [...soldiers, { ...soldiers[0], id: 'w', kind: 'javelin' }];
+  const step = async (sequence: number, manualUnits?: string[]) => {
+    const world = createWorld({ ...game.advance('m', sequence), manualUnits });
+    await pipeline.update(world, diff.update(world));
+  };
+  await step(1);
+  for (const n of [-1, 1.5, 10]) assert.equal(groups.create(n, ['u', 'v']), undefined);
+  const ids = ['u', 'v', 'w'];
+  const team = groups.create(1, ids)!;
+  ids.pop();
+  assert.deepEqual(team.memberIds, ['u', 'v', 'w']);
+  assert.equal(groups.create(1, ['u', 'missing']), undefined);
+  assert.equal(groups.create(1, ['u', 'u']), undefined);
+  assert.equal(groups.get(1), team);
+  assert.deepEqual(team.attackMove(a), {
+    type: 'group',
+    unitId: 'u',
+    members: ['v', 'w'],
+    order: { type: 'move', target: a, mode: 'attack' },
+  });
+  game.units = game.units.map(unit => ({ ...unit, available: unit.id !== 'w' }));
+  await step(2);
+  assert.equal(team.stop(), undefined);
+  assert.equal(team.memberIds.length, 3);
+  game.units = game.units.map(unit => ({ ...unit, available: true }));
+  await step(3, ['u']);
+  assert.equal(groups.get(1), team);
+  assert.deepEqual(team.stop(), { type: 'group', unitId: 'v', members: ['w'], order: { type: 'stop' } });
+  const replacement = groups.create(1, ['w', 'v'])!;
+  assert.equal(team.stop(), undefined);
+  assert.ok(replacement.scatter());
+  groups.onFrame(createWorld(game.advance('next', 1)));
+  assert.equal(groups.get(1), undefined);
+  assert.equal(replacement.scatter(), undefined);
+  const last = groups.create(0, ['w', 'v'])!;
+  assert.ok(last.stop());
+  await pipeline.end();
+  assert.equal(last.stop(), undefined);
+});
+
+test('group grammar excludes duplicate and nested actors and accepts at most 32 units', () => {
+  const base = { type: 'group' as const, unitId: 'u', members: ['v'], order: { type: 'stop' as const } };
+  const many = Array.from({ length: 31 }, (_, i) => 'unit' + i);
+  assert.ok(validAction({ ...base, members: many }));
+  for (const members of [[], ['u'], ['v', 'v'], [' '], [...many, 'too-many']])
+    assert.equal(validGroup(base.unitId, { ...base, members }), false);
+  for (const order of [
+    base,
+    null,
+    { type: 'stop', unitId: 'other' },
+    { type: 'move', target: a, mode: 'reverse' },
+    { type: 'move', target: { x: NaN, y: 0 } },
+    { type: 'move', direction: 'left' },
+    { type: 'set_stance', stance: 'unknown' },
+    { type: 'attack', targetType: 'unit', targetId: 'v', playerId: 1 },
+    { type: 'route', steps: [] },
+  ])
+    assert.equal(validAction({ ...base, order } as Action), false);
+  const rows = new Scheduler().choose(
+    [base, base, { ...base, members: ['w'] }, { ...base, order: { type: 'scatter' } }],
+    ['1', '2', '3', '4'],
+    [],
+    500,
+  );
+  assert.deepEqual(
+    rows.filter(row => row.reason === '重复指令').map(row => row.id),
+    ['2'],
+  );
+});
+
+test('offline group orders change all selected units together and keep unrelated units untouched', () => {
+  const game = new Scenario();
+  game.units = [...soldiers, { ...soldiers[0], id: 'w' }];
+  const groups = new GroupManager();
+  const first = game.advance('m', 1);
+  groups.onFrame(createWorld(first));
+  const team = groups.create(9, ['u', 'v'])!;
+  const command = team.attackMove(a)!;
+  assert.equal(game.blocked(first, command), undefined);
+  assert.ok(describe(command).includes('行进攻击'));
+  assert.equal(
+    describeAgent(toIntent(command, snapshotForBot({ frame: ready(), mode: 'control' }), ready(), 'test')!, null)
+      .action,
+    '编组行进攻击',
+  );
+  game.apply(command, 1);
+  const second = game.advance('m', 2);
+  assert.deepEqual(
+    second.units.map(u => u.position),
+    [a, a, soldiers[0].position],
+  );
+  groups.onFrame(createWorld(second));
+  assert.equal(team.attackMove(a), undefined);
+  game.apply(team.setStance('hold_ground')!, 2);
+  assert.deepEqual(
+    game.units.map(u => u.stance),
+    ['hold_ground', 'hold_ground', 'guard'],
+  );
+  game.apply(team.moveTo(b)!, 3);
+  game.apply(team.stop()!, 4);
+  assert.ok(game.units.every(u => !u.movement));
+  game.apply(team.scatter()!, 5);
+  assert.ok(game.units.slice(0, 2).every(u => u.position !== b));
+  game.units = game.units.slice(1);
+  groups.onFrame(createWorld(game.advance('m', 6)));
+  assert.equal(groups.get(9), undefined);
 });
 
 test('offline SDK advances per actor, closes patrols, and allows stop, scatter and formation', () => {

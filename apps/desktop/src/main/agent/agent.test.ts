@@ -631,6 +631,57 @@ test('manual tactical orders preserve modes and recheck every actor before hando
   for (const order of [route, group]) assert.equal(unitOrderFailure(feed, order, true), 'unit_contained');
 });
 
+test('group IPC rejects nested commands and rechecks all members before takeover', () => {
+  const health = { current: 150, max: 150 };
+  const map = {
+    matchId: 'one',
+    terrain: {
+      name: 'demo',
+      width: 4000,
+      height: 4000,
+      step: 4000,
+      columns: 2,
+      rows: 2,
+      waterHeight: 0,
+      elevations: [10, 10, 10, 10],
+    },
+  };
+  const lead = rosterUnit('lead', { nativeId: 12, nativeControl: { stance: 'guard' }, health });
+  const wing = rosterUnit('wing', { nativeId: 13, nativeControl: { stance: 'guard' }, health });
+  const feed = rosterFeed(rosterSnapshot(1, [lead, wing]), 'native');
+  const target = { x: 3300, y: 2800 };
+  const action = {
+    type: 'group' as const,
+    members: ['13'],
+    order: { type: 'move' as const, mode: 'attack' as const, target },
+  };
+  const order = { matchId: 'one', unitId: '12', action };
+  assert.deepEqual(parseUnitOrder(order), order);
+  assert.equal(unitOrderFailure(feed, order, true), 'snapshot_unavailable');
+  assert.equal(unitOrderFailure(feed, order, true, { ...map, matchId: 'next' }), 'snapshot_unavailable');
+  assert.equal(unitOrderFailure(feed, order, true, map), undefined);
+  target.x = 4500;
+  assert.equal(unitOrderFailure(feed, order, true, map), 'invalid_point');
+  target.x = 3300;
+  wing.health = null;
+  assert.equal(unitOrderFailure(feed, order, true, map), 'unit_unavailable');
+  wing.health = health;
+  for (const invalid of [
+    { order: action },
+    { order: { type: 'move', target, mode: 'force' } },
+    { members: [] },
+    { members: ['12'] },
+    { members: ['13', '13'] },
+    { members: Array.from({ length: 32 }, (_, i) => String(i + 100)) },
+  ])
+    assert.equal(parseUnitOrder({ ...order, action: { ...action, ...invalid } } as unknown as typeof order), undefined);
+  wing.containment = 'garrisoned';
+  assert.equal(unitOrderFailure(feed, order, true, map), 'unit_contained');
+  delete wing.containment;
+  wing.nativeId = 27;
+  assert.equal(unitOrderFailure(feed, order, true, map), 'unit_unavailable');
+});
+
 test('manual orders use only the current source control ID and check containment before handoff', () => {
   const matchId = 'one';
   const demoUnit = rosterUnit('demo-row', { control: { instanceId: 'demo-id', stance: 'guard', alternate: false } });

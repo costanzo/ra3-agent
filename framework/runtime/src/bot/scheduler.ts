@@ -25,7 +25,7 @@ export interface Arbitration {
 }
 
 /** Metadata never changes the actual command fingerprint. */
-function commandKey(action: Action) {
+function commandKey(action: Action): string {
   switch (action.type) {
     case 'select_protocol':
     case 'activate_protocol':
@@ -37,6 +37,8 @@ function commandKey(action: Action) {
       return JSON.stringify([action.type, action.unitId]);
     case 'route':
       return JSON.stringify([action.type, action.unitId, action.mode, action.steps]);
+    case 'group':
+      return JSON.stringify([action.type, action.members, commandKey({ ...action.order, unitId: action.unitId })]);
     case 'formation':
       return JSON.stringify([
         action.type,
@@ -114,7 +116,11 @@ export class Scheduler {
     // These native orders end at submission. Only an explicitly opted-in Bot can
     // re-propose them after rejection. The host never replays a stale command.
     const { action, status, reason } = result;
-    const optIn = action.task?.retryOnRejection && (action.type === 'attack' || action.type === 'return_to_base');
+    const optIn =
+      action.task?.retryOnRejection &&
+      (action.type === 'attack' ||
+        action.type === 'return_to_base' ||
+        (action.type === 'group' && action.order.type === 'attack'));
     const retry = optIn && status === 'rejected' && (reason === 'command_rejected' || reason === 'target_unavailable');
     if (retry && result.retryable === undefined) result = { ...result, retryable: true };
     if (result.retryable && retries >= MAX_RETRIES) result = { ...result, retryable: false };

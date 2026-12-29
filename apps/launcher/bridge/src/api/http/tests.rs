@@ -590,6 +590,109 @@ async fn control_has_one_owner_and_stale_or_missing_headers_cannot_order() {
 }
 
 #[tokio::test]
+async fn group_uses_one_lease_and_one_receipt_with_no_partial_movement_or_damage() {
+    let game = Arc::new(GameState::new(Source::Demo));
+    let demo = Arc::new(DemoBackend::new(game.clone()));
+    game.begin_match(1, 2, None);
+    demo.publish(1, crate::demo::capture::demo_sample(5000));
+    let id = game.match_id().unwrap();
+    let state = HttpState {
+        game,
+        commands: CommandService::demo(demo.clone()),
+    };
+    let headers = authorized(&state.game, id);
+    let issue = |headers, member: &str, order: &str| {
+        let body = format!(
+            r#"{{"matchId":"{id}","unitId":"starting-0","action":{{"type":"group","members":["{member}"],"order":{order}}}}}"#
+        );
+        order_unit(
+            State(state.clone()),
+            headers,
+            Json::from_bytes(body.as_bytes()),
+        )
+    };
+    let snapshot = || state.game.snapshot().ok().unwrap();
+    let health = || {
+        snapshot().telemetry.enemies.unwrap()[0]
+            .units
+            .iter()
+            .find(|u| u.observation_id.as_deref() == Some("enemy-infantry"))
+            .unwrap()
+            .object
+            .health
+            .as_ref()
+            .unwrap()
+            .current
+    };
+    let movement = r#"{"type":"move","mode":"attack","target":{"x":3700,"y":2820}}"#;
+    let attack =
+        r#"{"type":"attack","playerId":5,"targetType":"unit","targetId":"enemy-infantry"}"#;
+    let origin = snapshot().telemetry.local.units[0].object.position.x;
+    for (auth, member, error) in [
+        (with_host(ADDR), "starting-2", "control_lost"),
+        (headers.clone(), "starting-1", "unit_contained"),
+        (headers.clone(), "unknown", "unit_unavailable"),
+    ] {
+        let reply = issue(auth, member, movement).await;
+        assert_eq!(
+            read_response(reply).await,
+            (StatusCode::CONFLICT, format!(r#"{{"reason":"{error}"}}"#))
+        );
+    }
+    let duplicate = issue(headers.clone(), "starting-0", movement).await;
+    assert_eq!(duplicate.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(snapshot().sequence, 1);
+    assert_eq!(
+        snapshot().telemetry.local.units[0].object.position.x,
+        origin
+    );
+    demo.publish(1, crate::demo::capture::demo_sample(5100));
+    assert_eq!(
+        snapshot().telemetry.local.units[0].object.position.x,
+        origin
+    );
+    let reply = issue(headers.clone(), "starting-2", movement).await;
+    assert_eq!(
+        read_response(reply).await,
+        (
+            StatusCode::OK,
+            r#"{"status":"applied","sequence":3}"#.into()
+        )
+    );
+    for i in [0, 2] {
+        let pos = &snapshot().telemetry.local.units[i].object.position;
+        assert_eq!((pos.x, pos.y), (3700., 2820.));
+    }
+    // The leader is in range, the other soldier is still far away.
+    let rejected = issue(headers.clone(), "starting-6", attack).await;
+    assert_eq!(rejected.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(snapshot().sequence, 3);
+    assert_eq!(health(), 150.);
+    let reply = issue(headers.clone(), "starting-2", attack).await;
+    assert_eq!(
+        read_response(reply).await,
+        (
+            StatusCode::OK,
+            r#"{"status":"applied","sequence":4}"#.into()
+        )
+    );
+    demo.publish(1, crate::demo::capture::demo_sample(5200));
+    assert_eq!(health(), 70.);
+    let reply = issue(headers.clone(), "starting-2", attack).await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    assert_eq!(health(), 0.);
+    state.game.invalidate_snapshot();
+    let stale = issue(headers, "starting-2", movement).await;
+    assert_eq!(
+        read_response(stale).await,
+        (
+            StatusCode::CONFLICT,
+            r#"{"reason":"snapshot_unavailable"}"#.into()
+        )
+    );
+}
+
+#[tokio::test]
 async fn demo_commands_share_applied_receipts_and_do_not_toggle_repeated_mode_requests() {
     let game = Arc::new(GameState::new(Source::Demo));
     let demo = Arc::new(DemoBackend::new(game.clone()));

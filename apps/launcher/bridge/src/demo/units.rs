@@ -94,6 +94,9 @@ impl DemoUnits {
         if unit.containment.is_some() {
             return Err(Reason::UnitContained);
         }
+        if !unit.object.health.as_ref().is_some_and(|h| h.current > 0.) {
+            return Err(Reason::UnitUnavailable);
+        }
         let state = self.0.entry(id).or_default();
         match action {
             Action::Move(movement) => {
@@ -153,7 +156,9 @@ impl DemoUnits {
                 unit.object.position = point.clone();
                 state.position = Some(point);
             }
-            Action::Formation { .. } | Action::Route { .. } => unreachable!(),
+            Action::Formation { .. } | Action::Route { .. } | Action::Group { .. } => {
+                unreachable!()
+            }
             Action::SetStance { stance } => {
                 unit.control.as_mut().expect("found controlled unit").stance = stance;
                 state.stance = Some(stance);

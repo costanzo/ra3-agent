@@ -12,7 +12,9 @@ pub(super) const ARG_POSITION: u32 = 7;
 // Resolved from the verified production interface on the simulation thread.
 // This is encoded as an integer in the game, never as an extra argument type.
 pub(super) const ARG_QUEUE: u32 = 8;
-pub(super) const MAX_ARGS: usize = 7;
+pub(super) const STANCE_MESSAGE: u32 = 558;
+// Stance, member count, primary ID and every additional ID.
+pub(super) const MAX_ARGS: usize = 3 + MAX_FOLLOWERS;
 pub(super) const ARG_WORDS: usize = 4;
 pub(super) const MESSAGE_WORDS: usize = 2 + MAX_ARGS * ARG_WORDS;
 
@@ -48,6 +50,23 @@ fn message(id: u32, args: &[Arg]) -> [u32; MESSAGE_WORDS] {
         dst.copy_from_slice(&arg.words());
     }
     words
+}
+
+pub(super) fn group_stance(
+    leader: u32,
+    members: &[u32],
+    stance: crate::Stance,
+) -> Result<[u32; MESSAGE_WORDS], InputError> {
+    if !(1..=MAX_FOLLOWERS).contains(&members.len()) {
+        return Err(InputError::CommandRejected);
+    }
+    let mut args = vec![
+        Arg::Int(stance as u32),
+        Arg::Int(1 + members.len() as u32),
+        Arg::Object(leader),
+    ];
+    args.extend(members.iter().copied().map(Arg::Object));
+    Ok(message(STANCE_MESSAGE, &args))
 }
 
 // The special-power, stance and evacuation handlers take an explicit group
@@ -108,7 +127,7 @@ pub(super) fn encode(
             message(514, &[unit, none, Position([a, b, c]), Bool(false), none])
         }
         ATTACK => message(525, &[Object(c)]),
-        SET_STANCE if a <= 3 => message(558, &[Int(a), one, unit]),
+        SET_STANCE if a <= 3 => message(STANCE_MESSAGE, &[Int(a), one, unit]),
         SET_MODE | POWER_ON_SELF => message(510, &[Int(a), flags, one, unit, none]),
         POWER_ON_LOCATION if b == 1 => {
             message(512, &[Int(a), position, Float(f), none, flags, one, unit])

@@ -34,20 +34,24 @@
     mov edx, dword ptr [ebx + {owner}]
     cmp dword ptr [eax + {local_player}], edx
     jne 7f
-    cmp dword ptr [ebx + {action}], {route_action}
+    cmp dword ptr [ebx + {action}], {batch_action}
     jne .Lsingle
-    // Header words 2..4 hold requested order mode, length and cursor.
-    mov eax, dword ptr [ebx + {message} + 8]
-    dec eax
-    cmp eax, 1
+    // Mode 0 is one shared order. Modes 1 and 2 are sequences.
+    mov eax, dword ptr [ebx + {batch_mode}]
+    cmp eax, 2
     ja 7f
-    mov eax, dword ptr [ebx + {message} + 12]
+    cmp eax, {group_mode}
+    jne .Lbatch_count
+    cmp dword ptr [ebx + {batch_count}], 2
+    jb 7f
+.Lbatch_count:
+    mov eax, dword ptr [ebx + {batch_count}]
     dec eax
     cmp eax, {route_limit}
     jae 7f
-    mov dword ptr [ebx + {message} + 16], 0
-.Lroute_validate:
-    imul ebp, dword ptr [ebx + {message} + 16], {step_bytes}
+    mov dword ptr [ebx + {batch_cursor}], 0
+.Lbatch_validate:
+    imul ebp, dword ptr [ebx + {batch_cursor}], {step_bytes}
     lea ebp, [ebx + ebp + {route_steps}]
     mov eax, dword ptr [ebp]
     mov dword ptr [ebx + {thing}], eax
@@ -61,11 +65,11 @@
     mov esi, dword ptr [ebx + {logic}]
     mov edx, dword ptr [ebx + {owner}]
     jmp .Lfind_actor
-.Lroute_checked:
-    inc dword ptr [ebx + {message} + 16]
-    mov eax, dword ptr [ebx + {message} + 16]
-    cmp eax, dword ptr [ebx + {message} + 12]
-    jb .Lroute_validate
+.Lbatch_checked:
+    inc dword ptr [ebx + {batch_cursor}]
+    mov eax, dword ptr [ebx + {batch_cursor}]
+    cmp eax, dword ptr [ebx + {batch_count}]
+    jb .Lbatch_validate
     jmp .Lvalidated
 .Lsingle:
     // A protocol purchase belongs to the local player. Reject a raced point
@@ -122,8 +126,25 @@
     cmp ecx, -1
     jne 7f
 .Lunit_order:
-    cmp dword ptr [ebx + {action}], {route_action}
+    cmp dword ptr [ebx + {action}], {batch_action}
     jne .Lsingle_unit
+    cmp dword ptr [ebx + {batch_mode}], {group_mode}
+    jne .Lroute_unit
+    // Every member still has to be alive and eligible for the same message.
+    mov ecx, dword ptr [eax + {body}]
+    test ecx, ecx
+    jz 7f
+    mov ecx, dword ptr [ecx + 4]
+    test ecx, ecx
+    jle 7f
+    cmp ecx, 0x7f800000
+    jae 7f
+    mov ecx, dword ptr [ebp + 32]
+    cmp ecx, dword ptr [ebx + {message}]
+    jne 7f
+    cmp ecx, {stance_message}
+    je .Lstance
+.Lroute_unit:
     cmp dword ptr [ebp + 32], 525
     je .Lattack
     jmp .Lmobile
@@ -207,8 +228,8 @@
     mov edx, dword ptr [ebx + {move_function}]
     cmp dword ptr [eax + {move_slot}], edx
     jne 7f
-    cmp dword ptr [ebx + {action}], {route_action}
-    je .Lroute_checked
+    cmp dword ptr [ebx + {action}], {batch_action}
+    je .Lbatch_checked
 .Lvalidated:
     mov edi, esp
     and esp, -16
@@ -228,6 +249,9 @@
     mov edx, dword ptr [ebx + {args}]
     cmp edx, 3
     ja 7f
+    // A member already in this stance does not complete the whole batch.
+    cmp dword ptr [ebx + {action}], {batch_action}
+    je .Lbatch_checked
     cmp dword ptr [ecx + {stance_value}], edx
     je .Laccepted
     mov edi, esp
@@ -329,7 +353,7 @@
     mov edx, dword ptr [ebx + {thing_vtable}]
     cmp dword ptr [eax], edx
     jne .Lrestore_rejected
-    cmp dword ptr [ebx + {action}], {route_action}
+    cmp dword ptr [ebx + {action}], {batch_action}
     je .Lattack_object
     cmp dword ptr [ebx + {action}], {attack_action}
     je .Lattack_object
@@ -429,11 +453,11 @@
     mov edx, dword ptr [edx]
     cmp edx, dword ptr [ebx + {order_dispatch}]
     jne .Lrestore_rejected
-    cmp dword ptr [ebx + {action}], {route_action}
+    cmp dword ptr [ebx + {action}], {batch_action}
     jne .Lsubmit
     fxrstor [esp]
     mov esp, edi
-    jmp .Lroute_checked
+    jmp .Lbatch_checked
 
 .Lpower_location:
     lea eax, [ebx + {args} + 8]
@@ -623,7 +647,10 @@
     cmp dword ptr [ebx + {message} + 4], {max_args}
     ja .Lrestore_rejected
     mov dword ptr [esp + 516], 0
-    cmp dword ptr [ebx + {action}], {route_action}
+    // Stance carries an explicit count and IDs and never changes selection.
+    cmp dword ptr [ebx + {message}], {stance_message}
+    je .Lsend_order
+    cmp dword ptr [ebx + {action}], {batch_action}
     je .Lcheck_selection
     cmp dword ptr [ebx + {action}], {formation}
     je .Lcheck_selection
@@ -681,8 +708,26 @@
     jmp .Lcompare_ids
 
 .Lselect_actor:
-    cmp dword ptr [ebx + {action}], {route_action}
-    je .Lroute_send
+    cmp dword ptr [ebx + {action}], {batch_action}
+    jne .Lselect_single
+    cmp dword ptr [ebx + {batch_mode}], {group_mode}
+    jne .Lroute_send
+    // Use the same ordered IDs just revalidated. No per-actor order loop.
+    call .Lbegin_selection
+    test esi, esi
+    jz .Lrestore_rejected
+    mov dword ptr [esp + 516], 1
+    xor ebp, ebp
+.Lselect_batch:
+    imul eax, ebp, {step_bytes}
+    push dword ptr [ebx + eax + {route_steps} + 4]
+    mov ecx, esi
+    call dword ptr [ebx + {append_object_id}]
+    inc ebp
+    cmp ebp, dword ptr [ebx + {batch_count}]
+    jb .Lselect_batch
+    jmp .Lsend_order
+.Lselect_single:
     // 502 replaces the simulation group silently, including when restoring
     // an empty selection. No mouse input, focus change or team hotkey.
     call .Lbegin_selection
@@ -782,7 +827,7 @@
 // 559 takes (new mode, expected mode). No yield to another producer
 // between entering the mode, supplying each typed order and releasing it.
 .Lroute_send:
-    mov ebp, dword ptr [ebx + {message} + 8]
+    mov ebp, dword ptr [ebx + {batch_mode}]
     call .Lroute_mode
     test esi, esi
     jz .Lrestore_rejected
@@ -822,7 +867,7 @@
 .Lroute_next:
     inc dword ptr [esp + 520]
     mov eax, dword ptr [esp + 520]
-    cmp eax, dword ptr [ebx + {message} + 12]
+    cmp eax, dword ptr [ebx + {batch_count}]
     jb .Lroute_item
     jmp .Lroute_close
 .Lroute_partial:
@@ -847,7 +892,7 @@
     push ebp
     mov ecx, esi
     call dword ptr [ebx + {append_integer}]
-    mov eax, dword ptr [ebx + {message} + 8]
+    mov eax, dword ptr [ebx + {batch_mode}]
     sub eax, ebp
     push eax
     mov ecx, esi

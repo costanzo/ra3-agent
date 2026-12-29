@@ -11,6 +11,7 @@ export const unitActionLabels = {
   stop: '停止',
   scatter: '散开',
   formation: '队形移动',
+  group: '编组指令',
   attack: '攻击',
   set_stance: '切换姿态',
   set_mode: '切换模式',
@@ -75,6 +76,16 @@ function unitAction(action: UnitAction, unit?: Unit): Pick<CommandDraft, 'action
               : '攻击 ' + step.targetId),
         ),
       };
+    case 'group': {
+      const inner = unitAction(action.order, unit);
+      return {
+        action: '编组' + inner.action,
+        details: [
+          action.members.length + 1 + ' 个单位 · 其他成员 ' + action.members.join('、'),
+          ...(inner.details ?? []),
+        ],
+      };
+    }
     case 'formation':
       return {
         action: '队形移动',
@@ -301,6 +312,10 @@ export function describe(action: Action): string {
       return action.buildingId + ' 设置集结点 (' + point(action.target) + ')';
     case 'route':
       return action.unitId + ' ' + routeLabels[action.mode] + ' · ' + action.steps.length + ' 步';
+    case 'group':
+      return (
+        describe({ ...action.order, unitId: action.unitId }) + ' · 编组 ' + (action.members.length + 1) + ' 个单位'
+      );
     case 'formation':
       return action.unitId + ' 等 ' + (action.members.length + 1) + ' 个单位队形移动至 (' + point(action.target) + ')';
     case 'stop':

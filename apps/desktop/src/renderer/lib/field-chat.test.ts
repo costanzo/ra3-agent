@@ -45,6 +45,12 @@ test('只根据明确编号、完整队名或当前选择起草单条指令', ()
   assert.deepEqual(ask('第二编组当前任务'), { answer: '鹰眼一队有 2 个单位，警戒。' });
 });
 
+test('手动数字编组按已保存的编号匹配，不会把当前选择误认为一组', () => {
+  const manual = { ...groups[0], id: 'manual/0', slot: 0 };
+  assert.deepEqual(fieldReply('让 0 组固守', [manual], manual), { group: manual, task: '坚守阵地' });
+  assert.ok('answer' in fieldReply('让 1 组固守', [manual], manual));
+});
+
 test('否定、提问、多条命令、歧义队号和未知组不能发起提案', () => {
   for (const query of [
     '不要回防',

@@ -1,4 +1,5 @@
 import { validDestination, validFormation, validRoute } from '../../../sdk/src/unit-actions';
+import { checkGroup } from '../core/group';
 import type { Feed, MatchMap, OrderReason, OrderResult, Snapshot, UnitOrder, BuildingOrder } from '../feed';
 import type { BridgeClient } from '../bridge-client';
 import { isConstructionYard, readConstruction } from './construction-adapter';
@@ -680,6 +681,12 @@ export async function sendIntent(
     return send({ type: 'use_ability', abilityId: 'return', target: { type: 'none' } });
   }
   if (!frame.canControl) return { kind: 'unavailable', reason: 'command_unavailable' };
+  if (action.type === 'group') {
+    const reason = checkGroup(frame, unitId, action);
+    if (reason === 'invalid_request' || reason === 'invalid_point') return { kind: 'rejected', reason };
+    if (reason) return { kind: 'busy', reason };
+    return send(action);
+  }
   if (action.type === 'route') {
     if (!validRoute(unitId, action)) return { kind: 'rejected', reason: 'invalid_request' };
     for (const step of action.steps) {

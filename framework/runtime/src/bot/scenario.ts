@@ -345,6 +345,13 @@ export class Scenario {
         ? undefined
         : 'rally_unavailable';
     if (action.type === 'scatter' && !this.scatter(action.unitId)) return 'invalid_point';
+    if (action.type === 'group') {
+      const reason = unitActionReason(snapshot, action);
+      if (reason) return reason;
+      if (action.order.type === 'scatter' && [action.unitId, ...action.members].some(id => !this.scatter(id)))
+        return 'invalid_point';
+      return;
+    }
     if (action.type === 'train') {
       const price = snapshot.producers.find(p => p.id === action.buildingId)?.costs[action.kind];
       const total = trainingCost(price, action.count);
@@ -411,6 +418,9 @@ export class Scenario {
         }
         break;
       }
+      case 'group':
+        for (const unitId of [action.unitId, ...action.members]) this.apply({ ...action.order, unitId }, sequence);
+        break;
       case 'formation': {
         const slots = formationSlots(action);
         [action.unitId, ...action.members].forEach((id, i) => this.relocate(id, slots[i]));

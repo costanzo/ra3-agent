@@ -24,6 +24,11 @@ pub enum Action {
     Move(Movement),
     Stop {},
     Scatter {},
+    Group {
+        members: Vec<String>,
+        #[serde(deserialize_with = "object")]
+        order: GroupOrder,
+    },
     Route {
         #[serde(deserialize_with = "variant")]
         mode: RouteMode,
@@ -59,6 +64,67 @@ pub enum Action {
         #[serde(deserialize_with = "object")]
         target: AbilityTarget,
     },
+}
+
+// A closed, nonrecursive set: a shared order never carries another selection.
+#[derive(Clone, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum GroupOrder {
+    Move {
+        #[serde(deserialize_with = "destination")]
+        target: MoveTarget,
+        #[serde(default, deserialize_with = "group_mode")]
+        mode: Option<MoveMode>,
+    },
+    Stop {},
+    Scatter {},
+    Attack {
+        #[serde(deserialize_with = "super::orders::integer")]
+        player_id: u32,
+        #[serde(deserialize_with = "super::orders::nonempty_id")]
+        target_id: String,
+        #[serde(deserialize_with = "variant")]
+        target_type: AttackTarget,
+    },
+    SetStance {
+        #[serde(deserialize_with = "variant")]
+        stance: Stance,
+    },
+}
+
+fn group_mode<'de, D: Deserializer<'de>>(input: D) -> Result<Option<MoveMode>, D::Error> {
+    match variant(input)? {
+        MoveMode::Attack => Ok(Some(MoveMode::Attack)),
+        _ => Err(serde::de::Error::custom("unsupported group move mode")),
+    }
+}
+
+impl GroupOrder {
+    pub fn action(self) -> Action {
+        match self {
+            Self::Move { target, mode } => Action::Move(match mode {
+                None => Movement::Destination { target },
+                Some(mode) => Movement::Tactical { target, mode },
+            }),
+            Self::Stop {} => Action::Stop {},
+            Self::Scatter {} => Action::Scatter {},
+            Self::Attack {
+                player_id,
+                target_id,
+                target_type,
+            } => Action::Attack {
+                player_id,
+                target_id,
+                target_type,
+            },
+            Self::SetStance { stance } => Action::SetStance { stance },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -316,15 +382,19 @@ fn native_id(id: &str) -> Result<u32, crate::commands::Reason> {
         .ok_or(crate::commands::Reason::InvalidRequest)
 }
 
-pub(crate) fn valid_formation(leader: &str, members: &[String], angle: f32, columns: u32) -> bool {
+pub(crate) fn valid_members(leader: &str, members: &[String]) -> bool {
     (1..=31).contains(&members.len())
-        && (1..=members.len() + 1).contains(&(columns as usize))
-        && angle.is_finite()
-        && angle.abs() <= std::f32::consts::PI
         && members
             .iter()
             .enumerate()
             .all(|(i, id)| !id.is_empty() && id != leader && !members[..i].contains(id))
+}
+
+pub(crate) fn valid_formation(leader: &str, members: &[String], angle: f32, columns: u32) -> bool {
+    valid_members(leader, members)
+        && (1..=members.len() + 1).contains(&(columns as usize))
+        && angle.is_finite()
+        && angle.abs() <= std::f32::consts::PI
 }
 
 impl Order {
@@ -375,6 +445,26 @@ impl Order {
             }
             Action::Stop {} => UnitOrder::Stop,
             Action::Scatter {} => UnitOrder::Scatter,
+            Action::Group { members, order } => {
+                use crate::commands::Reason;
+                if !valid_members(&self.unit_id, &members) {
+                    return Err(Reason::InvalidRequest);
+                }
+                let nested = Order {
+                    action: order.action(),
+                    ..self
+                };
+                let Input::Unit { order, .. } = nested.into_input()? else {
+                    return Err(Reason::InvalidRequest);
+                };
+                UnitOrder::Group {
+                    members: members
+                        .iter()
+                        .map(|id| native_id(id))
+                        .collect::<Result<_, _>>()?,
+                    order: Box::new(order),
+                }
+            }
             Action::Formation {
                 members,
                 target,
@@ -581,6 +671,75 @@ mod tests {
         assert!(!valid_formation("42", &["42".into()], 0., 2));
         assert!(!valid_formation("42", &["43".into(), "43".into()], 0., 2));
         assert!(!valid_formation("42", &["43".into()], 0., 3));
+    }
+
+    #[test]
+    fn group_accepts_only_distinct_members_and_one_shared_order() {
+        let group = |members: &str, order: &str| {
+            parse(&format!(
+                r#"{{"type":"group","members":[{members}],"order":{order}}}"#
+            ))
+        };
+        let stop = r#"{"type":"stop"}"#;
+        for order in [
+            stop,
+            r#"{"type":"scatter"}"#,
+            r#"{"type":"move","target":{"x":100,"y":250}}"#,
+            r#"{"type":"move","mode":"attack","target":{"x":100,"y":250}}"#,
+            r#"{"type":"attack","targetType":"building","playerId":5,"targetId":"81"}"#,
+            r#"{"type":"set_stance","stance":"hold_ground"}"#,
+        ] {
+            let Ok(Input::Unit { order: single, .. }) = parse(order).unwrap().into_input() else {
+                panic!()
+            };
+            assert_eq!(
+                group(r#""43","44""#, order).unwrap().into_input(),
+                Ok(Input::Unit {
+                    unit_id: 42,
+                    order: UnitOrder::Group {
+                        members: vec![43, 44],
+                        order: Box::new(single)
+                    },
+                })
+            );
+        }
+        for invalid in [
+            r#"{"type":"group","members":["44"],"order":{"type":"stop"}}"#,
+            r#"{"type":"route","mode":"plan","steps":[]}"#,
+            r#"{"type":"move","direction":"up"}"#,
+            r#"{"type":"move","mode":"assault","target":{"x":1,"y":2}}"#,
+            r#"{"type":"move","mode":null,"target":{"x":1,"y":2}}"#,
+            r#"{"type":"attack","playerId":5,"targetId":"81"}"#,
+            r#"{"type":"set_mode","alternate":false}"#,
+            r#"{"type":"set_stance","stance":"guard","unitId":"43"}"#,
+            r#"{"type":"stop","members":["44"]}"#,
+            r#"["stop"]"#,
+        ] {
+            assert!(group(r#""43""#, invalid).is_err(), "{invalid}");
+        }
+        for invalid in [
+            "",
+            r#""""#,
+            r#""42""#,
+            r#""43","43""#,
+            r#""043""#,
+            r#""0""#,
+            r#""4294967295""#,
+        ] {
+            assert_eq!(
+                group(invalid, stop).unwrap().into_input(),
+                Err(Reason::InvalidRequest)
+            );
+        }
+        let ids = (1..=31)
+            .map(|n| format!(r#""{n}""#))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(group(&ids, stop).unwrap().into_input().is_ok());
+        assert_eq!(
+            group(&format!(r#"{ids},"32""#), stop).unwrap().into_input(),
+            Err(Reason::InvalidRequest)
+        );
     }
 
     #[test]

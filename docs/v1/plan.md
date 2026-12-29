@@ -212,6 +212,12 @@
 - [x] **TERRAIN01** 2026-12-29 按用户要求统一原生、演示与离线地图。移除快照通行网格，改用 `terrain` 查询、估算陆路、校验落点和绘制地图。完成[自动回归、录制兼容与演示验证](verification.md#terrain01)。
 - [ ] **TERRAIN02** 待 Windows Steam TUC 1.12 单机实测。配套重建启动器、桌面端和机器人，按 TACTICS03 观察首帧等图、跨坡、回防和海空移动，退局后核对回放地形及新局地图。保留 CMD08、JOINT03–04 的原进度。
 
+<a id="groups"></a>
+## 追加任务 · 数字编组与整组指令
+
+- [x] **GROUP01** 2026-12-29 按用户要求增加多单位共用一条命令的能力。桌面端支持地图框选、增减成员、按编号保存和选回，SDK 提供 `groups` 和临时 `unit.group`。同步 OpenAPI、Bridge、Game、Runtime、Runner、桌面接管和命令记录。完成[离线、模拟命令流及隔离演示](verification.md#groups)。
+- [ ] **GROUP02** 待 Windows Steam TUC 1.12 单机实测。完全退出游戏再更新，全程保留录制与重播。先用两个步兵核对整组移动、停止、散开、姿态和手选恢复，再测混编行进攻击、集火、成员失效和切局。继续保留 TACTICS03、TERRAIN02、JOINT03–04、CMD08 与 UI02 的恢复位置。
+
 <a id="tactics"></a>
 ## 追加任务 · 路径与编队
 

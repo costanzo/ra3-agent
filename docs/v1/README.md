@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 数字编组 | 2026-12-29 [GROUP01](verification.md#groups) 完成[桌面框选](../../apps/README.md#框选编组)和 [SDK 编组](../../framework/sdk/README.md#数字编组与统一下令)。Windows 预览 `artifacts/groups-01/windows/RA3-Agent.zip`。下一步 [GROUP02](plan.md#groups) 完全退出游戏后用同包组件在单机核对一条指令调动两名成员、玩家手选恢复和重播。保留 TACTICS03、TERRAIN02、JOINT03–04、CMD08 与 UI02。 |
 | 建造与采矿 | 2026-12-29 [DOCK06](verification.md#dock06) 建造计划统一自动放置，保留玩家接管。旧项目见 [SDK 迁移说明](../../framework/sdk/README.md#地图与自动建造)。[DOCK05](verification.md#dock05) 已移除实时矿车告警，可用[离线采矿审计](../../scripts/audit-harvest.mjs)复查返厂轨迹。 |
 | 地图地形 | 2026-12-29 [TERRAIN01](verification.md#terrain01) 已统一使用 `terrain`。SDK 旧脚本见[迁移说明](../../framework/sdk/README.md#查询地形和资源)。下一步 [TERRAIN02](plan.md#terrain) 使用重建后的配套组件，结合 TACTICS03 在单机核对等图、坡道、回防和换局。保留 JOINT03–04 与 CMD08 的原恢复位置。 |
 | 路径与编队 | 2026-12-28 [TACTICS01–02](plan.md#tactics) 已接入单位、建筑、SDK 和桌面面板，完成[隔离演示和离线验证](verification.md#tactics)。Windows 预览为 `artifacts/tactics-01/preview/RA3-Agent.zip`。更新前完全退出游戏。下一步 TACTICS03 在 Steam TUC 1.12 单机验证路径点、循环、队形与回放。保留 JOINT03–04 和 CMD08 的恢复位置。 |

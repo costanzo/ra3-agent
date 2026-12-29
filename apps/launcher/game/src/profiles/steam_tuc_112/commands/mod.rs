@@ -33,6 +33,14 @@ pub(crate) enum Order {
     SelectProtocol(u32),
 }
 
+fn valid_members(leader: u32, members: &[u32]) -> bool {
+    !matches!(leader, 0 | u32::MAX)
+        && (1..=MAX_FOLLOWERS).contains(&members.len())
+        && members.iter().enumerate().all(|(i, id)| {
+            !matches!(*id, 0 | u32::MAX) && *id != leader && !members[..i].contains(id)
+        })
+}
+
 pub(crate) fn dispatch(
     process: &OwnedHandle,
     base: usize,
@@ -65,12 +73,7 @@ pub(crate) fn dispatch(
     let mut followers = [0; MAX_FOLLOWERS];
     let mut batch = route::Batch::default();
     if let Order::Unit(UnitOrder::Formation { members, .. }) = &order {
-        if members.is_empty()
-            || members.len() > MAX_FOLLOWERS
-            || members.iter().enumerate().any(|(i, id)| {
-                matches!(*id, 0 | u32::MAX) || *id == object_id || members[..i].contains(id)
-            })
-        {
+        if !valid_members(object_id, members) {
             return Err(InputError::CommandRejected);
         }
         followers[..members.len()].copy_from_slice(members);
@@ -95,9 +98,9 @@ pub(crate) fn dispatch(
             return Err(InputError::CommandRejected);
         }
         (0, SELECT_PROTOCOL, [id, points.unwrap_or(0), 0, 0, 0, 0])
-    } else if let Order::Unit(UnitOrder::Route { mode, steps }) = order {
-        batch = route::prepare(&mut read, base, expected, &profile, object_id, mode, steps)?;
-        (0, ROUTE, [0; 6])
+    } else if let Order::Unit(order @ (UnitOrder::Route { .. } | UnitOrder::Group { .. })) = order {
+        batch = route::prepare(&mut read, base, expected, &profile, object_id, order)?;
+        (0, BATCH, [0; 6])
     } else {
         let mut object = None;
         let target_id = match &order {
@@ -133,17 +136,21 @@ pub(crate) fn dispatch(
             thing: &thing,
             expected,
             target,
-            planned: false,
+            batched: false,
         };
         let (action, args) = encoding::encode(&mut read, base, &actor, &profile, order)?;
         (address, action, args)
     };
-    let message = if action == ROUTE {
-        batch.header()
+    let message = if action == BATCH {
+        batch.message()
     } else {
         player_commands::encode(object_id, action, args)?
     };
-    let selection = selection::capture(&mut read, expected.player, action)?;
+    let selection = if message[0] == player_commands::STANCE_MESSAGE {
+        Vec::new()
+    } else {
+        selection::capture(&mut read, expected.player, action)?
+    };
     check_match(&mut read)?;
     let frame = read_value(&mut read, expected.game_logic, GAME_FRAME)
         .map_err(|_| InputError::CommandUnavailable)?;
@@ -162,6 +169,7 @@ pub(crate) fn dispatch(
         &words(
             message
                 .into_iter()
+                .chain(batch.header())
                 .chain(batch.data.into_iter().flatten())
                 .chain(followers)
                 .chain(selection),

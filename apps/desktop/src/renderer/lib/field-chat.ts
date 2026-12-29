@@ -23,7 +23,11 @@ export function fieldReply(text: string, groups: BattleGroup[], selected?: Battl
   if (!ordinal && named.length > 1) return { answer: '匹配到多个编组，请用地图上的编号指定目标。' };
   const name = named.length === 1 ? named[0] : undefined;
   const number = ordinal && (Number(ordinal[1]) || '一二三四五六七八九十'.indexOf(ordinal[1]) + 1);
-  const group = ordinal ? groups[Number(number) - 1] : (name ?? selected);
+  const group = ordinal
+    ? selected?.id.startsWith('manual/')
+      ? groups.find(g => g.slot === number)
+      : groups[Number(number) - 1]
+    : (name ?? selected);
   const action = command.slice(ordinal?.[0].length ?? name?.name.length ?? 0);
   const task = tasks.find(t => t === action) ?? (Object.hasOwn(orders, action) ? orders[action] : undefined);
   if (task) return group ? { group, task } : { answer: '请先在地图或编组列表中选择目标。' };

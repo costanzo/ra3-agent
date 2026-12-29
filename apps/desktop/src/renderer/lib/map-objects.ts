@@ -1,4 +1,5 @@
 import type { Feed, Snapshot } from '../../feed';
+import { unitObservationId } from '../../unit-roster';
 import { maxSampleGapMs, recheckMs, scoutRadius } from './building-damage';
 
 type Unit = Snapshot['units'][number];
@@ -8,6 +9,8 @@ export type Marker = Pick<Unit, 'name' | 'position'> & {
   kind: 'unit' | 'building';
   side: 'self' | 'ally' | 'enemy' | 'remembered';
   owner: number;
+  memberId?: string;
+  targetId?: string;
   lastSeenAt?: string;
 };
 
@@ -57,11 +60,11 @@ export class MatchMapTracker {
     }
     if (snapshot.sequence <= this.sequence) return this.current;
     this.sequence = snapshot.sequence;
-    this.current = this.collect(snapshot);
+    this.current = this.collect(snapshot, feed.connection === 'connected' && feed.status.source === 'native');
     return this.current;
   }
 
-  private collect(snapshot: Snapshot): MapObjects {
+  private collect(snapshot: Snapshot, native: boolean): MapObjects {
     const groups = [
       { side: 'self' as const, owner: snapshot.player.id, data: snapshot },
       ...(snapshot.allies ?? []).map(data => ({ side: 'ally' as const, owner: data.player.id, data })),
@@ -90,7 +93,15 @@ export class MatchMapTracker {
           }
           buildings++;
         } else units++;
-        markers.push({ id: key, name, position, side, owner, kind });
+        const marker: Marker = { id: key, name, position, side, owner, kind };
+        if (side === 'self' && kind === 'unit') marker.memberId = unitObservationId(row as Unit);
+        if (side === 'enemy' && (row.health?.current ?? 0) > 0) {
+          if (kind === 'unit') {
+            const unit = row as Unit;
+            marker.targetId = native ? unit.targetId?.toString() : unit.observationId;
+          } else if (native) marker.targetId = (row as Building).instanceId;
+        }
+        markers.push(marker);
       };
       data.units.forEach((row, index) => collect(row, row.observationId ?? row.nativeId?.toString(), index, 'unit'));
       data.buildings?.forEach((row, index) => collect(row, row.instanceId, index, 'building'));

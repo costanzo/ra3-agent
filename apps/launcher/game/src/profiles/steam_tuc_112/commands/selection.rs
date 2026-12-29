@@ -1,7 +1,7 @@
 //! Movement and ordinary attacks operate on the player's selected group.
 //! Snapshot only IDs. At dispatch the game thread rechecks the group and
 //! each ID before queuing selection, order and restoration together.
-use super::protocol::{ATTACK, FORMATION, MOVE, ROUTE};
+use super::protocol::{ATTACK, BATCH, FORMATION, MOVE};
 use crate::{
     memory::{checked_address, read_value, valid_pointer, word},
     model::InputError,
@@ -19,7 +19,7 @@ pub(super) fn capture(
     player: usize,
     action: u32,
 ) -> Result<Vec<u32>, InputError> {
-    if !matches!(action, MOVE | ATTACK | FORMATION | ROUTE) {
+    if !matches!(action, MOVE | ATTACK | FORMATION | BATCH) {
         return Ok(Vec::new());
     }
     let group = read_value(read, player, SELECTED_GROUP).map_err(|_| InputError::InputBusy)?;

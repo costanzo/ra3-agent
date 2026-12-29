@@ -297,8 +297,18 @@ fn prepare_step(
     order: &mut ra3_agent_game::UnitOrder,
     terrain: Option<&Terrain>,
 ) -> Result<(), Reason> {
-    unit_order(sample, unit_id, order, terrain)?;
     use ra3_agent_game::UnitOrder;
+    unit_order(sample, unit_id, order, terrain)?;
+    if let UnitOrder::Group { members, .. } = &*order {
+        for id in members {
+            unit_order(sample, *id, order, terrain)?;
+        }
+    }
+    // Resolve the one shared destination using the same sample as all actor checks.
+    let order = match order {
+        UnitOrder::Group { order, .. } => order.as_mut(),
+        order => order,
+    };
     if let UnitOrder::Formation { members, .. } = order {
         for id in members {
             unit_order(sample, *id, &UnitOrder::Stop, terrain)?;
@@ -339,7 +349,8 @@ fn unit_order(
     use ra3_agent_game::{MoveMode, UnitOrder};
     if matches!(
         order,
-        UnitOrder::Formation { .. }
+        UnitOrder::Group { .. }
+            | UnitOrder::Formation { .. }
             | UnitOrder::Stop
             | UnitOrder::Scatter
             | UnitOrder::TacticalMove { .. }
@@ -347,6 +358,20 @@ fn unit_order(
     {
         return Err(Reason::UnitUnavailable);
     }
+    let order = if let UnitOrder::Group { order, .. } = order {
+        if matches!(**order, UnitOrder::SetStance(_))
+            && unit
+                .native_control
+                .as_ref()
+                .and_then(|c| c.stance)
+                .is_none()
+        {
+            return Err(Reason::CommandUnavailable);
+        }
+        order.as_ref()
+    } else {
+        order
+    };
     if matches!(
         order,
         UnitOrder::TacticalMove {

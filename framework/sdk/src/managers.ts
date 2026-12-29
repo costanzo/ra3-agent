@@ -9,6 +9,7 @@ import { resourceView } from './resources';
 import { budget } from './economy';
 import { productionCount } from './production';
 import type { SquadManager } from './squads';
+import type { GroupManager } from './groups';
 
 type HookResult = void | Promise<void>;
 
@@ -152,6 +153,7 @@ export interface DefaultManagers {
   path: PathManager;
   enemy: EnemyManager;
   squad: SquadManager;
+  groups: GroupManager;
 }
 
 export interface ManagerRegistry {

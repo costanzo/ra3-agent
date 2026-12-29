@@ -1,14 +1,29 @@
-import { moveModes, validFormation, validRoute, routeSteps } from '../../../../framework/sdk/src/unit-actions';
+import {
+  moveModes,
+  validFormation,
+  validGroup,
+  validRoute,
+  routeSteps,
+} from '../../../../framework/sdk/src/unit-actions';
 import { nativeId } from '../../../../framework/sdk/src/deployment';
+import { terrainAt } from '../../../../framework/sdk/src/terrain';
 import { readFrame } from '@runtime/adapters/bridge-adapter';
 import { checkAttack } from '@runtime/core/attack';
-import type { AbilityTarget, Feed, OrderReason, UnitOrder } from '../feed';
+import type { AbilityTarget, Feed, MatchMap, OrderReason, UnitOrder } from '../feed';
 
 // IPC input is untrusted. Rebuild only the fields the Bridge accepts before taking over a unit.
 export function parseUnitOrder(order?: UnitOrder): UnitOrder | undefined {
   if (!order || typeof order.matchId !== 'string' || typeof order.unitId !== 'string' || !order.unitId) return;
   const { matchId, unitId, action } = order;
   if (action?.type === 'stop' || action?.type === 'scatter') return { matchId, unitId, action: { type: action.type } };
+  if (action?.type === 'group') {
+    if (Object.keys(action).some(key => !['type', 'members', 'order'].includes(key)) || !validGroup(unitId, action))
+      return;
+    const { order: inner, members } = action;
+    const command =
+      inner.type === 'move' ? { ...inner, target: { x: inner.target.x, y: inner.target.y } } : { ...inner };
+    return { matchId, unitId, action: { type: 'group', members: [...members], order: command } };
+  }
   if (action?.type === 'formation') {
     if (!validFormation(unitId, action)) return;
     const {
@@ -72,7 +87,12 @@ function parseAbilityTarget(target?: AbilityTarget): AbilityTarget | undefined {
   }
 }
 
-export function unitOrderFailure(feed: Feed, order: UnitOrder, nativeAvailable: boolean): OrderReason | undefined {
+export function unitOrderFailure(
+  feed: Feed,
+  order: UnitOrder,
+  nativeAvailable: boolean,
+  map?: MatchMap,
+): OrderReason | undefined {
   if (feed.connection !== 'connected' || feed.status.buildSupport !== 'supported') return 'unsupported_source';
   const native = feed.status.source === 'native';
   if (native && !nativeAvailable) return 'unsupported_source';
@@ -89,6 +109,29 @@ export function unitOrderFailure(feed: Feed, order: UnitOrder, nativeAvailable: 
     return;
   }
   if (unit.containment) return 'unit_contained';
+  if (action.type === 'group') {
+    const command = action.order;
+    if (command.type === 'move' && map?.matchId !== order.matchId) return 'snapshot_unavailable';
+    const destination = command.type === 'move' && map ? terrainAt(map, command.target) : undefined;
+    if (destination && destination.z === undefined) return 'invalid_point';
+    const frame = command.type === 'attack' ? readFrame(feed, Date.now(), nativeAvailable, map) : undefined;
+    for (const id of [unitId, ...action.members]) {
+      const actor = feed.snapshot.units.find(u => (native ? u.nativeId?.toString() : u.control?.instanceId) === id);
+      if (!actor || !Number.isFinite(actor.health?.current) || (actor.health?.current ?? 0) <= 0)
+        return 'unit_unavailable';
+      if (actor.containment) return 'unit_contained';
+      if (destination && !native && destination.surface !== 'land' && actor.targetKind !== 'aircraft')
+        return 'invalid_point';
+      if (command.type === 'set_stance' && !(native ? actor.nativeControl?.stance : actor.control?.stance))
+        return 'command_rejected';
+      if (command.type === 'attack') {
+        if (native && !actor.nativeControl?.directAttack) return 'command_rejected';
+        if (!frame?.world) return 'snapshot_unavailable';
+        if (checkAttack(frame, id, command)) return 'target_unavailable';
+      }
+    }
+    return;
+  }
   if (action.type === 'route') {
     for (const step of action.steps) {
       const reason = unitOrderFailure(

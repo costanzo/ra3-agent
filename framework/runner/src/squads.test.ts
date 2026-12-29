@@ -10,6 +10,7 @@ import {
   attackProfile,
   attackReason,
   ContactMemory,
+  GroupManager,
   createWorld,
   moveTo,
   plan,
@@ -213,6 +214,57 @@ test('demo checks each mover against water, while native orders only require a t
     false,
   );
   assert.equal(result.kind, 'submitted');
+});
+
+test('group attack checks every shooter, sends a single Bridge request and throttles every attacker', async () => {
+  const second = { ...actor, control: { ...actor.control, instanceId: 'two' } };
+  const { frame, snapshot, feed } = capture({ units: [actor, second], unitCount: 2 });
+  const groups = new GroupManager();
+  groups.onFrame(createWorld(snapshot));
+  const group = groups.create(1, ['one', 'two'])!;
+  const action = group.attack(snapshot.enemies[0])!;
+  const order = { type: 'attack', playerId: 2, targetType: 'unit', targetId: 'seen' };
+  assert.deepEqual(action, { type: 'group', unitId: 'one', members: ['two'], order });
+  const changed = capture({ units: [actor, { ...second, position: { ...position, x: 500 } }], unitCount: 2 });
+  assert.equal(toIntent(action, snapshot, changed.frame, 'test'), undefined);
+  groups.onFrame(createWorld(changed.snapshot));
+  assert.equal(group.attack(snapshot.enemies[0]), undefined);
+  const intent = toIntent(action, snapshot, frame, 'test')!;
+  let sent = 0;
+  const submit = () =>
+    sendIntent(
+      {
+        feed,
+        orderBuilding: async () => assert.fail('unexpected building order'),
+        async orderUnit(request) {
+          sent++;
+          assert.deepEqual(request, {
+            matchId: 'first',
+            unitId: 'one',
+            action: { type: 'group', members: ['two'], order },
+          });
+          return { ok: true, receipt: { status: 'applied', sequence: 2 } } as const;
+        },
+      },
+      intent,
+      1000,
+      false,
+    );
+  const receipt = submit();
+  let now = 1000;
+  const executor = new CommandExecutor(
+    () => receipt,
+    () => frame.world,
+    () => now,
+  );
+  assert.ok(executor.dispatch(intent, frame));
+  assert.equal((await receipt).kind, 'submitted');
+  assert.equal(sent, 1);
+  const next = { ...frame, world: { ...frame.world, sequence: 2 } };
+  const single = toIntent({ ...attack, unitId: 'two' }, snapshot, next, 'single')!;
+  assert.equal(executor.available(single, next), false);
+  now += 2000;
+  assert.equal(executor.available(single, next), true);
 });
 
 test('a moving scout keeps its waypoint until arrival and skips a failed destination', () => {

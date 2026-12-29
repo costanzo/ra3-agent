@@ -140,6 +140,9 @@ impl Simulation {
         if let Action::Route { mode, steps } = order.action {
             return self.start_route(telemetry, unit_id, mode, steps);
         }
+        if let Action::Group { members, order } = order.action {
+            return self.group_order(telemetry, &unit_id, &members, order);
+        }
         let others = match &order.action {
             Action::Formation { members, .. } => members.clone(),
             _ => vec![],
@@ -154,6 +157,48 @@ impl Simulation {
             for id in others {
                 self.routes.remove(&id);
             }
+        }
+        Ok(())
+    }
+
+    fn group_order(
+        &mut self,
+        telemetry: &mut Telemetry,
+        leader: &str,
+        members: &[String],
+        order: unit_command::GroupOrder,
+    ) -> Result<(), Reason> {
+        use unit_command::{AttackTarget, GroupOrder};
+        if !unit_command::valid_members(leader, members) {
+            return Err(Reason::InvalidRequest);
+        }
+        let actors = std::iter::once(leader).chain(members.iter().map(String::as_str));
+        match order {
+            GroupOrder::Attack {
+                player_id,
+                target_id,
+                target_type: AttackTarget::Unit,
+            } => {
+                self.attack(telemetry, actors.clone(), player_id, &target_id)?;
+            }
+            GroupOrder::Attack { .. } => return Err(Reason::UnsupportedSource),
+            _ => {
+                // Stage all changes, including scatter offsets. A late rejection must
+                // leave both the current sample and the next published state intact.
+                let mut staged = self.units.clone();
+                let mut sample = telemetry.local.units.clone();
+                for id in actors.clone() {
+                    staged.order(&mut sample, id.to_owned(), order.clone().action())?;
+                }
+                self.units = staged;
+                telemetry.local.units = sample;
+                if matches!(order, GroupOrder::SetStance { .. }) {
+                    return Ok(());
+                }
+            }
+        }
+        for id in actors {
+            self.routes.remove(id);
         }
         Ok(())
     }
@@ -246,7 +291,7 @@ impl Simulation {
                 player_id,
                 target_id,
                 target_type: AttackTarget::Unit,
-            } => self.attack(telemetry, unit_id, player_id, &target_id),
+            } => self.attack(telemetry, std::iter::once(unit_id), player_id, &target_id),
             Action::Attack { .. } | Action::UseAbility { .. } => Err(Reason::UnsupportedSource),
             Action::Unload {} => {
                 let contained = telemetry.local.units.iter().any(|unit| {
@@ -269,31 +314,13 @@ impl Simulation {
         }
     }
 
-    fn attack(
+    fn attack<'a>(
         &mut self,
         telemetry: &mut Telemetry,
-        unit_id: &str,
+        actors: impl Iterator<Item = &'a str>,
         player_id: u32,
         target_id: &str,
     ) -> Result<(), Reason> {
-        let attacker = telemetry
-            .local
-            .units
-            .iter()
-            .find(|unit| {
-                unit.object
-                    .health
-                    .as_ref()
-                    .is_some_and(|health| health.current > 0.0)
-                    && unit
-                        .control
-                        .as_ref()
-                        .is_some_and(|control| control.instance_id == unit_id)
-            })
-            .ok_or(Reason::UnitUnavailable)?;
-        if attacker.containment.is_some() {
-            return Err(Reason::UnitContained);
-        }
         let target = telemetry
             .enemies
             .iter_mut()
@@ -307,17 +334,37 @@ impl Simulation {
                 })
             })
             .ok_or(Reason::TargetUnavailable)?;
-        let (range, damage) = match attacker.object.type_id.as_str() {
-            "Peacekeeper" => (160.0, 24.0),
-            "JavelinSoldier" => (225.0, 56.0),
-            "AttackDog" if target.target_kind == Some(TargetUnitKind::Infantry) => (90.0, 75.0),
-            "AttackDog" => return Err(Reason::TargetUnavailable),
-            _ => return Err(Reason::CommandUnavailable),
-        };
-        let a = &attacker.object.position;
-        let b = &target.object.position;
-        if (a.x - b.x).hypot(a.y - b.y) > range {
-            return Err(Reason::TargetUnavailable);
+        // All attackers see the same initial target, even if the first shot is lethal.
+        let mut damage = 0.;
+        for id in actors {
+            let attacker = telemetry
+                .local
+                .units
+                .iter()
+                .find(|u| {
+                    u.control.as_ref().is_some_and(|c| c.instance_id == id)
+                        && u.object.health.as_ref().is_some_and(|h| h.current > 0.)
+                })
+                .ok_or(Reason::UnitUnavailable)?;
+            if attacker.containment.is_some() {
+                return Err(Reason::UnitContained);
+            }
+            if attacker.object.no_attack == Some(true) {
+                return Err(Reason::CommandUnavailable);
+            }
+            let (range, shot) = match attacker.object.type_id.as_str() {
+                "Peacekeeper" => (160.0, 24.0),
+                "JavelinSoldier" => (225.0, 56.0),
+                "AttackDog" if target.target_kind == Some(TargetUnitKind::Infantry) => (90.0, 75.0),
+                "AttackDog" => return Err(Reason::TargetUnavailable),
+                _ => return Err(Reason::CommandUnavailable),
+            };
+            let a = &attacker.object.position;
+            let b = &target.object.position;
+            if !(0.0..=range).contains(&(a.x - b.x).hypot(a.y - b.y)) {
+                return Err(Reason::TargetUnavailable);
+            }
+            damage += shot;
         }
         let health = target
             .object
@@ -440,6 +487,67 @@ mod tests {
         sim.advance_routes(&mut sample);
         assert_eq!(x(&sample), 3600.);
         assert!(sim.routes.is_empty());
+    }
+
+    #[test]
+    fn group_stance_keeps_patrol_and_only_successful_movement_orders_interrupt_it() {
+        use unit_command::{GroupOrder, MoveTarget, RouteMode, RouteStep, Stance};
+        let mut sample = capture::demo_sample(5000);
+        let mut sim = Simulation::default();
+        for id in ["starting-0", "starting-2", "starting-6"] {
+            sim.start_route(
+                &mut sample,
+                id.to_owned(),
+                RouteMode::Patrol,
+                vec![RouteStep::Move {
+                    unit_id: id.into(),
+                    target: MoveTarget { x: 3350., y: 2850. },
+                    mode: None,
+                }],
+            )
+            .unwrap();
+        }
+        let group = |member: &str, order| unit_command::Order {
+            match_id: Uuid::nil(),
+            unit_id: "starting-0".into(),
+            action: Action::Group {
+                members: vec![member.into()],
+                order,
+            },
+        };
+        sim.unit_order(
+            &mut sample,
+            group(
+                "starting-2",
+                GroupOrder::SetStance {
+                    stance: Stance::HoldFire,
+                },
+            ),
+        )
+        .unwrap();
+        assert_eq!(sim.routes.len(), 3);
+        for i in [0, 2] {
+            assert!(matches!(
+                sample.local.units[i].control.as_ref().unwrap().stance,
+                Stance::HoldFire
+            ));
+        }
+        assert_eq!(
+            sim.unit_order(&mut sample, group("starting-1", GroupOrder::Stop {})),
+            Err(Reason::UnitContained)
+        );
+        assert_eq!(sim.routes.len(), 3);
+        sim.unit_order(&mut sample, group("starting-2", GroupOrder::Stop {}))
+            .unwrap();
+        assert_eq!(sim.routes.len(), 1);
+        sim.advance_routes(&mut sample);
+        assert_ne!(sample.local.units[6].object.position.x, 3350.);
+        sim.unit_order(&mut sample, group("starting-2", GroupOrder::Scatter {}))
+            .unwrap();
+        for i in [0, 2] {
+            let pos = &sample.local.units[i].object.position;
+            assert!(((pos.x - 3350.).hypot(pos.y - 2850.) - 100.).abs() < 0.001);
+        }
     }
 
     #[test]

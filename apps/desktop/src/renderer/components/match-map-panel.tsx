@@ -13,6 +13,8 @@ import {
 } from '../../../../../framework/sdk/src/terrain';
 import type { CameraFailure, DesktopMatchMap, Snapshot } from '../../feed';
 import type { BattleGroup } from '@/lib/battle-report';
+import { inBox } from '@/lib/control-groups';
+import type { GroupPicker } from './control-groups';
 import { MapName } from './map-name';
 import { Maximize2 } from 'lucide-react';
 
@@ -49,6 +51,7 @@ function describe({ side, owner, position: { x, y, z }, lastSeenAt }: Marker): s
 
 type GroupOverlay = {
   groups: BattleGroup[];
+  picker?: GroupPicker;
   selectedGroup?: string;
   selectGroup: (id: string) => void;
   expandRef: React.Ref<HTMLButtonElement>;
@@ -195,6 +198,7 @@ function MapViewport({
   cameraEnabled,
   openMap,
   groups,
+  picker,
   selectedGroup,
   selectGroup,
   expandRef,
@@ -241,6 +245,15 @@ function MapViewport({
   const scene = useRef<ReturnType<typeof createMapScene>>(null);
   const camera = useCameraFocus(snapshot.matchId, cameraEnabled);
   const gesture = useRef({ x: 0, y: 0, dragged: false });
+  const drag = useRef<{ id: number; start: Point } | null>(null);
+  const [box, setBox] = useState<{ start: Point; end: Point }>();
+  const selecting = !!picker?.enabled && !stale;
+  useLayoutEffect(() => {
+    if (!selecting) {
+      drag.current = null;
+      setBox(undefined);
+    }
+  }, [selecting]);
   const project = useRef<() => void>(null);
   const focused = markers.find(marker => marker.id === (hovered ?? selected));
   const currentGroup = groups.find(group => group.id === selectedGroup);
@@ -362,6 +375,50 @@ function MapViewport({
     void camera.focus(scene.current ? scene.current.pick(x, y) : pickMapPoint(bounds, x, y));
   }
 
+  // Use the same projected marker centres as the renderer, including tilted
+  // terrain and the flat fallback. Labels and buildings are never selectable.
+  function finishSelection(event: React.PointerEvent<HTMLDivElement>) {
+    if (!picker?.enabled || drag.current?.id !== event.pointerId) return;
+    const start = drag.current.start;
+    drag.current = null;
+    setBox(undefined);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const end = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const tap = Math.hypot(end.x - start.x, end.y - start.y) < 4;
+    const ids: string[] = [];
+    let nearest: Marker | undefined;
+    let distance = 12;
+    for (const marker of markers) {
+      const element = markerElements.current.get(marker.id);
+      if (!element || element.hidden) continue;
+      const point = { x: parseFloat(element.style.left), y: parseFloat(element.style.top) };
+      if (!picker.aim && marker.memberId && inBox(start, end, point)) ids.push(marker.memberId);
+      if (!tap || (picker.aim === '指定攻击' ? marker.side !== 'enemy' : !marker.memberId)) continue;
+      const d = Math.hypot(point.x - end.x, point.y - end.y);
+      if (d < distance) {
+        nearest = marker;
+        distance = d;
+      }
+    }
+    if (!picker.aim) {
+      if (tap && nearest?.memberId) picker.choose([nearest.memberId], true);
+      else if (!tap) picker.choose(ids, event.shiftKey);
+      return;
+    }
+    if (!tap) return;
+    const x = end.x / rect.width,
+      y = end.y / rect.height;
+    const scale = 0.9 * Math.min(rect.width / bounds.width, rect.height / bounds.height);
+    const target = scene.current
+      ? scene.current.pick(x, y)
+      : pickMapPoint(
+          bounds,
+          0.5 + (end.x - rect.width / 2) / (bounds.width * scale),
+          0.5 + (end.y - rect.height / 2) / (bounds.height * scale),
+        );
+    picker.target(target, nearest);
+  }
+
   return (
     <Card className="match-map gap-0 p-0 shadow-none">
       <div className="match-map-meta">
@@ -395,6 +452,32 @@ function MapViewport({
       <div
         className="match-map-viewport"
         aria-label="地图视口"
+        data-selecting={selecting}
+        data-manual={!!picker && !stale}
+        onPointerDownCapture={event => {
+          if (
+            !selecting ||
+            event.button !== 0 ||
+            !event.isPrimary ||
+            (event.target instanceof Element && event.target.closest('.match-map-tools'))
+          )
+            return;
+          event.stopPropagation();
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { id: event.pointerId, start: { x: event.clientX - rect.left, y: event.clientY - rect.top } };
+        }}
+        onPointerMove={event => {
+          if (drag.current?.id !== event.pointerId || picker?.aim) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          setBox({ start: drag.current.start, end: { x: event.clientX - rect.left, y: event.clientY - rect.top } });
+        }}
+        onPointerUp={finishSelection}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          setBox(undefined);
+        }}
         onMouseDownCapture={event => {
           if (event.detail < 2) gesture.current.dragged = false;
           gesture.current.x = event.clientX;
@@ -421,17 +504,23 @@ function MapViewport({
                 else markerElements.current.delete(marker.id);
               }}
               aria-label={marker.name + ' · ' + describe(marker)}
-              aria-pressed={selected === marker.id}
+              aria-pressed={picker ? !!marker.memberId && picker.selected.has(marker.memberId) : selected === marker.id}
               onFocus={() => setHovered(marker.id)}
               onBlur={() => setHovered(undefined)}
               onPointerEnter={() => setHovered(marker.id)}
               onPointerLeave={() => setHovered(undefined)}
               onClick={event => {
+                if (picker) {
+                  if (!picker.enabled) return;
+                  if (picker.aim) picker.target(marker.position, marker);
+                  else if (marker.memberId) picker.choose([marker.memberId], true);
+                  return;
+                }
                 if (!cameraEnabled || event.detail < 2)
                   setSelected(current => (current === marker.id ? undefined : marker.id));
               }}
               onDoubleClick={() => {
-                if (!gesture.current.dragged) void camera.focus(marker.position);
+                if (!picker && !gesture.current.dragged) void camera.focus(marker.position);
               }}
             />
           ))}
@@ -460,6 +549,18 @@ function MapViewport({
                 ),
             )}
         </div>
+        {selecting && box && (
+          <div
+            className="selection-box"
+            style={{
+              left: Math.min(box.start.x, box.end.x),
+              top: Math.min(box.start.y, box.end.y),
+              width: Math.abs(box.start.x - box.end.x),
+              height: Math.abs(box.start.y - box.end.y),
+            }}
+          />
+        )}
+        {selecting && <div className="map-selection">{picker.hint}</div>}
         {!stale && currentGroup && (
           <div className="map-selection">
             <b>{groups.indexOf(currentGroup) + 1}</b>
@@ -516,8 +617,8 @@ function MapViewport({
             <i className="match-map-shape" data-kind="building" aria-hidden="true" />
             建筑
           </span>
-          {!flat && <span>拖动平移 · 滚轮缩放</span>}
-          {cameraEnabled && <span>双击切换游戏视角</span>}
+          {!flat && <span>{selecting ? '右键平移' : '拖动平移'} · 滚轮缩放</span>}
+          {cameraEnabled && !selecting && <span>双击切换游戏视角</span>}
         </div>
       </div>
     </Card>

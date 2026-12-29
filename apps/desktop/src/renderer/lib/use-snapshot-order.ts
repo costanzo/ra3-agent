@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { OrderReason, OrderResult, Snapshot } from '../../feed';
 
-const errors: Record<OrderReason, string> = {
+export const orderErrors: Record<OrderReason, string> = {
   control_lost: '指挥权已失效，请重新接管。',
   input_busy: '已有指令正在处理，请稍后再试。',
   invalid_host: '无法连接，请重新准备对战。',
@@ -34,7 +34,7 @@ export function useSnapshotOrder(snapshot: Snapshot, success = '') {
   const awaitingUpdate = typeof pending === 'number' && snapshot.sequence < pending;
   const busy = pending === 'sending' || awaitingUpdate;
   const stale = snapshot.freshness === 'stale';
-  const uncertain = errors.request_failed;
+  const uncertain = orderErrors.request_failed;
 
   useEffect(() => {
     if (!awaitingUpdate) return;
@@ -56,7 +56,7 @@ export function useSnapshotOrder(snapshot: Snapshot, success = '') {
         setPending(result.receipt.sequence);
         return;
       }
-      setMessage(errors[result.reason] ?? uncertain);
+      setMessage(orderErrors[result.reason] ?? uncertain);
     } catch {
       setMessage(uncertain);
     }

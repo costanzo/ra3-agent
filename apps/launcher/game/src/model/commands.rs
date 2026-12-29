@@ -78,6 +78,11 @@ pub enum RouteMode {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnitOrder {
+    /// A single shared player order. Members exclude the primary actor.
+    Group {
+        members: Vec<u32>,
+        order: Box<UnitOrder>,
+    },
     /// Closed batch, one explicit local actor per move or attack.
     Route {
         mode: RouteMode,

@@ -10,6 +10,7 @@ import type {
   MoveOrder,
   ImmediateOrder,
   FormationOrder,
+  GroupOrder,
   RallyOrder,
   RouteOrder,
   Stance,
@@ -52,6 +53,7 @@ export interface UnitIntent {
     | MoveOrder
     | ImmediateOrder
     | FormationOrder
+    | GroupOrder
     | RouteOrder
     | { type: 'set_stance'; stance: Stance }
     | { type: 'set_mode'; alternate: boolean }

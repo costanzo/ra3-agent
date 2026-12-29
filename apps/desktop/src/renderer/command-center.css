@@ -333,6 +333,94 @@
 .field-groups h2 button {
   display: none;
 }
+.field-groups h2 .manual-toggle {
+  display: block;
+  color: var(--accent);
+  margin-left: auto;
+  padding: 3px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.manual-groups {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+  font-size: 13px;
+}
+.manual-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.manual-toolbar strong {
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.manual-toolbar button {
+  flex-shrink: 0;
+  padding: 3px 0;
+  color: var(--accent);
+}
+.manual-groups p {
+  margin: 0;
+  color: var(--muted);
+}
+.manual-actions, .manual-slots {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.manual-actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-inline-size: 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.manual-groups button.agent-button {
+  padding: 5px 1px;
+  min-height: 32px;
+  font-size: 13px;
+}
+.manual-slots button[data-saved='true'] {
+  background: var(--selected);
+  color: var(--accent);
+  font-weight: 650;
+}
+.manual-groups button.agent-button[aria-pressed='true'] {
+  color: var(--canvas);
+  background: var(--accent);
+}
+.match-map-viewport[data-selecting='true'] :is(.match-map-stage canvas, .match-map-marker) {
+  cursor: crosshair;
+}
+.match-map-viewport[data-manual='true'] .match-map-marker[aria-pressed='true']::before {
+  outline: 2px solid #e7ffab;
+  outline-offset: 3px;
+}
+.selection-box {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+  border: 1px solid #e7ffab;
+  background: rgb(199 228 139 / 18%);
+}
+@container rail (min-width: 360px) {
+  .manual-slots {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+  .manual-actions {
+    grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
+  }
+}
 .group-rows,
 .field-chat,
 .broadcasts ol {

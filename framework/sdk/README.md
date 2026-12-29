@@ -214,6 +214,7 @@ export default class MonitorBot extends Bot {
 | `path` | PathManager | `nextStep(from, target, limit?)`、`nextGroundStep(from, target, limit?)`，依赖 `map` |
 | `enemy` | EnemyManager | `units`、`buildings`、`nearby(point, radius)` |
 | `squad` | SquadManager | `members(id)`、`owner(unitId)`、`memberships`，按控制 ID 管理本局小队 |
+| `groups` | GroupManager | `create(number, unitIds)`、`get(number)`、`remove(number)`，按编号保存本局的多单位选择 |
 
 第三方模块实现 `Manager`，注册时给出唯一 `id` 和可选 `requires`。依赖先启动、先更新，最后清理。重复 ID、找不到依赖和循环依赖会使启动失败。模块启动或更新抛错时，当前局停用该模块及其依赖方，其他模块继续执行。访问已停用模块会抛错，避免使用旧数据。Bot 回调直接抛错或整轮超时会使宿主暂停。Manager 不持有宿主的指令通道，候选动作仍需通过宿主校验。
 
@@ -337,6 +338,41 @@ export default class RallyBot extends Bot {
 
 可用 `compose(...behaviors)` 组合行为，前面的行为有较高优先级。内置行为包括 `sentry()`、`rally(point)`、`scout(route)`、`baseDefense(radius)`、`autoReinforcement(targets, reserve)` 和 `opening(steps)`。用 `nearby(items, center, radius)` 查询附近对象，用 `nextStep(from, target, frame.terrain)` 估算地面单位的下一步。返回的状态为 `move`、`arrived` 或 `unreachable`。
 
+### 数字编组与统一下令
+
+在 `configureManagers` 取得 `groups`，从首个可用帧开始用本方单位的控制 ID 编组。下面的 Bot 选取前两名可用步兵，编入 1 组，尝试一次行进攻击。示例坐标适用于演示地图。
+
+```ts
+import { Bot, type GroupManager, type ManagerRegistry, type Snapshot } from '@ra3-agent/sdk';
+
+export default class GroupBot extends Bot {
+  private groups!: GroupManager;
+
+  configureManagers(managers: ManagerRegistry) {
+    this.groups = managers.get('groups');
+  }
+
+  onStep(frame: Snapshot) {
+    if (this.groups.get(1)) return;
+    const ids = frame.units.filter(unit => unit.available).slice(0, 2).map(unit => unit.id);
+    if (ids.length === 2) return this.groups.create(1, ids)?.attackMove({ x: 3350, y: 2850 });
+  }
+}
+```
+
+后续帧用 `const group = this.groups.get(1)` 取回。每次从下表选一个动作返回给宿主。临时下令可直接用 `unit.group([otherId], { type: 'stop' })`。
+
+| 调用 | 作用 |
+| --- | --- |
+| `group?.moveTo(point)`、`group?.attackMove(point)` | 整组普通移动或行进攻击。目的地需要本局地形 |
+| `group?.attack(enemy)` | 集火同一可见目标。每名成员都要具备指定攻击能力，且目标在各自射程内。演示限敌方单位 |
+| `group?.stop()`、`group?.scatter()` | 整组停止或散开 |
+| `group?.setStance('hold_ground')` | 统一姿态。还可用 `guard`、`aggressive`、`hold_fire` |
+
+- 编号为 0–9，每组 2–32 个不同的控制 ID，允许混合兵种和跨组复用。用 `group.memberIds` 查看成员，`groups.remove(1)` 解散。创建失败返回 `undefined` 并保留原组，成功覆盖后旧引用不能下令。
+- 组内成员暂时忙碌或单位明细被截断时不会自动拆分指令。手动接管、阵亡或完整名册确认缺席时移除该成员，少于两人自动解散。切局清空。机器人编号、桌面手动编号、游戏内快捷键互相独立。
+- `group` 一次提交一条指令，共用一份回执。任一成员不满足要求时放弃该次整组指令。收到提交回执后仍需观察移动、开火和姿态变化。原有 `squad` 继续负责步兵角色、补员和逐人寻路。
+
 ### 路径点、巡逻和多单位计划
 
 在对局中，先从 `createWorld(frame).self.units.available` 选择单位。以下函数返回一个候选动作。由 Bot 在需要开始路线的那一帧返回它，避免每帧重置队列。
@@ -378,6 +414,7 @@ function watch(unitId: string, posts: Point[]) {
 | `move` + `target` | 校验终点 | 有地形时可提交，无限岛实测通过 | 观测到起步或已在目标范围 |
 | `move` + `target` + `mode` | 校验终点、倒退对象 | 已接入，待实机 | 观测起步，交战或朝向需另核对 |
 | `route`、`formation`、`stop`、`scatter` | 支持 | 已接入，待实机 | 宿主只报告提交状态，不能据此推断整条路线已完成 |
+| `group` | 支持 | 已接入，待实机 | 整组一次提交，不能由回执推断全员完成 |
 | `rally` | 新兵按集结点出厂 | 已接入，待实机 | 宿主只报告提交状态，观察后续新兵位置 |
 | `set_stance` | 支持 | 有姿态读数时支持 | 后续快照姿态与请求一致 |
 | `set_mode` | 不支持 | 有 `alternateMode` 读数的单位 | 后续快照中同一单位的模式与 `alternate` 一致 |

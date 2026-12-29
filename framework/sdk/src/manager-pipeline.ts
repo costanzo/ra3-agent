@@ -1,6 +1,7 @@
 import type { BotContext } from './index';
 import { ActionManager } from './action-manager';
 import { SquadManager } from './squads';
+import { GroupManager } from './groups';
 import type { WorldChanges } from './events';
 import type { World } from './world';
 import {
@@ -37,6 +38,7 @@ export class ManagerPipeline implements ManagerRegistry {
       new PathManager(() => this.get('map')),
       new EnemyManager(),
       new SquadManager(),
+      new GroupManager(),
     ])
       this.register(entry);
   }

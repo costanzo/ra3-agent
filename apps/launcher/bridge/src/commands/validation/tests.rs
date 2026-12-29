@@ -282,6 +282,74 @@ fn native_evacuation_requires_a_supported_container_on_the_current_passenger() {
 }
 
 #[test]
+fn native_group_rechecks_all_actors_and_uses_one_terrain_sample() {
+    use ra3_agent_game::{Stance, UnitOrder};
+    let state = GameState::new(Source::Native);
+    state.begin_match(1, 2, None);
+    let id = state.match_id().unwrap();
+    let mut sample = capture::demo_sample(5000);
+    let leader = &mut sample.local.units[0];
+    leader.native_id = Some(40);
+    leader.object.type_id = "0x9C5D3BB8".into();
+    leader.native_control = Some(unit_command::NativeCapabilities {
+        direct_attack: Some(true),
+        stance: Some(unit_command::Stance::Guard),
+        mode: None,
+        abilities: vec![],
+    });
+    let target = &mut sample.enemies.as_mut().unwrap()[0].units[0];
+    target.target_id = Some(261);
+    target.observation_id = Some("261".into());
+    target.object.position = leader.object.position.clone();
+    let mut second = leader.clone();
+    second.native_id = Some(41);
+    sample.local.units[2] = second;
+    state.publish(1, sample.clone());
+    let group = |order| UnitOrder::Group {
+        members: vec![41],
+        order: Box::new(order),
+    };
+    let check = |order| validate_unit(&state, id, 40, &mut group(order));
+    let attack = UnitOrder::Attack {
+        player_id: 5,
+        target_id: 261,
+        building: false,
+    };
+    let stance = UnitOrder::SetStance(Stance::HoldFire);
+    check(attack.clone()).unwrap();
+    check(stance.clone()).unwrap();
+    let mut movement = group(UnitOrder::MoveTo([3350., 2850., 0.]));
+    assert_eq!(
+        validate_unit(&state, id, 40, &mut movement),
+        Err(Reason::SnapshotUnavailable)
+    );
+    let snapshot = state.snapshot().ok().unwrap();
+    prepare_step(&snapshot, 40, &mut movement, Some(&capture::TERRAIN)).unwrap();
+    assert_eq!(movement, group(UnitOrder::MoveTo([3350., 2850., 22.1])));
+    let change = |edit: fn(&mut Unit)| {
+        let mut next = sample.clone();
+        edit(&mut next.local.units[2]);
+        state.publish(1, next);
+    };
+    change(|u| u.object.position.x += 2000.);
+    assert_eq!(check(attack.clone()), Err(Reason::TargetUnavailable));
+    change(|u| u.native_control = None);
+    assert_eq!(check(attack), Err(Reason::CommandUnavailable));
+    assert_eq!(check(stance), Err(Reason::CommandUnavailable));
+    change(|u| u.containment = Some("garrisoned"));
+    assert_eq!(check(UnitOrder::Stop), Err(Reason::UnitContained));
+    change(|u| u.object.health.as_mut().unwrap().current = 0.);
+    assert_eq!(
+        check(UnitOrder::MoveTo([3350., 2850., 0.])),
+        Err(Reason::UnitUnavailable)
+    );
+    change(|u| u.native_id = None);
+    assert_eq!(check(UnitOrder::Scatter), Err(Reason::UnitUnavailable));
+    state.invalidate_snapshot();
+    assert_eq!(check(UnitOrder::Stop), Err(Reason::SnapshotUnavailable));
+}
+
+#[test]
 fn native_attack_rechecks_the_current_attacker_owner_target_and_range() {
     use crate::api::telemetry::{EnemyTelemetry, Unit};
     use ra3_agent_game::UnitOrder;

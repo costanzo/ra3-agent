@@ -247,13 +247,20 @@ export interface Snapshot extends ProtocolView {
 
 /** Use the visible enemy's id and playerId. */
 export type AttackOrder = { type: 'attack'; playerId: number; targetId: string; targetType: 'unit' | 'building' };
+export type GroupCommand =
+  | { type: 'move'; target: Point; mode?: 'attack' }
+  | AttackOrder
+  | ImmediateOrder
+  | { type: 'set_stance'; stance: Stance };
+/** A single command for the leader and 1–31 additional actors. */
+export type GroupOrder = { type: 'group'; members: string[]; order: GroupCommand };
 
 export type Action = { readonly task?: Task } & (
   | (QueueOrder & { buildingId: string })
   | (MaintenanceOrder & { buildingId: string })
   | (AbilityOrder & { unitId: string })
   | (MoveOrder & { unitId: string })
-  | ((ImmediateOrder | FormationOrder | RouteOrder) & { unitId: string })
+  | ((ImmediateOrder | FormationOrder | RouteOrder | GroupOrder) & { unitId: string })
   | (RallyOrder & { buildingId: string })
   | { type: 'evacuate'; unitId: string }
   | { type: 'set_stance'; unitId: string; stance: Stance }
@@ -341,6 +348,7 @@ export { weaponLoadout } from './catalog';
 export type * from './weapon-catalog';
 export * from './weapons';
 export * from './squads';
+export * from './groups';
 export * from './squad-strategy';
 export { Collection } from './collection';
 export type { PathStep, PathLimit } from './navigation';

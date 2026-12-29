@@ -9,6 +9,7 @@ type Building = NonNullable<Snapshot['buildings']>[number];
 
 export interface BattleGroup {
   id: string;
+  slot?: number;
   name: string;
   task: string;
   unit: string;

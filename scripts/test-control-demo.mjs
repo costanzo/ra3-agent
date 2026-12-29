@@ -84,8 +84,8 @@ function running(run) {
   return run;
 }
 
-async function until(label, check) {
-  const deadline = performance.now() + 15000;
+async function until(label, check, timeout = 15000) {
+  const deadline = performance.now() + timeout;
   while (performance.now() < deadline) {
     running(children[0]);
     const value = await check();
@@ -184,6 +184,9 @@ try {
   running(a);
 
   const order = { matchId, unitId, action: { type: 'set_stance', stance: 'hold_fire' } };
+  const wing = 'starting-2';
+  const grouped = (order, members = [wing]) => ({ matchId, unitId, action: { type: 'group', members, order } });
+  const stopGroup = grouped({ type: 'stop' });
   const building = {
     matchId,
     buildingId: 'demo-barracks-east',
@@ -193,6 +196,7 @@ try {
   const denied = async token => {
     for (const [path, body] of [
       ['unit-command', order],
+      ['unit-command', stopGroup],
       ['building-command', building],
       ['player-command', player],
     ]) {
@@ -225,6 +229,12 @@ try {
     ['unit-command', { ...order, action: { type: 'move', target: [3200, 2800] } }],
     ['unit-command', { ...order, action: { type: 'move', target: { x: -1, y: 1 } } }],
     ['unit-command', { ...order, action: { type: 'use_ability', abilityId: 'return', target: ['none'] } }],
+    ['unit-command', grouped({ type: 'stop' }, [])],
+    ['unit-command', grouped({ type: 'stop' }, [wing, wing])],
+    ['unit-command', grouped({ type: 'stop' }, Array.from({ length: 32 }, (_, i) => 'member-' + i))],
+    ['unit-command', grouped({ type: 'move', mode: 'reverse', target: { x: 3200, y: 2800 } })],
+    ['unit-command', grouped({ type: 'scatter', unitId })],
+    ['unit-command', grouped(stopGroup.action)],
     ['building-command', { ...building, action: { ...building.action, typeId: '' } }],
     ['building-command', { ...building, action: { ...building.action, count: 2 } }],
     [
@@ -279,6 +289,54 @@ try {
   const group = (await request('snapshot')).units;
   assert.equal(group.find(u => u.control?.instanceId === unitId).position.y, 2820);
   assert.equal(group.find(u => u.control?.instanceId === 'starting-2').position.y, 2880);
+
+  const actors = sample => [unitId, wing].map(id => sample.units.find(u => u.control?.instanceId === id));
+  const tankHealth = sample => sample.enemies.find(e => e.playerId === 5)
+    .units.find(u => u.observationId === 'enemy-tank-0').health.current;
+  const groupMove = { type: 'move', target };
+  const groupAttack = { ...attack, targetId: 'enemy-tank-0' };
+  const full = [wing, ...Array.from({ length: 30 }, (_, i) => 'missing-' + i)];
+  for (const [body, status, reason] of [
+    [grouped(groupMove, full), 409, 'unit_unavailable'],
+    [grouped(groupMove, [wing, 'starting-1']), 409, 'unit_contained'],
+    [grouped({ type: 'move', target: { x: 2850, y: 2850 } }), 400, 'invalid_point'],
+    [grouped({ ...groupAttack, targetId: 'missing' }), 422, 'target_unavailable'],
+    [grouped({ ...groupAttack, targetType: 'building' }), 501, 'unsupported_source'],
+  ]) {
+    assert.deepEqual(await request('unit-command', body, status, lease.leaseId), { reason });
+  }
+  const beforeGroup = await request('snapshot');
+  assert.deepEqual(actors(beforeGroup).map(u => u.position.y), [2820, 2880]);
+  let sequence = beforeGroup.sequence;
+  const issueGroup = async action => {
+    const receipt = await request('unit-command', grouped(action), 200, lease.leaseId);
+    assert.equal(receipt.status, 'applied');
+    assert.ok(Number.isSafeInteger(receipt.sequence) && receipt.sequence > sequence);
+    const sample = await request('snapshot');
+    assert.equal(sample.matchId, matchId);
+    assert.equal(sample.freshness, 'fresh');
+    assert.ok(sample.sequence >= receipt.sequence);
+    sequence = sample.sequence;
+    return sample;
+  };
+  for (const action of [groupMove, { ...move, mode: 'attack' }]) {
+    for (const { position } of actors(await issueGroup(action))) {
+      assert.deepEqual({ x: position.x, y: position.y }, action.target);
+    }
+  }
+  // Only the leader and the wing are in range. A bad extra member cannot deal partial damage.
+  assert.deepEqual(await request('unit-command', grouped(groupAttack, [wing, 'starting-6']), 422, lease.leaseId),
+    { reason: 'target_unavailable' });
+  assert.equal(tankHealth(await request('snapshot')), 315);
+  assert.equal(tankHealth(await issueGroup(groupAttack)), 235);
+  const stanced = await issueGroup({ type: 'set_stance', stance: 'aggressive' });
+  assert.deepEqual(actors(stanced).map(u => u.control.stance), ['aggressive', 'aggressive']);
+  const stopped = await issueGroup({ type: 'stop' });
+  assert.deepEqual(actors(stopped).map(u => u.position), actors(stanced).map(u => u.position));
+  for (const { position } of actors(await issueGroup({ type: 'scatter' }))) {
+    assert.ok(Math.abs(Math.hypot(position.x - move.target.x, position.y - move.target.y) - 100) < 0.001);
+  }
+
   await request('building-command', { ...building, action: { type: 'rally', target } }, 200, lease.leaseId);
   const receipt = await request('unit-command', order, 200, lease.leaseId);
   assert.equal(receipt.status, 'applied');
@@ -301,6 +359,7 @@ try {
   await denied(lease.leaseId);
   const snapshot = await request('snapshot');
   assert.equal(snapshot.matchId, matchId);
+  assert.equal(tankHealth(snapshot), 235);
   assert.equal(snapshot.units.find(unit => unit.control?.instanceId === unitId)?.control.stance, 'hold_fire');
   assert.equal(
     snapshot.enemies.find(e => e.playerId === attack.playerId).units.find(u => u.observationId === attack.targetId)
@@ -324,8 +383,17 @@ try {
   const recovered = await request('control', { action: 'acquire', matchId });
   assert.notEqual(recovered.leaseId, lease.leaseId);
   await request('control', { action: 'release', ...recovered }, 204);
+  await stop(observer);
+  await until('the demo snapshot to expire', async () => (await request('status')).snapshotState === 'stale', 35000);
+  const stale = await request('snapshot');
+  assert.equal(stale.matchId, matchId);
+  assert.equal(stale.freshness, 'stale');
+  const staleLease = await request('control', { action: 'acquire', matchId });
+  assert.deepEqual(await request('unit-command', stopGroup, 409, staleLease.leaseId), { reason: 'snapshot_unavailable' });
+  assert.equal((await request('snapshot')).sequence, stale.sequence);
+  await request('control', { action: 'release', ...staleLease }, 204);
   console.log(
-    'Demo verified OpenAPI requests and responses, exclusive control, independent observation, explicit takeover, released-token rejection and recovery after a crash.',
+    'Demo verified OpenAPI requests and responses, six group orders, all-member validation, stale snapshots, exclusive control, independent observation, explicit takeover, released-token rejection and recovery after a crash.',
   );
 } finally {
   await Promise.all(children.slice(1).map(stop));

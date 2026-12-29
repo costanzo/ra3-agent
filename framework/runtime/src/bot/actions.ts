@@ -10,12 +10,14 @@ import {
   routeSteps,
   moveModes,
   validFormation,
+  validGroup,
   stances,
   unitActionReason,
   validDestination,
 } from '../../../sdk/src/unit-actions';
 import { currentDeployment } from '../core/deployment';
 import { checkAttack } from '../core/attack';
+import { checkGroup } from '../core/group';
 import { evacuationIds, sameEvacuation } from '../core/evacuation';
 import { currentQueueTarget } from '../core/production-queue';
 import { availableQueueTarget, validItemId } from '../../../sdk/src/production-queue';
@@ -201,6 +203,12 @@ export function validAction(action: Action): boolean {
       return 'unitId' in action && validRoute(action.unitId, action);
     case 'formation':
       return 'unitId' in action && validFormation(action.unitId, action);
+    case 'group':
+      return (
+        'unitId' in action &&
+        Object.keys(action).every(key => ['type', 'unitId', 'members', 'order', 'task'].includes(key)) &&
+        validGroup(action.unitId, action)
+      );
     case 'stop':
     case 'scatter':
       return 'unitId' in action && Object.keys(action).every(key => ['unitId', 'type', 'task'].includes(key));
@@ -270,15 +278,41 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     const { unitId } = action;
     if (unitActionReason(source, action)) return;
     const base = { matchId, sequence, unitId, label };
-    if (action.type === 'route' || action.type === 'formation') {
+    if (action.type === 'route' || action.type === 'formation' || action.type === 'group') {
       if (!frame.canControl || source.source !== world.source || source.roster?.self.id !== world.roster?.self.id)
         return;
-      for (const id of routeActors(action)) {
+      for (const id of action.type === 'group' ? [unitId, ...action.members] : routeActors(action)) {
         const actor = source.actors?.find(a => a.id === id);
         if (actor && world.actors?.get(id)?.typeId !== actor.typeId) return;
         const prior = source.units.find(u => u.id === id) ?? source.vehicles?.find(u => u.id === id);
         if (prior && controllableUnit(world, id)?.kind !== prior.kind) return;
+        if (action.type === 'group') {
+          const before = prior ?? actor;
+          const current = controllableUnit(world, id);
+          if (
+            before &&
+            (!current ||
+              before.stance !== current.stance ||
+              before.weaponMode !== current.weaponMode ||
+              before.alternateMode !== current.alternateMode)
+          )
+            return;
+          const plane = source.aircraft?.find(u => u.id === id);
+          if (plane && world.aircraft?.get(id)?.kind !== plane.kind) return;
+        }
       }
+    }
+    if (action.type === 'group') {
+      if (checkGroup(frame, unitId, action)) return;
+      const { order } = action;
+      return {
+        ...base,
+        action: {
+          type: 'group',
+          members: [...action.members],
+          order: order.type === 'move' ? { ...order, target: { x: order.target.x, y: order.target.y } } : { ...order },
+        },
+      };
     }
     if (action.type === 'route') {
       for (const step of action.steps) {

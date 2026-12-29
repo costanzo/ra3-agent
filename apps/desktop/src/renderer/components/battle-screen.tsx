@@ -27,6 +27,7 @@ import { fieldReply } from '@/lib/field-chat';
 import { canTakeControl, type Battle } from '@/lib/use-battle';
 import { AdvisorPanel, AdvisorSwitch, ModelReply, replyPreview, useBattleAdvisor } from './advisor';
 import { FieldData } from './field-data';
+import { ControlGroups, useControlGroups } from './control-groups';
 import { RuntimeLog } from './runtime-log';
 import { MatchMapPanel, useMatchMap } from './match-map-panel';
 import { MapName } from './map-name';
@@ -173,16 +174,32 @@ export function BattleScreen(props: Props) {
   const blocked = profile && analysis.blocked;
   const latest = view?.replies.at(-1);
   const mapButton = useRef<HTMLButtonElement>(null);
-  const groups = useMemo(() => battleGroups(snapshot, roster, agent), [snapshot, roster, agent]);
+  const autoGroups = useMemo(() => battleGroups(snapshot, roster, agent), [snapshot, roster, agent]);
   const docked = !!props.dock.size;
   const viewMap = visible && tab === 'command';
   const map = useMatchMap(matchId, feed.connection === 'connected' && !!feed.mapReady);
   const drawer = useAdvisorDrawer(!!profile && docked && viewMap && !large);
   const collapsed = docked && !drawer.isOpen;
-  const active = groups.find(g => g.id === selected) ?? groups[0];
-  const draftBlocked = blocked && draft.trim() && 'question' in fieldReply(draft, groups, active);
   const stale = snapshot?.freshness === 'stale' || status.snapshotState === 'stale';
   const fresh = !!snapshot && !stale && status.snapshotState === 'fresh';
+  const manual = useControlGroups(
+    snapshot,
+    status.source === 'native',
+    viewMap && fresh && !drawer.isOpen && !sending && !pending,
+    () => {
+      propose(undefined);
+      setReceipt('');
+    },
+    (order, name) => {
+      if (!battle.active || agent?.mode === 'paused' || agent?.matchId !== matchId) return;
+      if (large) closeMap();
+      propose({ order, name });
+      showAdvisor();
+    },
+  );
+  const groups = manual.open ? (manual.group ? [manual.group] : []) : autoGroups;
+  const active = groups.find(g => g.id === selected) ?? groups[0];
+  const draftBlocked = blocked && draft.trim() && 'question' in fieldReply(draft, groups, active);
   const intro = !fresh
     ? stale
       ? '等待新的战场快照。'
@@ -243,11 +260,13 @@ export function BattleScreen(props: Props) {
     if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || e.repeat) return;
     if (large) closeMap();
     else if (drawer.isOpen) drawer.close();
-    else if (docked && pending) cancelOrder();
+    else if (pending) cancelOrder();
+    else if (manual.aim || manual.saving) manual.cancel();
+    else if (manual.open) manual.toggle();
   });
   useEffect(() => {
     if (!visible) expand(false);
-    if (!viewMap || (!large && !docked)) return;
+    if (!viewMap) return;
     const close = (e: KeyboardEvent) => onEscape(e);
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
@@ -374,7 +393,7 @@ export function BattleScreen(props: Props) {
           </button>
         </div>
       )}
-      {sending && <p role="status">正在逐个提交指令…</p>}
+      {sending && <p role="status">正在提交编组指令…</p>}
     </>
   );
   const { dock } = props;
@@ -506,7 +525,8 @@ export function BattleScreen(props: Props) {
                 cameraEnabled={fresh && status.source === 'native'}
                 waiting={waiting}
                 openMap={large ? undefined : () => expand(true)}
-                groups={groups}
+                groups={manual.open ? [] : groups}
+                picker={manual.picker}
                 selectedGroup={active?.id}
                 selectGroup={changeGroup}
                 onMapName={props.onMapName}
@@ -521,55 +541,75 @@ export function BattleScreen(props: Props) {
           </div>
           <section hidden={large} inert={drawer.isOpen} className="field-groups" aria-label="我方编组">
             <h2>
-              我方编组
+              {manual.open ? '手动编组' : '我方编组'}
+              <button
+                className="bot-text-button manual-toggle"
+                disabled={sending || (!fresh && !manual.open)}
+                onClick={manual.toggle}
+              >
+                {manual.open ? '返回列表' : '框选编组'}
+              </button>
               {!docked && profile && (
                 <button className="bot-text-button" onClick={showAdvisor}>
                   查看参谋
                 </button>
               )}
             </h2>
-            <div className="group-rows">
-              {!groups.length && <p className="workspace-muted">{snapshot ? '暂无已识别单位' : waiting}</p>}
-              {groups.map((group, index) => (
-                <button
-                  key={group.id}
-                  ref={group === active ? selectedRow : null}
-                  aria-pressed={group === active}
-                  onClick={() => changeGroup(group.id)}
+            {manual.open ? (
+              (profile || (!pending && !sending)) && (
+                <ControlGroups
+                  control={manual}
+                  mapReady={!!map}
+                  blocked={!fresh || sending || !!pending}
+                  canPlan={!!battle.active && agent?.mode !== 'paused' && agent?.matchId === matchId}
+                />
+              )
+            ) : (
+              <>
+                <div className="group-rows">
+                  {!groups.length && <p className="workspace-muted">{snapshot ? '暂无已识别单位' : waiting}</p>}
+                  {groups.map((group, index) => (
+                    <button
+                      key={group.id}
+                      ref={group === active ? selectedRow : null}
+                      aria-pressed={group === active}
+                      onClick={() => changeGroup(group.id)}
+                    >
+                      <span className="group-index">{index + 1}</span>
+                      <span>
+                        <strong>{group.name}</strong>
+                        <small>
+                          {group.squad ? group.unit : '按兵种'} × {group.count}
+                        </small>
+                      </span>
+                      <span title={docked ? group.task : undefined}>{group.task}</span>
+                    </button>
+                  ))}
+                </div>
+                <div
+                  className="group-actions"
+                  role="group"
+                  aria-label="编组指令"
+                  hidden={!profile && (!!pending || sending)}
                 >
-                  <span className="group-index">{index + 1}</span>
-                  <span>
-                    <strong>{group.name}</strong>
-                    <small>
-                      {group.squad ? group.unit : '按兵种'} × {group.count}
-                    </small>
-                  </span>
-                  <span title={docked ? group.task : undefined}>{group.task}</span>
-                </button>
-              ))}
-            </div>
-            <div
-              className="group-actions"
-              role="group"
-              aria-label="编组指令"
-              hidden={!profile && (!!pending || sending)}
-            >
-              {tasks.map(task => (
-                <button
-                  key={task}
-                  className="agent-button"
-                  disabled={!fresh || !active || !battle.active || sending}
-                  title={!battle.active ? '请先选择并启动机器人' : undefined}
-                  onClick={() => {
-                    if (!active) return;
-                    if (profile) append('我', active.name + ' · ' + task);
-                    prepare(active, task);
-                  }}
-                >
-                  {task}
-                </button>
-              ))}
-            </div>
+                  {tasks.map(task => (
+                    <button
+                      key={task}
+                      className="agent-button"
+                      disabled={!fresh || !active || !battle.active || sending}
+                      title={!battle.active ? '请先选择并启动机器人' : undefined}
+                      onClick={() => {
+                        if (!active) return;
+                        if (profile) append('我', active.name + ' · ' + task);
+                        prepare(active, task);
+                      }}
+                    >
+                      {task}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {!profile && orderFeedback}
             {!profile && receipt && (
               <div className="order-receipt" role="status">
@@ -675,7 +715,7 @@ export function BattleScreen(props: Props) {
               >
                 {docked && active && (
                   <span className="composer-group" title={active.name}>
-                    {groups.indexOf(active) + 1} 组
+                    {manual.open ? active.name : groups.indexOf(active) + 1 + ' 组'}
                   </span>
                 )}
                 <textarea
@@ -704,7 +744,7 @@ export function BattleScreen(props: Props) {
                 <div>
                   {!docked && active && (
                     <>
-                      <span className="group-index">{groups.indexOf(active) + 1}</span>
+                      {!manual.open && <span className="group-index">{groups.indexOf(active) + 1}</span>}
                       <span>{active.name}</span>
                     </>
                   )}

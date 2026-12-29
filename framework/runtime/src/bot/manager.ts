@@ -237,7 +237,7 @@ export class BotManager {
     const blocked = decision.actions.map((action, i) => {
       const intent = intents[i];
       if (world.capturedAt - source.capturedAt > 1000) return '决策已过期';
-      if (action.type === 'formation' || action.type === 'route') {
+      if (action.type === 'formation' || action.type === 'route' || action.type === 'group') {
         if (routeActors(action).some(id => context.manualUnits.has(id))) return '已被接管';
         if (routeActors(action).some(id => context.blockedTargets.has('unit:' + id))) return '通道待确认或已停用';
       }

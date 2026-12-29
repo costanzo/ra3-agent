@@ -1,4 +1,4 @@
-import { copyFile, readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -36,12 +36,15 @@ export async function writeDocs(root, windows = false) {
     .replaceAll('../examples/custom-manager/src/bot.ts', windows ? kit + 'sources/custom-manager/bot.ts' : 'custom-manager.ts')
     .replaceAll('../../docs/v1/verification.md#move06', 'Guide.md#move06')
     .replaceAll('../../apps/README.md#版本与依赖', 'Guide.md#dependencies');
-  await copyFile(source('docs/v1/developer.md'), join(root, 'Guide.md'));
+  const guide = (await readFile(source('docs/v1/developer.md'), 'utf8'))
+    .replaceAll('](../../framework/sdk/README.md#', '](SDK.md#');
+  await writeFile(join(root, 'Guide.md'), guide);
   await writeFile(join(root, 'SDK.md'), sdk);
   const intro = windows ? [
     '完整解压后双击 `RA3-Agent.exe`，应用会自动准备对局。想在没有游戏时试用，请在「设置 → 游戏」打开「演示模式」。回到「对战中心」选机器人，点「准备对战」。「开局自动指挥」默认勾选并记住选择，取消勾选后仅观察。',
     '准备前勾选「开局自动录制」，机器人运行期间每局单独保存决策和回执。仅观察也能录制。每段结束后自动压缩为 `.jsonl.br`，同格式的未压缩 `.jsonl` 也可直接打开。退局后在「对战记录」点「回放」进入独立复盘页。鼠标移到地图标记上查看单位或建筑，点击播报或曲线定位到对应时刻。按 Esc 返回列表。',
     '「战场数据 → 单位 → 操作」可选择移动方式、编排路径点和协同计划、设置巡逻或队形，也可立即停止、散开。「战场数据 → 建筑」展开生产建筑可设集结点。原生新指令待实机验收，更新前请完全退出游戏。',
+    '「指挥中心 → 框选编组」可在桌面地图拖框选择最多 32 个己方单位。按 Ctrl + 数字保存，再按数字选回。选择移动、行进攻击或指定攻击后点地图，也可选择停止、散开或切换姿态。启用自动指挥后点「确认下达」会手动接管这些单位。桌面编号在切局时清空，与游戏和脚本的编号各自独立。',
     '点「停止机器人」后仍可手动操作本局。点底栏「结束演示」即可切回实机。切换模式会停止机器人和录制，并记住选择。',
     '## 用户目录',
     '开发版和 Windows 版共用 `%USERPROFILE%\\.ra3-agent`。桌面端从该目录的 `config` 读取配置。机器人项目、录制、报告和诊断分别默认放在 `bots`、`recordings`、`reports` 和 `diagnostics`。可通过 `RA3_AGENT_HOME` 指定独立的绝对路径。模型密钥由系统安全存储保护。',

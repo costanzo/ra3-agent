@@ -23,7 +23,9 @@ pub(super) struct Actor<'a> {
     pub thing: &'a [u8],
     pub expected: &'a LocalMatch,
     pub target: Option<u32>,
-    pub planned: bool,
+    /// A group may include an actor already at its destination, and a
+    /// waypoint can return to the actor's current position.
+    pub batched: bool,
 }
 
 pub(super) fn encode(
@@ -36,7 +38,8 @@ pub(super) fn encode(
     let (address, thing) = (actor.address, actor.thing);
     let object_id = word(thing, OBJECT_ID);
     Ok(match order {
-        Order::SelectProtocol(_) | Order::Unit(UnitOrder::Route { .. }) => {
+        Order::SelectProtocol(_)
+        | Order::Unit(UnitOrder::Route { .. } | UnitOrder::Group { .. }) => {
             return Err(InputError::CommandRejected);
         }
         Order::Unit(UnitOrder::Attack {
@@ -83,7 +86,7 @@ pub(super) fn encode(
             if !target
                 .into_iter()
                 .all(|v| v.is_finite() && v.abs() <= 65_536.0)
-                || (!actor.planned
+                || (!actor.batched
                     && origin[..2] == target[..2]
                     && !matches!(movement, UnitOrder::Formation { .. }))
             {

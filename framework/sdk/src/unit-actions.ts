@@ -7,6 +7,7 @@ import type {
   MoveMode,
   MoveOrder,
   FormationOrder,
+  GroupOrder,
   RouteOrder,
   RouteStep,
   Point,
@@ -89,7 +90,7 @@ export function validRoute(leader: string, order: RouteOrder) {
   );
 }
 
-export function routeActors(order: RouteOrder | FormationOrder): string[] {
+export function routeActors(order: RouteOrder | FormationOrder | GroupOrder): string[] {
   return order.type === 'route' ? [...new Set(order.steps.map(step => step.unitId))] : order.members;
 }
 
@@ -127,14 +128,58 @@ export function patrol(unitId: string, points: readonly Point[], mode?: MoveMode
 
 type DestinationMap = Partial<Pick<Snapshot, 'terrain' | 'source' | 'observedUnits'>>;
 
-export function validFormation(leader: string, order: FormationOrder, map?: DestinationMap) {
-  const { members, columns, angle, target } = order;
-  const valid =
+function validMembers(leader: string, members: string[]) {
+  return (
+    typeof leader === 'string' &&
+    !!leader.trim() &&
     Array.isArray(members) &&
     members.length >= 1 &&
     members.length <= 31 &&
-    Array.from(members).every(id => typeof id === 'string' && !!id && id !== leader) &&
-    new Set(members).size === members.length &&
+    Array.from(members).every(id => typeof id === 'string' && !!id.trim() && id !== leader) &&
+    new Set(members).size === members.length
+  );
+}
+
+/** The inner command is a closed set. Never accept a second sender or a nested group. */
+export function validGroup(leader: string, action: GroupOrder): boolean {
+  if (!action || action.type !== 'group' || !validMembers(leader, action.members)) return false;
+  const { members, order } = action;
+  if (!order || typeof order !== 'object' || Array.isArray(order)) return false;
+  const only = (...keys: string[]) => Object.keys(order).every(key => key === 'type' || keys.includes(key));
+  switch (order.type) {
+    case 'move':
+      return (
+        only('target', 'mode') &&
+        (order.mode === undefined || order.mode === 'attack') &&
+        !!order.target &&
+        [order.target.x, order.target.y].every(v => Number.isFinite(v) && v >= 0 && v <= 65536)
+      );
+    case 'attack':
+      return (
+        only('targetType', 'targetId', 'playerId') &&
+        typeof order.targetId === 'string' &&
+        !!order.targetId.trim() &&
+        order.targetId !== leader &&
+        !members.includes(order.targetId) &&
+        ['unit', 'building'].includes(order.targetType) &&
+        Number.isSafeInteger(order.playerId) &&
+        order.playerId >= 0 &&
+        order.playerId <= 0xffffffff
+      );
+    case 'stop':
+    case 'scatter':
+      return only();
+    case 'set_stance':
+      return only('stance') && stances.includes(order.stance);
+    default:
+      return false;
+  }
+}
+
+export function validFormation(leader: string, order: FormationOrder, map?: DestinationMap) {
+  const { members, columns, angle, target } = order;
+  const valid =
+    validMembers(leader, members) &&
     Number.isSafeInteger(columns) &&
     columns >= 1 &&
     columns <= members.length + 1 &&
@@ -282,6 +327,20 @@ export function attackOrderReason(
 
 /** The host repeats these checks using the latest frame. */
 export function unitActionReason(snapshot: Snapshot, action: UnitAction): string | undefined {
+  if (action.type === 'group') {
+    if (!validGroup(action.unitId, action)) return 'invalid_group';
+    // A group can include members already at the destination or in the requested stance.
+    let needed = false;
+    let unchanged: string | undefined;
+    for (const unitId of [action.unitId, ...action.members]) {
+      const reason = unitActionReason(snapshot, { ...action.order, unitId });
+      if (!reason) needed = true;
+      else if (reason === 'already_arrived' || reason === 'already_moving' || reason === 'stance_already_set')
+        unchanged = reason;
+      else return reason;
+    }
+    return needed ? undefined : unchanged;
+  }
   if (action.type === 'route') {
     if (!validRoute(action.unitId, action)) return 'invalid_route';
     for (const step of action.steps) {

@@ -479,7 +479,7 @@ void app.whenReady().then(async () => {
     }
     const order = parseUnitOrder(payload);
     if (!order) return { ok: false, reason: 'invalid_request' };
-    const reason = unitOrderFailure(client.feed, order, nativeAvailable);
+    const reason = unitOrderFailure(client.feed, order, nativeAvailable, client.matchMap);
     if (reason) {
       journal.add(describeManual(order, currentSnapshot(), unitLabel), {
         state: 'not_sent',
@@ -497,12 +497,15 @@ void app.whenReady().then(async () => {
         () => client.orderUnit(order, controller.signal),
         () => {
           const { action, unitId } = order;
-          const ids = action.type === 'route' || action.type === 'formation' ? routeActors(action) : [];
+          const ids =
+            action.type === 'route' || action.type === 'formation' || action.type === 'group'
+              ? routeActors(action)
+              : [];
           for (const id of new Set([unitId, ...ids])) takeOverUnit(order.matchId, id);
         },
         () => {
           if (controller.signal.aborted) return { ok: false, reason: 'request_failed' };
-          const reason = unitOrderFailure(client.feed, order, nativeAvailable);
+          const reason = unitOrderFailure(client.feed, order, nativeAvailable, client.matchMap);
           if (reason) return { ok: false, reason };
         },
       );

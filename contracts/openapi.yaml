@@ -224,8 +224,13 @@ paths:
       parameters:
         - $ref: '#/components/parameters/ControlHeader'
       operationId: orderUnit
-      summary: Order one local unit in the current match.
-      description: Move (including tactical modes), stop, scatter, plan routes, move in formation, attack, set stance, set mode or unload in Demo or a Steam 1.12 offline skirmish. Absolute coordinates require loaded terrain. Demo ground destinations must be above the water level. Attacks require a visible, living enemy in range, and directAttack in native play. An unavailable or out-of-range enemy returns 422 target_unavailable. Native abilities must be advertised in the current snapshot. Demo attacks only support units. Unload takes a passenger ID and can unload the entire carrier or garrison in native play.
+      summary: Order local units in the current match.
+      description: >-
+        Move (including tactical modes), stop, scatter, plan routes, move in formation, attack, set stance, set mode or unload in Demo or a Steam 1.12 offline skirmish.
+        Use group to submit one move, attack move, attack, stop, scatter or stance command to 2–32 distinct units. Every member must pass validation. Group numbers are client-side only.
+        Absolute coordinates require loaded terrain. Demo ground destinations must be above the water level. Attacks require a visible, living enemy in range, and directAttack in native play.
+        An unavailable or out-of-range enemy returns 422 target_unavailable. Native abilities must be advertised in the current snapshot. Demo attacks only support units.
+        Unload takes a passenger ID and can unload the entire carrier or garrison in native play.
       requestBody:
         required: true
         content:
@@ -503,6 +508,20 @@ components:
                   items: { $ref: '#/components/schemas/RouteStep' }
             - type: object
               additionalProperties: false
+              required: [type, members, order]
+              description: Apply a single order to 2–32 local units. Only the submitted command uses this selection.
+              properties:
+                type: { type: string, const: group }
+                members:
+                  type: array
+                  description: Additional distinct control IDs. Must not include the outer unitId.
+                  minItems: 1
+                  maxItems: 31
+                  uniqueItems: true
+                  items: { type: string, minLength: 1 }
+                order: { $ref: '#/components/schemas/GroupCommand' }
+            - type: object
+              additionalProperties: false
               required: [type, members, target, angle, columns]
               properties:
                 type: { type: string, const: formation }
@@ -560,6 +579,39 @@ components:
               required: [type]
               properties:
                 type: { type: string, const: unload }
+    GroupCommand:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, target]
+          properties:
+            type: { type: string, const: move }
+            target: { $ref: '#/components/schemas/MoveTarget' }
+            mode: { type: string, enum: [attack] }
+        - type: object
+          additionalProperties: false
+          required: [type, playerId, targetId, targetType]
+          properties:
+            type: { type: string, const: attack }
+            playerId: { type: integer, minimum: 0, maximum: 4294967295 }
+            targetId: { type: string, minLength: 1 }
+            targetType: { type: string, enum: [unit, building] }
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { type: string, const: stop }
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { type: string, const: scatter }
+        - type: object
+          additionalProperties: false
+          required: [type, stance]
+          properties:
+            type: { type: string, const: set_stance }
+            stance: { $ref: '#/components/schemas/UnitStance' }
     RouteStep:
       oneOf:
         - type: object

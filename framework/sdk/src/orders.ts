@@ -1,4 +1,4 @@
-import type { AbilityTarget, Action, Contact, Location, Point, Snapshot, Stance } from './index';
+import type { AbilityTarget, Action, Contact, GroupCommand, Location, Point, Snapshot, Stance } from './index';
 import { maintenanceReason } from './capabilities';
 import { deployCore } from './deployment';
 import { evacuate } from './evacuation';
@@ -40,6 +40,8 @@ export function unitOrders(frame: Snapshot, id: string | undefined, passengerId?
     canAttack: (target: Target) => !!attack(target),
     stop: () => (id ? check({ type: 'stop', unitId: id }) : undefined),
     scatter: () => (id ? check({ type: 'scatter', unitId: id }) : undefined),
+    group: (members: readonly string[], order: GroupCommand) =>
+      id ? check({ type: 'group', unitId: id, members: [...members], order }) : undefined,
     formation: (members: readonly string[], target: Point, columns: number, angle = 0) =>
       id ? check({ type: 'formation', unitId: id, members: [...members], target, columns, angle }) : undefined,
     attack,
