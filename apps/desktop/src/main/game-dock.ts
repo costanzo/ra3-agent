@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import {
@@ -12,7 +13,7 @@ import { feedChannels, type DockState, type Feed } from '../feed';
 import { dockLayout, dockTarget, readFrame } from './dock-layout';
 
 export type DesktopWindow = BaseWindow & { webContents: WebContents };
-const unavailable = '无法开启一体化对战。请确认红警 3 使用普通窗口模式，且未被其他工作台占用。';
+const unavailable = () => tr('native.cannotDockTheGameUseWindowed');
 
 type Session = {
   pid: number;
@@ -98,32 +99,32 @@ export class GameDock {
     if (action === 'close') return this.shell?.close();
     if (action !== 'enter' || this.ending || this.session) return;
     const target = dockTarget(feed);
-    if (!target) return this.notify({ error: unavailable });
+    if (!target) return this.notify({ error: unavailable() });
     const session = { ...target, lastReply: Date.now() };
     this.session = session;
     void this.start(session).catch(() => {
-      if (this.session === session) this.detach(unavailable);
+      if (this.session === session) this.detach(unavailable());
     });
   }
 
   private async start(session: Session) {
     const path = await this.launcher();
     if (this.session !== session) return;
-    if (!path) return this.detach('缺少一体化对战组件，请完整解压 Windows 版后重试。');
+    if (!path) return this.detach(tr('native.dockingComponentsMissingExtractTheFull'));
     const helper = spawn(path, ['--dock-game', String(session.pid)], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     session.helper = helper;
-    let reason = unavailable;
+    let reason = unavailable();
     const failed = () => {
       if (this.session === session) this.detach(reason);
     };
     helper.once('error', failed);
     helper.stdin.on('error', failed);
     helper.stderr.setEncoding('utf8').on('data', (text: string) => {
-      if (text.includes('window moved')) reason = '游戏窗口已移动，已恢复独立布局。';
-      if (text.includes('dock busy')) reason = '另一窗口正在使用一体化对战。';
+      if (text.includes('window moved')) reason = tr('native.gameWindowMovedRestoredSeparateWindows');
+      if (text.includes('dock busy')) reason = tr('native.anotherWindowIsAttachedToThe');
     });
     helper.once('close', failed);
     createInterface({ input: helper.stdout }).on('line', line => {
@@ -149,7 +150,7 @@ export class GameDock {
 
   private update(session: Session, line: string) {
     if (line === 'minimized') {
-      if (!this.shell) return this.detach('请先还原红警 3 窗口。');
+      if (!this.shell) return this.detach(tr('native.restoreTheRedAlert3Window'));
       if (!this.shell.isMinimized()) {
         this.syncingMinimize = true;
         this.shell.minimize();
@@ -160,14 +161,14 @@ export class GameDock {
     }
     if (line === session.lastFrame) return;
     const frame = readFrame(line);
-    if (!frame) return this.detach(unavailable);
+    if (!frame) return this.detach(unavailable());
     const point = screen.screenToDipPoint({
       x: frame.x + Math.floor(frame.w / 2),
       y: frame.y + Math.floor(frame.h / 2),
     });
     const display = screen.getDisplayNearestPoint(point);
     const layout = dockLayout(frame, display);
-    if (!layout) return this.detach('游戏周围空间不足。请调低游戏分辨率或系统缩放后重试。');
+    if (!layout) return this.detach(tr('native.notEnoughSpaceLowerGameResolution'));
     if (!session.attaching) {
       session.attaching = true;
       this.send('attach');
@@ -227,7 +228,7 @@ export class GameDock {
     const bounds = win.getBounds();
     const area = display.workArea;
     if (bounds.x !== area.x || bounds.y !== area.y || bounds.width !== area.width || bounds.height !== area.height)
-      return this.detach('显示器工作区已变化，请重新开启一体化对战。');
+      return this.detach(tr('native.displayAreaChangedEnableDockingAgain'));
     const previous = session.lastFrame && readFrame(session.lastFrame);
     if (!previous || previous.width !== frame.width || previous.height !== frame.height) {
       win.setShape(shape);
@@ -244,7 +245,7 @@ export class GameDock {
     if (!first && frame.foreground && !win.isFocused()) win.moveTop();
   }
 
-  private displayChanged = () => this.detach('显示器配置已改变，已恢复独立布局。');
+  private displayChanged = () => this.detach(tr('native.displaySettingsChangedRestoredSeparateWindows'));
 
   private detach(error?: string) {
     const session = this.session;

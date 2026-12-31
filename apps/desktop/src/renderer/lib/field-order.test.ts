@@ -71,7 +71,7 @@ function setup(native = false) {
     },
   };
   const read = () => ({ feed, agent, groups: [group], map });
-  const plan = (task = '坚守阵地') => {
+  const plan = (task = 'hold_ground') => {
     const order = planOrder(feed, group, task, map);
     if (typeof order === 'string') assert.fail(order);
     return order;
@@ -235,7 +235,7 @@ test('原生操作只使用 nativeId，姿态不隐式攻击，确认回防时�
       return { ok: true, receipt: { status: 'submitted', sequence: sent.length + 1 } };
     },
   });
-  await executeOrder(plan('侵略姿态'), read);
+  await executeOrder(plan('aggressive'), read);
   assert.deepEqual(sent, [
     {
       matchId: 'one',
@@ -246,8 +246,8 @@ test('原生操作只使用 nativeId，姿态不隐式攻击，确认回防时�
   snapshot.buildings = [
     { typeId: '0x61A093F6', name: '建造场', position: { x: 150, y: 150, z: 0 }, health: null, production: null },
   ];
-  assert.equal(typeof planOrder(feed, group, '回防基地'), 'string');
-  const move = plan('回防基地');
+  assert.equal(typeof planOrder(feed, group, 'defend_base'), 'string');
+  const move = plan('defend_base');
   sent.length = 0;
   await executeOrder(move, read);
   assert.deepEqual(sent, [
@@ -257,7 +257,7 @@ test('原生操作只使用 nativeId，姿态不隐式攻击，确认回防时�
       action: { type: 'group', members: ['2'], order: { type: 'move', target: { x: 350, y: 150 } } },
     },
   ]);
-  const retry = plan('回防基地');
+  const retry = plan('defend_base');
   map.matchId = 'two';
   assert.match(await executeOrder(retry, read), /0\/2/);
   assert.equal(sent.length, 1);
@@ -273,7 +273,7 @@ test('回防只采用唯一建造场附近有高程和水位依据的陆地，�
     production: null,
   };
   snapshot.buildings = [yard];
-  const refused = () => assert.equal(typeof planOrder(feed, group, '回防基地', map), 'string');
+  const refused = () => assert.equal(typeof planOrder(feed, group, 'defend_base', map), 'string');
   const { terrain } = map;
   terrain.waterHeight = null;
   refused();
@@ -287,12 +287,12 @@ test('回防只采用唯一建造场附近有高程和水位依据的陆地，�
   // Only the east and north candidates are within the map.
   const north = { type: 'move', target: { x: 150, y: 350 } };
   terrain.elevations[3 * 9 + 5] = -10;
-  assert.deepEqual(plan('回防基地').action, north);
+  assert.deepEqual(plan('defend_base').action, north);
   terrain.elevations[3 * 9 + 5] = 100;
-  assert.deepEqual(plan('回防基地').action, north);
+  assert.deepEqual(plan('defend_base').action, north);
   terrain.elevations[3 * 9 + 5] = 10;
   snapshot.mapBuildings = [{ ...yard, typeId: 'OilDerrick', position: { x: 350, y: 150, z: 10 } }];
-  assert.deepEqual(plan('回防基地').action, north);
+  assert.deepEqual(plan('defend_base').action, north);
   terrain.elevations[7 * 9 + 3] = 0;
   refused();
 });

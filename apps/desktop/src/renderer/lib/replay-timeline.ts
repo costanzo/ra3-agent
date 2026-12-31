@@ -1,5 +1,7 @@
+import { gameName } from '../../i18n/game';
+import { tr } from '../../i18n';
 import type { Action } from '../../../../../framework/sdk/src';
-import { describe } from '@runtime/command-labels';
+import { orders } from '../../i18n/orders';
 import { queryType, gameObject, isStructure } from '../../../../../framework/sdk/src/catalog';
 import type { ReplayBattle, ReplayObject, ReplayPosition, ReplaySample } from '../../replay-battle';
 import type { BattleEvent } from './battle-report';
@@ -7,22 +9,24 @@ import { BuildingDamageTracker, maxSampleGapMs, scoutRadius } from './building-d
 
 const names = new Map(
   Object.entries({
-    construction_yard: '建造场',
-    GuardianTank: '守护者坦克',
-    ApolloFighter: '阿波罗战机',
-    TsunamiTank: '海啸坦克',
-    ImperialWarrior: '帝国武士',
-    MechaTengu: '天狗机甲',
-    HammerTank: '铁锤坦克',
-    SovietWarFactory: '苏联战车工厂',
-    JapanConstructionYard: '帝国建造场',
-  }),
+    construction_yard: 'replay.constructionYard',
+    GuardianTank: 'replay.guardianTank',
+    ApolloFighter: 'replay.apolloFighter',
+    TsunamiTank: 'replay.tsunamiTank',
+    ImperialWarrior: 'replay.imperialWarrior',
+    MechaTengu: 'replay.mechaTengu',
+    HammerTank: 'replay.hammerTank',
+    SovietWarFactory: 'replay.sovietWarFactory',
+    JapanConstructionYard: 'replay.empireConstructionYard',
+  } as const),
 );
 
 export function replayName(type: string) {
   const entry = gameObject(type);
-  if (entry && !type.startsWith('0x')) return entry.name.replace(/^盟军(?=发电厂|工程师|矿石精炼厂)/, '');
-  return entry?.name ?? names.get(type) ?? names.get(queryType(type) ?? '') ?? type;
+  if (entry && !type.startsWith('0x'))
+    return gameName(entry.name, type).replace(/^盟军(?=发电厂|工程师|矿石精炼厂)/, '');
+  const key = names.get(type) ?? names.get(queryType(type) ?? '');
+  return entry ? gameName(entry.name, type) : key ? tr(key) : type;
 }
 
 // Hit-test the current projection so a moving or vanished unit can't leave a stale label.
@@ -47,9 +51,9 @@ export function nearestMarker<T extends { x: number; y: number }>(
 export function replayAction(action: Action) {
   if (action.type === 'move' && action.target) {
     const { x, y } = action.target;
-    return action.unitId + ' 移动至 (' + Math.round(x) + ', ' + Math.round(y) + ')';
+    return action.unitId + ' ' + tr('replay.moveTo') + Math.round(x) + ', ' + Math.round(y) + ')';
   }
-  return describe(action);
+  return orders().describe(action);
 }
 
 // Binary search works in both directions and never shows a future observation.
@@ -117,35 +121,35 @@ export function replayNews(battle: ReplayBattle) {
     };
     if (!continuous) {
       groups.clear();
-      note('观测', index ? '恢复观测' : '开始观测');
+      note('observation', index ? tr('replay.observationResumed') : tr('replay.observationStarted'));
     } else {
       if (sample.power !== undefined && prior.power !== undefined && sample.power < 0 !== prior.power < 0)
-        note('电力', sample.power < 0 ? '电力不足' : '供电恢复');
+        note('power', sample.power < 0 ? tr('replay.lowPower') : tr('replay.powerRestored'));
       for (const order of sample.orders ?? []) {
         const building = isStructure(order);
-        group(building ? '建造' : '生产', replayName(order));
+        group(building ? 'build' : 'production', replayName(order));
       }
       if (!sample.incomplete && !prior.incomplete) {
         for (const [key, p] of previous) {
           const obj = battle.objects[key];
           if (obj.side === 'local' && obj.id && p[3] !== 0 && !current.has(key))
-            group('减少', replayName(obj.type) || (obj.building ? '建筑' : '单位'));
+            group('removed', replayName(obj.type) || (obj.building ? tr('common.buildings') : tr('common.unitsLabel')));
         }
       }
     }
     for (const [key, p] of current) {
       const obj = battle.objects[key];
       if (obj.side !== 'local' && obj.side !== 'enemy') continue;
-      const name = replayName(obj.type) || (obj.building ? '建筑' : '单位');
+      const name = replayName(obj.type) || (obj.building ? tr('common.buildings') : tr('common.unitsLabel'));
       const before = continuous ? previous.get(key) : undefined;
       if (obj.side === 'enemy' && obj.building && obj.id) {
         damage.observe(key, { x: p[1], y: p[2], id: obj.id, name }, sample.time, before?.[3] ?? null, p[3]);
       }
       if (p[3] === 0) {
         if ((obj.id || obj.building) && (before?.[3] ?? 0) > 0)
-          group(obj.side === 'local' ? '损失' : obj.building ? '摧毁' : '消灭', name);
+          group(obj.side === 'local' ? 'lost' : obj.building ? 'destroyed' : 'eliminated', name);
       } else if (!before) {
-        if (obj.side === 'enemy') group('发现', name);
+        if (obj.side === 'enemy') group('spotted', name);
         else if (continuous && !sample.incomplete && !prior.incomplete) {
           const captured =
             obj.building &&
@@ -154,7 +158,7 @@ export function replayNews(battle: ReplayBattle) {
               const old = battle.objects[key];
               return old.building && old.side === 'neutral' && old.id === obj.id && old.type === obj.type;
             });
-          group(captured ? '占领' : obj.produced ? '生产' : '新增', name);
+          group(captured ? 'captured' : obj.produced ? 'production' : 'added', name);
         }
       }
     }
@@ -171,12 +175,19 @@ export function replayNews(battle: ReplayBattle) {
       }
       return scouted;
     });
-    for (const name of destroyed) group('摧毁', name);
+    for (const name of destroyed) group('destroyed', name);
     for (const kind of changes) {
       const batch = groups.get(kind)!;
-      const text = [...batch.names].map(([name, n]) => (n > 1 ? name + ' ×' + n : name)).join('、');
-      const side = kind === '发现' || kind === '消灭' || kind === '摧毁' ? '敌方' : kind === '损失' ? '我方' : '';
-      note(kind, side + text, batch.id);
+      const text = [...batch.names]
+        .map(([name, n]) => (n > 1 ? name + ' ×' + n : name))
+        .join(tr('common.listSeparator'));
+      const side =
+        kind === 'spotted' || kind === 'eliminated' || kind === 'destroyed'
+          ? tr('feed.hostile', { name: text })
+          : kind === 'lost'
+            ? tr('feed.friendly', { name: text })
+            : text;
+      note(kind, side, batch.id);
     }
     // Each version contains only the arrivals known at that instant, even after seeking backward.
     updates.push(recent);

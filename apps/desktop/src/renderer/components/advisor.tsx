@@ -1,3 +1,4 @@
+import { translatedLabels, tr, locale } from '../../i18n';
 import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { defaultConfig, paths, providerFor, providers, switchProtocol } from '@/lib/advisor-models';
@@ -18,7 +19,7 @@ function useAdvisor() {
         if (initial) setState(value);
       },
       () => {
-        if (initial) setError('无法读取参谋设置。');
+        if (initial) setError(tr('advisor.couldNotLoadAdvisorSettings'));
       },
     );
     return () => {
@@ -34,7 +35,7 @@ function useAdvisor() {
       if (!reply.ok) setError(reply.reason);
       return reply.ok;
     } catch {
-      setError('参谋没有响应，请重试。');
+      setError(tr('advisor.advisorDidNotRespondTryAgain'));
       return false;
     } finally {
       setBusy(false);
@@ -69,7 +70,7 @@ function Editor({
       }}
     >
       <label>
-        服务商
+        {tr('advisor.provider')}
         <select
           name="provider"
           value={provider?.name ?? 'custom'}
@@ -82,12 +83,12 @@ function Editor({
           {providers.map(p => (
             <option key={p.name}>{p.name}</option>
           ))}
-          <option value="custom">自定义</option>
+          <option value="custom">{tr('advisor.custom')}</option>
         </select>
       </label>
       {provider ? (
         <label>
-          模型 ID
+          {tr('advisor.modelId')}
           <select name="model" value={config.model} onChange={e => edit({ ...config, model: e.target.value })}>
             {provider.models.map(id => (
               <option key={id}>{id}</option>
@@ -97,7 +98,7 @@ function Editor({
       ) : (
         <>
           <label>
-            接口协议
+            {tr('advisor.apiProtocol')}
             <select
               name="protocol"
               value={config.protocol}
@@ -109,7 +110,7 @@ function Editor({
             </select>
           </label>
           <label className="advisor-wide">
-            完整接口地址
+            {tr('advisor.fullEndpointUrl')}
             <input
               name="endpoint"
               type="url"
@@ -122,13 +123,13 @@ function Editor({
             />
           </label>
           <label className="advisor-wide">
-            模型 ID
+            {tr('advisor.modelId')}
             <input
               name="model"
               spellCheck={false}
               required
               maxLength={256}
-              placeholder="填写服务商提供的模型名称"
+              placeholder={tr('advisor.modelNameFromYourProvider')}
               value={config.model}
               onChange={e => edit({ ...config, model: e.target.value })}
             />
@@ -136,7 +137,7 @@ function Editor({
         </>
       )}
       <label className="advisor-wide">
-        API 密钥
+        {tr('advisor.apiKey')}
         <input
           type="password"
           autoComplete="new-password"
@@ -146,23 +147,22 @@ function Editor({
           maxLength={8192}
           placeholder={
             retained
-              ? '已加密保存，留空沿用'
+              ? tr('advisor.encryptedLeaveBlankToReuse')
               : provider
-                ? '填写 ' + provider.name + ' API 密钥'
-                : '免鉴权的回环地址可留空'
+                ? tr('advisor.enter') + ' ' + provider.name + ' ' + tr('advisor.apiKey')
+                : tr('advisor.optionalForLocalEndpointsWithoutAuthentication')
           }
         />
       </label>
       <p className="advisor-wide">
-        启用后会向{provider ? ' ' + provider.name + ' ' : '所填地址'}
-        发送战局摘要和你提交的问题，可能产生费用。密钥由系统加密保存，重启后会继续使用此模型。
+        {tr('advisor.dataNotice', { endpoint: provider?.name ?? tr('advisor.theConfiguredEndpoint') })}
       </p>
       <div className="agent-actions advisor-wide">
         <button disabled={busy} className="agent-button" data-tone="primary">
-          保存并启用
+          {tr('advisor.saveAndEnable')}
         </button>
         <button disabled={busy} className="agent-button" type="button" onClick={cancel}>
-          取消
+          {tr('common.cancel')}
         </button>
       </div>
     </form>
@@ -176,7 +176,7 @@ function profileLabel({ config }: ModelProfile) {
 function ModelOptions({ profiles, compact }: { profiles: ModelProfile[]; compact?: boolean }) {
   return (
     <>
-      <option value="off">关闭</option>
+      <option value="off">{tr('advisor.turnOff')}</option>
       {profiles.map(item => (
         <option key={item.id} value={item.id}>
           {compact && !profiles.some(p => p !== item && p.config.model === item.config.model)
@@ -196,12 +196,15 @@ export function AdvisorSwitch({
   sending: boolean;
 }) {
   const { state, profile, busy, send } = advisor;
-  if (!state) return <span className="advisor-empty">读取中…</span>;
-  if (!state.profiles.length) return <span className="advisor-empty">已关闭，请在设置中添加模型</span>;
+  if (!state) return <span className="advisor-empty">{tr('advisor.loading')}</span>;
+  if (!state.profiles.length) return <span className="advisor-empty">{tr('advisor.offAddAModelInSettings')}</span>;
   return (
-    <label className="advisor-switch" title={profile ? profileLabel(profile) : '选择模型会发送战局摘要，可能产生费用'}>
+    <label
+      className="advisor-switch"
+      title={profile ? profileLabel(profile) : tr('advisor.choosingAModelSendsMatchSummaries')}
+    >
       <select
-        aria-label="战局参谋模型"
+        aria-label={tr('advisor.advisorModel')}
         value={state.active}
         disabled={busy || sending}
         onChange={e => void send({ type: 'select', id: e.target.value })}
@@ -224,16 +227,16 @@ export function AdvisorSettings() {
   return (
     <section className="advisor-settings">
       <div className="setting-row">
-        <h2>战局参谋</h2>
+        <h2>{tr('common.battleAdvisor')}</h2>
         <button className="bot-text-button" disabled={busy || !!editing || !state} onClick={() => setEditing('new')}>
-          添加模型
+          {tr('advisor.addModel')}
         </button>
       </div>
       {state && (
         <>
           <div className="advisor-choices">
             <select
-              aria-label="战局参谋模式"
+              aria-label={tr('advisor.advisorMode')}
               value={choice ?? state.active}
               disabled={busy || !!editing}
               onChange={e => {
@@ -258,10 +261,10 @@ export function AdvisorSettings() {
                         if (await send({ type: 'remove', id: profile.id })) setChoice(undefined);
                       }}
                     >
-                      确认移除密钥和配置
+                      {tr('advisor.confirmRemovalOfKeyAndSettings')}
                     </button>
                     <button className="agent-button" onClick={() => setRemoving(undefined)}>
-                      取消
+                      {tr('common.cancel')}
                     </button>
                   </>
                 ) : (
@@ -275,14 +278,14 @@ export function AdvisorSettings() {
                           if (await send({ type: 'select', id: profile.id })) setChoice(undefined);
                         }}
                       >
-                        启用模型
+                        {tr('advisor.enableModel')}
                       </button>
                     )}
                     <button className="agent-button" disabled={busy} onClick={() => setEditing(profile.id)}>
-                      编辑
+                      {tr('advisor.edit')}
                     </button>
                     <button className="agent-button" disabled={busy} onClick={() => setRemoving(profile.id)}>
-                      移除
+                      {tr('advisor.remove')}
                     </button>
                   </>
                 )}
@@ -290,9 +293,7 @@ export function AdvisorSettings() {
             )}
           </div>
           {!editing && profile && profile !== active && (
-            <p>
-              启用后会向 {profile.config.endpoint} 发送战局摘要和你提交的问题，可能产生费用。重启后会继续使用此模型。
-            </p>
+            <p>{tr('advisor.enableNotice', { endpoint: profile.config.endpoint })}</p>
           )}
           {editing && (
             <Editor
@@ -314,26 +315,26 @@ export function AdvisorSettings() {
   );
 }
 
-const messages = {
-  auth: '鉴权失败，请在设置中检查密钥。',
-  invalid_request: '请求被拒绝，请检查接口地址和模型 ID。',
-  unsupported: '当前服务不支持所需的 JSON 输出，请更换模型。',
-  rate_limit: '模型请求受限，稍后重试。',
-  unavailable: '模型服务暂时无法连接。',
-  timeout: '分析超时。',
-  cancelled: '分析已取消。',
-  invalid_response: '模型回答未通过格式或证据检查。',
-  budget: '本局模型用量已达上限。',
-  outdated: '战况已变化，请重新分析或提问。',
-};
+const messages = translatedLabels({
+  auth: 'advisor.authenticationFailedCheckYourApiKey',
+  invalid_request: 'advisor.requestRejectedCheckTheEndpointAnd',
+  unsupported: 'advisor.jsonOutputUnavailableChooseAnotherModel',
+  rate_limit: 'advisor.rateLimitReachedTryAgainLater',
+  unavailable: 'advisor.modelTemporarilyUnavailable',
+  timeout: 'advisor.analysisTimedOut',
+  cancelled: 'advisor.analysisCanceled',
+  invalid_response: 'advisor.invalidResponseFormatOrEvidence',
+  budget: 'common.budgetReached',
+  outdated: 'advisor.conditionsChangedAnalyzeOrAskAgain',
+});
 
 function replyText(reply?: AdvisorView['replies'][number]) {
-  if (!reply) return '本次问答已中断，请重新提问。';
-  return reply.error ? messages[reply.error] : (reply.answer?.text ?? '模型正在回答…');
+  if (!reply) return tr('advisor.questionInterruptedAskAgain');
+  return reply.error ? messages[reply.error] : (reply.answer?.text ?? tr('advisor.generatingAnswer'));
 }
 
 export function replyPreview(reply?: AdvisorView['replies'][number]) {
-  return (reply?.historical ? '历史回答 · ' : '') + replyText(reply);
+  return (reply?.historical ? tr('advisor.pastAnswerPrefix') + ' ' : '') + replyText(reply);
 }
 
 export function ModelReply({ reply }: { reply?: AdvisorView['replies'][number] }) {
@@ -345,7 +346,10 @@ export function ModelReply({ reply }: { reply?: AdvisorView['replies'][number] }
     );
   return (
     <>
-      <small>模型参谋{reply.historical && ' · 历史回答'}</small>
+      <small>
+        {tr('advisor.aiAdvisor')}
+        {reply.historical && ' ' + tr('advisor.pastAnswerSuffix')}
+      </small>
       <p
         className={reply.error ? 'advisor-failure' : undefined}
         role={!reply.error && !reply.answer ? 'status' : undefined}
@@ -354,7 +358,7 @@ export function ModelReply({ reply }: { reply?: AdvisorView['replies'][number] }
       </p>
       {!reply.error && reply.answer && (
         <details>
-          <summary>第 {reply.sequence} 帧 · 查看依据</summary>
+          <summary>{tr('advisor.viewEvidence', { sequence: reply.sequence })}</summary>
           {reply.answer.sources.map((line, i) => (
             <p key={i}>{line}</p>
           ))}
@@ -368,12 +372,16 @@ function AdviceRow({ item, source }: { item: AdvisorView['alerts'][number]; sour
   return (
     <article data-priority={item.priority}>
       <strong>
-        <span>{{ critical: '紧急', high: '优先', normal: '建议' }[item.priority]}</span>
+        <span>
+          {{ critical: tr('advisor.critical'), high: tr('advisor.high'), normal: tr('advisor.normal') }[item.priority]}
+        </span>
         {item.title}
       </strong>
       <p>{item.suggestion}</p>
       <details>
-        <summary>{source} · 查看依据</summary>
+        <summary>
+          {source} {tr('advisor.viewEvidenceLabel')}
+        </summary>
         {item.sources.map((line, i) => (
           <p key={i}>{line}</p>
         ))}
@@ -403,13 +411,13 @@ export function useBattleAdvisor(matchId: string) {
   }, [last]);
   const profile = state?.profiles.find(p => p.id === state.active);
   const blocked = !view
-    ? '等待有效快照…'
+    ? tr('advisor.waitingForAFreshSnapshot')
     : view.error === 'budget'
       ? messages.budget
       : busy || view.analyzing
-        ? '模型处理中…'
+        ? tr('advisor.processing')
         : remaining
-          ? remaining + ' 秒后可提问'
+          ? remaining + ' ' + tr('advisor.sUntilNextQuestion')
           : undefined;
   return { ...advisor, matchId, view, profile, remaining, blocked };
 }
@@ -418,50 +426,61 @@ export function AdvisorPanel({ advisor, fresh }: { advisor: ReturnType<typeof us
   const { matchId, view, state, busy, error, send, profile, remaining, blocked } = advisor;
   if (!state || !profile || !fresh) return null;
   return (
-    <section className="advisor-panel" aria-label="分析与提醒">
+    <section className="advisor-panel" aria-label={tr('advisor.analysisAndAlerts')}>
       <div className="setting-row">
-        <strong>模型分析</strong>
+        <strong>{tr('advisor.modelAnalysis')}</strong>
         <button className="agent-button" disabled={!!blocked} onClick={() => void send({ type: 'analyze', matchId })}>
-          {view?.analyzing ? '分析中…' : remaining ? remaining + ' 秒后可分析' : '立即分析'}
+          {view?.analyzing
+            ? tr('advisor.analyzing')
+            : remaining
+              ? remaining + ' ' + tr('advisor.sUntilNextAnalysis')
+              : tr('advisor.analyzeNow')}
         </button>
       </div>
       {view && (
         <p className="advisor-meta">
-          本局 {view.budget.requests} 次
+          {tr('advisor.thisMatch')} {view.budget.requests} {tr('advisor.requests')}
           {!!view.budget.requests &&
             !view.analyzing &&
-            ' · ' + (view.budget.estimated ? '约 ' : '') + view.budget.tokens.toLocaleString() + ' tokens'}
+            ' · ' +
+              (view.budget.estimated ? tr('advisor.about') + ' ' : '') +
+              view.budget.tokens.toLocaleString(locale()) +
+              ' tokens'}
         </p>
       )}
       {view?.alerts.map((row, index) => (
-        <AdviceRow key={row.title + index} item={row} source="战局数据" />
+        <AdviceRow key={row.title + index} item={row} source={tr('advisor.battleData')} />
       ))}
       {view?.recommendations.map((row, index) => (
-        <AdviceRow key={index} item={row} source={'模型 · 第 ' + view.analyzed?.sequence + ' 帧'} />
+        <AdviceRow key={index} item={row} source={tr('advisor.modelFrame', { sequence: view.analyzed?.sequence })} />
       ))}
       <div role="status">
         {error || view?.error ? (
           <p className="advisor-failure">{error || messages[view!.error!]}</p>
         ) : !view ? (
-          <p>等待有效快照…</p>
+          <p>{tr('advisor.waitingForAFreshSnapshot')}</p>
         ) : (
           !view.alerts.length &&
           !view.recommendations.length && (
             <p>
-              {view.analyzing ? '正在分析当前战局…' : view.analyzed ? '本次分析没有新的建议。' : '当前没有紧急提醒。'}
+              {view.analyzing
+                ? tr('advisor.analyzingTheMatch')
+                : view.analyzed
+                  ? tr('advisor.noNewRecommendations')
+                  : tr('advisor.noUrgentAlerts')}
             </p>
           )
         )}
       </div>
       {view && (
         <details className="advisor-summary">
-          <summary>战局摘要</summary>
+          <summary>{tr('advisor.matchSummary')}</summary>
           {view.summary.map((line, i) => (
             <p key={i}>{line}</p>
           ))}
           {state.canExport && (
             <button disabled={busy} className="bot-text-button" onClick={() => void send({ type: 'export', matchId })}>
-              导出本局分析
+              {tr('advisor.exportAnalysis')}
             </button>
           )}
         </details>

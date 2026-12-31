@@ -1,3 +1,5 @@
+import { gameName } from '../../i18n/game';
+import { tr, numberFormat } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { BuildingOrder, Snapshot } from '../../feed';
 import { DestinationForm } from './tactical-orders';
@@ -14,7 +16,7 @@ type ProductionRow = {
   current?: QueueItem;
 };
 
-const number = new Intl.NumberFormat('zh-CN');
+const number = numberFormat();
 const axes = ['x', 'y', 'z'] as const;
 export function ProductionPanel({
   id,
@@ -32,7 +34,7 @@ export function ProductionPanel({
   const [confirmSell, setConfirmSell] = useState(false);
   const placementTrigger = useRef<HTMLButtonElement | null>(null);
   const sellTrigger = useRef<HTMLButtonElement>(null);
-  const { blocked, feedback, submit } = useSnapshotOrder(snapshot, '建筑指令已提交。');
+  const { blocked, feedback, submit } = useSnapshotOrder(snapshot, tr('production.buildingOrderSubmitted'));
   const panel = useRef<HTMLDivElement>(null);
   const canManage = !!building.instanceId && !!building.trainable?.length;
   const maintenance = building.instanceId ? building.nativeControl : undefined;
@@ -69,7 +71,7 @@ export function ProductionPanel({
       id={id}
       className="building-production"
       role="region"
-      aria-label={`${building.name}生产面板`}
+      aria-label={tr('production.production', { name: gameName(building.name, building.typeId) })}
       onKeyDown={event => {
         if (event.key !== 'Escape') return;
         event.stopPropagation();
@@ -86,10 +88,10 @@ export function ProductionPanel({
               className="production-button"
               type="button"
               disabled={blocked || (!repairing && fullHealth)}
-              title={!repairing && fullHealth ? '建筑已满血' : undefined}
+              title={!repairing && fullHealth ? tr('production.fullHealth') : undefined}
               onClick={() => order({ type: 'repair', enabled: !repairing })}
             >
-              {repairing ? '停止修复' : '修复'}
+              {repairing ? tr('production.stopRepairs') : tr('production.repair')}
             </button>
           )}
           {maintenance.canSell && (
@@ -102,14 +104,14 @@ export function ProductionPanel({
               disabled={blocked}
               onClick={() => setConfirmSell(true)}
             >
-              出售
+              {tr('production.sell')}
             </button>
           )}
           {confirmSell && maintenance.canSell && (
             <div className="building-sale-confirm">
-              <span>出售{building.name}？</span>
+              <span>{tr('production.sellPrompt', { name: gameName(building.name, building.typeId) })}</span>
               <button className="production-button" type="button" autoFocus onClick={cancelSale}>
-                取消
+                {tr('common.cancel')}
               </button>
               <button
                 className="production-button"
@@ -118,16 +120,22 @@ export function ProductionPanel({
                 disabled={blocked}
                 onClick={() => order({ type: 'sell' })}
               >
-                确认出售
+                {tr('production.confirmSale')}
               </button>
             </div>
           )}
         </div>
       )}
       {canManage && building.trainable?.some(option => !option.structure) && (
-        <DestinationForm label="设置集结点" disabled={blocked} onPoint={target => order({ type: 'rally', target })} />
+        <DestinationForm
+          label={tr('production.setRallyPoint')}
+          disabled={blocked}
+          onPoint={target => order({ type: 'rally', target })}
+        />
       )}
-      {(rows.size > 0 || building.production) && <h3 id={`${id}-list`}>{canManage ? '生产' : '生产队列'}</h3>}
+      {(rows.size > 0 || building.production) && (
+        <h3 id={`${id}-list`}>{canManage ? tr('common.produce') : tr('common.productionQueue')}</h3>
+      )}
       {rows.size > 0 ? (
         <ul className="production-list" data-controls={canManage} aria-labelledby={`${id}-list`}>
           {Array.from(rows, ([typeId, row]) => {
@@ -140,21 +148,25 @@ export function ProductionPanel({
             const readyToPlace = item?.state === 'ready_to_place';
             const disabledReason = readyToPlace ? undefined : row.option?.disabledReason;
             const placing = readyToPlace && placementType === typeId;
-            const actionLabel = row.option?.structure ? '建造' : '生产';
+            const actionLabel = row.option?.structure ? tr('common.build') : tr('common.produce');
             return (
               <li className="production-line" key={typeId} data-tech-locked={disabledReason ? true : undefined}>
                 <div className="production-name">
                   <ObjectPortrait typeId={typeId} showPlaceholder={!!row.option} />
                   <div className="production-name-text">
                     <strong>{row.name}</strong>
-                    {row.option && <span className="production-note">{number.format(row.option.cost)} 资金</span>}
-                    {disabledReason && <span className="production-lock">{disabledReason}</span>}
+                    {row.option && (
+                      <span className="production-note">
+                        {number.format(row.option.cost)} {tr('common.credits')}
+                      </span>
+                    )}
+                    {disabledReason && <span className="production-lock">{gameName(disabledReason)}</span>}
                   </div>
                 </div>
                 <div className="production-progress">
                   {progress != null && !readyToPlace && (
                     <div className="production-meter">
-                      <progress value={progress} max={100} aria-label={`${row.name}生产进度`} />
+                      <progress value={progress} max={100} aria-label={tr('production.progress', { name: row.name })} />
                       <span className="production-percent">{Math.round(progress)}%</span>
                     </div>
                   )}
@@ -168,7 +180,7 @@ export function ProductionPanel({
                       disabled={blocked}
                       onClick={() => void order({ type: paused ? 'resume' : 'pause', itemId })}
                     >
-                      {paused ? '继续' : '暂停'}
+                      {paused ? tr('production.resume') : tr('common.pause')}
                     </button>
                     <button
                       className="production-button"
@@ -179,14 +191,14 @@ export function ProductionPanel({
                         else void order({ type: 'cancel', itemId });
                       }}
                     >
-                      取消生产
+                      {tr('production.cancelProduction')}
                     </button>
                   </div>
                 )}
                 <span className="production-count" data-empty={row.count === 0}>
                   {building.production ? (
                     <>
-                      <span className="sr-only">队列数量 </span>×{number.format(row.count)}
+                      <span className="sr-only">{tr('production.queueSize')} </span>×{number.format(row.count)}
                     </>
                   ) : (
                     '—'
@@ -198,7 +210,7 @@ export function ProductionPanel({
                       className="production-button"
                       data-tone="primary"
                       type="button"
-                      aria-label={`${readyToPlace ? '放置' : actionLabel} ${row.name}`}
+                      aria-label={`${readyToPlace ? tr('production.place') : actionLabel} ${row.name}`}
                       aria-expanded={readyToPlace ? placing : undefined}
                       disabled={blocked || !!disabledReason}
                       onClick={event => {
@@ -212,15 +224,15 @@ export function ProductionPanel({
                         }
                       }}
                     >
-                      {readyToPlace ? '放置' : actionLabel}
+                      {readyToPlace ? tr('production.place') : actionLabel}
                     </button>
                     {!row.option.structure && (
                       <button
                         className="production-button"
                         type="button"
                         disabled={blocked || !!disabledReason}
-                        aria-label={`排队生产 5 个${row.name}`}
-                        title="一次排队 5 个"
+                        aria-label={tr('production.queue5', { name: row.name })}
+                        title={tr('production.queueFive')}
                         onClick={() => order({ type: 'train', typeId, count: 5 })}
                       >
                         +5
@@ -239,7 +251,7 @@ export function ProductionPanel({
                 )}
                 {itemId && confirming && (
                   <div className="production-actions production-confirm">
-                    <span className="production-note">取消当前生产的{row.name}？</span>
+                    <span className="production-note">{tr('production.cancelPrompt', { name: row.name })}</span>
                     <button
                       className="production-button"
                       data-tone="warn"
@@ -248,10 +260,10 @@ export function ProductionPanel({
                       disabled={blocked}
                       onClick={() => void order({ type: 'cancel', itemId })}
                     >
-                      确认取消
+                      {tr('production.confirmCancellation')}
                     </button>
                     <button className="production-button" type="button" onClick={() => setConfirmCancel(null)}>
-                      保留
+                      {tr('production.keep')}
                     </button>
                   </div>
                 )}
@@ -261,7 +273,9 @@ export function ProductionPanel({
         </ul>
       ) : (
         (!maintenance || building.production) && (
-          <p className="production-note">{building.production ? '队列为空' : '生产状态暂不可用'}</p>
+          <p className="production-note">
+            {building.production ? tr('production.emptyQueue') : tr('production.productionStatusUnavailable')}
+          </p>
         )
       )}
       {canManage || maintenance ? (
@@ -269,27 +283,29 @@ export function ProductionPanel({
           {feedback}
         </div>
       ) : (
-        building.production && <p className="production-note production-read-only">当前建筑的生产控制暂不可用</p>
+        building.production && (
+          <p className="production-note production-read-only">{tr('production.controlsUnavailableForThisBuilding')}</p>
+        )
       )}
     </div>
   );
 }
 
 function productionStatus(item: QueueItem | undefined, count: number): string {
-  if (!item) return count > 0 ? '排队中' : '';
-  if (item.state === 'paused') return '已暂停';
-  if (item.state === 'waiting_for_funds') return '等待资金';
-  if (item.state === 'ready_to_place') return '待放置';
-  return item.progress == null ? '生产中' : '';
+  if (!item) return count > 0 ? tr('production.queued') : '';
+  if (item.state === 'paused') return tr('common.paused');
+  if (item.state === 'waiting_for_funds') return tr('production.waitingForFunds');
+  if (item.state === 'ready_to_place') return tr('production.readyToPlace');
+  return item.progress == null ? tr('production.inProduction') : '';
 }
 
 function productionRows(building: Building): Map<string, ProductionRow> {
   const rows = new Map<string, ProductionRow>();
   for (const option of building.trainable ?? []) {
-    rows.set(option.typeId, { name: option.name, option, count: 0 });
+    rows.set(option.typeId, { name: gameName(option.name, option.typeId), option, count: 0 });
   }
   for (const [index, item] of (building.production ?? []).entries()) {
-    const row = rows.get(item.typeId) ?? { name: item.name ?? item.typeId, count: 0 };
+    const row = rows.get(item.typeId) ?? { name: gameName(item.name ?? item.typeId, item.typeId), count: 0 };
     row.count += 1;
     if (!row.current && (item.state ? item.state !== 'queued' : index === 0)) row.current = item;
     rows.set(item.typeId, row);
@@ -313,7 +329,7 @@ function PlacementForm({
   return (
     <form
       className="unit-ability-target production-placement"
-      aria-label={`放置 ${name}`}
+      aria-label={tr('production.placeLabel', { name })}
       onSubmit={event => {
         event.preventDefault();
         if (disabled) return;
@@ -322,7 +338,7 @@ function PlacementForm({
       }}
     >
       <fieldset disabled={disabled}>
-        <legend>放置坐标</legend>
+        <legend>{tr('production.placementCoordinates')}</legend>
         <div className="unit-ability-coordinates">
           {axes.map(axis => (
             <label key={axis}>
@@ -342,10 +358,10 @@ function PlacementForm({
         </div>
         <div className="unit-control-buttons">
           <button className="production-button" type="submit" data-tone="primary">
-            确认放置
+            {tr('production.confirmPlacement')}
           </button>
           <button className="production-button" type="button" onClick={onClose}>
-            取消
+            {tr('common.cancel')}
           </button>
         </div>
       </fieldset>

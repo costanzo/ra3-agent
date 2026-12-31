@@ -1,3 +1,4 @@
+import { tr } from '../../i18n';
 import type { OrderResult, Snapshot } from '../../feed';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
 
@@ -10,7 +11,7 @@ export function HudActionControl({
   request: () => Promise<OrderResult>;
   label: string;
 }) {
-  const { blocked, feedback, submit } = useSnapshotOrder(snapshot, '指令已发送。');
+  const { blocked, feedback, submit } = useSnapshotOrder(snapshot, tr('field.orderSent'));
   return (
     <div className="hud-action">
       <button className="unit-action-button" type="button" disabled={blocked} onClick={() => void submit(request)}>

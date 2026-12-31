@@ -1,3 +1,6 @@
+import { LanguagePicker } from './language-picker';
+import type { LanguageState } from '../../i18n/languages';
+import { tr } from '../../i18n';
 import { useState, type ReactNode } from 'react';
 import { ArrowRight, Play, Radio } from 'lucide-react';
 import type { Feed } from '../../feed';
@@ -13,20 +16,20 @@ const autoControlKey = 'desktop-auto-control';
 const autoRecordKey = 'desktop-auto-record';
 
 function guidance(feed: Feed, autoControl: boolean) {
-  if (feed.connection !== 'connected') return '正在等待对局恢复。';
-  if (feed.status.buildSupport === 'unsupported') return '请使用 Steam 终极典藏版 1.12。';
-  if (feed.status.source === 'demo') return '演示会自动进入下一局。';
+  if (feed.connection !== 'connected') return tr('setup.waitingForTheMatchToResume');
+  if (feed.status.buildSupport === 'unsupported') return tr('setup.useSteamTheUltimateCollection1');
+  if (feed.status.source === 'demo') return tr('setup.theNextDemoMatchWillStart');
   switch (feed.status.gamePhase) {
     case 'waiting_for_game':
-      return '请启动《红色警戒 3》，进入单机遭遇战。';
+      return tr('setup.launchRedAlert3AndStart');
     case 'unknown':
-      return '已检测到游戏，正在确认对局状态。';
+      return tr('setup.gameDetectedCheckingMatchStatus');
     case 'menu':
-      return '请在游戏中开始一局单机遭遇战。';
+      return tr('setup.startASinglePlayerSkirmishIn');
     case 'loading':
-      return autoControl ? '地图载入后，机器人将自动指挥。' : '地图载入后，机器人将先观察本局。';
+      return autoControl ? tr('setup.theBotWillTakeControlWhen') : tr('setup.theBotWillObserveWhenThe');
     case 'in_match':
-      return '启用自动指挥后，机器人会使用本局资金并调度部队。';
+      return tr('setup.autoControlLetsTheBotSpend');
   }
 }
 
@@ -41,10 +44,10 @@ export function BattleBar({
   if (!active && !back && !setup) return null;
   const controlling = !!active && agent?.mode === 'control';
   const observing = !!active && agent?.mode === 'observe';
-  const label = active ? botName(active) : '手动对局';
+  const label = active ? botName(active) : tr('common.manualPlay');
   const ready = canTakeControl(feed, agent);
   return (
-    <section className="battle-bar" aria-label="当前指挥">
+    <section className="battle-bar" aria-label={tr('setup.currentControl')}>
       <strong title={label}>{label}</strong>
       <span
         role="status"
@@ -63,28 +66,28 @@ export function BattleBar({
             disabled={changingMode}
             onClick={() => void changeMode('paused')}
           >
-            暂停
+            {tr('common.pause')}
           </button>
         )}
         {active && !observing && agent?.canObserve && (
           <button className="agent-button" disabled={busy} onClick={() => void changeMode('observe')}>
-            仅观察
+            {tr('common.observeOnly')}
           </button>
         )}
         {active && !controlling && agent?.matchId && (
           <button
             className="agent-button"
             data-tone="primary"
-            title="允许使用本局资金并调度部队"
+            title={tr('setup.allowSpendingCreditsAndCommandingUnits')}
             disabled={busy || !ready}
             onClick={() => void changeMode('control')}
           >
-            启用自动指挥
+            {tr('setup.enableAutoControl')}
           </button>
         )}
         {observing && (
           <button className="agent-button" disabled={changingMode} onClick={() => void changeMode('paused')}>
-            暂停
+            {tr('common.pause')}
           </button>
         )}
         {active && (
@@ -93,18 +96,18 @@ export function BattleBar({
             disabled={pending === 'switch-mode'}
             onClick={() => void request({ type: 'stop' })}
           >
-            停止机器人
+            {tr('setup.stopBot')}
           </button>
         )}
         {setup && !active && (
           <button className="agent-button" onClick={setup}>
-            选择机器人
+            {tr('common.selectBot')}
           </button>
         )}
         {setup && <EndDemo battle={battle} />}
         {back && (
           <button className="bot-text-button" onClick={back}>
-            返回对战 <ArrowRight size={15} />
+            {tr('common.backToMatch')} <ArrowRight size={15} />
           </button>
         )}
       </div>
@@ -118,10 +121,10 @@ function EndDemo({ battle }: { battle: Battle }) {
     <button
       className="agent-button"
       disabled={!battle.canSwitchMode}
-      title="停止机器人并切回实机模式"
+      title={tr('setup.stopTheBotAndReturnTo')}
       onClick={() => void battle.setDemoMode(false)}
     >
-      {battle.pending === 'switch-mode' ? '正在结束…' : '结束演示'}
+      {battle.pending === 'switch-mode' ? tr('setup.ending') : tr('setup.endDemo')}
     </button>
   );
 }
@@ -146,7 +149,7 @@ export function BattleSetup({
           <h2>{botName(active)}</h2>
           <p>{battleStatus(feed, battle.agent)}</p>
           <button className="agent-button prepare" data-tone="primary" onClick={resume}>
-            继续当前对战
+            {tr('setup.resumeMatch')}
           </button>
         </section>
       );
@@ -158,16 +161,20 @@ export function BattleSetup({
       </section>
     );
   }
-  const startLabel = inMatch ? (autoControl ? '启动自动指挥' : '启动观察') : '准备对战';
+  const startLabel = inMatch
+    ? autoControl
+      ? tr('setup.startAutoControl')
+      : tr('setup.startObserving')
+    : tr('setup.prepareMatch');
   return (
-    <section className="setup" aria-label="机器人对战">
+    <section className="setup" aria-label={tr('setup.botMatch')}>
       <div className="setup-fields">
         <div className="setup-choice">
           <div className="field-title">
-            <label htmlFor="battle-bot">选择机器人</label>
+            <label htmlFor="battle-bot">{tr('common.selectBot')}</label>
             {!inMatch && (
               <button className="bot-text-button" onClick={manage}>
-                管理机器人
+                {tr('setup.manageBots')}
               </button>
             )}
           </div>
@@ -177,7 +184,7 @@ export function BattleSetup({
             value={selected?.id ?? ''}
             onChange={event => void request({ type: 'select', id: event.target.value })}
           >
-            {!selected && <option value="">正在读取机器人…</option>}
+            {!selected && <option value="">{tr('setup.loadingBots')}</option>}
             {library?.items.map(item => (
               <option key={item.id} value={item.id}>
                 {botName(item)}
@@ -187,11 +194,11 @@ export function BattleSetup({
         </div>
         {selected && selected.kind !== 'example' && (
           <p className="trust-note">
-            仅运行可信{selected.kind === 'project' ? '项目，准备时会执行构建' : '脚本'}。{selected.path}
+            {selected.kind === 'project' ? tr('setup.trustProject') : tr('setup.trustScript')} {selected.path}
           </p>
         )}
         <div className="setup-options">
-          <label className="setup-auto-control" title="允许机器人使用本局资金并调度部队">
+          <label className="setup-auto-control" title={tr('setup.allowTheBotToSpendCredits')}>
             <input
               type="checkbox"
               checked={autoControl}
@@ -202,9 +209,9 @@ export function BattleSetup({
                 setAutoControl(enabled);
               }}
             />
-            {inMatch ? '启动后自动指挥' : '开局自动指挥'}
+            {inMatch ? tr('setup.takeControlOnStart') : tr('setup.autoControlAtMatchStart')}
           </label>
-          <label className="setup-auto-record" title="每局保存机器人决策，赛后可在「对战记录」中回放">
+          <label className="setup-auto-record" title={tr('setup.saveBotDecisionsForReplayIn')}>
             <input
               type="checkbox"
               checked={autoRecord}
@@ -215,7 +222,7 @@ export function BattleSetup({
                 setAutoRecord(enabled);
               }}
             />
-            {inMatch ? '启动后自动录制' : '开局自动录制'}
+            {inMatch ? tr('setup.recordOnStart') : tr('setup.recordAtMatchStart')}
           </label>
         </div>
         <button
@@ -230,21 +237,21 @@ export function BattleSetup({
           }}
         >
           <Play size={16} />
-          {building ? '正在构建…' : pending === 'prepare' ? '正在加载…' : startLabel}
+          {building ? tr('setup.building') : pending === 'prepare' ? tr('setup.loading') : startLabel}
         </button>
       </div>
       {!inMatch && (
         <div className="setup-footer">
           <p role="status">
             {!status
-              ? (library?.connectionError ?? '正在准备对局…')
+              ? (library?.connectionError ?? tr('common.preparingMatch'))
               : mode === 'demo'
-                ? '演示模式已开启，无需启动游戏。'
+                ? tr('setup.demoModeIsOnNoGame')
                 : guidance(feed, autoControl)}
           </p>
           {mode === 'demo' && library?.nativeAvailable && (
             <button className="bot-text-button" onClick={settings}>
-              更改设置
+              {tr('setup.changeSettings')}
             </button>
           )}
         </div>
@@ -257,14 +264,22 @@ export function Settings({
   feed,
   battle,
   theme,
+  language,
+  onLanguage,
   setTheme,
   dock,
-}: Props & { theme: string; setTheme: (value: string) => void; dock: GameDockControls }) {
+}: Props & {
+  language: LanguageState;
+  onLanguage: (next: LanguageState) => void;
+  theme: string;
+  setTheme: (value: string) => void;
+  dock: GameDockControls;
+}) {
   const tabs = {
-    game: '游戏',
-    advisor: '战局参谋',
-    appearance: '外观',
-    about: '关于',
+    game: tr('settings.game'),
+    advisor: tr('common.battleAdvisor'),
+    appearance: tr('settings.appearance'),
+    about: tr('settings.about'),
   };
   const [tab, setTab] = useState<keyof typeof tabs>('game');
   const [diagnosticMessage, setDiagnosticMessage] = useState('');
@@ -279,9 +294,9 @@ export function Settings({
     try {
       const reply = await window.ra3.matchDiagnostics(action);
       if (!reply.ok) setDiagnosticMessage(reply.reason);
-      else if (reply.file) setDiagnosticMessage('报告已保存至 ' + reply.file);
+      else if (reply.file) setDiagnosticMessage(tr('settings.reportSavedTo') + ' ' + reply.file);
     } catch {
-      setDiagnosticMessage('无法完成诊断操作。');
+      setDiagnosticMessage(tr('settings.diagnosticsFailed'));
     } finally {
       setDiagnosticBusy(false);
     }
@@ -289,9 +304,9 @@ export function Settings({
 
   return (
     <>
-      <h1>设置</h1>
+      <h1>{tr('common.settings')}</h1>
       <div className="settings-layout">
-        <nav aria-label="设置导航">
+        <nav aria-label={tr('settings.settingsNavigation')}>
           {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => (
             <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => setTab(key)}>
               {tabs[key]}
@@ -304,8 +319,8 @@ export function Settings({
             {library?.nativeAvailable && (
               <div className="setting-row">
                 <div>
-                  <strong id="dock-label">一体化对战</strong>
-                  <p id="dock-help">进入实机对局时，游戏窗口靠左上角，指挥中心占用右侧和下方。需要窗口模式。</p>
+                  <strong id="dock-label">{tr('common.dockGameWindow')}</strong>
+                  <p id="dock-help">{tr('settings.keepTheGameInTheUpper')}</p>
                 </div>
                 <button
                   className="setting-switch dock-setting"
@@ -320,17 +335,17 @@ export function Settings({
             )}
             <div className="setting-row">
               <div>
-                <strong id="demo-label">演示模式</strong>
+                <strong id="demo-label">{tr('settings.demoMode')}</strong>
                 <p id="demo-help">
                   {library?.nativeAvailable === false
-                    ? '当前平台仅支持演示，无需启动游戏。'
+                    ? tr('settings.onlyDemoModeIsAvailableOn')
                     : battle.pending === 'switch-mode'
-                      ? '正在切换模式…'
+                      ? tr('settings.switchingModes')
                       : battle.external
-                        ? '当前对局由其他程序提供，无法在这里切换模式。'
+                        ? tr('common.anotherApplicationIsHostingThisMatch')
                         : battle.active
-                          ? '切换模式会停止当前机器人和录制。'
-                          : '开启后，无需启动游戏即可模拟对局。'}
+                          ? tr('settings.switchingModesStopsTheCurrentBot')
+                          : tr('settings.simulateMatchesWithoutLaunchingTheGame')}
                 </p>
               </div>
               <button
@@ -346,7 +361,7 @@ export function Settings({
             </div>
           </section>
           <section className="setting-row" hidden={tab !== 'game'}>
-            <h2>游戏声音</h2>
+            <h2>{tr('settings.gameAudio')}</h2>
             <BackgroundSound
               key={sound?.state === 'ready' ? sound.sessionId : feed.connection}
               sound={sound}
@@ -357,11 +372,15 @@ export function Settings({
             <AdvisorSettings />
           </div>
           <section hidden={tab !== 'appearance'}>
-            <h2>外观</h2>
+            <h2>{tr('settings.appearance')}</h2>
             <div className="setting-row">
-              <strong>主题</strong>
+              <strong>{tr('settings.theme')}</strong>
               <div className="agent-actions">
-                {Object.entries({ dark: '深色', light: '浅色', system: '跟随系统' }).map(([value, name]) => (
+                {Object.entries({
+                  dark: tr('settings.dark'),
+                  light: tr('settings.light'),
+                  system: tr('settings.systemDefault'),
+                }).map(([value, name]) => (
                   <button
                     key={value}
                     className="agent-button"
@@ -373,34 +392,40 @@ export function Settings({
                 ))}
               </div>
             </div>
+            <LanguagePicker language={language} onChange={onLanguage} />
           </section>
           <section hidden={tab !== 'about'}>
             <h2>RA3 Agent</h2>
-            <p>桌面版本 {__DESKTOP_VERSION__}</p>
-            <p>界面语言 · 简体中文</p>
+            <p>
+              {tr('settings.desktopVersion')} {__DESKTOP_VERSION__}
+            </p>
             <details className="troubleshooting">
-              <summary>故障排查</summary>
-              {status?.source === 'native' && status.gameBuild && <p>游戏版本 {status.gameBuild}</p>}
+              <summary>{tr('settings.troubleshooting')}</summary>
+              {status?.source === 'native' && status.gameBuild && (
+                <p>
+                  {tr('settings.gameVersion')} {status.gameBuild}
+                </p>
+              )}
               {status?.captureHealth && (
                 <p>
-                  {status.captureHealth.pid ? '进程 ' + status.captureHealth.pid + ' · ' : ''}
+                  {status.captureHealth.pid ? tr('settings.process') + ' ' + status.captureHealth.pid + ' · ' : ''}
                   {
                     {
-                      unknown: '窗口未知',
-                      no_visible_window: '未发现可见窗口',
-                      responsive: '窗口正常',
-                      unresponsive: '窗口无响应',
+                      unknown: tr('settings.windowUnknown'),
+                      no_visible_window: tr('settings.noVisibleWindow'),
+                      responsive: tr('settings.responsive'),
+                      unresponsive: tr('settings.unresponsive'),
                     }[status.captureHealth.window]
                   }{' '}
-                  · 采集 {status.captureHealth.pollMs} ms
+                  {tr('settings.poll')} {status.captureHealth.pollMs} ms
                 </p>
               )}
               <div className="bot-filters">
                 <button className="agent-button" disabled={diagnosticBusy} onClick={() => void diagnostic('export')}>
-                  导出故障报告
+                  {tr('common.exportDiagnostics')}
                 </button>
                 <button className="agent-button" disabled={diagnosticBusy} onClick={() => void diagnostic('open')}>
-                  打开报告目录
+                  {tr('settings.openReportsFolder')}
                 </button>
               </div>
               {diagnosticMessage && <p role="status">{diagnosticMessage}</p>}

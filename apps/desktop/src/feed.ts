@@ -44,7 +44,10 @@ export function joinedMatchId(feed: Feed, botRunning: boolean, previous: string 
 export type DockState = { width: number; height: number } | { error?: string };
 export type DockAction = 'enter' | 'leave' | 'minimize' | 'close';
 
+import type { LanguageState, Preference } from './i18n/languages';
 export interface DesktopApi {
+  getLanguage(): Promise<LanguageState>;
+  setLanguage(preference: Preference): Promise<LanguageState>;
   gameDock(action: DockAction): void;
   onGameDockChanged(callback: (state: DockState) => void): () => void;
   getAdvisor(): Promise<AdvisorState>;

@@ -1,3 +1,5 @@
+import { gameName } from '../../i18n/game';
+import { translatedLabels, tr, numberFormat, timeFormat } from '../../i18n';
 import { layerNames, overlays, paint, type Layers } from '@/lib/map-diagnostics';
 import type { Arbitration } from '@runtime/bot/scheduler';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -18,10 +20,15 @@ import type { GroupPicker } from './control-groups';
 import { MapName } from './map-name';
 import { Maximize2 } from 'lucide-react';
 
-const sides = { self: '己方', ally: '队友', enemy: '可见敌方', remembered: '曾见敌方建筑' } as const;
-const coordinates = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 0 });
-const counts = new Intl.NumberFormat('zh-CN');
-const observedTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
+const sides = translatedLabels({
+  self: 'common.you',
+  ally: 'common.ally',
+  enemy: 'common.visibleEnemy',
+  remembered: 'map.lastSeenStructures',
+});
+const coordinates = numberFormat({ useGrouping: false, maximumFractionDigits: 0 });
+const counts = numberFormat();
+const observedTime = timeFormat({ timeStyle: 'medium', hour12: false });
 
 function fallbackBounds(markers: Marker[]): MapBounds {
   let left = 0;
@@ -43,9 +50,9 @@ function describe({ side, owner, position: { x, y, z }, lastSeenAt }: Marker): s
   const position = [x, y, z].map(value => coordinates.format(value)).join(' / ');
   if (lastSeenAt) {
     const seen = Date.parse(lastSeenAt);
-    if (Number.isFinite(seen)) return '敌方 · 上次侦察 ' + observedTime.format(seen) + ' · ' + position;
+    if (Number.isFinite(seen)) return tr('map.enemyLastSeen') + ' ' + observedTime.format(seen) + ' · ' + position;
   }
-  const affiliation = side === 'ally' ? `队友（玩家 ${owner}）` : sides[side];
+  const affiliation = side === 'ally' ? tr('map.allyPlayer', { owner }) : sides[side];
   return affiliation + ' · ' + position;
 }
 
@@ -62,20 +69,20 @@ type Point = { x: number; y: number };
 function cameraError(reason: CameraFailure) {
   switch (reason) {
     case 'unsupported_source':
-      return '当前模式不支持切换视角';
+      return tr('map.cameraUnavailableInThisMode');
     case 'command_unsupported_match':
-      return '当前对局不支持切换视角';
+      return tr('map.cameraUnavailableForThisMatch');
     case 'input_busy':
-      return '游戏繁忙，请稍后再试';
+      return tr('map.gameBusyTryAgainShortly');
     case 'snapshot_unavailable':
     case 'match_changed':
-      return '正在更新对局，请稍后再试';
+      return tr('map.updatingMatchTryAgainShortly');
     case 'command_unconfirmed':
-      return '未确认视角切换，请检查游戏画面';
+      return tr('map.cameraMovementUnconfirmedCheckTheGame');
     case 'invalid_point':
-      return '请双击地图范围内的位置';
+      return tr('map.doubleClickInsideTheMap');
     default:
-      return '无法切换视角，请检查游戏连接';
+      return tr('map.cannotMoveTheCameraCheckConnection');
   }
 }
 
@@ -393,7 +400,7 @@ function MapViewport({
       if (!element || element.hidden) continue;
       const point = { x: parseFloat(element.style.left), y: parseFloat(element.style.top) };
       if (!picker.aim && marker.memberId && inBox(start, end, point)) ids.push(marker.memberId);
-      if (!tap || (picker.aim === '指定攻击' ? marker.side !== 'enemy' : !marker.memberId)) continue;
+      if (!tap || (picker.aim === 'attack' ? marker.side !== 'enemy' : !marker.memberId)) continue;
       const d = Math.hypot(point.x - end.x, point.y - end.y);
       if (d < distance) {
         nearest = marker;
@@ -422,17 +429,23 @@ function MapViewport({
   return (
     <Card className="match-map gap-0 p-0 shadow-none">
       <div className="match-map-meta">
-        <MapName value={terrain?.name ?? '坐标视图'} />
+        <MapName value={terrain?.name ?? tr('common.coordinateView')} />
         {openMap ? (
-          <button className="zoom-map" onClick={openMap} ref={expandRef} title="放大地图" aria-label="打开地图">
+          <button
+            className="zoom-map"
+            onClick={openMap}
+            ref={expandRef}
+            title={tr('map.expandMap')}
+            aria-label={tr('map.openMap')}
+          >
             <Maximize2 size={17} />
           </button>
         ) : (
           !stale && (
             <span className="number">
-              {counts.format(data.units)} 单位 · {counts.format(data.buildings)} 建筑
-              {data.remembered > 0 && ' · 曾见敌方建筑 ' + counts.format(data.remembered)}
-              {data.omitted > 0 && ' · ' + counts.format(data.omitted) + ' 条无坐标'}
+              {counts.format(data.units)} {tr('map.units')} {counts.format(data.buildings)} {tr('common.buildings')}
+              {data.remembered > 0 && ' ' + tr('map.lastSeenStructuresLabel') + ' ' + counts.format(data.remembered)}
+              {data.omitted > 0 && ' · ' + counts.format(data.omitted) + ' ' + tr('map.withoutPositions')}
             </span>
           )
         )}
@@ -451,7 +464,7 @@ function MapViewport({
       </div>
       <div
         className="match-map-viewport"
-        aria-label="地图视口"
+        aria-label={tr('map.mapViewport')}
         data-selecting={selecting}
         data-manual={!!picker && !stale}
         onPointerDownCapture={event => {
@@ -491,7 +504,7 @@ function MapViewport({
       >
         <div className="match-map-stage" ref={stage} aria-hidden="true" onDoubleClick={focusTerrain} />
         <canvas className="map-overlay" ref={overlay} aria-hidden="true" />
-        <div className="match-map-markers" aria-label="地图对象">
+        <div className="match-map-markers" aria-label={tr('map.mapObjects')}>
           {markers.map(marker => (
             <button
               key={marker.id}
@@ -503,7 +516,7 @@ function MapViewport({
                 if (button) markerElements.current.set(marker.id, button);
                 else markerElements.current.delete(marker.id);
               }}
-              aria-label={marker.name + ' · ' + describe(marker)}
+              aria-label={gameName(marker.name) + ' · ' + describe(marker)}
               aria-pressed={picker ? !!marker.memberId && picker.selected.has(marker.memberId) : selected === marker.id}
               onFocus={() => setHovered(marker.id)}
               onBlur={() => setHovered(undefined)}
@@ -536,7 +549,7 @@ function MapViewport({
                       if (el) markerElements.current.set(group.id, el);
                       else markerElements.current.delete(group.id);
                     }}
-                    aria-label={'定位' + group.name + '，' + group.count + ' 个单位'}
+                    aria-label={tr('map.locateGroup', { name: group.name, count: group.count })}
                     aria-pressed={selectedGroup === group.id}
                     title={group.name + ' · ' + group.task}
                     onClick={() => selectGroup(group.id)}
@@ -580,21 +593,21 @@ function MapViewport({
         {!flat && !openMap && (
           <div className="match-map-tools">
             <button type="button" className="unit-action-button" onClick={() => setTilted(value => !value)}>
-              {tilted ? '俯视' : '斜视'}
+              {tilted ? tr('map.topView') : tr('map.angledView')}
             </button>
             <button type="button" className="unit-action-button" onClick={() => scene.current?.reset()}>
-              回到全图
+              {tr('map.fitMap')}
             </button>
           </div>
         )}
         {(stale || camera.error) && (
           <p className="match-map-message" role="status">
-            {stale ? '快照已过期' : camera.error}
+            {stale ? tr('common.snapshotExpired') : camera.error}
           </p>
         )}
         {focused && (
           <p className="match-map-object">
-            <strong>{focused.name}</strong>
+            <strong>{gameName(focused.name)}</strong>
             <span>{describe(focused)}</span>
           </p>
         )}
@@ -611,14 +624,18 @@ function MapViewport({
         <div>
           <span>
             <i className="match-map-shape" aria-hidden="true" />
-            单位
+            {tr('common.unitsLabel')}
           </span>
           <span>
             <i className="match-map-shape" data-kind="building" aria-hidden="true" />
-            建筑
+            {tr('common.buildings')}
           </span>
-          {!flat && <span>{selecting ? '右键平移' : '拖动平移'} · 滚轮缩放</span>}
-          {cameraEnabled && !selecting && <span>双击切换游戏视角</span>}
+          {!flat && (
+            <span>
+              {selecting ? tr('map.rightDragToPan') : tr('map.dragToPan')} {tr('map.scrollToZoom')}
+            </span>
+          )}
+          {cameraEnabled && !selecting && <span>{tr('map.doubleClickToMoveTheGame')}</span>}
         </div>
       </div>
     </Card>

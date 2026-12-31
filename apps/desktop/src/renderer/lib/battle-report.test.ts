@@ -1,3 +1,5 @@
+import { overlays } from './map-diagnostics';
+import { i18n } from '../../i18n';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AgentStatus } from '../../agent-api';
@@ -235,7 +237,7 @@ test('不把快照截断、失效恢复、重复帧或换局误报为战损', ()
   assert.equal(resumed.netCredits, null);
   assert.deepEqual(
     resumed.events.map(e => e.kind),
-    ['观测', '观测'],
+    ['observation', 'observation'],
   );
   const next = tracker.receive(feed(sample(1, { matchId: 'other' })));
   assert.equal(next.elapsed, 0);
@@ -271,10 +273,10 @@ test('隐藏目标不参与播报，只有连续可见且生命值归零才报�
   const lost = capture(2, 'hidden', 0);
   assert.equal(lost.events, first.events);
   const returned = capture(3, 'visible', 50);
-  assert.equal(returned.events[0].kind, '发现');
+  assert.equal(returned.events[0].kind, 'spotted');
   assert.notEqual(returned.events[0].id, first.events[0].id);
   const destroyed = capture(4, 'visible', 0);
-  assert.equal(destroyed.events[0].kind, '消灭');
+  assert.equal(destroyed.events[0].kind, 'eliminated');
   assert.equal(destroyed.events[0].text, '敌方维和步兵');
   assert(!JSON.stringify(destroyed).includes('不可见敌人'));
 });
@@ -315,9 +317,9 @@ test('敌方建筑清零只播报一次摧毁，我方单位和建筑只显示�
   assert.deepEqual(
     events.slice(0, 3).map(e => [e.kind, e.text]),
     [
-      ['摧毁', '敌方瞬息发电机'],
-      ['损失', '我方发电厂'],
-      ['损失', '我方维和步兵'],
+      ['destroyed', '敌方瞬息发电机'],
+      ['lost', '我方发电厂'],
+      ['lost', '我方维和步兵'],
     ],
   );
   assert.equal(tracker.receive(frame(4, 0)).events, events);
@@ -331,7 +333,7 @@ test('残血建筑跳过零血帧时，需要最近受击且连续近距离确�
   const before = tracker.receive(plantFrame(3, [enemyPlant(15)]));
   for (let i = 4; i < 8; i++) assert.equal(tracker.receive(plantFrame(i, [])).events, before.events);
   const { events } = tracker.receive(plantFrame(8, []));
-  assert.equal(events[0].kind, '摧毁');
+  assert.equal(events[0].kind, 'destroyed');
   assert.equal(events[0].text, '敌方瞬息发电机');
   assert.equal(tracker.receive(plantFrame(9, [])).events, events);
 });
@@ -355,7 +357,8 @@ test('失去视野、名册不全、侦察中断、占领和采集间断都不�
     tracker.receive(plantFrame(2, [plant]));
     tracker.receive(plantFrame(3, []));
     tracker.receive(frame);
-    for (let i = 5; i <= 11; i++) assert.ok(!tracker.receive(plantFrame(i, [])).events.some(e => e.kind === '摧毁'));
+    for (let i = 5; i <= 11; i++)
+      assert.ok(!tracker.receive(plantFrame(i, [])).events.some(e => e.kind === 'destroyed'));
   }
 });
 
@@ -368,7 +371,7 @@ test('仅有低血量、未受重创或过早受击后消失都不播报摧毁',
     const tracker = new BattleReportTracker();
     health.forEach((hp, i) => tracker.receive(plantFrame(i + 1, [enemyPlant(hp)])));
     for (let i = 1; i <= 6; i++)
-      assert.ok(!tracker.receive(plantFrame(health.length + i, [])).events.some(e => e.kind === '摧毁'));
+      assert.ok(!tracker.receive(plantFrame(health.length + i, [])).events.some(e => e.kind === 'destroyed'));
   }
 });
 
@@ -460,19 +463,19 @@ test('同批我方新增、训练完成、生产订单和敌方发现各自播�
   assert.deepEqual(
     events.slice(0, -1).map(e => [e.kind, e.text]),
     [
-      ['发现', '发现敌方维和步兵'],
-      ['生产', '兵营新增订单「维和步兵」'],
-      ['生产', '训练完成，维和步兵 ×2'],
-      ['新增', '我方新增维和步兵 ×2'],
+      ['spotted', '发现敌方维和步兵'],
+      ['production', '兵营新增订单「维和步兵」'],
+      ['production', '训练完成，维和步兵 ×2'],
+      ['added', '我方新增维和步兵 ×2'],
     ],
   );
   assert.deepEqual(
     events.slice(0, -1).map(e => [e.kind, e.shortText ?? e.text]),
     [
-      ['发现', '敌方维和步兵'],
-      ['生产', '维和步兵'],
-      ['生产', '维和步兵 ×2'],
-      ['新增', '维和步兵 ×2'],
+      ['spotted', '敌方维和步兵'],
+      ['production', '维和步兵'],
+      ['production', '维和步兵 ×2'],
+      ['added', '维和步兵 ×2'],
     ],
   );
 });
@@ -506,8 +509,8 @@ test('实机播报省略生产建筑和我方新增前缀，跨帧合并时保�
   assert.deepEqual(
     first.events.slice(0, 2).map(e => [e.kind, e.shortText, e.text]),
     [
-      ['生产', '维和步兵', '新兵训练营新增订单「维和步兵」'],
-      ['新增', '标枪导弹兵', '我方新增标枪导弹兵'],
+      ['production', '维和步兵', '新兵训练营新增订单「维和步兵」'],
+      ['added', '标枪导弹兵', '我方新增标枪导弹兵'],
     ],
   );
   const next = capture(3, [javelin, { ...unit('j2'), name: '标枪导弹兵' }, unit('p1')]);
@@ -581,7 +584,42 @@ test('核实训练完成标识、待放置订单与中立建筑归属，收入�
   );
   assert.deepEqual(
     report.events.map(e => e.kind),
-    ['占领', '建造', '生产', '电力', '观测'],
+    ['captured', 'build', 'production', 'power', 'observation'],
   );
   assert.equal(report.netCredits, -800);
+});
+
+test('changing language reuses the same observation, group identity and membership', async t => {
+  t.after(() => {
+    void i18n.changeLanguage('zh-CN');
+  });
+  const tracker = new BattleReportTracker();
+  const snapshot = sample(1);
+  const { events } = tracker.receive(feed(snapshot));
+  snapshot.buildings = [
+    { typeId: 'AlliedRefinery', name: '精炼厂', position: { x: 100, y: 200, z: 0 }, health: null, production: null },
+  ];
+  const resources = () => overlays(snapshot, undefined, { resources: true, threats: false, tasks: false, sdk: false });
+  const rings = resources();
+  assert.equal(rings.length, 1);
+  const original = events.map(e => e.text);
+  const ids = events.map(e => e.id);
+  const before = battleGroups(snapshot)[0];
+  assert.equal(before.unit, '维和步兵');
+  await i18n.changeLanguage('en-US');
+  const after = battleGroups(snapshot)[0];
+  assert.equal(after.unit, 'Peacekeeper');
+  assert.deepEqual(resources(), rings);
+  assert.equal(after.id, before.id);
+  assert.deepEqual(after.memberIds, before.memberIds);
+  assert.match(events[0].text, /Observing/);
+  assert.deepEqual(
+    events.map(e => e.id),
+    ids,
+  );
+  await i18n.changeLanguage('zh-CN');
+  assert.deepEqual(
+    events.map(e => e.text),
+    original,
+  );
 });

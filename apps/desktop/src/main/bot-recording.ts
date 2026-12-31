@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { closeSync, openSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -6,14 +7,14 @@ import type { Recording, Step } from '@runtime/bot/protocol';
 import { Recorder } from '@runtime/bot/recorder';
 import { isRecordingName, type RecordingClip } from '../bot-api';
 import { lstat, stat } from 'node:fs/promises';
-import { replay, type ReplayFrame } from '@runtime/bot/replay';
+import { replay, ReplayError, type ReplayFrame } from '@runtime/bot/replay';
 import { simulate } from '@runtime/bot/scenario';
 import { ReplayBuilder } from '../replay-battle';
 
 const maxRecordingBytes = 256 * 1024 * 1024;
 
 export function clipPath(directory: string, file: string) {
-  if (!isRecordingName(file)) throw new Error('录制文件名无效。');
+  if (!isRecordingName(file)) throw new Error(tr('native.invalidRecordingFilename'));
   return join(directory, file);
 }
 
@@ -67,7 +68,8 @@ export class MatchRecorder {
   async trashClips(directory: string, files: string[], trash: (path: string) => Promise<void>) {
     // Resolve exactly the same files as playback. Never sweep the recordings directory.
     const groups = [...new Set(files)].map(file => {
-      if (file.replace(/\.br$/, '') === this.current?.file) throw new Error('正在录制的片段不能删除。');
+      if (file.replace(/\.br$/, '') === this.current?.file)
+        throw new Error(tr('native.stopRecordingBeforeDeletingThisClip'));
       return clipCandidates(directory, file);
     });
     await this.whenIdle();
@@ -76,13 +78,13 @@ export class MatchRecorder {
       for (const path of candidates) {
         const info = await clipInfo(path);
         if (!info) continue;
-        if (!info.isFile()) throw new Error('录制路径异常，已取消删除。');
+        if (!info.isFile()) throw new Error(tr('native.unexpectedRecordingPathDeletionCanceled'));
         targets.add(path);
         break;
       }
     }
     for (const path of targets) {
-      if (path === this.destination) throw new Error('正在录制的片段不能删除。');
+      if (path === this.destination) throw new Error(tr('native.stopRecordingBeforeDeletingThisClip'));
       await trash(path);
     }
   }
@@ -95,7 +97,7 @@ export class MatchRecorder {
   }
 
   start(directory: string, matchId: string, botId: string) {
-    if (this.current) throw new Error('请先结束当前录制。');
+    if (this.current) throw new Error(tr('native.stopTheCurrentRecordingFirst'));
     const started = Date.now();
     const file = `record-${started}-${randomUUID()}.jsonl`;
     this.destination = clipPath(directory, file);
@@ -136,7 +138,7 @@ export class MatchRecorder {
         try {
           this.sink.start(this.destination);
         } catch {
-          this.error = '无法保存录制，请检查录制目录和可用空间。';
+          this.error = tr('native.couldNotSaveCheckTheRecordings');
           this.close();
           return;
         }
@@ -163,7 +165,7 @@ export class MatchRecorder {
   close() {
     if (!this.current) return;
     this.sink?.close();
-    if (this.sink?.error) this.error = '录制中断，请检查录制目录和可用空间。';
+    if (this.sink?.error) this.error = tr('native.recordingInterruptedCheckTheRecordingsFolder');
     const file = this.destination;
     if (file && this.sink && !this.error) {
       // Serialize closed segments without blocking the next match or changing its recording state.
@@ -171,7 +173,7 @@ export class MatchRecorder {
         try {
           await compressRecording(file, { replace: true });
         } catch (error) {
-          console.warn('录制压缩未完成，仍可打开原录制。', error);
+          console.warn(tr('native.compressionIncompleteTheOriginalRecordingIs'), error);
         }
       });
     }
@@ -185,7 +187,7 @@ export class MatchRecorder {
 export async function review(entry: string, file: string, cwd: string, generate: boolean) {
   let summary: string | undefined;
   if (generate) {
-    if (/\.br$/i.test(file)) throw new Error('模拟录制请保存为 JSONL 文件。');
+    if (/\.br$/i.test(file)) throw new Error(tr('native.saveSimulationsAsJsonlFiles'));
     const output = openSync(file, 'wx');
     try {
       const games = await simulate(entry, row => writeFileSync(output, JSON.stringify(row) + '\n'), false, cwd);
@@ -194,12 +196,15 @@ export async function review(entry: string, file: string, cwd: string, generate:
           game =>
             game.matchId +
             ' · ' +
-            (game.outcome === 'goal_met' ? '达到目标' : '未达目标') +
+            (game.outcome === 'goal_met' ? tr('native.goalMet') : tr('native.goalMissed')) +
             ' · ' +
             game.structures +
-            ' 座建筑 / ' +
+            ' ' +
+            tr('native.buildings') +
+            ' ' +
             game.units +
-            ' 个单位',
+            ' ' +
+            tr('common.units'),
         )
         .join('　');
     } finally {
@@ -211,22 +216,29 @@ export async function review(entry: string, file: string, cwd: string, generate:
 
 export async function readRecording(file: string, entry?: string, cwd?: string, summary?: string) {
   const info = await stat(file);
-  if (!info.isFile() || info.size > maxRecordingBytes) throw new Error('请选择 256 MiB 以内的录制。');
+  if (!info.isFile() || info.size > maxRecordingBytes) throw new Error(tr('native.chooseARecordingUpTo256'));
   const frames: ReplayFrame[] = [];
   const builder = new ReplayBuilder();
   let bytes = 0;
-  await replay(
-    entry,
-    file,
-    (frame, snapshot) => {
-      bytes += Buffer.byteLength(JSON.stringify(frame));
-      bytes += builder.add(snapshot);
-      if (frames.length >= 20000 || bytes > 64 * 1024 * 1024) throw new Error('回放过长，请使用独立 Runner 分析。');
-      frames.push(frame);
-    },
-    cwd,
-    maxRecordingBytes,
-  );
-  if (!frames.length) throw new Error('录制中没有可用的决策帧。');
+  try {
+    await replay(
+      entry,
+      file,
+      (frame, snapshot) => {
+        bytes += Buffer.byteLength(JSON.stringify(frame));
+        bytes += builder.add(snapshot);
+        if (frames.length >= 20000 || bytes > 64 * 1024 * 1024)
+          throw new Error(tr('native.recordingTooLongUseTheStandalone'));
+        frames.push(frame);
+      },
+      cwd,
+      maxRecordingBytes,
+    );
+  } catch (error) {
+    if (!(error instanceof ReplayError)) throw error;
+    const detail = error.issue ? tr(`recording.${error.issue}`) : error.detail;
+    throw new Error(tr('recording.line', { line: error.line, detail }));
+  }
+  if (!frames.length) throw new Error(tr('native.noUsableDecisionFramesInThis'));
   return { ok: true, frames, battles: builder.battles, file, summary } as const;
 }

@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next';
+import { resolveLanguage, type LanguageState } from '../i18n/languages';
+import { i18n, tr } from '../i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { joinedMatchId, type Feed } from '../feed';
@@ -78,7 +81,9 @@ function useUnitRoster(): UnitRosterView | undefined {
   return roster;
 }
 
-function MatchOverview() {
+function MatchOverview({ initial }: { initial: LanguageState }) {
+  useTranslation(undefined, { i18n });
+  const [language, setLanguage] = useState(initial);
   const { feed, objects, report } = useRa3Feed();
   const roster = useUnitRoster();
   const battle = useBattle(feed);
@@ -167,14 +172,14 @@ function MatchOverview() {
             <div className="battle-error" role="alert">
               <span>{battle.error || dock.error}</span>
               <button className="bot-text-button" onClick={battle.error ? battle.clearError : dock.clearError}>
-                关闭
+                {tr('common.close')}
               </button>
             </div>
           )}
           {page === 'play' && (
             <>
               <header className="workspace-title">
-                <h1>对战中心</h1>
+                <h1>{tr('common.battleCenter')}</h1>
               </header>
               <BattleSetup
                 battle={battle}
@@ -189,7 +194,7 @@ function MatchOverview() {
           {visitedBots && (
             <div hidden={page !== 'bots'}>
               <header className="workspace-title">
-                <h1>机器人</h1>
+                <h1>{tr('common.bots')}</h1>
               </header>
               <BotManagerPage feed={feed} battle={battle} onReplay={openReplay} />
             </div>
@@ -203,7 +208,15 @@ function MatchOverview() {
             <ReplayPage review={screen} onBack={closeReplay} onResume={id ? resumeBattle : undefined} />
           )}
           {page === 'settings' && (
-            <Settings feed={feed} battle={battle} theme={theme} setTheme={setTheme} dock={dock} />
+            <Settings
+              language={language}
+              onLanguage={setLanguage}
+              feed={feed}
+              battle={battle}
+              theme={theme}
+              setTheme={setTheme}
+              dock={dock}
+            />
           )}
           {id && status && (
             <div hidden={!inBattle} className="match-view">
@@ -235,23 +248,32 @@ function MatchOverview() {
 }
 
 function waitingMessage(feed: Feed): string {
-  if (feed.connection !== 'connected') return '正在准备对局…';
-  if (feed.status.buildSupport === 'unsupported') return '当前游戏构建暂未适配。';
-  if (feed.status.gamePhase === 'waiting_for_game') return '等待 Windows 上的红色警戒 3 游戏进程。';
+  if (feed.connection !== 'connected') return tr('common.preparingMatch');
+  if (feed.status.buildSupport === 'unsupported') return tr('setup.thisGameBuildIsUnsupported');
+  if (feed.status.gamePhase === 'waiting_for_game') return tr('setup.waitingForRedAlert3On');
   if (feed.status.source === 'native' && feed.status.gamePhase === 'unknown') {
-    return '已检测到游戏进程，当前对局状态待确认。';
+    return tr('setup.gameDetectedCheckingMatchStatusLabel');
   }
   if (feed.status.gamePhase === 'in_match') {
     if (feed.snapshotReason === 'capture_unavailable') {
-      return feed.status.localPlayerCredits === undefined ? '实时资金和单位数据尚不可用。' : '单位数据尚不可用。';
+      return feed.status.localPlayerCredits === undefined
+        ? tr('setup.liveCreditsAndUnitDataUnavailable')
+        : tr('setup.unitDataUnavailable');
     }
     return feed.snapshotReason === 'temporarily_unavailable'
-      ? '暂时无法取得当前快照。'
-      : '正在等待当前对局的第一份快照。';
+      ? tr('setup.currentSnapshotTemporarilyUnavailable')
+      : tr('setup.waitingForTheFirstSnapshotOf');
   }
-  return '进入对局后会显示资金和单位。';
+  return tr('setup.creditsAndUnitsAppearWhenA');
 }
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing React root');
-createRoot(root).render(<MatchOverview />);
+async function mount(element: HTMLElement) {
+  const fallback = () => resolveLanguage('system', navigator.languages);
+  const initial = (await window.ra3?.getLanguage?.().catch(fallback)) ?? fallback();
+  document.documentElement.lang = initial.locale;
+  await i18n.changeLanguage(initial.locale);
+  createRoot(element).render(<MatchOverview initial={initial} />);
+}
+void mount(root);

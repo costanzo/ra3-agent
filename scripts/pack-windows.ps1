@@ -44,6 +44,7 @@ node (Join-Path $PSScriptRoot 'distribution-docs.mjs') --windows $Stage
 if ($LASTEXITCODE -ne 0) { throw 'Invalid package documentation.' }
 @'
 Run RA3-Agent.exe. The app connects automatically. To try it without the game, enable Demo Mode in Settings > Game.
+Choose Settings > Appearance > Language to follow the system or switch between English and Simplified Chinese. New Battle Advisor responses use the selected language. Previous answers stay in their original language.
 In the Battle Center, select a bot and prepare the match. Automatic control is on by default. Clear the checkbox to start in observation mode. End Demo switches back to the game.
 Enable automatic recording before preparing the match to save bot decisions for each game. Open Match History to replay them.
 For project builds and npm installs, install Node.js 22.12+ and npm on PATH.

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { LlmError, type LlmClient, type LlmErrorCode } from '../../llm/src';
-import { analyze, answerQuestion, Cadence, MAX_OUTPUT, TIMEOUT } from './engine';
+import { type AdvisorLanguage, analyze, answerQuestion, Cadence, MAX_OUTPUT, TIMEOUT } from './engine';
 import { isCurrent, type BattleFacts } from './facts';
 
 export type Advice = BattleFacts['alerts'][number] & { sources: string[] };
@@ -28,7 +28,7 @@ export interface AdvisorView {
   replies: QuestionReply[];
   analyzing: boolean;
   error?: Failure;
-  analyzed?: { sequence: number; capturedAt: number; elapsedMs: number };
+  analyzed?: { language: AdvisorLanguage; sequence: number; capturedAt: number; elapsedMs: number };
   budget: Budget;
 }
 
@@ -42,6 +42,16 @@ function withSources(facts: BattleFacts, entries: BattleFacts['alerts']): Advice
 }
 
 export class AdvisorSession {
+  private currentLanguage: AdvisorLanguage = 'zh-CN';
+
+  get language() {
+    return this.currentLanguage;
+  }
+  setLanguage(language: AdvisorLanguage) {
+    this.currentLanguage = language;
+    this.summaryAt = undefined;
+  }
+
   private cadence = new Cadence();
   private current?: BattleFacts;
   private pending?: AbortController;
@@ -146,7 +156,9 @@ export class AdvisorSession {
     };
     view.analyzing = true;
     view.error = undefined;
-    void this.run(controller, this.budget, question?.text)
+    // Pin output language through retries even if the player changes the UI mid-request.
+    const language = this.language;
+    void this.run(controller, this.budget, language, question?.text)
       .then(result => {
         if (controller.signal.aborted) return;
         if (!result || !this.current || !this.fresh()) return fail('outdated');
@@ -169,7 +181,7 @@ export class AdvisorSession {
         const relevant = output.recommendations.filter(row => isCurrent(facts, current, row.evidence));
         if (output.recommendations.length && !relevant.length) return fail('outdated');
         this.source = facts;
-        view.analyzed = { sequence: facts.sequence, capturedAt: facts.capturedAt, elapsedMs };
+        view.analyzed = { language, sequence: facts.sequence, capturedAt: facts.capturedAt, elapsedMs };
         view.recommendations = withSources(facts, relevant);
       })
       .catch(err => {
@@ -184,7 +196,7 @@ export class AdvisorSession {
     return true;
   }
 
-  private async run(controller: AbortController, budget: Budget, question?: string) {
+  private async run(controller: AbortController, budget: Budget, language: AdvisorLanguage, question?: string) {
     const start = this.now();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(TIMEOUT)]);
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -205,8 +217,8 @@ export class AdvisorSession {
       this.emit();
       try {
         const output = question
-          ? await answerQuestion(this.client, facts, signal, question)
-          : await analyze(this.client, facts, signal);
+          ? await answerQuestion(this.client, facts, signal, question, language)
+          : await analyze(this.client, facts, signal, language);
         const usage = output.usage;
         if (usage?.inputTokens !== undefined && usage.outputTokens !== undefined) {
           budget.tokens += usage.inputTokens + usage.outputTokens - reserve;

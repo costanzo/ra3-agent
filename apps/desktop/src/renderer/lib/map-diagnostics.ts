@@ -1,8 +1,15 @@
+import { gameObject } from '../../../../../framework/sdk/src/catalog';
+import { translatedLabels } from '../../i18n';
 import type { Arbitration } from '@runtime/bot/scheduler';
 import type { Drawing, Point } from '../../../../../framework/sdk/src';
 import type { DesktopMatchMap, Snapshot } from '../../feed';
 
-export const layerNames = { resources: '资源', threats: '可见威胁', tasks: '任务', sdk: 'SDK 绘图' };
+export const layerNames = translatedLabels({
+  resources: 'map.resources',
+  threats: 'map.visibleThreats',
+  tasks: 'map.tasks',
+  sdk: 'map.sdkOverlay',
+});
 export type Layers = Record<keyof typeof layerNames, boolean>;
 type Mark = { shape: Drawing; color: string; callout?: boolean };
 
@@ -15,7 +22,10 @@ export function overlays(snapshot: Snapshot, map: DesktopMatchMap | undefined, l
   if (layers.resources) {
     for (const node of map?.terrain.landmarks?.oreNodes ?? []) ring(node, 60, '#f0c28a');
     for (const b of snapshot.buildings ?? []) {
-      if (b.name.includes('精炼厂') && b.position) ring(b.position, 80, '#f0c28a');
+      const type = gameObject(b.typeId);
+      // Unrecognized builds may expose only the original bridge name.
+      const refinery = type ? type.template.endsWith('Refinery') : b.name.includes('精炼厂');
+      if (refinery && b.position) ring(b.position, 80, '#f0c28a');
     }
   }
   if (layers.threats) {

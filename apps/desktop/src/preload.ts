@@ -7,7 +7,10 @@ import { unitRosterChannels, type UnitRosterView } from './unit-roster';
 import { botChannels, type BotLibrary } from './bot-api';
 import { advisorChannels, type AdvisorState } from './advisor-api';
 
+import { languageChannels } from './i18n/languages';
 const api: DesktopApi = {
+  getLanguage: () => ipcRenderer.invoke(languageChannels.read),
+  setLanguage: preference => ipcRenderer.invoke(languageChannels.save, preference),
   gameDock: action => ipcRenderer.send(feedChannels.dock, action),
   onGameDockChanged(callback) {
     const receive = (_event: Electron.IpcRendererEvent, state: DockState) => callback(state);

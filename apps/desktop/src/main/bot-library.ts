@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { benchmark } from '@runtime/bot/benchmark';
 import type { BenchmarkProgress, BenchmarkPreset } from '../bot-api';
 import { createBot, listExamples } from '../../../../framework/scripts/bot-kit.mjs';
@@ -21,7 +22,7 @@ const exampleBots = (examples: readonly string[]): LocalBot[] =>
   examples.map(id => ({ id, name: id, kind: 'example', path: '', autoReload: false }));
 
 function checkApi(declared: number) {
-  if (declared !== apiVersion) throw new Error('机器人 API 与宿主不兼容，请检查版本。');
+  if (declared !== apiVersion) throw new Error(tr('native.incompatibleBotApiCheckTheVersion'));
 }
 
 export class LocalBotLibrary {
@@ -58,7 +59,7 @@ export class LocalBotLibrary {
   ) {
     this.file = new ConfigFile(path);
     const { templates, builtins } = listExamples(this.kit);
-    if (!builtins.length) throw new Error('缺少内置机器人');
+    if (!builtins.length) throw new Error(tr('native.missingBuiltInBot'));
     this.templates = Object.keys(templates);
     this.templateNames = Object.fromEntries(this.templates.map(id => [id, templates[id].name]));
     this.examples = builtins;
@@ -126,7 +127,7 @@ export class LocalBotLibrary {
     }
     const entry = bot.kind === 'example' ? join(this.exampleDirectory, bot.id + '.cjs') : bot.path;
     if (!isBotScript(entry) || !(await isFile(entry))) {
-      throw new Error(forRun ? '入口文件已移动或删除。请重新导入 Bot。' : '请选择已编译的 .js、.cjs 或 .mjs 文件。');
+      throw new Error(forRun ? tr('native.entryFileMovedOrDeletedImport') : tr('native.chooseACompiledJsCjsOr'));
     }
     const metadata = await readScriptMetadata(entry);
     return {
@@ -160,7 +161,7 @@ export class LocalBotLibrary {
   }
 
   async add(kind: 'project' | 'script', path: string): Promise<BotReply> {
-    if (this.busy || this.closed) return failed('当前有一项操作正在进行。');
+    if (this.busy || this.closed) return failed(tr('native.anOperationIsInProgress'));
     this.busy = true;
     this.publish();
     try {
@@ -180,7 +181,7 @@ export class LocalBotLibrary {
   }
 
   async create(path: string, template: string) {
-    if (this.closed || this.busy) return failed('当前有一项操作正在进行。');
+    if (this.closed || this.busy) return failed(tr('native.anOperationIsInProgress'));
     this.file.assertWritable();
     this.busy = true;
     this.publish();
@@ -200,20 +201,20 @@ export class LocalBotLibrary {
       if (this.operation?.type === 'benchmark') this.operation.controller.abort();
       return ok;
     }
-    if (request.type === 'open-benchmark') return failed('请先选择报告。');
+    if (request.type === 'open-benchmark') return failed(tr('native.chooseAReportFirst'));
     if (request.type === 'finish-record') {
-      if (this.recorder.current?.file !== request.file) return failed('录制已结束。');
+      if (this.recorder.current?.file !== request.file) return failed(tr('native.recordingEnded'));
       this.recorder.close();
       if (this.recorder.error) return failed(this.recorder.error);
-      return this.recorder.last?.file === request.file ? ok : failed('还没有收到决策，本次未生成录制。');
+      return this.recorder.last?.file === request.file ? ok : failed(tr('native.noDecisionsReceivedNoRecordingWas'));
     }
     if (request.type === 'stop' && !this.closed) {
       this.stop();
       return ok;
     }
-    if (this.busy || this.closed || request.type === 'stop') return failed('当前有一项操作正在进行。');
+    if (this.busy || this.closed || request.type === 'stop') return failed(tr('native.anOperationIsInProgress'));
     if (request.type === 'save-benchmark') {
-      if (!path || this.draft?.id !== request.reportId) return failed('这份测试报告已失效。');
+      if (!path || this.draft?.id !== request.reportId) return failed(tr('native.thisReportIsNoLongerAvailable'));
       this.busy = true;
       this.publish();
       try {
@@ -225,9 +226,10 @@ export class LocalBotLibrary {
       }
     }
     const bot = this.items.find(item => item.id === request.id);
-    if (!bot) return failed('找不到这个机器人。');
+    if (!bot) return failed(tr('native.botNotFound'));
     if (request.type === 'record') {
-      if (!path || bot.id !== this.activeId || this.recorder.current) return failed('机器人或录制状态已变化。');
+      if (!path || bot.id !== this.activeId || this.recorder.current)
+        return failed(tr('native.botOrRecordingStatusChanged'));
       this.recorder.start(path, request.matchId, bot.id);
       return ok;
     }
@@ -243,7 +245,7 @@ export class LocalBotLibrary {
           this.benchmarkTask = this.runBenchmark(bot, request.preset, signal, request.baseline);
           return await this.benchmarkTask;
         case 'label-version': {
-          if (bot.kind === 'example') return failed('内置示例无需命名版本。');
+          if (bot.kind === 'example') return failed(tr('native.builtInBotsDoNotNeed'));
           const label = request.label.trim();
           await this.save(
             this.items.map(item => (item.id === bot.id ? { ...item, versionLabel: label || undefined } : item)),
@@ -253,19 +255,23 @@ export class LocalBotLibrary {
         case 'versions':
         case 'upgrade':
         case 'edit':
-          if (bot.kind !== 'project') return failed('请选择项目。');
+          if (bot.kind !== 'project') return failed(tr('native.chooseAProject'));
           if (request.type === 'edit') {
             await openCode(bot.path);
             return ok;
           }
           if (request.type === 'upgrade') {
-            if (bot.id === this.activeId) return failed('请先停止此项目。');
+            if (bot.id === this.activeId) return failed(tr('native.stopThisProjectFirst'));
             await upgrade(bot.path, this.kit, () => this.npm(bot, 'install', signal));
-            this.setWork(bot.id, { phase: 'ready', message: '依赖已更新，请重新构建。', entry: undefined });
+            this.setWork(bot.id, {
+              phase: 'ready',
+              message: tr('native.dependenciesUpdatedRebuildTheProject'),
+              entry: undefined,
+            });
           }
           return { ok: true, versions: await versions(bot.path, this.kit) };
         case 'simulate': {
-          if (!path || this.activeId) return failed('请先停止当前 Bot。');
+          if (!path || this.activeId) return failed(tr('native.stopTheCurrentBotFirst'));
           this.offline = true;
           this.enterOffline();
           const { entry } = await this.prepare(bot, signal);
@@ -280,7 +286,7 @@ export class LocalBotLibrary {
           break;
         }
         case 'remove':
-          if (bot.kind === 'example') return failed('内置示例可以随时使用。');
+          if (bot.kind === 'example') return failed(tr('native.builtInBotsAreReadyTo'));
           await this.save(
             this.items.filter(item => item.id !== bot.id),
             this.selectedId === bot.id ? this.examples[0] : this.selectedId,
@@ -289,17 +295,17 @@ export class LocalBotLibrary {
           this.work = Object.fromEntries(Object.entries(this.work).filter(([id]) => id !== bot.id));
           break;
         case 'watch':
-          if (bot.kind === 'example') return failed('内置示例无需重载。');
+          if (bot.kind === 'example') return failed(tr('native.builtInBotsDoNotNeedLabel'));
           await this.save(
             this.items.map(item => (item.id === bot.id ? { ...item, autoReload: request.enabled } : item)),
           );
           this.watchActive();
           break;
         case 'install':
-          if (bot.id === this.activeId) return failed('请先停止此项目。');
-          if (bot.kind !== 'project') return failed('请先导入一个项目。');
+          if (bot.id === this.activeId) return failed(tr('native.stopThisProjectFirst'));
+          if (bot.kind !== 'project') return failed(tr('native.importAProjectFirst'));
           await this.npm(bot, 'install', signal);
-          this.setWork(bot.id, { phase: 'ready', message: '依赖已安装。' });
+          this.setWork(bot.id, { phase: 'ready', message: tr('native.dependenciesInstalled') });
           break;
         case 'prepare':
           await this.start(bot, signal, request, path);
@@ -312,7 +318,7 @@ export class LocalBotLibrary {
     } catch (error) {
       if (signal.aborted && request.type === 'benchmark') return ok;
       if (signal.aborted && isActivation(request.type)) {
-        this.setWork(bot.id, { phase: 'ready', message: '操作已取消。' });
+        this.setWork(bot.id, { phase: 'ready', message: tr('native.operationCanceled') });
         return ok;
       }
       const message = errorMessage(error);
@@ -340,7 +346,7 @@ export class LocalBotLibrary {
       await this.discardBenchmark();
       return { ok: true, file };
     } catch (error) {
-      return failed('保存报告失败，请重新选择位置。' + errorMessage(error));
+      return failed(tr('native.couldNotSaveTheReportChoose') + errorMessage(error));
     }
   }
 
@@ -350,9 +356,10 @@ export class LocalBotLibrary {
     signal: AbortSignal,
     baselineId?: string,
   ): Promise<BotReply> {
-    if (this.activeId) return failed('请先停止当前 Bot。');
+    if (this.activeId) return failed(tr('native.stopTheCurrentBotFirst'));
     const baseline = this.items.find(item => item.id === baselineId);
-    if (baselineId && (!baseline || baseline === bot)) return failed('请选择另一个策略版本作为对照。');
+    if (baselineId && (!baseline || baseline === bot))
+      return failed(tr('native.chooseAnotherStrategyVersionToCompare'));
     this.offline = true;
     this.enterOffline();
     this.progress = { completed: 0, total: 0 };
@@ -473,10 +480,10 @@ export class LocalBotLibrary {
       });
       this.watching.on('error', () => {
         this.unwatch();
-        this.setWork(bot.id, { phase: 'error', message: '无法监视文件，仍可手动重新加载。' });
+        this.setWork(bot.id, { phase: 'error', message: tr('native.couldNotWatchTheFileYou') });
       });
     } catch {
-      this.setWork(bot.id, { phase: 'error', message: '无法监视文件，仍可手动重新加载。' });
+      this.setWork(bot.id, { phase: 'error', message: tr('native.couldNotWatchTheFileYou') });
     }
   }
 

@@ -526,6 +526,10 @@
   padding-block: 5px;
   overflow-wrap: anywhere;
 }
+.broadcasts:lang(en) li {
+  grid-template-columns: 44px 98px minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
 .broadcasts time {
   font-variant-numeric: tabular-nums;
   font-size: 13px;

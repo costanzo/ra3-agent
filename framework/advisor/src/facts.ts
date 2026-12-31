@@ -1,8 +1,9 @@
+import type { AdvisorLanguage } from './engine';
 import type { ReadyFrame } from '../../runtime/src/core/contracts';
 import type { Contact, Snapshot } from '../../sdk/src';
 import { queryType } from '../../sdk/src/catalog';
 import { WorldDiffer } from '../../sdk/src/events';
-import { composition, label, observation, zoneName } from './observations';
+import { composition, englishLabel, label, observation, zoneName } from './observations';
 
 export interface BattleFacts {
   matchId: string;
@@ -56,8 +57,8 @@ function known(n?: number | null) {
   return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
 }
 
-function change(a?: number, b?: number) {
-  return a === undefined || b === undefined ? '未知' : (b > a ? '+' : '') + Math.round(b - a);
+function change(a?: number, b?: number, unknown = '未知') {
+  return a === undefined || b === undefined ? unknown : (b > a ? '+' : '') + Math.round(b - a);
 }
 
 function alive(unit: Contact) {
@@ -75,7 +76,7 @@ export class BattleObserver {
   private readonly zones = new Map<string, { id: string; ordinal: number }>();
   private readonly counts = new Map<string, number>();
   private readonly underPressure = new Map<string, number>();
-  private lastSight?: { at: number; units: string };
+  private lastSight?: { at: number; units: Pick<Contact, 'typeId'>[] };
   private idleSince?: number;
 
   reset() {
@@ -93,7 +94,14 @@ export class BattleObserver {
     this.idleSince = undefined;
   }
 
-  observe(input: Snapshot | ReadyFrame, resetEvents = false): BattleFacts | undefined {
+  observe(
+    input: Snapshot | ReadyFrame,
+    resetEvents = false,
+    language: AdvisorLanguage = 'zh-CN',
+  ): BattleFacts | undefined {
+    const english = language === 'en-US';
+    const unknown = english ? 'unknown' : '未知';
+    const nameFor = english ? englishLabel : label;
     if (resetEvents) this.reset();
     const world = observation(input);
     const { matchId, sequence, capturedAt } = world.game;
@@ -119,19 +127,29 @@ export class BattleObserver {
     const remaining = economy.complete ? known(economy.remainingQueueCost) : undefined;
     add(
       'funds',
-      `资金 ${credits ?? '未知'}，队列剩余费用 ${remaining ?? '未知'}。Bot 的任务、预留及回执未知`,
+      english
+        ? `Credits ${credits ?? unknown}, remaining queue cost ${remaining ?? unknown}. Bot tasks, reserves and receipts unknown.`
+        : `资金 ${credits ?? '未知'}，队列剩余费用 ${remaining ?? '未知'}。Bot 的任务、预留及回执未知`,
       credits === undefined ? '?' : credits < 500 ? 'low' : credits >= 3000 ? 'high' : 'mid',
     );
     add(
       'power',
-      margin === undefined ? '供电未知' : `发电 ${generation}，用电 ${consumption}，余量 ${margin}`,
+      english
+        ? margin === undefined
+          ? 'Power unknown'
+          : `Power generated ${generation}, used ${consumption}, surplus ${margin}`
+        : margin === undefined
+          ? '供电未知'
+          : `发电 ${generation}，用电 ${consumption}，余量 ${margin}`,
       margin === undefined ? '?' : margin < 0 ? 'low' : 'ok',
     );
     if (margin !== undefined && margin < 0)
       facts.alerts.push({
         priority: 'high',
-        title: '供电不足',
-        suggestion: '优先恢复供电，再扩充耗电建筑。',
+        title: english ? 'Low power' : '供电不足',
+        suggestion: english
+          ? 'Restore power before building more structures that consume it.'
+          : '优先恢复供电，再扩充耗电建筑。',
         evidence: ['power'],
       });
 
@@ -148,10 +166,26 @@ export class BattleObserver {
     const buildingText = building.length ? building.slice(0, 4).join('、') : yards.length ? '无' : '未知';
     add(
       'queue',
-      `训练 ${trainingText}${complete ? '' : '（明细不全）'}，已知空训练队列 ${idle}` +
-        (idleWindow ? '（全部空置至少 30 秒）' : '') +
-        '。建造 ' +
-        buildingText,
+      english
+        ? 'Training ' +
+            (training.length ? training.slice(0, 5).map(nameFor).join(', ') : complete ? 'none' : unknown) +
+            (complete ? '' : ' (partial)') +
+            ', known idle queues ' +
+            idle +
+            (idleWindow ? ' (all idle for at least 30 s)' : '') +
+            '. Construction ' +
+            (building.length
+              ? yards
+                  .flatMap(y => y.queue.map(q => nameFor(q.kind) + (q.ready ? ' ready to place' : '')))
+                  .slice(0, 4)
+                  .join(', ')
+              : yards.length
+                ? 'none'
+                : unknown)
+        : `训练 ${trainingText}${complete ? '' : '（明细不全）'}，已知空训练队列 ${idle}` +
+            (idleWindow ? '（全部空置至少 30 秒）' : '') +
+            '。建造 ' +
+            buildingText,
       [complete, idle, idleWindow, trainingText, buildingText].join('/'),
     );
     if (
@@ -165,8 +199,10 @@ export class BattleObserver {
     ) {
       facts.alerts.push({
         priority: 'normal',
-        title: '训练队列持续空置',
-        suggestion: '检查预留资金和补员计划，有余力时恢复训练。',
+        title: english ? 'Training queues idle' : '训练队列持续空置',
+        suggestion: english
+          ? 'Check reserves and reinforcement plans. Resume training if affordable.'
+          : '检查预留资金和补员计划，有余力时恢复训练。',
         evidence: ['queue', 'funds', 'power'],
       });
     }
@@ -177,18 +213,29 @@ export class BattleObserver {
     const uncertain = world.enemies.units.items.filter(u => known(u.health?.current) === undefined).length;
     add(
       'army',
-      `己方可确认存活单位 ${own.length}，${composition(own) || '未见'}${ownUnknown ? '（总数未知）' : ''}`,
+      english
+        ? `Confirmed friendly units ${own.length}, ${composition(own, true) || 'none seen'}${ownUnknown ? ' (total unknown)' : ''}`
+        : `己方可确认存活单位 ${own.length}，${composition(own) || '未见'}${ownUnknown ? '（总数未知）' : ''}`,
       ownUnknown + presence(own),
     );
     add(
       'enemy',
-      `当前可见存活敌军 ${enemies.length}，${composition(enemies) || '未见'}${uncertain ? '，另有生命未知 ' + uncertain : ''}`,
+      english
+        ? `Visible living enemies ${enemies.length}, ${composition(enemies, true) || 'none seen'}${uncertain ? ', unknown health ' + uncertain : ''}`
+        : `当前可见存活敌军 ${enemies.length}，${composition(enemies) || '未见'}${uncertain ? '，另有生命未知 ' + uncertain : ''}`,
       presence(enemies) + '/' + uncertain,
     );
-    if (enemies.length) this.lastSight = { at: capturedAt, units: composition(enemies) };
+    if (enemies.length) this.lastSight = { at: capturedAt, units: enemies.map(({ typeId }) => ({ typeId })) };
     else if (this.lastSight && capturedAt - this.lastSight.at <= HISTORY_MS) {
       const age = Math.ceil((capturedAt - this.lastSight.at) / 1000);
-      add('seen', `上次确认敌军在 ${age} 秒前，${this.lastSight.units}。现在去向未知`, String(this.lastSight.at));
+      const last = composition(this.lastSight.units, english);
+      add(
+        'seen',
+        english
+          ? `Last seen ${age} s ago, ${last}. Current location unknown.`
+          : `上次确认敌军在 ${age} 秒前，${last}。现在去向未知`,
+        String(this.lastSight.at),
+      );
     }
 
     const sample: Sample = {
@@ -204,8 +251,10 @@ export class BattleObserver {
       const seconds = Math.round((capturedAt - first.at) / 1000);
       add(
         'trend',
-        `近 ${seconds} 秒净变化，资金 ${change(first.credits, credits)}，电力余量 ${change(first.margin, margin)}，` +
-          `训练单 ${change(first.queued, queued)}，己方单位 ${change(first.own, sample.own)}，可见敌军 ${change(first.visible, sample.visible)}。数量变化不代表战损`,
+        english
+          ? `Net change over ${seconds} s, credits ${change(first.credits, credits, unknown)}, power surplus ${change(first.margin, margin, unknown)}, training orders ${change(first.queued, queued, unknown)}, friendly units ${change(first.own, sample.own, unknown)}, visible enemies ${change(first.visible, sample.visible, unknown)}. Changes do not imply casualties.`
+          : `近 ${seconds} 秒净变化，资金 ${change(first.credits, credits)}，电力余量 ${change(first.margin, margin)}，` +
+              `训练单 ${change(first.queued, queued)}，己方单位 ${change(first.own, sample.own)}，可见敌军 ${change(first.visible, sample.visible)}。数量变化不代表战损`,
         [credits === undefined, margin === undefined, queued === undefined, ownUnknown, enemies.length > 0].join('/'),
       );
     }
@@ -251,13 +300,15 @@ export class BattleObserver {
         this.underPressure.set(id, since);
         if (capturedAt - since >= PRESSURE_MS) facts.pressure.push(id);
       }
-      const name = zoneName(kind, zone.ordinal, b.position, world.self.mainBase?.position);
-      const health = hp === undefined ? '未知' : (oldHp !== undefined && oldHp !== hp ? oldHp + '%→' : '') + hp + '%';
+      const name = zoneName(kind, zone.ordinal, b.position, world.self.mainBase?.position, english);
+      const health = hp === undefined ? unknown : (oldHp !== undefined && oldHp !== hp ? oldHp + '%→' : '') + hp + '%';
       add(
         id,
-        `${name}，生命 ${health}，${RADIUS} 内可见存活敌军 ${nearby.length}` +
-          (nearby.length ? '，' + composition(nearby) : '') +
-          (facts.pressure.includes(id) ? '，已持续受压' : ''),
+        english
+          ? `${name}, health ${health}, visible living enemies within ${RADIUS} units: ${nearby.length}${nearby.length ? ', ' + composition(nearby, true) : ''}${facts.pressure.includes(id) ? ', sustained pressure' : ''}`
+          : `${name}，生命 ${health}，${RADIUS} 内可见存活敌军 ${nearby.length}` +
+              (nearby.length ? '，' + composition(nearby) : '') +
+              (facts.pressure.includes(id) ? '，已持续受压' : ''),
         [
           b.id ? kind : sequence,
           threatened,
@@ -270,13 +321,21 @@ export class BattleObserver {
       if (threatened || (damaged && (low || nearby.length)))
         facts.alerts.push({
           priority: damaged || low || facts.pressure.includes(id) ? 'critical' : 'high',
-          title: name + (threatened ? '附近敌军集结' : '生命下降'),
+          title: english
+            ? (threatened ? 'Enemies near ' : 'Health dropping at ') + name
+            : name + (threatened ? '附近敌军集结' : '生命下降'),
           suggestion:
             kind === 'refinery'
-              ? '优先保护矿车和返厂路线，敌军撤离后再恢复外出作战。'
+              ? english
+                ? 'Protect ore collectors and return routes until enemies withdraw.'
+                : '优先保护矿车和返厂路线，敌军撤离后再恢复外出作战。'
               : kind === 'construction_yard'
-                ? '检查建造场防线，优先调回附近守军。'
-                : '保护生产建筑，将集结点移到安全一侧。',
+                ? english
+                  ? 'Check the construction yard and recall nearby defenders.'
+                  : '检查建造场防线，优先调回附近守军。'
+                : english
+                  ? 'Protect production structures and move rally points to safety.'
+                  : '保护生产建筑，将集结点移到安全一侧。',
           evidence: [id],
         });
     }

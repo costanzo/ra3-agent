@@ -2847,6 +2847,18 @@ npm --prefix apps/desktop run test:workbench
 3. 对照[海军技能表](../../framework/sdk/README.md#海军技能)逐一确认目标、指挥权、施放、实际冷却、快速发射耗血与重播同步。缺少通用炮塔朝向、反潜侦测、弹药余量和逐帧冷却依据的字段继续保持未知。
 
 <a id="desktop-i18n"></a>
+### I18N01–05 · 2026-12-31 桌面中英文与 Windows 预览
+
+基于 `33f93d9` 和本次工作区改动。见[实现与扩展](desktop-i18n.md)、[使用说明](../../apps/README.md#界面语言)。本机解压入口为 `artifacts/i18n/verified/RA3-Agent/RA3-Agent.exe`。同一用户目录只打开一个实例，启动预览前退出旧版。
+
+- **构建与自动化。** 更新桌面依赖和锁文件后分别执行两个项目的 `npm ci`。启动器 `cargo fmt --check`、锁定依赖的工作区检查和 release 构建通过。依次执行框架 `format:check`、`test`（414 项）和桌面 `build`，再执行 `test:agent`（25 项）、`test:battle`（43 项）、`test:workbench`（73 项），全部通过。新增[语言测试](../../apps/desktop/src/main/language.test.ts)覆盖匹配顺序、无效值、旧配置、冲突、损坏文件、词典参数、复数、日期、游戏术语和指令描述。控制、筛选和地图图层使用独立于翻译的标识。
+- **桌面与解压。** [隔离演示](../../scripts/test-desktop-demo.mjs)在 Windows 开发版和解压版通过。验证设置切换、键盘焦点、渲染进程重载、同局保留指挥和录制、菜单、过期、退出与下一局。同一录制在两种语言下的时长、下一帧位置和播报数一致。早期复测遇到回放时钟超时，脚本在播放前等待实际渲染帧后，完整开发版和解压版演示均通过。用 Electron 实际渲染检查 1060×760 和 660×530，覆盖浅色设置、深色工作台、英文对战、数据和日志。抽查的页面没有横向溢出。Impeccable 的变更扫描返回空数组。
+- **冷启动。** 解压版使用带自定义录制目录和额外字段的隔离旧配置。首次为 `system → en-US`，手动切至中文后第二次为 `zh-CN`，恢复跟随后第三次为 `system → en-US`。外部写入冲突时下拉框和实际语言不变，外部字段原样保留。
+- **参谋。** [模拟模型](../../framework/runner/src/advisor-engine.test.ts)验证手动和自动分析、问答、请求中切换、重试、历史引用和预算。解压版另用本机回环服务在同局先中文再英文提问，观察到两次模型请求，顺序正确。旧回答和引用不变，回复中的指令文字没有触发下令，录制仍在同一文件。
+- **旧样本。** 本机 `artifacts/terrain-01/{old,current}.jsonl` 及 `artifacts/tactics-01/clip-4498eb8d-275c-4900-9946-35ff2fab9673.jsonl` 在中英文下逐帧比较事件 ID、类型、时刻、帧和定位结果一致。部分更早的调试样本仍不符合现有回放校验，例如 `action-check/demo.jsonl` 第 2 行调度记录无效和 `tactics-01/clip-2d5047fa-7e3a-472e-a9f0-cfd897413b1f.jsonl` 第 123 行缺少仲裁或失效记录。保留校验并按语言显示行号和原因。
+- **产物。** `scripts/pack-windows.ps1` 校验 18 条包内链接。`artifacts/i18n/windows/RA3-Agent.zip` 的 SHA-256 为 `31b43263e08aedf0e846b453aae68c0925745a84acaa84737fc8bc835f17bd67`，与同目录校验文件一致。本机验证日志和截图在 `artifacts/i18n-work/`，未发布。
+- **下一步。** [I18N06](plan.md#desktop-i18n) 待随 UI02 验证 Steam TUC 1.12 一体化窗口和同局连续性，随 LLM04、LLM07 验证真实模型。未运行真实游戏或远程模型。系统文件选择器的内置按钮仍由系统决定语言。保留 HOST08、UNIT05 等实机恢复位置。
+
 ### I18N00 · 2026-12-31 桌面中英文范围核对
 
 基于 `d22b8f3` 制订[实施计划](desktop-i18n.md)。用户确认所有用户首次跟随系统，记住手动选择，新的参谋回复跟随界面语言，历史保留原文。
@@ -2855,7 +2867,7 @@ npm --prefix apps/desktop run test:workbench
 - [地图名称表](../../apps/desktop/src/renderer/lib/map-label.ts)已有 70 个双语条目。按 [game-catalog](../../contracts/game-catalog.json) 的单位模板逐个匹配 [unit-catalog](../../contracts/unit-catalog.json) 中有英文名的家族下的 `forms[].id`，84/84 命中。另有 53 个建筑条目和 45 项协议需核对译名。
 - [手动指令](../../apps/desktop/src/renderer/lib/field-order.ts)和[记录合并](../../apps/desktop/src/match-history.ts)使用中文字符串判断业务分支。[参谋引擎](../../framework/advisor/src/engine.ts)的分析和问答提示均限定简体中文，[停止会话](../../apps/desktop/src/main/advisor-host.ts)会清空分析记录。[打包演示脚本](../../scripts/test-desktop-demo.mjs)存在中文控件定位和文案断言。
 
-本次只核对源码、文档和目录数据。未改应用、安装依赖、构建、启动演示、连接模型或运行游戏。开发与验收从 [I18N01](plan.md#desktop-i18n) 开始。
+I18N00 仅记录开发前的源码和目录核对。后续实现及验收见上方 I18N01–05。
 
 <a id="host08"></a>
 ### HOST08 · 2026-12-31 桌面单实例与原窗口唤醒

@@ -1,9 +1,11 @@
 export * from '@runtime/command-history';
+import type { Language } from './i18n/languages';
 import type { CommandSource, CommandUpdate, CommandState, CommandDraft } from '@runtime/command-history';
 
 export interface CommandEntry extends CommandDraft, CommandUpdate {
   id: number;
   createdAt: number;
+  translations?: Partial<Record<Language, Pick<CommandDraft, 'target' | 'action' | 'details'>>>;
 }
 
 export interface CommandHistoryQuery {

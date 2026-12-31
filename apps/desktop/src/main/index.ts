@@ -1,3 +1,6 @@
+import { languageChannels, resolveLanguage } from '../i18n/languages';
+import { LanguageSettings } from './language';
+import { i18n, tr } from '../i18n';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { botChannels } from '../bot-api';
@@ -34,7 +37,7 @@ import { parseUnitOrder, unitOrderFailure } from './unit-order';
 import { scriptBotFactory } from '@runtime/bot/manager';
 import type { Intent } from '@runtime/core/contracts';
 import { CommandJournal, manualCommandResult } from './command-journal';
-import { describeAgent, describeManual } from './command-labels';
+import { agentEntry, manualEntry } from './command-labels';
 import { MatchRoster } from './match-roster';
 import { unitRosterChannels } from '../unit-roster';
 
@@ -100,7 +103,7 @@ const live = new LiveSession({
   },
   onCommand(intent, update) {
     if (update.state === 'sending') {
-      const id = journal.add(describeAgent(intent, currentSnapshot(), unitLabel), update);
+      const id = journal.add(agentEntry(intent, currentSnapshot(), unitLabel), update);
       if (id !== undefined) agentEntries.set(intent, id);
     } else {
       journal.update(agentEntries.get(intent), update);
@@ -111,9 +114,9 @@ const live = new LiveSession({
     if (!current || current.isDestroyed()) return false;
     const answer = await dialog.showMessageBox(current, {
       type: 'question',
-      message: '另一个程序正在指挥本局。',
-      detail: '接管后，原程序将停止指挥。',
-      buttons: ['取消', '接管指挥'],
+      message: tr('native.anotherApplicationControlsThisMatch'),
+      detail: tr('native.takingControlWillStopTheOther'),
+      buttons: [tr('common.cancel'), tr('native.takeControl')],
       defaultId: 0,
       cancelId: 0,
     });
@@ -123,8 +126,8 @@ const live = new LiveSession({
     if (!window || window.isDestroyed()) return;
     void dialog.showMessageBox(window, {
       type: 'warning',
-      message: reason === 'control_lost' ? '本局指挥权已失效。' : '无法取得指挥权。',
-      detail: '请确认游戏已连接且对局仍在进行，再重新接管。',
+      message: reason === 'control_lost' ? tr('native.controlOfThisMatchWasLost') : tr('native.couldNotTakeControl'),
+      detail: tr('native.checkThatTheGameIsConnected'),
     });
   },
 });
@@ -168,7 +171,7 @@ async function recordManual(
 ): Promise<OrderResult> {
   const busy = { ok: false, reason: 'input_busy' } as const;
   if (bots?.offline) return busy;
-  const id = journal.add(describeManual(order, currentSnapshot(), unitLabel), { state: 'queued' });
+  const id = journal.add(manualEntry(order, currentSnapshot(), unitLabel), { state: 'queued' });
   let started = false;
   try {
     const result = await live.manual<OrderResult>(
@@ -239,15 +242,38 @@ function createWindow(): void {
 async function initialize(home: string) {
   if (process.platform === 'win32') Menu.setApplicationMenu(null);
   app.dock?.setIcon(iconPath);
+  const systemLanguages = () => app.getPreferredSystemLanguages();
+  await i18n.changeLanguage(resolveLanguage('system', systemLanguages()).locale);
   let paths;
+  let language: LanguageSettings;
   try {
     paths = await desktopHome(home);
+    language = new LanguageSettings(paths.settings, systemLanguages);
+    await i18n.changeLanguage((await language.load()).locale);
   } catch (error) {
-    dialog.showErrorBox('无法初始化 RA3 Agent 用户目录', error instanceof Error ? error.message : String(error));
+    dialog.showErrorBox(
+      tr('native.cannotInitializeTheRa3AgentUser'),
+      error instanceof Error ? error.message : String(error),
+    );
     app.quit();
     return;
   }
   process.env.RA3_AGENT_HOME = paths.root;
+  function checkLanguageSender(event: Electron.IpcMainInvokeEvent) {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame)
+      throw Error('Invalid language request');
+  }
+  ipcMain.handle(languageChannels.read, event => {
+    checkLanguageSender(event);
+    return language.state;
+  });
+  ipcMain.handle(languageChannels.save, async (event, value: unknown) => {
+    checkLanguageSender(event);
+    const state = await language.save(value);
+    await i18n.changeLanguage(state.locale);
+    advisor?.setLanguage(state.locale);
+    return state;
+  });
   history = new MatchHistory(paths.matches);
   const incidentDirectory = paths.diagnostics;
   diagnostics = new MatchDiagnostics(incidentDirectory, app.getVersion());
@@ -259,7 +285,7 @@ async function initialize(home: string) {
       event.senderFrame !== event.sender.mainFrame ||
       !diagnostics
     ) {
-      return { ok: false, reason: '诊断请求无效。' };
+      return { ok: false, reason: tr('native.invalidDiagnosticsRequest') };
     }
     try {
       if (action === 'open') {
@@ -267,9 +293,9 @@ async function initialize(home: string) {
         const reason = await shell.openPath(incidentDirectory);
         return reason ? { ok: false, reason } : { ok: true };
       }
-      if (action !== 'export') return { ok: false, reason: '诊断请求无效。' };
+      if (action !== 'export') return { ok: false, reason: tr('native.invalidDiagnosticsRequest') };
       const file = await dialog.showSaveDialog(current, {
-        title: '导出故障报告',
+        title: tr('common.exportDiagnostics'),
         defaultPath: join(paths.diagnostics, 'ra3-diagnostics-' + Date.now() + '.json'),
         filters: [{ name: 'JSON', extensions: ['json'] }],
         properties: ['showOverwriteConfirmation'],
@@ -280,7 +306,10 @@ async function initialize(home: string) {
     } catch (error) {
       return {
         ok: false,
-        reason: (error as NodeJS.ErrnoException).code === 'EEXIST' ? '文件已存在，请选择新文件名。' : String(error),
+        reason:
+          (error as NodeJS.ErrnoException).code === 'EEXIST'
+            ? tr('native.fileAlreadyExistsChooseADifferent')
+            : String(error),
       };
     }
   });
@@ -313,7 +342,7 @@ async function initialize(home: string) {
   try {
     await bots.load(app.commandLine.getSwitchValue('bot') ? resolve(app.commandLine.getSwitchValue('bot')) : undefined);
   } catch (error) {
-    dialog.showErrorBox('无法读取机器人列表', error instanceof Error ? error.message : String(error));
+    dialog.showErrorBox(tr('native.cannotLoadBots'), error instanceof Error ? error.message : String(error));
   }
   registerBotHandlers(
     bots,
@@ -346,6 +375,7 @@ async function initialize(home: string) {
       if (window && !window.isDestroyed()) window.webContents.send(advisorChannels.changed, state);
     },
   );
+  advisor.setLanguage(language.state.locale);
   await advisor.load();
   ipcMain.handle(advisorChannels.get, event => {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
@@ -355,17 +385,17 @@ async function initialize(home: string) {
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
     if (request?.type === 'export' && advisor && window) {
       const report = advisor.report(request.matchId);
-      if (!report) return { ok: false, reason: '本局尚无分析记录。' };
+      if (!report) return { ok: false, reason: tr('native.noAnalysisForThisMatchYet') };
       try {
         const file = await dialog.showSaveDialog(window, {
-          title: '导出参谋分析',
+          title: tr('native.exportAdvisorAnalysis'),
           defaultPath: join(paths.reports, 'battle-' + Date.now() + '.json'),
           filters: [{ name: 'JSON', extensions: ['json'] }],
         });
         if (!file.canceled && file.filePath) await writeFile(file.filePath, report, { flag: 'wx' });
         return { ok: true, state: advisor.state };
       } catch {
-        return { ok: false, reason: '请用新文件名保存分析记录。' };
+        return { ok: false, reason: tr('native.saveTheAnalysisUnderANew') };
       }
     }
     return advisor?.request(request);
@@ -483,7 +513,7 @@ async function initialize(home: string) {
     if (!order) return { ok: false, reason: 'invalid_request' };
     const reason = unitOrderFailure(client.feed, order, nativeAvailable, client.matchMap);
     if (reason) {
-      journal.add(describeManual(order, currentSnapshot(), unitLabel), {
+      journal.add(manualEntry(order, currentSnapshot(), unitLabel), {
         state: 'not_sent',
         reason:
           reason === 'snapshot_unavailable' && currentSnapshot()?.freshness === 'stale' ? 'snapshot_stale' : reason,
@@ -525,7 +555,10 @@ function startDesktop() {
   try {
     home = claimDesktop(app);
   } catch (error) {
-    dialog.showErrorBox('无法初始化 RA3 Agent 用户目录', error instanceof Error ? error.message : String(error));
+    dialog.showErrorBox(
+      tr('native.cannotInitializeTheRa3AgentUser'),
+      error instanceof Error ? error.message : String(error),
+    );
     app.exit(1);
     return;
   }

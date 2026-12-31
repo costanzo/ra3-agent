@@ -1,3 +1,4 @@
+import { translatedLabels, tr } from '../../i18n';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Crosshair, Map as MapIcon, RotateCcw } from 'lucide-react';
 import type { ReplayFrame } from '@runtime/bot/replay';
@@ -8,7 +9,12 @@ import { worldToMap } from '../../../../../framework/sdk/src/terrain';
 import { MapName } from './map-name';
 
 const colors = { local: '#82bcff', ally: '#c7e48b', enemy: '#ff9479', neutral: '#dcc797' };
-const sides = { local: '己方', ally: '队友', enemy: '可见敌方', neutral: '中立' };
+const sides = translatedLabels({
+  local: 'common.you',
+  ally: 'common.ally',
+  enemy: 'common.visibleEnemy',
+  neutral: 'replay.neutral',
+});
 
 export function ReplayMap({
   battle,
@@ -56,8 +62,8 @@ export function ReplayMap({
   }
   const markers = sample.positions.map(([key, x, y, hp]) => {
     const obj = battle.objects[key];
-    const name = replayName(obj.type) || (obj.building ? '建筑' : '单位');
-    const info = sides[obj.side] + (hp === null ? '' : ' · 生命值 ' + hp + '%');
+    const name = replayName(obj.type) || (obj.building ? tr('common.buildings') : tr('common.unitsLabel'));
+    const info = sides[obj.side] + (hp === null ? '' : ' ' + tr('replay.health') + ' ' + hp + '%');
     return { ...project({ x, y }), key, obj, hp, name, info };
   });
   const mines = terrain?.landmarks?.oreNodes.map(project) ?? [];
@@ -69,20 +75,35 @@ export function ReplayMap({
   const to = order?.to && project(order.to);
   const attack = selected?.action.type === 'attack';
   const color = attack ? '#ff9479' : '#dafb93';
-  const map = terrain?.name === 'offline' ? '模拟地图' : (terrain?.name ?? '坐标视图');
+  const map = terrain?.name === 'offline' ? tr('replay.simulatedMap') : (terrain?.name ?? tr('common.coordinateView'));
   function caption() {
-    if (!selected) return frame.discarded ?? (frame.recordedCandidates ? '本帧未选中指令' : '本帧无决策记录');
+    if (!selected)
+      return (
+        frame.discarded ??
+        (frame.recordedCandidates
+          ? tr('replay.noOrderSelectedForThisFrame')
+          : tr('replay.noDecisionRecordedForThisFrame'))
+      );
     const action = selected.action;
     const actor = order?.from && replayName(order.from.object.type);
     const prefix = actor ? actor + ' ' : '';
     if (action.type === 'attack' && order?.target) {
-      return prefix + action.unitId + ' 攻击 ' + replayName(order.target.object.type) + ' ' + action.targetId;
+      return (
+        prefix +
+        action.unitId +
+        ' ' +
+        tr('common.attack') +
+        ' ' +
+        replayName(order.target.object.type) +
+        ' ' +
+        action.targetId
+      );
     }
     return prefix + replayAction(action);
   }
   const command = caption();
   return (
-    <section className="review-field" aria-label="战场地图">
+    <section className="review-field" aria-label={tr('replay.battleMap')}>
       <div className="review-map">
         <div
           ref={viewport}
@@ -98,7 +119,12 @@ export function ReplayMap({
           onPointerCancel={clearPointer}
         >
           <div ref={container} className="replay-surface" />
-          <svg className="replay-overlay" aria-label="已观测的单位、建筑与指令目标" width="100%" height="100%">
+          <svg
+            className="replay-overlay"
+            aria-label={tr('replay.observedUnitsBuildingsAndOrderTargets')}
+            width="100%"
+            height="100%"
+          >
             {flat && (
               <rect
                 x={(width - bounds.width * scale) / 2}
@@ -110,7 +136,13 @@ export function ReplayMap({
               />
             )}
             {mines.map(({ x, y }, i) => (
-              <path key={i} aria-label="矿点" d={`M${x} ${y - 3}l3 3 -3 3 -3 -3Z`} fill="#ffc56b" stroke="#372f1c" />
+              <path
+                key={i}
+                aria-label={tr('replay.oreNode')}
+                d={`M${x} ${y - 3}l3 3 -3 3 -3 -3Z`}
+                fill="#ffc56b"
+                stroke="#372f1c"
+              />
             ))}
             {markers.map(({ key, x, y, obj, hp, name, info }) => {
               const size = obj.building ? 5.5 : 3.8;
@@ -174,21 +206,21 @@ export function ReplayMap({
               ...(anchor.y < 88 ? { top: anchor.y + 12 } : { bottom: height - anchor.y + 12 }),
             }}
           >
-            <strong>{hovered?.name ?? '矿点'}</strong>
+            <strong>{hovered?.name ?? tr('replay.oreNode')}</strong>
             {hovered && <span style={{ color: colors[hovered.obj.side] }}>{hovered.info}</span>}
           </div>
         )}
         <div className="review-map-title">
           <MapIcon size={15} />
           <MapName value={map} />
-          {flat && terrain && ' · 坐标视图'}
+          {flat && terrain && ' ' + tr('replay.coordinateView')}
         </div>
         {!flat && (
           <button
             type="button"
             className="review-reset"
-            aria-label="重置地图视角"
-            title="重置地图视角"
+            aria-label={tr('replay.resetMapView')}
+            title={tr('replay.resetMapView')}
             onClick={() => scene.current?.reset()}
           >
             <RotateCcw size={15} />
@@ -210,7 +242,7 @@ export function ReplayMap({
       </div>
       <div className="review-order" data-active={!!selected}>
         <Crosshair size={16} />
-        <strong>{sample.mode === 'observe' ? '观察' : '决策'}</strong>
+        <strong>{sample.mode === 'observe' ? tr('replay.observe') : tr('replay.decision')}</strong>
         <span title={command}>{command}</span>
         {selected && <small title={selected.action.task?.source}>{selected.reason}</small>}
       </div>

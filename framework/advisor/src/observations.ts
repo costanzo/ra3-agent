@@ -1,3 +1,4 @@
+import { englishObject } from '../../runtime/src/game-english';
 import { snapshotForBot } from '../../runtime/src/bot/actions';
 import type { ReadyFrame } from '../../runtime/src/core/contracts';
 import type { Contact, Point, Snapshot } from '../../sdk/src';
@@ -59,25 +60,59 @@ export function label(typeId?: string | null) {
   );
 }
 
-export function composition(units: readonly Contact[]) {
+const englishNames = new Map(
+  Object.entries({
+    peacekeeper: 'Peacekeeper',
+    javelin: 'Javelin Soldier',
+    attack_dog: 'Attack Dog',
+    engineer: 'Engineer',
+    riptide: 'Riptide ACV',
+    construction_yard: 'Construction Yard',
+    war_factory: 'War Factory',
+    barracks: 'Barracks',
+    refinery: 'Ore Refinery',
+    power_plant: 'Power Plant',
+    GuardianTank: 'Guardian Tank',
+    Prospector: 'Prospector',
+    ApolloFighter: 'Apollo Fighter',
+    TsunamiTank: 'Tsunami Tank',
+    ImperialWarrior: 'Imperial Warrior',
+  }),
+);
+export function englishLabel(typeId?: string | null) {
+  return (
+    englishObject(typeId ?? undefined) ??
+    englishNames.get(queryType(typeId ?? undefined) ?? '') ??
+    englishNames.get(typeId ?? '') ??
+    'Unknown'
+  );
+}
+export function composition(units: readonly Pick<Contact, 'typeId'>[], english = false) {
   const counts = new Map<string, number>();
   for (const unit of units) {
-    const name = label(unit.typeId);
+    const name = english ? englishLabel(unit.typeId) : label(unit.typeId);
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
-  return [...counts].map(([name, n]) => name + '×' + n).join('、');
+  return [...counts].map(([name, n]) => name + '×' + n).join(english ? ', ' : '、');
 }
 
 /** Positive world Y points up on the tactical map. Do not invent a base if several yards are present. */
-export function zoneName(kind: string, ordinal: number, position: Point, yard?: Point) {
-  if (kind === 'construction_yard' && yard) return '建造场';
+export function zoneName(kind: string, ordinal: number, position: Point, yard?: Point, english = false) {
+  if (kind === 'construction_yard' && yard) return english ? 'Construction Yard' : '建造场';
   const mine = kind === 'refinery' && ['一矿', '二矿', '三矿', '四矿'][ordinal - 1];
-  const name = !ordinal ? label(kind) : mine ? mine + '精炼厂' : ordinal + ' 号' + label(kind);
+  const name = english
+    ? englishLabel(kind) + (ordinal ? ' ' + ordinal : '')
+    : !ordinal
+      ? label(kind)
+      : mine
+        ? mine + '精炼厂'
+        : ordinal + ' 号' + label(kind);
   if (!yard) return name;
   const dx = position.x - yard.x,
     dy = position.y - yard.y;
   if (Math.hypot(dx, dy) < 1) return name;
   const index = (Math.round((Math.atan2(dy, dx) * 4) / Math.PI) + 8) % 8;
+  if (english) return name + ' (' + ['E', 'NE', 'N', 'NW', 'W', 'SW', 'S', 'SE'][index] + ' of Construction Yard)';
   const direction = ['右', '右上', '上', '左上', '左', '左下', '下', '右下'][index];
   return name + '（建造场' + direction + '方）';
 }

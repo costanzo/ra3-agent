@@ -144,6 +144,10 @@ h2 svg {
   border-radius: 8px;
   font-weight: 500;
 }
+.app-sidebar nav button { white-space: nowrap; }
+@media (min-width: 881px) {
+  .app-sidebar:lang(en) nav button { padding-inline: 12px; gap: 10px; }
+}
 .app-sidebar nav .nav-settings {
   margin-top: auto;
 }

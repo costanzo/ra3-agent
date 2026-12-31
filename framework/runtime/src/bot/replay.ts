@@ -14,6 +14,41 @@ export interface ReplayFrame extends Decision {
   recordedCandidates?: Arbitration['candidates'];
 }
 
+const replayIssues = {
+  invalidRecord: '无效的回放记录',
+  mismatchedDiscard: '失效记录与决策帧不匹配',
+  invalidArbitration: '无效的调度记录',
+  missingArbitration: '决策帧缺少仲裁或失效记录',
+  invalidReceipt: '无效的历史回执',
+  invalidEnd: '无效的退局记录',
+  invalidSnapshot: '无效的快照记录',
+  missingBoundary: '切局前缺少对局边界',
+  invalidAction: '策略返回无效的动作',
+};
+type ReplayIssue = keyof typeof replayIssues;
+
+class InvalidRecording extends Error {
+  constructor(readonly issue: ReplayIssue) {
+    super(replayIssues[issue]);
+  }
+}
+
+// Preserve the runner's existing error text while allowing the desktop to
+// translate validation failures separately from arbitrary script errors.
+export class ReplayError extends Error {
+  readonly issue?: ReplayIssue;
+  readonly detail: string;
+  constructor(
+    readonly line: number,
+    cause: unknown,
+  ) {
+    const detail = String(cause).slice(0, 300);
+    super('回放第 ' + line + ' 行 · ' + detail);
+    this.detail = detail;
+    if (cause instanceof InvalidRecording) this.issue = cause.issue;
+  }
+}
+
 // With no strategy, only read recorded decisions. Mid-match clips lack the worker's earlier state.
 export async function replay(
   entry: string | undefined,
@@ -83,7 +118,7 @@ export async function replay(
       lineNumber++;
       if (!line.trim()) continue;
       const step = JSON.parse(line) as Recording;
-      if (!step || typeof step !== 'object') throw new Error('无效的回放记录');
+      if (!step || typeof step !== 'object') throw new InvalidRecording('invalidRecord');
       if ('type' in step && step.type === 'discarded') {
         if (
           typeof step.reason !== 'string' ||
@@ -91,7 +126,7 @@ export async function replay(
           step.matchId !== match ||
           step.sequence !== pending.input.snapshot.sequence
         ) {
-          throw new Error('失效记录与决策帧不匹配');
+          throw new InvalidRecording('mismatchedDiscard');
         }
         emit(undefined, step.reason);
         continue;
@@ -114,11 +149,11 @@ export async function replay(
               (c.blocked !== undefined && typeof c.blocked !== 'string'),
           )
         )
-          throw new Error('无效的调度记录');
+          throw new InvalidRecording('invalidArbitration');
         emit(step.trace);
         continue;
       }
-      if (pending) throw new Error('决策帧缺少仲裁或失效记录');
+      if (pending) throw new InvalidRecording('missingArbitration');
       if (
         !Array.isArray(step.results) ||
         step.results.some(
@@ -131,10 +166,10 @@ export async function replay(
             (r.sequence !== undefined && !Number.isSafeInteger(r.sequence)),
         )
       )
-        throw new Error('无效的历史回执');
+        throw new InvalidRecording('invalidReceipt');
       if ('type' in step) {
         if (!isBoundary(step, match)) {
-          throw new Error('无效的退局记录');
+          throw new InvalidRecording('invalidEnd');
         }
         if (step.type === 'match_end') await finish(step.results, step.reason);
         else await finish(step.results);
@@ -148,9 +183,9 @@ export async function replay(
         !Array.isArray(step.snapshot.observedUnits) ||
         !Array.isArray(step.snapshot.buildings)
       )
-        throw new Error('无效的快照记录');
+        throw new InvalidRecording('invalidSnapshot');
       if (match !== step.snapshot.matchId) {
-        if (match) throw new Error('切局前缺少对局边界');
+        if (match) throw new InvalidRecording('missingBoundary');
         match = step.snapshot.matchId;
         scheduler = new Scheduler();
         if (entry !== undefined) worker = new BotProcess(entry, undefined, cwd);
@@ -162,14 +197,14 @@ export async function replay(
       if (step.resetEvents) scheduler.resetTurns();
       for (const result of step.results) scheduler.feedback(result);
       const result = await worker.step(step);
-      if (!result.actions.every(validAction)) throw new Error('策略返回无效的动作');
+      if (!result.actions.every(validAction)) throw new InvalidRecording('invalidAction');
       pending = { input: step, result };
     }
-    if (pending) throw new Error('决策帧缺少仲裁或失效记录');
+    if (pending) throw new InvalidRecording('missingArbitration');
     await finish();
   } catch (error) {
     // Retire the worker without hiding the original malformed input or Bot error.
     await finish().catch(() => {});
-    throw new Error('回放第 ' + lineNumber + ' 行 · ' + String(error).slice(0, 300));
+    throw new ReplayError(lineNumber, error);
   }
 }

@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
@@ -25,10 +26,10 @@ export class BenchmarkDraft {
     const target = await realpath(parent);
     const rel = relative(await realpath(this.root), target);
     if (!rel || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel)))
-      throw new Error('请在临时测试目录以外保存报告。');
+      throw new Error(tr('native.saveTheReportOutsideTheTemporary'));
     const files = await readdir(this.directory, { withFileTypes: true });
     if (!files.some(file => file.name === 'report.json') || files.some(file => !file.isFile()))
-      throw new Error('临时报告不完整，请重新运行测试。');
+      throw new Error(tr('native.incompleteTestReportRunTheTest'));
     const output = await mkdtemp(join(target, 'ra3-' + this.preset + '-' + Date.now() + '-'));
     try {
       for (const { name } of files) {
@@ -77,7 +78,7 @@ function totals(value: unknown) {
 
 export async function readBenchmarkReport(path: string): Promise<BenchmarkSummary> {
   const info = await stat(path);
-  if (!info.isFile() || info.size > 4 * 1024 * 1024) throw new Error('请选择 4 MiB 以内的 report.json。');
+  if (!info.isFile() || info.size > 4 * 1024 * 1024) throw new Error(tr('native.chooseAReportJsonUpTo'));
   const report: unknown = JSON.parse(await readFile(path, 'utf8'));
   if (
     !record(report) ||
@@ -88,7 +89,7 @@ export async function readBenchmarkReport(path: string): Promise<BenchmarkSummar
     !totals(report.candidate) ||
     (report.baseline !== undefined && !totals(report.baseline))
   ) {
-    throw new Error('无法读取批量测试报告。');
+    throw new Error(tr('native.couldNotReadTheBenchmarkReport'));
   }
   const diff = report.comparison;
   if (
@@ -110,7 +111,7 @@ export async function readBenchmarkReport(path: string): Promise<BenchmarkSummar
           (pair.creditDelta !== null && !Number.isSafeInteger(pair.creditDelta)),
       ))
   ) {
-    throw new Error('报告的版本对比数据无效。');
+    throw new Error(tr('native.invalidVersionComparisonData'));
   }
   const scenarios = report.scenarios ?? [];
   if (
@@ -127,7 +128,7 @@ export async function readBenchmarkReport(path: string): Promise<BenchmarkSummar
         (row.baseline !== undefined && !result(row.baseline)),
     )
   ) {
-    throw new Error('报告的场景数据无效。');
+    throw new Error(tr('native.invalidScenarioData'));
   }
   const label = (role: 'candidate' | 'baseline') => {
     const bot = Array.isArray(report.bots) ? report.bots.find(item => record(item) && item.role === role) : undefined;

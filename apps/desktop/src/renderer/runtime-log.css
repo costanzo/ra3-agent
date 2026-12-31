@@ -63,7 +63,7 @@
   color: var(--muted);
   font-size: 13px;
 }
-.runtime-lines [data-kind='指令'] {
+.runtime-lines [data-kind='command'] {
   color: var(--accent);
 }
 .runtime-lines [data-warning='true'],

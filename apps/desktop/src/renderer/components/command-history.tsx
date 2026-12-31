@@ -1,52 +1,54 @@
+import { commandText } from '../../i18n/orders';
+import { translatedLabels, tr, timeFormat } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { commandStates, type CommandEntry, type CommandSource, type CommandState } from '../../command-history';
 import { useCommandHistory } from '@/lib/use-command-history';
 import { ListChecks, ChevronRight } from 'lucide-react';
 
 const MIN_DISPLAY_MS = 1500;
-const time = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
-const sourceLabels = { agent: '自动', manual: '手动' };
-const stateLabels: Record<CommandState, string> = {
-  queued: '等待发送',
-  sending: '正在提交',
-  submitted: '已提交',
-  confirmed: '已确认',
-  not_sent: '未发送',
-  rejected: '已拒绝',
-  unknown: '结果未确认',
-};
-const reasonLabels: Record<string, string> = {
-  control_lost: '指挥权已失效，请重新接管。',
-  disconnected: '对局连接已断开',
-  invalid_host: '连接地址无效',
-  invalid_request: '请求无效',
-  invalid_point: '目标坐标无效',
-  input_busy: '已有指令正在处理',
-  input_unavailable: '游戏输入暂不可用',
-  unsupported_source: '当前模式不支持该指令',
-  match_changed: '对局已切换',
-  match_ended: '对局已结束',
-  snapshot_unavailable: '快照暂不可用',
-  snapshot_stale: '快照已过期',
-  snapshot_changed: '快照已更新',
-  unit_unavailable: '单位已不可用',
-  unit_contained: '单位仍在载具或建筑内',
-  target_unavailable: '目标已不可用',
-  building_unavailable: '建筑已不可用',
-  production_unavailable: '当前无法生产该项目',
-  queue_changed: '生产队列已变化',
-  queue_full: '生产队列已满',
-  tech_locked: '尚未满足科技要求',
-  mode_unavailable: '单位无法切换模式',
-  protocol_unavailable: '协议暂不可用',
-  not_contained: '单位已离开载具或建筑',
-  command_unavailable: '当前无法执行该指令',
-  command_unsupported_match: '此类对局不支持该指令',
-  command_rejected: '游戏拒绝指令',
-  command_unconfirmed: '游戏未确认指令',
-  observation_timeout: '未在后续快照中观察到变化',
-  request_failed: '未收到指令回执',
-};
+const time = timeFormat({ timeStyle: 'medium', hour12: false });
+const sourceLabels = translatedLabels({ agent: 'common.auto', manual: 'common.manual' });
+const stateLabels: Record<CommandState, string> = translatedLabels({
+  queued: 'common.queued',
+  sending: 'common.sending',
+  submitted: 'common.submitted',
+  confirmed: 'common.confirmed',
+  not_sent: 'common.notSent',
+  rejected: 'common.rejected',
+  unknown: 'common.unconfirmed',
+});
+const reasonLabels: Record<string, string> = translatedLabels({
+  control_lost: 'common.controlExpiredTakeControlAgain',
+  disconnected: 'orders.disconnected',
+  invalid_host: 'orders.invalidAddress',
+  invalid_request: 'orders.invalidRequest',
+  invalid_point: 'orders.invalidTargetCoordinates',
+  input_busy: 'orders.orderInProgress',
+  input_unavailable: 'orders.gameInputUnavailable',
+  unsupported_source: 'orders.unsupportedInThisMode',
+  match_changed: 'orders.matchChanged',
+  match_ended: 'orders.matchEnded',
+  snapshot_unavailable: 'orders.snapshotUnavailable',
+  snapshot_stale: 'common.snapshotExpired',
+  snapshot_changed: 'orders.snapshotChanged',
+  unit_unavailable: 'orders.unitUnavailable',
+  unit_contained: 'orders.unitStillInsideATransportOr',
+  target_unavailable: 'orders.targetUnavailable',
+  building_unavailable: 'orders.buildingUnavailable',
+  production_unavailable: 'orders.cannotProduceThisItem',
+  queue_changed: 'orders.queueChanged',
+  queue_full: 'orders.queueFull',
+  tech_locked: 'orders.techRequirementsNotMet',
+  mode_unavailable: 'orders.cannotSwitchUnitMode',
+  protocol_unavailable: 'orders.protocolUnavailable',
+  not_contained: 'orders.unitHasLeftTheTransportOr',
+  command_unavailable: 'orders.cannotExecuteOrderNow',
+  command_unsupported_match: 'orders.unsupportedMatchType',
+  command_rejected: 'orders.gameRejectedOrder',
+  command_unconfirmed: 'orders.noGameConfirmation',
+  observation_timeout: 'orders.noChangeObservedInLaterSnapshots',
+  request_failed: 'orders.noReceiptReceived',
+});
 
 type History = ReturnType<typeof useCommandHistory>;
 
@@ -57,14 +59,14 @@ export function RecentCommands({ matchId, open }: { matchId: string; open: () =>
     <section className="recent-commands">
       <h2>
         <ListChecks size={17} />
-        指令详情
+        {tr('common.orderDetails')}
         <button className="bot-text-button" onClick={open}>
-          运行日志
+          {tr('common.activityLog')}
           <ChevronRight size={14} />
         </button>
       </h2>
       {recent.length ? (
-        <ol tabIndex={0} aria-label="最近指令">
+        <ol tabIndex={0} aria-label={tr('orders.recentOrders')}>
           {recent.map(entry => (
             <li key={entry.id}>
               <CommandTime entry={entry} />
@@ -74,7 +76,13 @@ export function RecentCommands({ matchId, open }: { matchId: string; open: () =>
           ))}
         </ol>
       ) : (
-        <p className="command-empty">{error ? '指令记录暂不可用' : loading ? '正在读取记录' : '本局尚无指令'}</p>
+        <p className="command-empty">
+          {error
+            ? tr('orders.orderHistoryUnavailable')
+            : loading
+              ? tr('orders.loadingHistory')
+              : tr('orders.noOrdersThisMatch')}
+        </p>
       )}
     </section>
   );
@@ -96,7 +104,8 @@ function CommandStatus({ entry }: { entry: CommandEntry }) {
   );
 }
 
-function CommandText({ entry }: { entry: CommandEntry }) {
+function CommandText({ entry: original }: { entry: CommandEntry }) {
+  const entry = commandText(original);
   return (
     <span className="command-text" title={`${entry.target} → ${entry.action}`}>
       <span>{entry.target}</span>
@@ -113,8 +122,8 @@ function DirectionButton({ older, disabled, onClick }: { older: boolean; disable
     <button
       type="button"
       className="agent-button command-direction"
-      aria-label={older ? '上一条' : '下一条'}
-      title={older ? '上一条' : '下一条'}
+      aria-label={older ? tr('orders.previous') : tr('orders.next')}
+      title={older ? tr('orders.previous') : tr('orders.next')}
       disabled={disabled}
       onClick={onClick}
     >
@@ -167,11 +176,11 @@ function CommandCarousel({
 
   return (
     <div className="command-strip">
-      <h2 id="command-history-heading">指令动态</h2>
+      <h2 id="command-history-heading">{tr('orders.orderActivity')}</h2>
       {entry ? (
         <div className="command-preview" aria-live={pinned ? 'polite' : 'off'}>
           <span className="command-meta">
-            {page && !page.active && <span>上一局</span>}
+            {page && !page.active && <span>{tr('orders.previousMatch')}</span>}
             <CommandTime entry={entry} />
             <span>{sourceLabels[entry.source]}</span>
           </span>
@@ -180,18 +189,24 @@ function CommandCarousel({
         </div>
       ) : (
         <span className="command-empty">
-          {error ? '指令记录暂不可用' : loading ? '正在读取记录' : page?.active ? '本局尚无指令' : '暂无对局指令'}
+          {error
+            ? tr('orders.orderHistoryUnavailable')
+            : loading
+              ? tr('orders.loadingHistory')
+              : page?.active
+                ? tr('orders.noOrdersThisMatch')
+                : tr('orders.noMatchOrdersYet')}
         </span>
       )}
       <div className="command-controls">
         {error && !entry && (
           <button type="button" className="agent-button" onClick={history.retry}>
-            重试
+            {tr('common.retry')}
           </button>
         )}
         {pinned && (
           <button type="button" className="agent-button command-follow" onClick={resume}>
-            {newCount > 0 ? `回到最新 · ${newCount} 条新指令` : '回到最新'}
+            {newCount > 0 ? tr('orders.latestNewOrders', { newCount }) : tr('orders.latest')}
           </button>
         )}
         <div className="command-pagination">
@@ -205,7 +220,7 @@ function CommandCarousel({
           aria-controls={expanded ? 'command-history-log' : undefined}
           onClick={onToggle}
         >
-          {expanded ? '收起记录' : '全部记录'}
+          {expanded ? tr('orders.collapseHistory') : tr('orders.allRecords')}
         </button>
       </div>
     </div>
@@ -213,10 +228,10 @@ function CommandCarousel({
 }
 
 function HistoryRow({ entry }: { entry: CommandEntry }) {
-  const reason = entry.reason && (reasonLabels[entry.reason] ?? '指令未完成');
-  const details = [...(entry.details ?? [])];
+  const reason = entry.reason && (reasonLabels[entry.reason] ?? tr('orders.orderIncomplete'));
+  const details = [...(commandText(entry).details ?? [])];
   if (reason) details.push(reason);
-  if (entry.targetId) details.push(`对象编号 ${entry.targetId}`);
+  if (entry.targetId) details.push(tr('orders.objectId', { targetId: entry.targetId }));
   return (
     <li>
       <details className="command-row">
@@ -238,7 +253,7 @@ function HistoryEntries({ history, filtered }: { history: History; filtered?: bo
   return (
     <>
       {entries.length > 0 && (
-        <ol className="command-list" aria-label="指令记录">
+        <ol className="command-list" aria-label={tr('orders.orderHistory')}>
           {entries.map(entry => (
             <HistoryRow key={entry.id} entry={entry} />
           ))}
@@ -246,21 +261,25 @@ function HistoryEntries({ history, filtered }: { history: History; filtered?: bo
       )}
       {error ? (
         <div className="command-log-footer">
-          <span>读取指令记录失败</span>
+          <span>{tr('orders.couldNotLoadOrderHistory')}</span>
           <button type="button" className="agent-button" onClick={history.retry}>
-            重试
+            {tr('common.retry')}
           </button>
         </div>
       ) : page?.nextBeforeId ? (
         <div className="command-log-footer">
           <button type="button" className="agent-button" disabled={loading} onClick={history.loadOlder}>
-            {loading ? '正在加载' : '加载更早记录'}
+            {loading ? tr('orders.loading') : tr('orders.loadEarlierOrders')}
           </button>
         </div>
       ) : (
         entries.length === 0 && (
           <p className="command-log-empty">
-            {loading ? '正在读取记录' : filtered ? '没有符合条件的指令' : '暂无指令记录'}
+            {loading
+              ? tr('orders.loadingHistory')
+              : filtered
+                ? tr('orders.noMatchingOrders')
+                : tr('orders.noOrderHistory')}
           </p>
         )
       )}
@@ -280,20 +299,20 @@ function HistoryLog({ recent }: { recent: History }) {
     <div id="command-history-log" className="command-log">
       <div className="command-filters">
         <select
-          aria-label="指令来源"
+          aria-label={tr('orders.orderSource')}
           value={source ?? ''}
           onChange={event => setSource((event.target.value || undefined) as CommandSource | undefined)}
         >
-          <option value="">全部来源</option>
-          <option value="agent">自动</option>
-          <option value="manual">手动</option>
+          <option value="">{tr('orders.allSources')}</option>
+          <option value="agent">{tr('common.auto')}</option>
+          <option value="manual">{tr('common.manual')}</option>
         </select>
         <select
-          aria-label="指令状态"
+          aria-label={tr('orders.orderStatus')}
           value={state ?? ''}
           onChange={event => setState((event.target.value || undefined) as CommandState | undefined)}
         >
-          <option value="">全部状态</option>
+          <option value="">{tr('orders.allStates')}</option>
           {commandStates.map(state => (
             <option key={state} value={state}>
               {stateLabels[state]}

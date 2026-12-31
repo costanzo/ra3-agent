@@ -1,34 +1,38 @@
+import { tr } from '../../i18n';
 import { useEffect, useState } from 'react';
 import type { AgentMode, AgentStatus } from '../../agent-api';
 import type { BotLibrary, BotReply, BotRequest } from '../../bot-api';
 import type { Feed } from '../../feed';
 
-export { botLabel as botName } from '../../bot-label';
+export { botName } from '../../i18n/game';
 export { canTakeControl } from '../../feed';
 
-export function battleStatus(feed: Feed, agent?: AgentStatus) {
-  if (feed.connection === 'connecting') return '正在准备对局';
-  if (feed.connection !== 'connected') return '正在恢复对局';
-  if (feed.status.buildSupport === 'unsupported') return '游戏版本不支持';
+export function battleStatusKey(feed: Feed, agent?: AgentStatus) {
+  if (feed.connection === 'connecting') return 'setup.preparingMatch';
+  if (feed.connection !== 'connected') return 'setup.reconnecting';
+  if (feed.status.buildSupport === 'unsupported') return 'setup.unsupportedGameVersion';
   switch (feed.status.gamePhase) {
     case 'waiting_for_game':
-      return '等待游戏启动';
+      return 'setup.waitingForGame';
     case 'unknown':
-      return '等待识别游戏';
+      return 'setup.detectingGame';
     case 'menu':
-      return '等待进入对局';
+      return 'setup.waitingForMatch';
     case 'loading':
-      return '正在载入对局';
+      return 'setup.loadingMatch';
   }
-  if (agent?.bot?.error) return '运行失败';
-  if (!feed.snapshot || feed.status.matchId !== agent?.matchId) return '等待战场数据';
-  if (feed.snapshot.freshness === 'stale') return '快照已过期';
-  if (!agent?.canObserve) return '等待新快照';
-  if (!agent.bot) return '对局中';
-  if (agent.mode === 'paused') return '已暂停';
-  if (agent.bot.sequence === undefined) return '等待首次决策';
-  if (!agent.canControl) return '暂无可指挥对象';
-  return agent.mode === 'control' ? '自动指挥中' : '仅观察';
+  if (agent?.bot?.error) return 'common.runFailed';
+  if (!feed.snapshot || feed.status.matchId !== agent?.matchId) return 'setup.waitingForBattleData';
+  if (feed.snapshot.freshness === 'stale') return 'common.snapshotExpired';
+  if (!agent?.canObserve) return 'common.waitingForFreshData';
+  if (!agent.bot) return 'common.inMatch';
+  if (agent.mode === 'paused') return 'common.paused';
+  if (agent.bot.sequence === undefined) return 'setup.waitingForFirstDecision';
+  if (!agent.canControl) return 'setup.noControllableUnits';
+  return agent.mode === 'control' ? 'setup.autoControlActive' : 'common.observeOnly';
+}
+export function battleStatus(feed: Feed, agent?: AgentStatus) {
+  return tr(battleStatusKey(feed, agent));
 }
 
 export function useBattle(feed: Feed) {
@@ -57,7 +61,7 @@ export function useBattle(feed: Feed) {
         if (active && !libraryUpdated) setLibrary(value);
       },
       () => {
-        if (active) setError('无法读取机器人列表。');
+        if (active) setError(tr('setup.cannotLoadBots'));
       },
     );
     void api.getAgentStatus().then(
@@ -65,7 +69,7 @@ export function useBattle(feed: Feed) {
         if (active && !agentUpdated) setAgent(value);
       },
       () => {
-        if (active) setError('无法读取机器人状态。');
+        if (active) setError(tr('setup.cannotReadBotStatus'));
       },
     );
     return () => {
@@ -85,7 +89,7 @@ export function useBattle(feed: Feed) {
       if (!reply.ok) setError(reply.reason);
       return reply;
     } catch {
-      const reason = '操作失败，请重试。';
+      const reason = tr('setup.operationFailedTryAgain');
       setError(reason);
       return { ok: false, reason };
     } finally {
@@ -98,9 +102,9 @@ export function useBattle(feed: Feed) {
     setError('');
     try {
       const next = await window.ra3.setAgentMode(mode, agent?.matchId ?? null);
-      if (next.mode !== mode) setError('对局状态已变化，请核对当前对局。');
+      if (next.mode !== mode) setError(tr('setup.matchStatusChangedCheckTheCurrent'));
     } catch {
-      setError('切换指挥模式失败，请重试。');
+      setError(tr('setup.cannotChangeControlModeTryAgain'));
     } finally {
       setChangingMode(false);
     }

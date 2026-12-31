@@ -1,5 +1,7 @@
+import { gameName } from '../../i18n/game';
+import { tr } from '../../i18n';
 import { useState, type ReactNode } from 'react';
-import { moveLabels, routeLabels } from '@runtime/command-labels';
+import { orders } from '../../i18n/orders';
 import type { Snapshot, UnitOrder } from '../../feed';
 
 type Action = UnitOrder['action'];
@@ -7,7 +9,6 @@ type Route = Extract<Action, { type: 'route' }>;
 type Step = Route['steps'][number];
 type Point = { x: number; y: number };
 type Kind = 'single' | Route['mode'] | 'formation';
-const kinds = { single: '单次移动', ...routeLabels, formation: '队形移动' };
 
 export function DestinationForm({
   label,
@@ -59,13 +60,16 @@ function enemies(snapshot: Snapshot, native: boolean) {
     for (const u of units) {
       const targetId = native ? u.targetId?.toString() : u.observationId;
       if (targetId && u.localVisibility === 'visible' && (u.health?.current ?? 0) > 0)
-        options.push({ name: u.name, step: { type: 'attack', targetType: 'unit', playerId, targetId } });
+        options.push({
+          name: gameName(u.name, u.typeId),
+          step: { type: 'attack', targetType: 'unit', playerId, targetId },
+        });
     }
     if (native)
       for (const b of buildings ?? []) {
         if (b.instanceId && b.localVisibility === 'visible' && (b.health?.current ?? 0) > 0)
           options.push({
-            name: b.name,
+            name: gameName(b.name, b.typeId),
             step: { type: 'attack', targetType: 'building', playerId, targetId: b.instanceId },
           });
       }
@@ -87,6 +91,8 @@ export function TacticalOrders({
   order: (action: Action) => void;
 }) {
   const [kind, setKind] = useState<Kind>('single');
+  const { moveLabels, routeLabels } = orders();
+  const kinds = { single: tr('units.singleMove'), ...routeLabels, formation: tr('units.formationMove') };
   const [mode, setMode] = useState<keyof typeof moveLabels | ''>('');
   const [actor, setActor] = useState(unitId);
   const [steps, setSteps] = useState<Step[]>([]);
@@ -100,7 +106,7 @@ export function TacticalOrders({
       return id && !unit.containment && (unit.health?.current ?? 1) > 0 ? [[id, unit] as const] : [];
     }),
   );
-  const name = (id: string) => (available.get(id)?.name ?? '不可用') + ' · ' + id;
+  const name = (id: string) => gameName(available.get(id)?.name ?? tr('units.unavailable')) + ' · ' + id;
   const targets = enemies(snapshot, native);
   const keyOf = (step: Extract<Step, { type: 'attack' }> | (typeof targets)[number]['step']) =>
     [step.playerId, step.targetType, step.targetId].join('/');
@@ -135,7 +141,7 @@ export function TacticalOrders({
   }
   return (
     <fieldset className="tactical-orders" disabled={disabled}>
-      <legend>移动与编队</legend>
+      <legend>{tr('units.movementAndFormation')}</legend>
       <div className="unit-control-buttons">
         {Object.entries(kinds).map(([value, label]) => (
           <button
@@ -153,7 +159,7 @@ export function TacticalOrders({
       {kind === 'plan' && (
         <div className="unit-destination">
           <label>
-            执行单位
+            {tr('units.actingUnit')}
             <select
               disabled={!steps.length}
               value={selected}
@@ -187,11 +193,11 @@ export function TacticalOrders({
                   {name(id)}
                 </label>
               ))}
-            {available.size < 2 && <span>还需要一个可操作的本地单位。</span>}
+            {available.size < 2 && <span>{tr('units.oneMoreControllableUnitIsRequired')}</span>}
           </div>
           <div className="unit-destination">
             <label>
-              列数
+              {tr('units.columns')}
               <input
                 type="number"
                 min={1}
@@ -201,17 +207,23 @@ export function TacticalOrders({
               />
             </label>
             <label>
-              朝向（度）
+              {tr('units.headingDegrees')}
               <input type="number" min={-180} max={180} value={degrees} onChange={e => setDegrees(e.target.value)} />
             </label>
             <button type="button" className="unit-action-button" onClick={() => setMembers([])}>
-              清空成员
+              {tr('units.clearMembers')}
             </button>
           </div>
         </>
       )}
       <DestinationForm
-        label={kind === 'single' ? '移动到' : kind === 'formation' ? '队形移动到' : '添加路径点'}
+        label={
+          kind === 'single'
+            ? tr('units.moveTo')
+            : kind === 'formation'
+              ? tr('units.moveFormationTo')
+              : tr('units.addWaypoint')
+        }
         onPoint={addPoint}
         disabled={
           disabled ||
@@ -220,8 +232,8 @@ export function TacticalOrders({
         }
       >
         {kind !== 'formation' && (
-          <select aria-label="移动方式" value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
-            <option value="">普通移动</option>
+          <select aria-label={tr('units.moveMode')} value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
+            <option value="">{tr('units.normalMove')}</option>
             {Object.entries(moveLabels).map(([value, label]) => (
               <option key={value} value={value} disabled={value === 'reverse' && !reverse}>
                 {label}
@@ -232,8 +244,8 @@ export function TacticalOrders({
       </DestinationForm>
       {(kind === 'waypoints' || kind === 'plan') && (
         <div className="unit-destination">
-          <select aria-label="指定攻击目标" value={enemy} onChange={e => setEnemy(e.target.value)}>
-            <option value="">{targets.length ? '选择可见目标' : '暂无可见目标'}</option>
+          <select aria-label={tr('units.attackTarget')} value={enemy} onChange={e => setEnemy(e.target.value)}>
+            <option value="">{targets.length ? tr('units.selectVisibleTarget') : tr('units.noVisibleTargets')}</option>
             {targets.map(t => (
               <option key={keyOf(t.step)} value={keyOf(t.step)}>
                 {t.name} · {t.step.targetId}
@@ -246,7 +258,7 @@ export function TacticalOrders({
             disabled={!target || filled || !available.has(selected)}
             onClick={() => target && setSteps([...steps, { ...target.step, unitId: selected }])}
           >
-            添加攻击
+            {tr('units.addAttack')}
           </button>
         </div>
       )}
@@ -258,14 +270,19 @@ export function TacticalOrders({
                 <li key={i}>
                   {kind === 'plan' && name(s.unitId) + '　'}
                   {s.type === 'move'
-                    ? (s.mode ? moveLabels[s.mode] : '移动') + ' (' + s.target.x + ', ' + s.target.y + ')'
-                    : '攻击 ' + s.targetId}
+                    ? (s.mode ? moveLabels[s.mode] : tr('common.move')) + ' (' + s.target.x + ', ' + s.target.y + ')'
+                    : tr('common.attack') + ' ' + s.targetId}
                 </li>
               ))}
             </ol>
           )}
-          {kind === 'patrol' && <span>末尾自动返回提交时的起点。{native && '游戏内循环效果待验证。'}</span>}
-          {stale && <span role="alert">单位或目标已失效，请撤销相关步骤。</span>}
+          {kind === 'patrol' && (
+            <span>
+              {tr('units.returnsToTheStartingPointAfter')}
+              {native && tr('units.patrolBehaviorInGameIsUnverified')}
+            </span>
+          )}
+          {stale && <span role="alert">{tr('units.unitOrTargetUnavailableUndoThe')}</span>}
           <div className="unit-control-buttons">
             <button
               className="unit-action-button"
@@ -273,7 +290,7 @@ export function TacticalOrders({
               disabled={!steps.length || stale}
               onClick={() => order({ type: 'route', mode: kind, steps })}
             >
-              执行{routeLabels[kind]}（{steps.length}/31）
+              {tr('orders.executeRoute', { name: routeLabels[kind], count: steps.length })}
             </button>
             <button
               className="unit-action-button"
@@ -281,10 +298,10 @@ export function TacticalOrders({
               disabled={!steps.length}
               onClick={() => (steps.length === 1 ? clear() : setSteps(steps.slice(0, -1)))}
             >
-              撤销上一步
+              {tr('units.undoLastStep')}
             </button>
             <button className="unit-action-button" type="button" disabled={!steps.length} onClick={clear}>
-              清空草稿
+              {tr('units.clearDraft')}
             </button>
           </div>
         </>

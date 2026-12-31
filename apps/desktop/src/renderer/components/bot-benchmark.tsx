@@ -1,5 +1,6 @@
+import { translatedLabels, tr } from '../../i18n';
 import { useState } from 'react';
-import { botLabel } from '../../bot-label';
+import { botName as botLabel } from '../../i18n/game';
 import {
   benchmarkPresets,
   type BenchmarkPreset,
@@ -10,18 +11,26 @@ import {
 } from '../../bot-api';
 
 const presets: Record<BenchmarkPreset, string> = {
-  smoke: '快速检查 · 3 局',
-  stress: '压力测试 · 120 局',
-  soak: '长局测试 · 30 万帧',
-  'infantry-rush': '双兵营快攻 · 2 局',
+  get smoke() {
+    return tr('benchmark.quickCheck3Matches');
+  },
+  get stress() {
+    return tr('benchmark.stressTest120Matches');
+  },
+  get soak() {
+    return tr('benchmark.endurance300kFrames');
+  },
+  get 'infantry-rush'() {
+    return tr('benchmark.dualBarracks2Matches');
+  },
 };
-const outcomes: Record<string, string> = {
-  goal_met: '达标',
-  goal_missed: '未达标',
-  error: '异常',
-  interrupted: '中断',
-  cancelled: '已停止',
-};
+const outcomes: Record<string, string> = translatedLabels({
+  goal_met: 'benchmark.passed',
+  goal_missed: 'benchmark.failed',
+  error: 'benchmark.error',
+  interrupted: 'benchmark.interrupted',
+  cancelled: 'benchmark.stopped',
+});
 
 export interface BenchmarkResult {
   value: BenchmarkSummary;
@@ -32,8 +41,8 @@ export interface BenchmarkResult {
 function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => void; busy: boolean }) {
   const [differences, setDifferences] = useState(true);
   const columns = [
-    { name: '当前策略', data: value.candidate },
-    ...(value.baseline ? [{ name: '对照策略', data: value.baseline }] : []),
+    { name: tr('benchmark.currentStrategy'), data: value.candidate },
+    ...(value.baseline ? [{ name: tr('benchmark.baseline'), data: value.baseline }] : []),
   ];
   const comparison = value.comparison;
   const pairs =
@@ -42,12 +51,16 @@ function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => vo
     <div className="bot-bench-report">
       <div className="bot-bench-heading">
         <p className="bot-bench-result" data-passed={value.passed} role="status">
-          {value.cancelled ? '测试已停止' : value.passed ? '测试通过' : '测试未通过'} ·{' '}
-          {(value.wallMs / 1000).toFixed(1)} 秒
+          {value.cancelled
+            ? tr('benchmark.testStopped')
+            : value.passed
+              ? tr('benchmark.testPassed')
+              : tr('benchmark.testFailed')}{' '}
+          · {(value.wallMs / 1000).toFixed(1)} {tr('common.seconds')}
         </p>
         {save && (
           <button className="agent-button" type="button" disabled={busy} onClick={save}>
-            保存报告
+            {tr('common.saveReport')}
           </button>
         )}
       </div>
@@ -59,7 +72,7 @@ function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => vo
       <table className="bot-report-table">
         <thead>
           <tr>
-            <th scope="col">指标</th>
+            <th scope="col">{tr('benchmark.metric')}</th>
             {columns.map((column, index) => (
               <th scope="col" key={column.name}>
                 {column.name}
@@ -70,15 +83,15 @@ function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => vo
         </thead>
         <tbody>
           <tr>
-            <th scope="row">达标</th>
+            <th scope="row">{tr('benchmark.passed')}</th>
             {columns.map(({ name, data }) => (
               <td key={name}>
-                {data.passed}/{data.games} 局
+                {data.passed}/{data.games} {tr('benchmark.matches')}
               </td>
             ))}
           </tr>
           <tr>
-            <th scope="row">事件恢复</th>
+            <th scope="row">{tr('benchmark.eventRecovery')}</th>
             {columns.map(({ name, data }) => (
               <td key={name}>
                 {data.recovered}/{data.events}
@@ -86,19 +99,19 @@ function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => vo
             ))}
           </tr>
           <tr>
-            <th scope="row">运行异常</th>
+            <th scope="row">{tr('benchmark.runtimeErrors')}</th>
             {columns.map(({ name, data }) => (
               <td key={name}>{data.errors}</td>
             ))}
           </tr>
           <tr>
-            <th scope="row">决策耗时 P95</th>
+            <th scope="row">{tr('benchmark.p95DecisionTime')}</th>
             {columns.map(({ name, data }) => (
               <td key={name}>{data.decisionMs.p95 ?? '—'} ms</td>
             ))}
           </tr>
           <tr>
-            <th scope="row">Bot 内存峰值</th>
+            <th scope="row">{tr('benchmark.peakBotMemory')}</th>
             {columns.map(({ name, data }) => (
               <td key={name}>{(data.workerPeakBytes / 1048576).toFixed(1)} MiB</td>
             ))}
@@ -107,13 +120,15 @@ function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => vo
       </table>
       {!!value.scenarios.length && (
         <details className="bot-bench-detail">
-          <summary>场景结果 · {value.scenarios.length} 项</summary>
+          <summary>
+            {tr('benchmark.scenarios')} {value.scenarios.length} {tr('common.total')}
+          </summary>
           <table className="bot-report-table">
             <thead>
               <tr>
-                <th scope="col">场景</th>
-                <th scope="col">当前达标</th>
-                {value.baseline && <th scope="col">对照达标</th>}
+                <th scope="col">{tr('benchmark.scenario')}</th>
+                <th scope="col">{tr('benchmark.currentPassed')}</th>
+                {value.baseline && <th scope="col">{tr('benchmark.baselinePassed')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -122,7 +137,7 @@ function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => vo
                   <th scope="row">
                     {row.name}
                     <small>
-                      {row.map} · 出生位 {row.spawn}
+                      {row.map} {tr('benchmark.spawn')} {row.spawn}
                     </small>
                   </th>
                   <td>
@@ -137,24 +152,27 @@ function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => vo
       )}
       {comparison && (
         <details open className="bot-bench-detail">
-          <summary>版本差异 · {comparison.changed} 局</summary>
+          <summary>
+            {tr('benchmark.changes')} {comparison.changed} {tr('benchmark.matches')}
+          </summary>
           <p>
-            {comparison.regressions} 局由达标转为失败，{comparison.improvements} 局由失败转为达标。
+            {comparison.regressions} {tr('benchmark.regressed')}
+            {comparison.improvements} {tr('benchmark.improved')}
           </p>
           <label className="bot-bench-check">
             <input type="checkbox" checked={differences} onChange={event => setDifferences(event.target.checked)} />{' '}
-            只看差异
+            {tr('benchmark.differencesOnly')}
           </label>
           {pairs.length ? (
             <div className="bot-report-scroll">
               <table className="bot-report-table">
                 <thead>
                   <tr>
-                    <th scope="col">对局</th>
-                    <th scope="col">当前</th>
-                    <th scope="col">对照</th>
-                    <th scope="col">单位差</th>
-                    <th scope="col">资金差</th>
+                    <th scope="col">{tr('benchmark.match')}</th>
+                    <th scope="col">{tr('benchmark.current')}</th>
+                    <th scope="col">{tr('benchmark.baselineLabel')}</th>
+                    <th scope="col">{tr('benchmark.unitDelta')}</th>
+                    <th scope="col">{tr('benchmark.creditDelta')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -171,7 +189,7 @@ function Report({ value, file, save, busy }: BenchmarkResult & { save?: () => vo
               </table>
             </div>
           ) : (
-            <p>当前筛选下没有差异。</p>
+            <p>{tr('benchmark.noDifferencesForTheseFilters')}</p>
           )}
         </details>
       )}
@@ -208,7 +226,7 @@ export function BenchmarkPanel({
     <div className="bot-diagnostic-body">
       <div className="bot-filters bot-bench-controls">
         <label>
-          测试场景
+          {tr('benchmark.testScenario')}
           <select value={preset} disabled={busy} onChange={event => setPreset(event.target.value as BenchmarkPreset)}>
             {benchmarkPresets.map(item => (
               <option key={item} value={item}>
@@ -218,9 +236,9 @@ export function BenchmarkPanel({
           </select>
         </label>
         <label>
-          对照策略
+          {tr('benchmark.baseline')}
           <select value={comparing} disabled={busy} onChange={event => setBaseline(event.target.value)}>
-            <option value="">无对照</option>
+            <option value="">{tr('benchmark.noBaseline')}</option>
             {library?.items
               .filter(item => item.id !== selected.id)
               .map(item => (
@@ -238,14 +256,14 @@ export function BenchmarkPanel({
           disabled={busy || active}
           onClick={() => void request({ type: 'benchmark', id: selected.id, preset, baseline: comparing || undefined })}
         >
-          运行测试
+          {tr('benchmark.runTest')}
         </button>
         <button className="agent-button" disabled={busy} onClick={() => void request({ type: 'open-benchmark' })}>
-          打开报告
+          {tr('benchmark.openReport')}
         </button>
         {progress ? (
           <button className="agent-button" onClick={() => void cancel()}>
-            停止测试
+            {tr('benchmark.stopTest')}
           </button>
         ) : (
           <button
@@ -254,7 +272,7 @@ export function BenchmarkPanel({
             disabled={busy || active}
             onClick={event => void simulate(event.currentTarget)}
           >
-            {simulating ? '正在模拟…' : '离线模拟两局'}
+            {simulating ? tr('benchmark.simulating') : tr('benchmark.simulateTwoMatches')}
           </button>
         )}
       </div>
@@ -262,15 +280,15 @@ export function BenchmarkPanel({
         <div className="bot-bench-progress" role="status">
           {progress.total ? (
             <>
-              已完成 {progress.completed}/{progress.total} 局
-              <progress value={progress.completed} max={progress.total} aria-label="测试进度" />
+              {tr('benchmark.completed')} {progress.completed}/{progress.total} {tr('benchmark.matches')}
+              <progress value={progress.completed} max={progress.total} aria-label={tr('benchmark.testProgress')} />
             </>
           ) : (
-            '正在准备策略与场景…'
+            tr('benchmark.preparingStrategyAndScenarios')
           )}
         </div>
       ) : active ? (
-        <p>停止机器人后可运行测试和离线模拟。</p>
+        <p>{tr('benchmark.stopTheBotToTestOr')}</p>
       ) : null}
       {!progress && report && (
         <Report

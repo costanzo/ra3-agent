@@ -1,37 +1,58 @@
+import { useTranslation } from 'react-i18next';
+import { botName } from '../../i18n/game';
+import { commandText, plannedActions } from '../../i18n/orders';
+import { translatedLabels, i18n, tr, timeFormat } from '../../i18n';
 import { memo, useEffect, useRef, useState } from 'react';
 import type { CommandEntry, CommandState } from '../../command-history';
 import type { Feed } from '../../feed';
 import type { UnitRosterView } from '../../unit-roster';
-import { battleStatus, type Battle } from '@/lib/use-battle';
+import { battleStatusKey, type Battle } from '@/lib/use-battle';
 import { useCommandHistory } from '@/lib/use-command-history';
 import { SquadReport } from './squad-report';
 import { CommandHistory } from './command-history';
 
 type Props = { feed: Feed; battle: Battle; roster?: UnitRosterView };
-const filters = ['全部', '状态', '采集', '机器人', '指令'] as const;
+const kinds = {
+  all: 'logs.all',
+  status: 'logs.status',
+  sample: 'logs.sampling',
+  bot: 'common.bots',
+  command: 'logs.orders',
+} as const;
+const filters = ['all', 'status', 'sample', 'bot', 'command'] as const;
 type Filter = (typeof filters)[number];
-type Line = { id: string; time: number; kind: Exclude<Filter, '全部'>; text: string; warning?: boolean };
+type Line = {
+  id: string;
+  time: number;
+  kind: Exclude<Filter, 'all'>;
+  text: string | (() => string);
+  warning?: boolean;
+};
 const limit = 200;
 const sampleInterval = 5000;
-const timestamp = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
-const commandStates: Record<CommandState, string> = {
-  queued: '等待发送',
-  sending: '正在提交',
-  submitted: '已提交',
-  confirmed: '已确认',
-  not_sent: '未发送',
-  rejected: '已拒绝',
-  unknown: '结果未确认',
-};
+const timestamp = timeFormat({ timeStyle: 'medium', hour12: false });
+const commandStates: Record<CommandState, string> = translatedLabels({
+  queued: 'common.queued',
+  sending: 'common.sending',
+  submitted: 'common.submitted',
+  confirmed: 'common.confirmed',
+  not_sent: 'common.notSent',
+  rejected: 'common.rejected',
+  unknown: 'common.unconfirmed',
+});
 
 function commandLine(entry: CommandEntry): Line {
+  const { target, action } = commandText(entry);
   return {
     id: 'command-' + entry.id,
-    kind: '指令',
+    kind: 'command',
     time: entry.createdAt,
-    text: [entry.source === 'agent' ? '自动' : '手动', entry.target, entry.action, commandStates[entry.state]].join(
-      ' · ',
-    ),
+    text: [
+      entry.source === 'agent' ? tr('common.auto') : tr('common.manual'),
+      target,
+      action,
+      commandStates[entry.state],
+    ].join(' · '),
     warning: ['rejected', 'not_sent', 'unknown'].includes(entry.state),
   };
 }
@@ -49,7 +70,8 @@ export function RuntimeLog({ feed, battle, roster }: Props) {
   const snapshot = feed.connection === 'connected' && feed.snapshot?.matchId === matchId ? feed.snapshot : null;
   const agent = matchId && battle.agent?.matchId === matchId ? battle.agent : undefined;
   const bot = agent?.bot;
-  const status = battleStatus(feed, agent);
+  const statusKey = battleStatusKey(feed, agent);
+  const status = tr(statusKey);
   const [lines, setLines] = useState<Line[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const cursor = useRef({
@@ -68,27 +90,33 @@ export function RuntimeLog({ feed, battle, roster }: Props) {
     const prev = cursor.current;
     const batch: Line[] = [];
     const now = Date.now();
-    function append(kind: Line['kind'], text: string, warning = false, time = now) {
+    function append(kind: Line['kind'], text: Line['text'], warning = false, time = now) {
       batch.unshift({ id: 'event-' + ++prev.id, time, kind, text, warning });
     }
-    if (prev.status !== status) {
-      append('状态', status, !!bot?.error || snapshot?.freshness === 'stale');
-      prev.status = status;
+    if (prev.status !== statusKey) {
+      append('status', () => tr(statusKey), !!bot?.error || snapshot?.freshness === 'stale');
+      prev.status = statusKey;
     }
     const error = battle.error || bot?.error || '';
-    if (error && error !== prev.error) append('状态', error, true);
+    if (error && error !== prev.error) append('status', error, true);
     prev.error = error;
     if (snapshot?.freshness === 'fresh' && snapshot.sequence !== prev.sequence && now - prev.sample >= sampleInterval) {
-      const counts = ['第 ' + snapshot.sequence + ' 帧', '我方 ' + snapshot.unitCount + ' 个单位'];
-      if (snapshot.buildingCount !== undefined) counts.push(snapshot.buildingCount + ' 座建筑');
-      if (snapshot.enemies) {
-        const visible = snapshot.enemies.reduce(
-          (count, enemy) => count + enemy.units.filter(u => u.localVisibility === 'visible').length,
-          0,
-        );
-        counts.push('可见敌方 ' + visible + ' 个单位');
-      }
-      append('采集', counts.join(' · '), false, Date.parse(snapshot.capturedAt));
+      const { sequence, unitCount, buildingCount, capturedAt } = snapshot;
+      const visible = snapshot.enemies?.reduce(
+        (count, enemy) => count + enemy.units.filter(u => u.localVisibility === 'visible').length,
+        0,
+      );
+      append(
+        'sample',
+        () => {
+          const counts = [tr('common.frameNumber', { sequence }), tr('logs.friendlyUnits', { count: unitCount })];
+          if (buildingCount !== undefined) counts.push(tr('logs.buildingCount', { count: buildingCount }));
+          if (visible !== undefined) counts.push(tr('logs.visibleUnits', { count: visible }));
+          return counts.join(' · ');
+        },
+        false,
+        Date.parse(capturedAt),
+      );
       prev.sample = now;
       prev.sequence = snapshot.sequence;
     }
@@ -100,28 +128,30 @@ export function RuntimeLog({ feed, battle, roster }: Props) {
         bot.sequence !== undefined &&
         (prev.bot !== bot.name || (prev.decision !== bot.sequence && now - prev.decisionAt >= sampleInterval))
       ) {
-        const plan = bot.actions.length ? '计划 ' + bot.actions.join('、') : '本次无需操作';
-        append('机器人', `${bot.name} · 第 ${bot.sequence} 帧 · ${plan}`);
+        const plan = plannedActions(bot);
+        const { name: original, sequence } = bot;
+        const active = battle.active?.kind === 'example' ? battle.active : undefined;
+        append('bot', () => tr('logs.frame', { name: active ? botName(active) : original, sequence, plan: plan() }));
         prev.decision = bot.sequence;
         prev.decisionAt = now;
       }
-      for (const line of additions(prev.bot === bot.name ? prev.logs : [], bot.logs)) append('机器人', line);
+      for (const line of additions(prev.bot === bot.name ? prev.logs : [], bot.logs)) append('bot', line);
       prev.bot = bot.name;
       prev.logs = bot.logs;
     }
     if (batch.length) setLines(current => [...batch, ...current].slice(0, limit));
-  }, [status, snapshot, agent, bot, battle.error]);
+  }, [statusKey, snapshot, agent, bot, battle.error, battle.active]);
 
   return (
-    <section aria-label="运行日志" className="runtime-log">
+    <section aria-label={tr('common.activityLog')} className="runtime-log">
       <LogLines lines={lines} matchId={matchId} status={status} />
       <details className="runtime-detail" onToggle={event => setShowHistory(event.currentTarget.open)}>
-        <summary>指令详情</summary>
+        <summary>{tr('common.orderDetails')}</summary>
         {showHistory && <CommandHistory />}
       </details>
       {battle.active && agent?.bot && (
         <details className="runtime-detail">
-          <summary>小队动态与调试</summary>
+          <summary>{tr('logs.squadsAndDebugging')}</summary>
           <SquadReport roster={roster} agent={agent} status={status} />
         </details>
       )}
@@ -138,7 +168,8 @@ const LogLines = memo(function LogLines({
   matchId: string | null;
   status: string;
 }) {
-  const [filter, setFilter] = useState<Filter>('全部');
+  useTranslation(undefined, { i18n });
+  const [filter, setFilter] = useState<Filter>('all');
   const { entries, error, retry } = useCommandHistory();
   // One current state per command, even if the receipt changes several times.
   const commands = entries
@@ -146,14 +177,14 @@ const LogLines = memo(function LogLines({
     .filter(entry => entry.matchId === matchId)
     .map(commandLine);
   const visible = [...lines, ...commands]
-    .filter(line => filter === '全部' || line.kind === filter)
+    .filter(line => filter === 'all' || line.kind === filter)
     .sort((a, b) => b.time - a.time)
     .slice(0, limit);
   const list = useRef<HTMLOListElement>(null);
   return (
     <>
       <div className="runtime-toolbar">
-        <div role="group" aria-label="日志类型">
+        <div role="group" aria-label={tr('logs.logType')}>
           {filters.map(kind => (
             <button
               key={kind}
@@ -164,35 +195,35 @@ const LogLines = memo(function LogLines({
                 list.current?.scrollTo(0, 0);
               }}
             >
-              {kind}
+              {tr(kinds[kind])}
             </button>
           ))}
         </div>
         <span>{status}</span>
       </div>
-      {error && (filter === '全部' || filter === '指令') && (
+      {error && (filter === 'all' || filter === 'command') && (
         <p role="alert">
-          读取指令失败。
+          {tr('logs.failedToLoadOrders')}
           <button className="bot-text-button" type="button" onClick={retry}>
-            重试
+            {tr('common.retry')}
           </button>
         </p>
       )}
       {visible.length ? (
-        <ol ref={list} className="runtime-lines" aria-label="最新运行记录" tabIndex={0}>
+        <ol ref={list} className="runtime-lines" aria-label={tr('logs.latestActivity')} tabIndex={0}>
           {visible.map(({ id, time, kind, text, warning }) => (
             <li key={id}>
               <time>{timestamp.format(time)}</time>
               <span data-kind={kind} data-warning={warning}>
-                {kind}
+                {tr(kinds[kind])}
               </span>
-              <span>{text}</span>
+              <span>{typeof text === 'string' ? text : text()}</span>
             </li>
           ))}
         </ol>
       ) : (
         <p className="notice" role="status">
-          暂无{filter === '全部' ? '运行' : filter}记录
+          {tr('logs.noEntries', { kind: filter === 'all' ? tr('logs.activity') : tr(kinds[filter]) })}
         </p>
       )}
     </>

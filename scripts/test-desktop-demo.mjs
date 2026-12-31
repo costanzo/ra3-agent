@@ -61,6 +61,7 @@ try {
   const config = join(sandbox, 'config');
   const robots = join(config, 'robots.json');
   await mkdir(config);
+  await writeFile(join(config, 'settings.json'), JSON.stringify({ uiLanguage: 'zh-CN' }));
   await writeFile(robots, JSON.stringify({
     items: [
       { id: 'demo-project', name: 'demo-project', kind: 'project', path: sandbox, autoReload: true },
@@ -70,7 +71,8 @@ try {
   }));
   const executable = await desktopExecutable();
   const desktopArgs = packageRoot ? [] : [resolve('apps/desktop')];
-  start(executable, [...desktopArgs,
+  // Keep the replay clock running even on an occluded Windows CI desktop.
+  start(executable, [...desktopArgs, '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion',
     '--user-data-dir=' + sandbox, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1']);
   const devtoolsPort = await until('DevTools port', async () => {
     const file = await readFile(join(sandbox, 'DevToolsActivePort'), 'utf8').catch(() => '');
@@ -108,6 +110,37 @@ try {
     throw error;
   }));
   await until('initial workspace', () => evaluate('!!document.querySelector(".app-sidebar")'));
+  async function changeLanguage(code) {
+    await until('appearance settings', () => evaluate("!!document.querySelector('.settings-layout nav button:nth-child(3)')"));
+    await evaluate("document.querySelector('.settings-layout nav button:nth-child(3)').click()");
+    await until('language picker', () => evaluate("!!document.querySelector('#ui-language')?.getClientRects().length"));
+    await evaluate(`(() => {
+      const el = document.querySelector('#ui-language');
+      el.focus();
+      el.value = ${JSON.stringify(code)};
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await until('language ' + code, () => evaluate(`document.documentElement.lang === '${code}' &&
+      document.querySelector('#ui-language')?.value === '${code}'`));
+    assert.ok(await evaluate("document.activeElement.id === 'ui-language'"));
+    assert.equal(await evaluate('window.ra3.getLanguage().then(s => s.preference)'), code);
+    assert.equal(JSON.parse(await readFile(join(config, 'settings.json'), 'utf8')).uiLanguage, code);
+  }
+  assert.equal(await evaluate('document.documentElement.lang'), 'zh-CN');
+  await evaluate("document.querySelector('.nav-settings').click()");
+  await changeLanguage('en-US');
+  assert.equal(await evaluate("document.querySelector('[for=ui-language]').innerText"), 'Language');
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.app-sidebar nav button')].map(el => el.innerText.trim())"),
+    ['Battle Center', 'Bots', 'Match History', 'Settings']);
+  // The main process cancels renderer-initiated navigation, including location.reload().
+  await evaluate('window.beforeLanguageReload = true');
+  socket.send(JSON.stringify({ id: ++nextId, method: 'Page.reload' }));
+  await until('English after reload', () => evaluate("!window.beforeLanguageReload && document.documentElement.lang === 'en-US' && !!document.querySelector('.setup')"));
+  await evaluate("document.querySelector('.nav-settings').click()");
+  await changeLanguage('zh-CN');
+  await evaluate("document.querySelector('.app-sidebar nav button').click()");
+  await until('Chinese home', () => evaluate("!!document.querySelector('.setup')"));
+  console.log('Chinese and English settings, focus, disk preference and renderer reload passed.');
   await evaluate("localStorage.setItem('desktop-observations', 'untouched'); true");
   assert.deepEqual(await evaluate('window.ra3.getMatchHistory()'), []);
   assert.deepEqual(await readHistory(), []);
@@ -371,6 +404,20 @@ try {
   assert.equal(firstInput.snapshot.mode, 'observe');
   assert.equal(firstInput.snapshot.source, 'demo');
   console.log('Automatic recording included the opening observation before control.');
+  await click('演示对局');
+  await changeLanguage('en-US');
+  await click('Back to match');
+  await shown('.broadcasts li');
+  assert.equal(await evaluate("document.querySelector('.match-map-meta .map-name')?.textContent"), 'Demo map');
+  assert.ok(await evaluate("document.querySelector('.command-board').innerText.includes('Hold fire')"));
+  assert.equal(await mode(), 'control');
+  assert.equal((await recordedClip()).file, firstClip.file);
+  await click('Demo match');
+  await changeLanguage('zh-CN');
+  await click('返回对战');
+  assert.equal(await mode(), 'control');
+  assert.equal((await recordedClip()).file, firstClip.file);
+  console.log('Live language changes kept the same recording and bot control.');
   await click('仅观察');
   await until('manual observation overrides automatic control', async () => await mode() === 'observe');
   console.log('Default automatic control, saved preference and manual observation passed.');
@@ -539,8 +586,8 @@ try {
   await click('运行日志');
   await click('采集');
   assert.ok(await evaluate("!!document.querySelector('.runtime-log .squad-report') && !document.querySelector('.squad-report button')"));
-  await shown('.runtime-lines [data-kind="采集"]');
-  assert.equal(await evaluate(`document.querySelectorAll('.runtime-lines [data-kind]:not([data-kind="采集"])').length`), 0);
+  await shown('.runtime-lines [data-kind="sample"]');
+  assert.equal(await evaluate(`document.querySelectorAll('.runtime-lines [data-kind]:not([data-kind="sample"])').length`), 0);
   await click('指挥中心');
   await checkDraft();
   assert.equal(await mode(), 'observe');
@@ -827,6 +874,22 @@ try {
   await checkHome();
   assert.equal(await autoControl(), false);
   assert.equal(await autoRecord(), false);
+  const replayMetrics = () => evaluate(`(() => {
+    const input = document.querySelector('.review-progress input');
+    return [input.max, input.value, document.querySelectorAll('.review-intel .broadcasts li').length];
+  })()`);
+  await click('设置');
+  await changeLanguage('en-US');
+  await click('Match History');
+  await click('Replay 1');
+  await shown('.bot-review input[type=range][aria-label="Replay progress"]');
+  await click('Next frame');
+  await until('English replay advances a frame', () => evaluate("document.querySelector('.review-progress input').valueAsNumber > 0"));
+  await shown('.review-intel .broadcasts li button');
+  const englishReplay = await replayMetrics();
+  await click('Back to Match History');
+  await click('Settings');
+  await changeLanguage('zh-CN');
   await click('对战记录');
   await shown('.history-page input[type=search]');
   assert.ok(await evaluate("!document.querySelector('.history-row details, .history-row ol')"));
@@ -861,6 +924,7 @@ try {
   await until('replay tooltip cleared', () => evaluate("!document.querySelector('.review-tooltip')"));
   await shown('.review-intel .broadcasts li button');
   assert.ok(await alignedBroadcasts('.review-intel .broadcasts'));
+  assert.deepEqual(await replayMetrics(), englishReplay);
   assert.equal(await evaluate("document.querySelectorAll('.review-trends .trend-plot').length"), 3);
   const position = await evaluate("document.querySelector('.review-progress input').value");
   await click('决策详情');
@@ -877,10 +941,13 @@ try {
   await until('seek to the first frame', () => evaluate(`
     document.querySelector('.review-progress input').valueAsNumber === 0 &&
     document.querySelector('.review-transport [aria-label=上一帧]').disabled`));
+  socket.send(JSON.stringify({ id: ++nextId, method: 'Page.bringToFront' }));
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
   await click('播放');
   await until('replay enters playback', () => evaluate(
     "document.querySelector('.review-transport [data-tone=primary]').innerText.trim() === '暂停'"));
-  await until('playback advances', () => evaluate("document.querySelector('.review-progress input').valueAsNumber > 0"));
+  await until('playback advances', () => evaluate(`new Promise(resolve => requestAnimationFrame(() =>
+    resolve(document.querySelector('.review-progress input').valueAsNumber > 0)))`));
   await click('暂停');
   await evaluate("document.querySelector('.review-intel .broadcasts li:last-child button').click()");
   assert.equal(await evaluate("document.querySelector('.review-progress input').value"), '0');

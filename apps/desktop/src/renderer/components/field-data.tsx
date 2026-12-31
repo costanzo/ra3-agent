@@ -1,26 +1,36 @@
+import { unitDisplay, callsign, gameName } from '../../i18n/game';
+import { translatedLabels, tr, locale, numberFormat, timeFormat } from '../../i18n';
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useState } from 'react';
 import type { Faction, Snapshot, Status } from '../../feed';
-import { namedUnitLabel, unitObservationId, type NamedUnit, type UnitRosterView } from '../../unit-roster';
+import { unitObservationId, type NamedUnit, type UnitRosterView } from '../../unit-roster';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ProductionPanel } from '@/components/production-panel';
 import { ProtocolPanel } from '@/components/protocol-panel';
 import { UnitControlPanel } from '@/components/unit-control-panel';
 import { ObjectPortrait } from '@/components/object-portrait';
 
-const counts = new Intl.NumberFormat('zh-CN');
-const coordinate = new Intl.NumberFormat('zh-CN', {
+const counts = numberFormat();
+const coordinate = numberFormat({
   useGrouping: false,
   maximumFractionDigits: 0,
   signDisplay: 'negative',
 });
-const sampleTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
+const sampleTime = timeFormat({ timeStyle: 'medium', hour12: false });
 
 type Unit = Snapshot['units'][number];
 type Building = NonNullable<Snapshot['buildings']>[number];
 type DetailTab = 'units' | 'buildings' | 'map';
-const detailTabs = { units: '单位', buildings: '建筑', map: '地图建筑' } as const;
+const detailTabs = translatedLabels({
+  units: 'common.unitsLabel',
+  buildings: 'common.buildings',
+  map: 'field.mapBuildings',
+});
 const playerDetailViews = ['units', 'buildings', 'map'] as const;
-const factionNames = { allies: '盟军', soviet: '苏联', japan: '旭日帝国' } satisfies Record<Faction, string>;
+const factionNames = translatedLabels({
+  allies: 'common.allies',
+  soviet: 'common.soviets',
+  japan: 'common.empireOfTheRisingSun',
+}) satisfies Record<Faction, string>;
 
 type FieldProps = {
   status: Status | null;
@@ -50,46 +60,51 @@ export function FieldData({ status, snapshot, waiting, roster }: FieldProps) {
   const enemies = snapshot.enemies;
   const both = side === 'both' && view !== 'map';
   return (
-    <section className="field-data" aria-label="战场数据">
+    <section className="field-data" aria-label={tr('common.fieldData')}>
       <div className="field-toolbar">
         <DetailTabs views={playerDetailViews} view={view} onChange={setView} />
         {view !== 'map' && (
-          <select aria-label="阵营" value={side} onChange={event => setSide(event.currentTarget.value)}>
-            <option value="both">双方</option>
-            <option value="friendly">我方</option>
-            <option value="enemy">可见敌方</option>
+          <select aria-label={tr('field.faction')} value={side} onChange={event => setSide(event.currentTarget.value)}>
+            <option value="both">{tr('field.both')}</option>
+            <option value="friendly">{tr('common.own')}</option>
+            <option value="enemy">{tr('common.visibleEnemy')}</option>
             {allies.map(({ player }) => (
               <option key={player.id} value={'ally-' + player.id}>
-                盟友 {player.id}
+                {tr('field.allies')} {player.id}
               </option>
             ))}
-            {!ally && side.startsWith('ally-') && <option value={side}>盟友数据暂不可用</option>}
+            {!ally && side.startsWith('ally-') && <option value={side}>{tr('field.alliedDataUnavailable')}</option>}
           </select>
         )}
         <input
           type="search"
           value={query}
           onChange={event => setQuery(event.currentTarget.value)}
-          aria-label="按名称搜索"
-          placeholder="按名称搜索"
+          aria-label={tr('field.searchByName')}
+          placeholder={tr('field.searchByName')}
         />
       </div>
       <div id="detail-panel" role="tabpanel" aria-labelledby={'detail-tab-' + view} tabIndex={0} data-both={both}>
         {view === 'map' ? (
-          <ObjectList title="地图建筑" rows={snapshot.mapBuildings} total={snapshot.mapBuildingCount} search={search}>
+          <ObjectList
+            title={tr('field.mapBuildings')}
+            rows={snapshot.mapBuildings}
+            total={snapshot.mapBuildingCount}
+            search={search}
+          >
             {(buildings, label) => <BuildingTable buildings={buildings} label={label} />}
           </ObjectList>
         ) : (
           <>
             {side !== 'enemy' &&
               (side.startsWith('ally-') && !ally ? (
-                <p className="notice">盟友数据暂不可用。</p>
+                <p className="notice">{tr('field.alliedDataUnavailableLabel')}</p>
               ) : (
-                <section key={owner.player.id} aria-label="战况明细">
+                <section key={owner.player.id} aria-label={tr('field.matchDetails')}>
                   <PlayerList
                     view={view}
                     search={search}
-                    title={ally ? '盟友 ' + owner.player.id : '我方'}
+                    title={ally ? tr('field.allies') + ' ' + owner.player.id : tr('common.own')}
                     data={owner}
                     names={names}
                     localSnapshot={canOperate ? snapshot : undefined}
@@ -98,16 +113,20 @@ export function FieldData({ status, snapshot, waiting, roster }: FieldProps) {
                   <div className="field-facts">
                     {ally && (
                       <>
-                        <span>资金 {owner.player.credits?.toLocaleString('zh-CN') ?? '—'}</span>
                         <span>
-                          电力{' '}
+                          {tr('common.credits')} {owner.player.credits?.toLocaleString(locale()) ?? '—'}
+                        </span>
+                        <span>
+                          {tr('common.power')}{' '}
                           {owner.player.power
                             ? owner.player.power.consumed + ' / ' + owner.player.power.generated
                             : '—'}
                         </span>
                       </>
                     )}
-                    <span>协议点 {owner.player.protocolPoints ?? '—'}</span>
+                    <span>
+                      {tr('field.protocolPoints')} {owner.player.protocolPoints ?? '—'}
+                    </span>
                   </div>
                   <ProtocolPanel
                     protocols={owner.player.protocols}
@@ -118,20 +137,24 @@ export function FieldData({ status, snapshot, waiting, roster }: FieldProps) {
                 </section>
               ))}
             {(both || side === 'enemy') && (
-              <section className="field-enemies" aria-label="敌方战况">
+              <section className="field-enemies" aria-label={tr('field.enemyStatus')}>
                 {enemies?.length ? (
                   enemies.map(enemy => (
                     <PlayerList
                       key={enemy.playerId}
                       view={view}
                       search={search}
-                      title={enemies.length === 1 ? '可见敌方' : '可见敌方 ' + enemy.playerId + ' · '}
+                      title={
+                        enemies.length === 1
+                          ? tr('common.visibleEnemy')
+                          : tr('common.visibleEnemy') + ' ' + enemy.playerId + ' · '
+                      }
                       data={enemy}
                       names={names}
                     />
                   ))
                 ) : (
-                  <p className="notice">{enemies ? '当前没有敌方玩家。' : '敌方数据暂不可用。'}</p>
+                  <p className="notice">{enemies ? tr('field.noEnemyPlayers') : tr('field.enemyDataUnavailable')}</p>
                 )}
               </section>
             )}
@@ -140,7 +163,11 @@ export function FieldData({ status, snapshot, waiting, roster }: FieldProps) {
       </div>
       <div className="field-facts">
         <SnapshotTime snapshot={snapshot} />
-        {status?.gameBuild && <span>游戏构建 {status.gameBuild}</span>}
+        {status?.gameBuild && (
+          <span>
+            {tr('field.gameBuild')} {status.gameBuild}
+          </span>
+        )}
       </div>
     </section>
   );
@@ -167,7 +194,7 @@ function PlayerList({
 }) {
   const enemy = 'playerId' in data;
   const player = enemy ? data : data.player;
-  const label = title + detailTabs[view];
+  const label = tr('field.objectTitle', { side: title, objects: detailTabs[view] });
   if (view === 'buildings') {
     const buildings = enemy ? data.buildings?.filter(b => b.localVisibility === 'visible') : data.buildings;
     return (
@@ -193,7 +220,7 @@ function PlayerList({
   // Never expose roster-only identities, counts or names of unseen enemies.
   const extra = enemy
     ? []
-    : playerNames.filter(unit => unit.present && !unit.detailed && namedUnitLabel(unit).toLowerCase().includes(search));
+    : playerNames.filter(unit => unit.present && !unit.detailed && unitDisplay(unit).toLowerCase().includes(search));
   return (
     <>
       <ObjectList
@@ -204,7 +231,10 @@ function PlayerList({
         rows={units}
         total={enemy ? units.length : data.unitCount}
         search={search}
-        unitName={unit => byId.get(unitObservationId(unit) ?? '')?.name}
+        unitName={unit => {
+          const named = byId.get(unitObservationId(unit) ?? '');
+          return named ? callsign(named.name) : undefined;
+        }}
       >
         {(group, name) => (
           <UnitTable label={name} units={group} names={byId} native={native} localSnapshot={localSnapshot} />
@@ -212,10 +242,12 @@ function PlayerList({
       </ObjectList>
       {extra.length > 0 && (
         <details className="roster-extra">
-          <summary>其余 {counts.format(extra.length)} 个已识别单位</summary>
+          <summary>
+            {tr('field.other')} {counts.format(extra.length)} {tr('field.identifiedUnits')}
+          </summary>
           <ul>
             {extra.map(unit => (
-              <li key={unit.id}>{namedUnitLabel(unit)}</li>
+              <li key={unit.id}>{unitDisplay(unit)}</li>
             ))}
           </ul>
         </details>
@@ -246,6 +278,7 @@ function ObjectList<T extends Unit | Building>({
   const matches = rows?.filter(
     row =>
       !search ||
+      gameName(row.name, row.typeId).toLowerCase().includes(search) ||
       row.name.toLowerCase().includes(search) ||
       row.typeId.toLowerCase().includes(search) ||
       unitName?.(row)?.toLowerCase().includes(search),
@@ -278,15 +311,17 @@ function ObjectList<T extends Unit | Building>({
         </span>
       </h2>
       {!matches ? (
-        <p className="notice">数据暂不可用。</p>
+        <p className="notice">{tr('field.dataUnavailable')}</p>
       ) : matches.length === 0 ? (
-        <p className="notice">{search ? '没有匹配结果。' : count ? '暂时没有可显示的坐标。' : '暂无' + title + '。'}</p>
+        <p className="notice">
+          {search ? tr('field.noMatches') : count ? tr('field.noCoordinatesAvailable') : tr('field.empty', { title })}
+        </p>
       ) : (
         <>
           <div className="field-labels" aria-hidden="true">
-            <span>名称</span>
-            <span>受损</span>
-            <span>总数</span>
+            <span>{tr('field.name')}</span>
+            <span>{tr('field.damaged')}</span>
+            <span>{tr('field.total')}</span>
           </div>
           <ul className="unit-groups" aria-label={title}>
             {Array.from(groups, ([name, group]) => {
@@ -304,26 +339,30 @@ function ObjectList<T extends Unit | Building>({
                         weaponMode={sameMode ? mode : undefined}
                         showPlaceholder
                       />
-                      <span className="unit-group-name">{name}</span>
-                      <span className="number" data-damaged={damaged > 0} title={missing ? '部分血量未知' : '受损'}>
-                        <span className="sr-only">受损</span>
+                      <span className="unit-group-name">{gameName(name, group[0].typeId)}</span>
+                      <span
+                        className="number"
+                        data-damaged={damaged > 0}
+                        title={missing ? tr('field.someHealthValuesUnknown') : tr('field.damaged')}
+                      >
+                        <span className="sr-only">{tr('field.damaged')}</span>
                         {missing ? (damaged ? damaged + '+' : '—') : damaged}
                       </span>
                       <span className="unit-group-count number">
-                        <span className="sr-only">总数</span>
+                        <span className="sr-only">{tr('field.total')}</span>
                         {counts.format(group.length)}
                       </span>
                     </summary>
-                    <div className="unit-group-details">{children(group, name + '明细')}</div>
+                    <div className="unit-group-details">
+                      {children(group, gameName(name, group[0].typeId) + ' ' + tr('field.details'))}
+                    </div>
                   </details>
                 </li>
               );
             })}
           </ul>
           {count !== undefined && count > matches.length && (
-            <p className="unit-limit">
-              可查看 {matches.length} / {count} 项明细
-            </p>
+            <p className="unit-limit">{tr('field.countVisible', { visible: matches.length, count })}</p>
           )}
         </>
       )}
@@ -367,7 +406,7 @@ function DetailTabs({
   onChange: (view: DetailTab) => void;
 }) {
   return (
-    <div className="detail-tabs" role="tablist" aria-label="战况类别" onKeyDown={navigateTabs}>
+    <div className="detail-tabs" role="tablist" aria-label={tr('field.dataCategory')} onKeyDown={navigateTabs}>
       {views.map(tab => (
         <button
           className="player-tab"
@@ -390,7 +429,7 @@ function DetailTabs({
 function SnapshotTime({ snapshot }: { snapshot: Snapshot }) {
   return (
     <span id="sample-info" className="sample-info" data-stale={snapshot.freshness === 'stale'}>
-      {snapshot.freshness === 'stale' ? '快照已过期 · ' : '更新于 '}
+      {snapshot.freshness === 'stale' ? tr('field.snapshotExpired') + ' ' : tr('field.updated') + ' '}
       {sampleTime.format(new Date(snapshot.capturedAt))}
     </span>
   );
@@ -422,13 +461,13 @@ function UnitTable({
     <Table aria-label={label}>
       <TableHeader>
         <TableRow>
-          {showNames && <TableHead scope="col">姓名</TableHead>}
-          <TableHead scope="col">血量</TableHead>
+          {showNames && <TableHead scope="col">{tr('field.callsign')}</TableHead>}
+          <TableHead scope="col">{tr('field.health')}</TableHead>
           <TableHead scope="col" className="object-detail">
-            当前模式
+            {tr('field.mode')}
           </TableHead>
-          <TableHead scope="col">坐标</TableHead>
-          {localSnapshot && <TableHead scope="col">操作</TableHead>}
+          <TableHead scope="col">{tr('field.position')}</TableHead>
+          {localSnapshot && <TableHead scope="col">{tr('field.actions')}</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -436,14 +475,14 @@ function UnitTable({
           const id = instanceId(unit);
           const observationId = unitObservationId(unit);
           const named = observationId ? names.get(observationId) : undefined;
-          const displayName = named ? namedUnitLabel(named) : unit.name;
+          const displayName = named ? unitDisplay(named) : gameName(unit.name, unit.typeId);
           const isExpanded = id === expanded;
           const triggerId = id === undefined ? undefined : `unit-trigger-${id}`;
           const panelId = `unit-panel-${id}`;
           return (
             <Fragment key={observationId ?? id ?? index}>
               <TableRow data-expanded={isExpanded || undefined}>
-                {showNames && <TableCell className="unit-name">{named?.name ?? '—'}</TableCell>}
+                {showNames && <TableCell className="unit-name">{named ? callsign(named.name) : '—'}</TableCell>}
                 <HealthCell health={unit.health} />
                 <TableCell className="object-detail">
                   <UnitMode unit={unit} />
@@ -456,13 +495,13 @@ function UnitTable({
                       type="button"
                       className="unit-action-button"
                       disabled={id === undefined}
-                      aria-label={`操作${displayName}，坐标 ${formatPosition(unit.position)}`}
+                      aria-label={tr('field.controlAt', { displayName, position: formatPosition(unit.position) })}
                       aria-expanded={isExpanded}
                       aria-controls={isExpanded ? panelId : undefined}
-                      title={containmentLabel(unit) ?? (id === undefined ? '该单位暂时无法操作' : undefined)}
+                      title={containmentLabel(unit) ?? (id === undefined ? tr('field.unitUnavailable') : undefined)}
                       onClick={() => setExpanded(isExpanded ? null : (id ?? null))}
                     >
-                      {isExpanded ? '收起' : '操作'}
+                      {isExpanded ? tr('field.collapse') : tr('field.actions')}
                     </button>
                   </TableCell>
                 )}
@@ -513,14 +552,14 @@ function BuildingTable({
     <Table aria-label={label}>
       <TableHeader>
         <TableRow>
-          <TableHead scope="col">名称</TableHead>
-          <TableHead scope="col">血量</TableHead>
+          <TableHead scope="col">{tr('field.name')}</TableHead>
+          <TableHead scope="col">{tr('field.health')}</TableHead>
           {showProduction && (
             <TableHead scope="col" className="object-detail">
-              生产队列
+              {tr('common.productionQueue')}
             </TableHead>
           )}
-          <TableHead scope="col">坐标</TableHead>
+          <TableHead scope="col">{tr('field.position')}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -530,7 +569,7 @@ function BuildingTable({
             !!localSnapshot &&
             (building.production !== null || !!building.trainable?.length || !!building.nativeControl);
           const isExpanded = canExpand && expanded === key;
-          const name = building.name === '?' ? building.typeId : building.name;
+          const name = gameName(building.name === '?' ? building.typeId : building.name, building.typeId);
           const nameWithPortrait = (
             <span className="building-name">
               <ObjectPortrait typeId={building.typeId} showPlaceholder />
@@ -550,7 +589,7 @@ function BuildingTable({
                       className="building-trigger"
                       aria-expanded={isExpanded}
                       aria-controls={isExpanded ? panelId : undefined}
-                      aria-label={`${name}，坐标 ${formatPosition(building.position)}`}
+                      aria-label={tr('field.at', { name, position: formatPosition(building.position) })}
                       onKeyDown={event => {
                         if (event.key === 'Escape' && isExpanded) setExpanded(null);
                       }}
@@ -618,14 +657,18 @@ function formatPosition({ x, y, z }: Unit['position']): string {
 }
 
 function containmentLabel(unit: Unit) {
-  return unit.containment === 'garrisoned' ? '驻防中' : unit.containment ? '搭乘中' : undefined;
+  return unit.containment === 'garrisoned'
+    ? tr('field.garrisoned')
+    : unit.containment
+      ? tr('field.transported')
+      : undefined;
 }
 
 function UnitMode({ unit }: { unit: Unit }) {
   const containment = containmentLabel(unit);
   if (containment) return <span className="unit-containment">{containment}</span>;
-  const state = unit.submerged ? '潜航' : unit.airborne ? '空中目标' : undefined;
-  const mode = unit.weaponMode;
+  const state = unit.submerged ? tr('field.submerged') : unit.airborne ? tr('field.airborne') : undefined;
+  const mode = unit.weaponMode && gameName(unit.weaponMode);
   return (
     <>
       {mode ?? state ?? '—'}
@@ -639,7 +682,9 @@ function PositionCell({ position, facing }: Pick<Unit, 'position' | 'facing'>) {
     <TableCell className="position">
       {formatPosition(position)}
       {facing !== undefined && Number.isFinite(facing) && (
-        <span className="unit-pose">机体朝向 {coordinate.format((facing * 180) / Math.PI)}°</span>
+        <span className="unit-pose">
+          {tr('field.heading')} {coordinate.format((facing * 180) / Math.PI)}°
+        </span>
       )}
     </TableCell>
   );
@@ -647,7 +692,7 @@ function PositionCell({ position, facing }: Pick<Unit, 'position' | 'facing'>) {
 
 function ProductionQueue({ items, summaryOnly = false }: { items: Building['production']; summaryOnly?: boolean }) {
   if (!items) return '—';
-  if (items.length === 0) return '空闲';
+  if (items.length === 0) return tr('field.idle');
   const [first, ...remaining] = items;
   if (remaining.length === 0) return <ProductionLabel item={first} />;
   const summary = (
@@ -671,12 +716,12 @@ function ProductionQueue({ items, summaryOnly = false }: { items: Building['prod
 }
 
 function ProductionLabel({ item }: { item: NonNullable<Building['production']>[number] }) {
-  const name = item.name ?? item.typeId;
+  const name = gameName(item.name ?? item.typeId, item.typeId);
   const progress = item.progress == null ? name : `${name} · ${Math.round(item.progress)}%`;
   return (
     <span className="queue-item">
       <ObjectPortrait typeId={item.typeId} />
-      <span>{item.state === 'paused' ? `${progress} · 已暂停` : progress}</span>
+      <span>{item.state === 'paused' ? tr('field.paused', { progress }) : progress}</span>
     </span>
   );
 }

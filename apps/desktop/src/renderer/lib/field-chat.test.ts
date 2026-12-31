@@ -38,16 +38,16 @@ test('快捷问题和策略问题保留原文，明确指令和任务查询仍�
 });
 
 test('只根据明确编号、完整队名或当前选择起草单条指令', () => {
-  assert.deepEqual(ask('请让 ２ 组回防！'), { group: groups[1], task: '回防基地' });
+  assert.deepEqual(ask('请让 ２ 组回防！'), { group: groups[1], task: 'defend_base' });
   assert.deepEqual(ask('第一编组的任务'), { answer: '游隼二队有 1 个单位，警戒。' });
-  assert.deepEqual(ask('鹰眼一队停火'), { group: groups[1], task: '停止开火' });
-  assert.deepEqual(ask('坚守阵地'), { group: groups[0], task: '坚守阵地' });
+  assert.deepEqual(ask('鹰眼一队停火'), { group: groups[1], task: 'hold_fire' });
+  assert.deepEqual(ask('坚守阵地'), { group: groups[0], task: 'hold_ground' });
   assert.deepEqual(ask('第二编组当前任务'), { answer: '鹰眼一队有 2 个单位，警戒。' });
 });
 
 test('手动数字编组按已保存的编号匹配，不会把当前选择误认为一组', () => {
   const manual = { ...groups[0], id: 'manual/0', slot: 0 };
-  assert.deepEqual(fieldReply('让 0 组固守', [manual], manual), { group: manual, task: '坚守阵地' });
+  assert.deepEqual(fieldReply('让 0 组固守', [manual], manual), { group: manual, task: 'hold_ground' });
   assert.ok('answer' in fieldReply('让 1 组固守', [manual], manual));
 });
 
@@ -75,4 +75,19 @@ test('只回传提问原文，不把操作指令或当前编组查询交给模�
   assert.deepEqual(ask('  经济状况  '), { question: '经济状况' });
   assert.deepEqual(ask('当前任务'), { answer: '游隼二队有 1 个单位，警戒。' });
   assert.deepEqual(ask('3组固守'), { answer: '请先在地图或编组列表中选择目标。' });
+});
+
+test('English group requests require a single affirmative command', () => {
+  assert.deepEqual(ask('Group 2 hold fire'), ask('第二组停火'));
+  assert.deepEqual(ask('GROUP 1 defend base!'), { group: groups[0], task: 'defend_base' });
+  for (const question of [
+    'Do not hold fire',
+    'Should group 1 guard?',
+    'Group 2 hold fire?',
+    'Group 1 guard and group 2 defend base',
+    'Group 2 attack',
+    'Group 3 guard',
+  ]) {
+    assert.ok(!('task' in ask(question)), question);
+  }
 });

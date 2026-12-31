@@ -1,3 +1,4 @@
+import { tr } from '../../i18n';
 import {
   BrickWallFire,
   Eye,
@@ -19,29 +20,47 @@ export function clock(value: number) {
   return [Math.floor(seconds / 60), seconds % 60].map(v => String(v).padStart(2, '0')).join(':');
 }
 
+const labels = {
+  observation: 'feed.observe',
+  production: 'feed.production',
+  eliminated: 'common.eliminated',
+  destroyed: 'common.destroyed',
+  build: 'feed.build',
+  captured: 'common.captured',
+  lost: 'common.lost',
+  added: 'common.added',
+  removed: 'common.removed',
+  spotted: 'common.spotted',
+  power: 'common.power',
+} as const;
 const broadcastKinds = {
-  观测: { icon: Radar, tone: 'neutral' },
-  生产: { icon: Factory, tone: 'friendly' },
-  消灭: { icon: Swords, tone: 'enemy' },
-  摧毁: { icon: BrickWallFire, tone: 'enemy' },
-  建造: { icon: Hammer, tone: 'friendly' },
-  占领: { icon: Flag, tone: 'friendly' },
-  损失: { icon: ShieldX, tone: 'loss' },
-  新增: { icon: UserPlus, tone: 'friendly' },
-  减少: { icon: UserMinus, tone: 'loss' },
-  发现: { icon: Eye, tone: 'enemy' },
-  电力: { icon: Zap, tone: 'neutral' },
+  observation: { icon: Radar, tone: 'neutral' },
+  production: { icon: Factory, tone: 'friendly' },
+  eliminated: { icon: Swords, tone: 'enemy' },
+  destroyed: { icon: BrickWallFire, tone: 'enemy' },
+  build: { icon: Hammer, tone: 'friendly' },
+  captured: { icon: Flag, tone: 'friendly' },
+  lost: { icon: ShieldX, tone: 'loss' },
+  added: { icon: UserPlus, tone: 'friendly' },
+  removed: { icon: UserMinus, tone: 'loss' },
+  spotted: { icon: Eye, tone: 'enemy' },
+  power: { icon: Zap, tone: 'neutral' },
 } as const;
 export function Broadcasts<T extends BattleEvent>({ items, seek }: { items: T[]; seek?: (item: T) => void }) {
   return (
-    <section className="broadcasts" aria-label="战场播报">
+    <section className="broadcasts" aria-label={tr('common.battleFeed')}>
       {!seek && (
         <h2>
           <Radio size={17} />
-          战场播报
+          {tr('common.battleFeed')}
         </h2>
       )}
-      <ol tabIndex={0} aria-label="最新事件" aria-live={seek ? 'off' : 'polite'} aria-relevant="additions">
+      <ol
+        tabIndex={0}
+        aria-label={tr('feed.latestEvents')}
+        aria-live={seek ? 'off' : 'polite'}
+        aria-relevant="additions"
+      >
         {items.map(item => {
           const { time, id, text, shortText, kind } = item;
           const { icon: Icon, tone } = broadcastKinds[kind];
@@ -50,8 +69,8 @@ export function Broadcasts<T extends BattleEvent>({ items, seek }: { items: T[];
               {seek ? (
                 <button
                   type="button"
-                  aria-label={clock(time) + ' ' + kind + ' ' + (shortText ?? text)}
-                  title="跳转到这条播报"
+                  aria-label={clock(time) + ' ' + tr(labels[kind]) + ' ' + (shortText ?? text)}
+                  title={tr('feed.jumpToThisEvent')}
                   onClick={event => {
                     event.currentTarget.closest('ol')?.scrollTo(0, 0);
                     seek(item);
@@ -64,7 +83,7 @@ export function Broadcasts<T extends BattleEvent>({ items, seek }: { items: T[];
               )}
               <span>
                 <Icon size={16} aria-hidden="true" />
-                {kind}
+                {tr(labels[kind])}
               </span>
               {shortText ?? text}
             </li>

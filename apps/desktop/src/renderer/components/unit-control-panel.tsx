@@ -1,3 +1,5 @@
+import { gameName } from '../../i18n/game';
+import { tr } from '../../i18n';
 import { useEffect, useRef } from 'react';
 import type { Snapshot, UnitOrder } from '../../feed';
 import { useSnapshotOrder } from '@/lib/use-snapshot-order';
@@ -8,16 +10,16 @@ import { HudActionControl } from './hud-action-control';
 type Action = UnitOrder['action'];
 
 const directions = [
-  { direction: 'up', label: '上', description: 'Y + 100' },
-  { direction: 'down', label: '下', description: 'Y − 100' },
-  { direction: 'left', label: '左', description: 'X − 100' },
-  { direction: 'right', label: '右', description: 'X + 100' },
+  { direction: 'up', label: 'units.up', description: 'Y + 100' },
+  { direction: 'down', label: 'units.down', description: 'Y − 100' },
+  { direction: 'left', label: 'units.left', description: 'X − 100' },
+  { direction: 'right', label: 'units.right', description: 'X + 100' },
 ] as const;
 const stances = [
-  { stance: 'aggressive', label: '侵略' },
-  { stance: 'guard', label: '警戒' },
-  { stance: 'hold_ground', label: '固守' },
-  { stance: 'hold_fire', label: '停火' },
+  { stance: 'aggressive', label: 'units.aggressive' },
+  { stance: 'guard', label: 'common.guard' },
+  { stance: 'hold_ground', label: 'units.holdGround' },
+  { stance: 'hold_fire', label: 'units.holdFire' },
 ] as const;
 export function UnitControlPanel({
   id,
@@ -35,7 +37,10 @@ export function UnitControlPanel({
   onClose: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const { blocked, feedback, submit } = useSnapshotOrder(snapshot, native ? '游戏已收到指令。' : '演示指令已提交。');
+  const { blocked, feedback, submit } = useSnapshotOrder(
+    snapshot,
+    native ? tr('units.gameReceivedOrder') : tr('units.demoOrderSubmitted'),
+  );
   const control = native ? undefined : unit.control;
   const nativeControl = native ? unit.nativeControl : undefined;
   const stance = nativeControl?.stance ?? control?.stance;
@@ -61,7 +66,7 @@ export function UnitControlPanel({
       id={id}
       className="unit-control"
       role="region"
-      aria-label={`${name}操作面板`}
+      aria-label={tr('units.controls', { name })}
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.stopPropagation();
@@ -73,18 +78,18 @@ export function UnitControlPanel({
         <strong>{name}</strong>
         {identifier !== undefined && (
           <details className="unit-identifier">
-            <summary>单位编号</summary>
+            <summary>{tr('units.unitId')}</summary>
             <code>{identifier}</code>
           </details>
         )}
       </div>
       {contained ? (
         identifier === undefined || (native && unit.unloadContainerId === undefined) ? (
-          <span className="hud-action-feedback">当前容器不支持直接撤出</span>
+          <span className="hud-action-feedback">{tr('units.cannotExitThisContainerDirectly')}</span>
         ) : (
           <HudActionControl
             snapshot={snapshot}
-            label={unit.containment === 'garrisoned' ? '撤出驻军' : '离开载具'}
+            label={unit.containment === 'garrisoned' ? tr('units.evacuate') : tr('units.exitTransport')}
             request={() =>
               window.ra3.orderUnit({ matchId: snapshot.matchId, unitId: identifier, action: { type: 'unload' } })
             }
@@ -103,38 +108,38 @@ export function UnitControlPanel({
             />
           )}
           <fieldset disabled={disabled}>
-            <legend>即时指令</legend>
+            <legend>{tr('units.quickOrders')}</legend>
             <div className="unit-control-buttons">
               <button type="button" className="unit-action-button" onClick={() => order({ type: 'stop' })}>
-                停止
+                {tr('common.stop')}
               </button>
               <button type="button" className="unit-action-button" onClick={() => order({ type: 'scatter' })}>
-                散开
+                {tr('common.scatter')}
               </button>
             </div>
           </fieldset>
           <fieldset disabled={disabled}>
-            <legend>微调 100</legend>
+            <legend>{tr('units.nudge100')}</legend>
             <div className="unit-control-buttons">
-              {directions.map(({ direction, label, description }) => (
+              {directions.map(({ direction, label: key, description }) => (
                 <button
                   key={direction}
                   className="unit-action-button"
                   type="button"
-                  aria-label={`向${label}移动 100`}
+                  aria-label={tr('units.move100', { label: tr(key) })}
                   title={description}
                   onClick={() => order({ type: 'move', direction })}
                 >
-                  {label}
+                  {tr(key)}
                 </button>
               ))}
             </div>
           </fieldset>
           {stance && (
             <fieldset disabled={disabled}>
-              <legend>战斗姿态</legend>
+              <legend>{tr('units.stance')}</legend>
               <div className="unit-control-buttons">
-                {stances.map(({ stance: value, label }) => (
+                {stances.map(({ stance: value, label: key }) => (
                   <button
                     key={value}
                     className="unit-action-button"
@@ -142,7 +147,7 @@ export function UnitControlPanel({
                     aria-pressed={value === stance}
                     onClick={() => order({ type: 'set_stance', stance: value })}
                   >
-                    {label}
+                    {tr(key)}
                   </button>
                 ))}
               </div>
@@ -150,13 +155,13 @@ export function UnitControlPanel({
           )}
           {nextMode && alternate !== undefined && (
             <fieldset disabled={disabled}>
-              <legend>单位模式</legend>
+              <legend>{tr('units.unitMode')}</legend>
               <button
                 className="unit-action-button"
                 type="button"
                 onClick={() => order({ type: 'set_mode', alternate: !alternate })}
               >
-                切换为{nextMode}
+                {tr('units.switchTo')} {gameName(nextMode)}
               </button>
             </fieldset>
           )}

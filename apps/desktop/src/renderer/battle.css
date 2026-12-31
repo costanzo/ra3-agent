@@ -112,7 +112,20 @@ button.agent-button[data-tone="primary"]:enabled:hover { background: #d6efaa; }
 .troubleshooting summary:hover { color: var(--accent); }
 .troubleshooting .bot-filters { margin: 12px 0 0; }
 .troubleshooting [role="status"] { user-select: text; }
-.setting-row > .agent-actions { flex: none; }
+.setting-row > .agent-actions { flex-wrap: wrap; }
+.language-setting { margin-top: 18px; flex-wrap: wrap; }
+.language-setting select {
+  max-width: 100%;
+  min-height: 36px;
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.language-setting select:hover { border-color: var(--muted); }
+.language-setting select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 @media (max-width: 760px) {
   .battle-bar { padding-inline: 20px; gap: 8px; }

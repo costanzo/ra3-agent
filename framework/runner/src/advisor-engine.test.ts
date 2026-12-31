@@ -28,20 +28,24 @@ function setup(generate: LlmClient['generate'], requests = 0) {
   );
   function frame(ms = 0, supplied = false) {
     clock += ms;
-    const facts = observer.observe({
-      canBuild: false,
-      canControl: false,
-      canTrain: false,
-      matchId,
-      world: {
+    const facts = observer.observe(
+      {
+        canBuild: false,
+        canControl: false,
+        canTrain: false,
         matchId,
-        capturedAt: clock,
-        sequence: ++sequence,
-        soldiers: new Map(),
-        visibleEnemies: [],
-        power: { generated: supplied ? 200 : 0, consumed: 100 },
+        world: {
+          matchId,
+          capturedAt: clock,
+          sequence: ++sequence,
+          soldiers: new Map(),
+          visibleEnemies: [],
+          power: { generated: supplied ? 200 : 0, consumed: 100 },
+        },
       },
-    })!;
+      false,
+      session.language,
+    )!;
     session.observe(facts);
     return facts;
   }
@@ -305,4 +309,56 @@ test('a transient error retries once, authentication and exhausted budgets never
   await tick();
   assert.equal(latest().error, 'budget');
   assert.equal(latest().budget.requests, 40);
+});
+
+test('switching languages preserves pending answers, evidence, usage and cadence', async () => {
+  const prompts: string[] = [];
+  const { session, frame, latest } = setup(async req => {
+    const system = req.messages[0].text;
+    prompts.push(system);
+    if (!JSON.parse(req.messages[1].text).question) return reply();
+    return answered(system.includes('English') ? { answer: 'Restore power.', evidence: ['power'] } : answer);
+  });
+  frame();
+  assert.equal(session.request(question), true);
+  session.setLanguage('en-US');
+  await tick();
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /简体中文/);
+  const first = latest().replies[0];
+  assert.equal(first.answer?.text, answer.answer);
+  for (let i = 0; i < 10; i++) frame(1000);
+  assert.equal(prompts.length, 1);
+  assert.equal(session.request({ id: 'english', text: '如何恢复供电？' }), true);
+  await tick();
+  assert.match(prompts[1], /English/);
+  assert.equal(latest().replies[1].answer?.text, 'Restore power.');
+  assert.deepEqual(latest().replies[0], first);
+  assert.equal(latest().budget.tokens, 240);
+  for (let i = 0; i < 10; i++) frame(1000);
+  assert.ok(session.request());
+  await tick();
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[2], /English/);
+  assert.equal(latest().analyzed?.language, 'en-US');
+  assert.equal(latest().budget.requests, 3);
+  assert.equal(latest().budget.tokens, 360);
+});
+
+test('automatic requests and their retries keep the original language', async () => {
+  const prompts: string[] = [];
+  const { session, frame, latest } = setup(async req => {
+    prompts.push(req.messages[0].text);
+    if (prompts.length === 1) throw new LlmError('rate_limit', 0);
+    return reply();
+  });
+  session.setLanguage('en-US');
+  frame();
+  for (let i = 0; i < 60; i++) frame(1000);
+  session.setLanguage('zh-CN');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(prompts.length, 2);
+  for (const text of prompts) assert.match(text, /English/);
+  assert.equal(latest().analyzed?.language, 'en-US');
+  assert.equal(latest().budget.requests, 2);
 });

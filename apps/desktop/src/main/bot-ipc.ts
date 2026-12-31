@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
 import type { DesktopWindow } from './game-dock';
 import { benchmarkPresets, botChannels, type BotRequest } from '../bot-api';
@@ -34,45 +35,45 @@ export function registerBotHandlers(
     return launcher.withLauncher(library.state);
   });
   ipcMain.handle(botChannels.history, event => {
-    if (!authorize(event)) throw new Error('对战记录请求无效。');
+    if (!authorize(event)) throw new Error(tr('native.invalidMatchHistoryRequest'));
     return history.load();
   });
   ipcMain.handle(botChannels.archive, (event, segment: unknown) => {
-    if (!authorize(event)) throw new Error('对战记录请求无效。');
+    if (!authorize(event)) throw new Error(tr('native.invalidMatchHistoryRequest'));
     return history.archive(segment);
   });
   ipcMain.handle(botChannels.request, async (event, value: unknown) => {
     const window = authorize(event);
     const request = parseRequest(value);
-    if (!window || !request) return { ok: false, reason: '机器人操作无效。' };
+    if (!window || !request) return { ok: false, reason: tr('native.invalidBotOperation') };
     try {
       if (request.type === 'switch-mode') {
-        if (library.state.busy) return { ok: false, reason: '请先等待当前操作完成。' };
+        if (library.state.busy) return { ok: false, reason: tr('native.waitForTheCurrentOperationToLabel') };
         if (request.mode === 'native' && !library.state.nativeAvailable)
-          return { ok: false, reason: '原生模式需要 Windows。' };
+          return { ok: false, reason: tr('native.livePlayRequiresWindows') };
         return await launcher.switchMode(request.mode, () => library.run({ type: 'stop' }));
       }
       if (launcher.switching && ['reload', 'record'].includes(request.type))
-        return { ok: false, reason: '正在切换对局模式。' };
+        return { ok: false, reason: tr('native.switchingMatchModes') };
       if (request.type === 'reload' && library.state.activeId !== request.id)
-        return { ok: false, reason: '只能重新加载正在运行的机器人。' };
+        return { ok: false, reason: tr('native.onlyARunningBotCanBe') };
       if (request.type === 'prepare') {
-        if (!launcher.ready(request.mode)) return { ok: false, reason: '对局状态已变化，请稍后再试。' };
+        if (!launcher.ready(request.mode)) return { ok: false, reason: tr('native.theMatchChangedTryAgain') };
         if (window.isDestroyed() || library.state.selectedId !== request.id || library.state.activeId) {
-          return { ok: false, reason: '机器人已切换，请重新确认选择。' };
+          return { ok: false, reason: tr('native.theBotChangedCheckYourSelection') };
         }
         return await library.run(request, paths.recordings);
       }
       if (request.type === 'record') {
         await mkdir(paths.recordings, { recursive: true });
         if (launcher.switching || window.isDestroyed() || !canRecord(request.matchId))
-          return { ok: false, reason: '当前无法录制，请确认机器人正在本局运行。' };
+          return { ok: false, reason: tr('native.startTheBotInThisMatch') };
         return await library.run(request, paths.recordings);
       }
       if (request.type === 'create' || request.type === 'simulate') {
         const project = request.type === 'create';
         const save = await dialog.showSaveDialog(window, {
-          title: project ? '选择新项目的位置和名称' : '保存到新的录制文件',
+          title: project ? tr('native.chooseAProjectNameAndLocation') : tr('native.saveToANewRecording'),
           defaultPath: project
             ? join(paths.bots, 'my-ra3-bot')
             : join(paths.recordings, request.type + '-' + Date.now() + '.jsonl'),
@@ -84,10 +85,10 @@ export function registerBotHandlers(
           : await library.run(request, save.filePath);
       }
       if (request.type === 'save-benchmark') {
-        if (library.state.busy) return { ok: false, reason: '请先等待当前操作完成。' };
+        if (library.state.busy) return { ok: false, reason: tr('native.waitForTheCurrentOperationToLabel') };
         const answer = await dialog.showOpenDialog(window, {
-          title: '选择测试报告的保存位置',
-          buttonLabel: '保存报告',
+          title: tr('native.chooseAReportFolder'),
+          buttonLabel: tr('common.saveReport'),
           defaultPath: paths.reports,
           properties: ['openDirectory', 'createDirectory'],
         });
@@ -96,7 +97,7 @@ export function registerBotHandlers(
       }
       if (request.type === 'open-benchmark') {
         const answer = await dialog.showOpenDialog(window, {
-          title: '打开批量测试报告',
+          title: tr('native.openBenchmarkReport'),
           defaultPath: paths.reports,
           properties: ['openFile'],
           filters: [{ name: 'JSON', extensions: ['json'] }],
@@ -112,14 +113,12 @@ export function registerBotHandlers(
         const { files, remove } = history.prepareDeletion(request.selected);
         const answer = await dialog.showMessageBox(window, {
           type: 'warning',
-          title: '对战记录',
-          message: count === 1 ? '删除这条对战记录？' : `删除这 ${count} 条对战记录？`,
-          detail: files.length
-            ? '删除后无法恢复列表记录。保留的录制仍可通过「打开录制」查看。'
-            : '删除后无法恢复列表记录。',
-          checkboxLabel: files.length ? `同时将关联的 ${files.length} 段录制移到回收站` : undefined,
+          title: tr('common.matchHistory'),
+          message: count === 1 ? tr('native.deleteThisMatchRecord') : tr('native.deleteMatches', { count }),
+          detail: files.length ? tr('native.thisCannotBeUndoneYouCan') : tr('native.thisCannotBeUndone'),
+          checkboxLabel: files.length ? tr('native.recycleClips', { count: files.length }) : undefined,
           checkboxChecked: false,
-          buttons: ['取消', '删除'],
+          buttons: [tr('common.cancel'), tr('native.delete')],
           cancelId: 0,
           defaultId: 0,
           noLink: true,
@@ -129,7 +128,7 @@ export function registerBotHandlers(
           try {
             await library.recorder.trashClips(paths.recordings, targets, path => shell.trashItem(path));
           } catch {
-            throw new Error('有录制未能移入回收站，已保留列表记录。请检查文件后重试。');
+            throw new Error(tr('native.someRecordingsCouldNotBeMoved'));
           }
         };
         return { ok: true, history: await remove(answer.checkboxChecked ? recycle : undefined) };
@@ -139,7 +138,7 @@ export function registerBotHandlers(
           return (
             (await readClip(paths.recordings, request.file)) ?? {
               ok: false,
-              reason: '找不到这段录制，请用「打开录制」选择文件。',
+              reason: tr('native.recordingNotFoundUseOpenRecording'),
             }
           );
         }
@@ -147,10 +146,10 @@ export function registerBotHandlers(
         await library.recorder.whenIdle();
         if (window.isDestroyed()) return { ok: true };
         const open = await dialog.showOpenDialog(window, {
-          title: '打开录制',
+          title: tr('common.openRecording'),
           defaultPath: paths.recordings,
           properties: ['openFile'],
-          filters: [{ name: '对战录制', extensions: ['jsonl', 'br'] }],
+          filters: [{ name: tr('native.matchRecordings'), extensions: ['jsonl', 'br'] }],
         });
         if (open.canceled || !open.filePaths[0] || window.isDestroyed()) return { ok: true };
         return await readRecording(open.filePaths[0]);
@@ -158,7 +157,7 @@ export function registerBotHandlers(
       if (request.type !== 'import') return await library.run(request);
       const project = request.kind === 'project';
       const answer = await dialog.showOpenDialog(window, {
-        title: project ? '导入机器人项目' : '选择机器人脚本',
+        title: project ? tr('native.importBotProject') : tr('native.chooseABotScript'),
         defaultPath: paths.bots,
         properties: [project ? 'openDirectory' : 'openFile'],
         filters: project ? undefined : [{ name: 'JavaScript', extensions: ['js', 'cjs', 'mjs'] }],

@@ -1,3 +1,5 @@
+import { gameName } from '../../i18n/game';
+import { tr } from '../../i18n';
 import type { Snapshot } from '../../feed';
 import { unitObservationId } from '../../unit-roster';
 import { controlMember, type Member } from './field-order';
@@ -58,12 +60,15 @@ export function selectionGroup({ slot, actors }: Selection, snapshot: Snapshot |
   return {
     id: 'manual/' + (slot ?? 'current'),
     slot,
-    name: slot === undefined ? '当前选择' : slot + ' 号编组',
-    task: '手动编组',
+    name: slot === undefined ? tr('groups.selection') : tr('groups.slot', { slot }),
+    task: tr('common.manualGroups'),
     count: actors.length,
     memberIds: ids,
     members,
-    unit: new Set(members.map(u => u.typeId)).size === 1 ? members[0].name : '混合兵种',
+    unit:
+      new Set(members.map(u => u.typeId)).size === 1
+        ? gameName(members[0].name, members[0].typeId)
+        : tr('common.mixedUnits'),
   };
 }
 

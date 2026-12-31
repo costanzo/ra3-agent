@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -47,11 +48,11 @@ export async function versions(root: string, kit: string): Promise<Versions> {
 
 // Preserve user source and older vendor archives. Swap only package metadata and installed dependencies.
 export async function upgrade(root: string, kit: string, install: () => Promise<void>) {
-  if (!(await versions(root, kit)).upgradable) throw new Error('此项目无法自动更新，请检查 API 版本和本地包。');
+  if (!(await versions(root, kit)).upgradable) throw new Error(tr('native.cannotUpdateAutomaticallyCheckTheApi'));
   const manifest = await json(join(root, 'package.json'));
   const vendor = join(root, 'vendor');
   const info = await exists(vendor);
-  if (info && !info.isDirectory()) throw new Error('vendor 必须是项目内的普通目录。');
+  if (info && !info.isDirectory()) throw new Error(tr('native.useARegularVendorFolderInside'));
   await mkdir(vendor, { recursive: true });
   const next = await mkdtemp(join(vendor, 'kit-'));
   const backup = await mkdtemp(join(root, '.ra3-backup-'));
@@ -70,7 +71,8 @@ export async function upgrade(root: string, kit: string, install: () => Promise<
     installing = true;
     await writeFile(join(root, 'package.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
     await install();
-    if ((await versions(root, kit)).rows.some(row => row.changed)) throw new Error('安装的版本与预览不符');
+    if ((await versions(root, kit)).rows.some(row => row.changed))
+      throw new Error(tr('native.installedVersionDiffersFromPreview'));
   } catch (error) {
     try {
       if (installing) {
@@ -80,11 +82,11 @@ export async function upgrade(root: string, kit: string, install: () => Promise<
       }
       for (const name of moved) await rename(join(backup, name), join(root, name));
     } catch {
-      throw new Error('自动恢复失败，请保留备份并检查 ' + backup);
+      throw new Error(tr('native.recoveryFailedKeepTheBackupAnd') + ' ' + backup);
     }
     await rm(next, { recursive: true });
     await rm(backup, { recursive: true });
-    throw new Error('更新失败，已恢复原版本。' + String(error));
+    throw new Error(tr('native.updateFailedRestoredTheOriginalVersion') + String(error));
   }
   await rm(backup, { recursive: true });
 }
@@ -108,6 +110,6 @@ export async function openCode(root: string, command = 'code') {
       throw new Error();
     } else await promisify(execFile)(command, [root]);
   } catch {
-    throw new Error('找不到 VS Code，请安装后重试，或用其他编辑器打开项目目录。');
+    throw new Error(tr('native.vsCodeNotFoundInstallIt'));
   }
 }

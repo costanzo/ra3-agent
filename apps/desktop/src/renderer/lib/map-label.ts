@@ -1,3 +1,4 @@
+import { tr, locale } from '../../i18n';
 // Multiplayer MAP: labels from Steam TUC 1.12 gamestrings.csf.
 // Chinese names are UI translations. Keep the English names for players using the game menu.
 const multiplayer = new Map<string, [string, string]>([
@@ -82,10 +83,20 @@ export function mapLabel(raw: string) {
   if (entry) return { name: entry[0], english: entry[1], title: [entry[0], entry[1], raw].join(' · ') };
   // A custom map can have its own display name. Only humanize the engine's numbered format.
   const match = /^map_mp_(\d+)_(.+)$/i.exec(id);
-  const name = match ? match[2].replace(/_/g, ' ') + '（' + match[1] + ' 人）' : raw;
+  const name = match
+    ? tr('map.customName', { name: match[2].replace(/_/g, ' '), players: match[1] })
+    : raw === '对局地图'
+      ? tr('common.matchMap')
+      : raw === '演示地图'
+        ? tr('setup.demoMap')
+        : raw;
   return { name, english: '', title: raw };
 }
 
+export function displayMap(value: string) {
+  const { name, english } = mapLabel(value);
+  return locale() === 'en-US' && english ? english : name;
+}
 export function matchesMap(raw: string, query: string) {
   const { name, english } = mapLabel(raw);
   return [name, english, raw].some(value => value.toLowerCase().includes(query.trim().toLowerCase()));

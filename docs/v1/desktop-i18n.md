@@ -1,8 +1,8 @@
-# Electron 中英文支持计划
+# Electron 中英文支持与扩展
 
-[执行清单](plan.md#desktop-i18n) · [源码核对](verification.md#desktop-i18n) · [当前交接](README.md)
+[执行清单](plan.md#desktop-i18n) · [验证记录](verification.md#desktop-i18n) · [当前交接](README.md)
 
-2026-12-31 制订。适用于桌面工作台、独立与一体化对战、复盘、应用提供的原生对话框和战局参谋。以下为拟议实现，当前版本尚未提供语言切换。
+2026-12-31 制订。适用于桌面工作台、独立与一体化对战、复盘、应用提供的原生对话框和战局参谋。本版已实现简体中文和英文切换。Windows 游戏内一体化和真实模型的验证单列为 I18N06。
 
 ## 用户体验
 
@@ -14,18 +14,18 @@
 | 默认选项示例 | 跟随系统（简体中文） | System default (English) |
 | 手动选择 | 简体中文、English | 简体中文、English |
 
-在[外观页](../../apps/desktop/src/renderer/components/battle.tsx)的主题下方增加一行带标签的原生下拉框。每种语言始终用自己的名称，选错后也能认出来。移除「关于」里写死的「界面语言 · 简体中文」。选择后自动保存，焦点和当前页签不变，无需重启。窄窗口允许控件换行，键盘可完成切换。
+在[外观页](../../apps/desktop/src/renderer/components/battle.tsx)的主题下方使用带标签的[语言选择框](../../apps/desktop/src/renderer/components/language-picker.tsx)。每种语言始终用自己的名称，选错后也能认出来。移除「关于」里写死的「界面语言 · 简体中文」。选择后自动保存，焦点和当前页签不变，无需重启。窄窗口允许控件换行，键盘可完成切换。
 
 ## 语言如何生效
 
 1. **主进程统一读取偏好。** 在 [desktopHome](../../apps/desktop/src/main/app-home.ts) 初始化后读取 `config/settings.json` 的可选字段 `uiLanguage`。缺失或值无效按 `system` 处理。只在用户修改时通过 [ConfigFile](../../apps/desktop/src/main/config-file.ts) 合并写入，保留目录设置和未知字段。保存冲突或失败时保留原选择，提示如何恢复，损坏的文件不覆盖。
-2. **只保存用户选择。** 语言清单定义语言代码、选项名称、系统匹配规则、格式化区域和资源。选择 `system` 时，在启动及重新选择该项时按 `app.getPreferredSystemLanguages()` 的顺序匹配。建议首版将中文及其地区变体映射到 `zh-CN`，英语及其地区变体映射到 `en-US`，均未命中时用英文。手动选择则直接使用保存的语言代码。
+2. **只保存用户选择。** [语言清单](../../apps/desktop/src/i18n/languages.ts)定义语言代码、选项名称与系统匹配规则，语言代码也用于格式化。选择 `system` 时，在启动及重新选择该项时按 `app.getPreferredSystemLanguages()` 的顺序匹配。首版将中文及其地区变体映射到 `zh-CN`，英语及其地区变体映射到 `en-US`，均未命中时用英文。手动选择则直接使用保存的语言代码。
 3. **首次渲染前确定语言。** 通过 [DesktopApi](../../apps/desktop/src/feed.ts) 与 [preload](../../apps/desktop/src/preload.ts) 仅暴露语言偏好的读取和设置方法。主进程校验来源及语言白名单，返回偏好和实际语言。[React 入口](../../apps/desktop/src/renderer/index.tsx) 初始化词典和 `html.lang` 后再渲染。切换时更新语言上下文与 `html.lang`，主进程后续弹窗和参谋同步使用新值。保持现有对局订阅，不以语言为 React 根组件的 key。
-4. **词典随包离线可用。** 建议在 `apps/desktop` 引入 `i18next` 和 `react-i18next`，更新该项目锁文件。放在 `src/i18n/` 的资源按通用、工作台、对战、复盘、参谋和原生对话框拆分，主进程和渲染进程按需静态导入，由 [esbuild](../../apps/desktop/scripts/build.mjs) 打包。用语义键、完整句子、具名参数和复数规则，按区域缓存 `Intl` 格式化器。缺译运行时回退英文，测试拦截缺键、占位符不匹配及复数缺项。
+4. **词典随包离线可用。** 桌面端使用 `i18next` 和 `react-i18next`。[词典入口](../../apps/desktop/src/i18n/index.ts)注册离线资源。每种语言一个文件，按通用、工作台、对战、复盘、参谋和原生对话框组织键名，主进程和渲染进程按需静态导入，由 [esbuild](../../apps/desktop/scripts/build.mjs) 打包。用语义键、完整句子、具名参数和复数规则，按区域缓存 `Intl` 格式化器。缺译运行时回退英文，测试拦截缺键、占位符不匹配及复数缺项。
 
 ## 分批迁移
 
-先用设置页、导航和一个原生弹窗验证端到端切换，再迁移其余页面。以下各批都附带相应用例，完整英文版在界面、对战、参谋和打包回归通过后交付。
+下表保留开发时的分批方案与验收范围。当前进度见[执行清单](plan.md#desktop-i18n)。
 
 | 任务 | 实施重点 | 验收示例 |
 | --- | --- | --- |
@@ -47,11 +47,12 @@
 
 由 [AdvisorHost](../../apps/desktop/src/main/advisor-host.ts) 在启动及切换时把有效语言传给 [Worker](../../apps/desktop/src/main/advisor-worker.ts)。更新现有会话的语言，不调用会清空记录的 `stop()`。[AdvisorSession](../../framework/advisor/src/session.ts) 接受请求时固定语言，同一请求的重试沿用该值。切换前发出的请求允许按原语言完成。
 
-将[分析和问答提示词](../../framework/advisor/src/engine.ts)中固定的简体中文要求改为按语言选择，同时记录提示词版本和请求语言。将[本地事实和提醒](../../framework/advisor/src/facts.ts)的显示文案与证据 ID、时效判断分开。当前摘要随界面更新，既有问答、建议及其引用保留原文和原来的有效期。保持只读边界、脱敏范围、输出校验、频率和预算。未传语言的框架调用沿用中文。
+[分析和问答提示词](../../framework/advisor/src/engine.ts)按发起时的语言选择，提示词版本为 `battle-2`。最近一次分析的 `analyzed.language` 保留该次请求语言。[本地事实和提醒](../../framework/advisor/src/facts.ts)的显示文案与证据 ID、时效判断分开。当前摘要随界面更新，既有问答、建议及其引用保留原文和原来的有效期。保持只读边界、脱敏范围、输出校验、频率和预算。未传语言的框架调用沿用中文。
 
 ## 验收和后续语言
 
 1. **自动检查。** 按[仓库验证顺序](verification.md#自动化与构建)执行框架测试和桌面构建，再跑 `test:agent`、`test:battle`、`test:workbench`。新测试显式加入 [package.json](../../apps/desktop/package.json) 的执行列表。覆盖系统语言优先级、无效设置、保存冲突、复数、日期、旧记录合并与删除。用模拟模型检查手动、自动、问答及请求中切换，比较调用次数、引用和预算。
 2. **隔离演示。** 在 38133 空闲时运行 `node scripts/test-desktop-demo.mjs`，再按 [Windows CI](../../.github/workflows/windows.yml) 验证解压包。脚本用稳定标识定位，独立断言两种语言的关键文案和无障碍名称。覆盖菜单、入局、过期、恢复、退局和下一局，核对切换前后机器人、指挥权和录制连续。用同一段旧录制核对两种语言下的事件、帧和回放位置。
 3. **窗口与实机。** 在 1060×760、最小 660×530 和一体化窄栏检查深浅主题、键盘焦点、按钮、长播报和图表。I18N06 单独记录 Windows Steam TUC 1.12 实机和真实模型结果，缺证据时保留待验证状态。演示、编译和模拟模型分别记录。
-4. **添加第三种语言。** 在语言清单中登记匹配规则，添加同结构词典、游戏术语和参谋语言指令，补充该语言的复数、输入别名和窗口用例。设置选项由清单生成，页面无需增加语言分支。首版词典离线可用，不增加在线翻译服务，不改变游戏本体语言、HTTP 契约、Bot API 或录制格式。
+4. **添加第三种语言。** 在 [languages.ts](../../apps/desktop/src/i18n/languages.ts) 中登记语言代码、自称和匹配规则。下拉框直接读取这份清单。参照 [en-US.ts](../../apps/desktop/src/i18n/en-US.ts) 新建词典，并在 [index.ts](../../apps/desktop/src/i18n/index.ts) 的 `dictionaries` 中静态注册。保持具名参数一致，按 `Intl.PluralRules` 覆盖复数形式。新增页面文案走 `tr` 或 `translatedLabels`，避免在模块初始化时生成固定译文。
+5. **扩展动态内容。** 在 [game.ts](../../apps/desktop/src/i18n/game.ts) 和 [orders.ts](../../apps/desktop/src/i18n/orders.ts) 增加术语和指令格式化，主进程[指令记录](../../apps/desktop/src/main/command-labels.ts)补充相应的显示字段。沿用原对象 ID、命令、回执与存档。需要新的本地指令别名时，为歧义、否定和询问增加反例。同步扩展参谋的 `AdvisorLanguage`、提示词和本地事实文案。按上面的步骤补齐测试。首版不依赖在线翻译服务，不改变游戏本体语言、HTTP 契约、Bot API 或录制格式。

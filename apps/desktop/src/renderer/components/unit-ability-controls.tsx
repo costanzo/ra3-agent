@@ -1,8 +1,10 @@
+import { gameName } from '../../i18n/game';
+import { tr, numberFormat } from '../../i18n';
 import { useEffect, useId, useRef, useState } from 'react';
 import { abilityTargets } from '../../ability-targets';
 import type { NativeAbility, AbilityTarget, Snapshot } from '../../feed';
 
-const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0, useGrouping: false });
+const format = numberFormat({ maximumFractionDigits: 0, useGrouping: false });
 const axes = ['x', 'y', 'z'] as const;
 
 export function UnitAbilityControls({
@@ -68,7 +70,7 @@ export function UnitAbilityControls({
 
   return (
     <fieldset disabled={disabled}>
-      <legend>副技能</legend>
+      <legend>{tr('units.secondaryAbility')}</legend>
       <div className="unit-control-buttons">
         {abilities.map(ability => (
           <button
@@ -79,7 +81,7 @@ export function UnitAbilityControls({
             aria-controls={selectedId === ability.id ? targetFormId : undefined}
             onClick={event => choose(ability, event.currentTarget)}
           >
-            {ability.label}
+            {gameName(ability.label)}
           </button>
         ))}
       </div>
@@ -88,7 +90,7 @@ export function UnitAbilityControls({
           ref={targetForm}
           id={targetFormId}
           className="unit-ability-target"
-          aria-label={`${selected.label}目标`}
+          aria-label={tr('units.target', { label: gameName(selected.label) })}
           onSubmit={event => {
             event.preventDefault();
             useOnTarget();
@@ -116,16 +118,16 @@ export function UnitAbilityControls({
             </div>
           ) : (
             <label className="unit-ability-select">
-              {infantry ? '步兵目标' : '敌方载具'}
+              {infantry ? tr('units.infantryTarget') : tr('units.enemyVehicle')}
               <select
                 value={target === undefined ? '' : targetId}
                 onChange={event => setTargetId(event.currentTarget.value)}
               >
-                <option value="">{targets.length ? '选择目标' : '没有可选目标'}</option>
+                <option value="">{targets.length ? tr('units.chooseTarget') : tr('units.noAvailableTargets')}</option>
                 {targets.map(candidate => (
                   <option key={candidate.targetId} value={candidate.targetId}>
-                    {candidate.name} ({axes.map(axis => format.format(candidate.position[axis])).join(', ')}) #
-                    {candidate.targetId}
+                    {gameName(candidate.name)} ({axes.map(axis => format.format(candidate.position[axis])).join(', ')})
+                    #{candidate.targetId}
                   </option>
                 ))}
               </select>
@@ -137,7 +139,7 @@ export function UnitAbilityControls({
               className="unit-action-button"
               disabled={selected.target === 'position' ? !positionValid : target === undefined}
             >
-              施放
+              {tr('units.use')}
             </button>
             <button
               type="button"
@@ -147,7 +149,7 @@ export function UnitAbilityControls({
                 setSelectedId('');
               }}
             >
-              取消
+              {tr('common.cancel')}
             </button>
           </div>
         </form>

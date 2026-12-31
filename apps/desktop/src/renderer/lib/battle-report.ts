@@ -1,4 +1,6 @@
-import { unitActionLabels } from '@runtime/command-labels';
+import { callsign, gameName } from '../../i18n/game';
+import { tr, type MessageKey } from '../../i18n';
+import { orders } from '../../i18n/orders';
 import type { AgentStatus } from '../../agent-api';
 import type { Feed, Snapshot, Status } from '../../feed';
 import { unitObservationId, type NamedSquad, type UnitRosterView } from '../../unit-roster';
@@ -25,8 +27,8 @@ function displayName(item: Pick<Unit, 'name' | 'typeId'>) {
 }
 
 function groupTask(group: BattleGroup, snapshot: Snapshot, agent?: AgentStatus) {
-  if (snapshot.freshness === 'stale') return '上次观测';
-  if (!group.members.length) return '暂无位置';
+  if (snapshot.freshness === 'stale') return tr('feed.lastObserved');
+  if (!group.members.length) return tr('feed.noPosition');
   if (agent?.matchId === snapshot.matchId && agent.canObserve && agent.mode !== 'paused') {
     const trace = agent.bot?.trace;
     if (
@@ -42,7 +44,7 @@ function groupTask(group: BattleGroup, snapshot: Snapshot, agent?: AgentStatus) 
           group.members.some(unit => (unit.control?.instanceId ?? unit.nativeId?.toString()) === action.unitId),
       );
       if (planned && 'unitId' in planned.action) {
-        return '计划' + unitActionLabels[planned.action.type];
+        return tr('orders.plannedAction', { action: orders().unitActionLabels[planned.action.type] });
       }
     }
   }
@@ -51,10 +53,14 @@ function groupTask(group: BattleGroup, snapshot: Snapshot, agent?: AgentStatus) 
   );
   const stance = stances.size === 1 && group.members.length === group.count ? stances.values().next().value : undefined;
   if (stance && stance !== 'guard')
-    return { aggressive: '侵略姿态', hold_fire: '停止开火', hold_ground: '坚守阵地' }[stance];
-  if (!group.squad) return '未编组';
-  if (agent?.matchId === snapshot.matchId && agent.mode === 'paused') return '已暂停';
-  return group.members.every(u => u.containment) ? '驻防或搭乘' : '已编组';
+    return {
+      aggressive: tr('common.aggressiveStance'),
+      hold_fire: tr('common.holdFire'),
+      hold_ground: tr('common.holdGround'),
+    }[stance];
+  if (!group.squad) return tr('feed.ungrouped');
+  if (agent?.matchId === snapshot.matchId && agent.mode === 'paused') return tr('common.paused');
+  return group.members.every(u => u.containment) ? tr('feed.inTransportOrGarrison') : tr('feed.grouped');
 }
 
 // Named squads are authoritative. The other rows group observations for display only.
@@ -77,7 +83,7 @@ export function battleGroups(snapshot: Snapshot | null, roster?: UnitRosterView,
       group = { id: key, name: squad?.name ?? name, task: '', unit: name, count: 0, members: [], memberIds: [], squad };
       groups.set(key, group);
     }
-    if (name !== group.unit) group.unit = '混合兵种';
+    if (name !== group.unit) group.unit = tr('common.mixedUnits');
     group.count++;
     if (unit) group.members.push(unit);
     if (id) {
@@ -90,6 +96,11 @@ export function battleGroups(snapshot: Snapshot | null, roster?: UnitRosterView,
     for (const unit of snapshot.unitRoster ?? []) add(displayName(unit), unit.observationId);
   }
   for (const group of groups.values()) {
+    // Resolve display names after membership and stable group keys have been established.
+    const first = group.members[0];
+    const typeId = first && displayName(first) === group.unit ? first.typeId : undefined;
+    group.name = group.squad ? callsign(group.name) : gameName(group.name, typeId);
+    group.unit = gameName(group.unit, typeId);
     group.task = groupTask(group, snapshot, agent);
     const positions = group.members.map(u => u.position).filter(p => p && [p.x, p.y, p.z].every(Number.isFinite));
     if (positions.length) {
@@ -103,7 +114,18 @@ export function battleGroups(snapshot: Snapshot | null, roster?: UnitRosterView,
 export interface BattleEvent {
   id: string;
   time: number;
-  kind: '观测' | '生产' | '消灭' | '摧毁' | '建造' | '占领' | '损失' | '新增' | '减少' | '发现' | '电力';
+  kind:
+    | 'observation'
+    | 'production'
+    | 'eliminated'
+    | 'destroyed'
+    | 'build'
+    | 'captured'
+    | 'lost'
+    | 'added'
+    | 'removed'
+    | 'spotted'
+    | 'power';
   text: string;
   // The broadcast already shows the event kind.
   shortText?: string;
@@ -118,20 +140,47 @@ export interface BattleReport {
 
 export const emptyReport: BattleReport = { elapsed: 0, netCredits: null, windowSeconds: 0, events: [] };
 
-type Report = (kind: BattleEvent['kind'], text: string, shortText?: string) => BattleEvent;
-type ArrivalKind = '发现' | '新增' | '生产';
+type EventMessage = { key: MessageKey; values?: Record<string, string | number>; buildings?: number };
+type Report = (kind: BattleEvent['kind'], message: EventMessage, shortName?: string) => BattleEvent;
+
+function eventText({ key, values = {}, buildings }: EventMessage) {
+  const args = Object.fromEntries(
+    Object.entries(values).map(([field, value]) => [field, typeof value === 'string' ? gameName(value) : value]),
+  );
+  return tr(key, args) + (buildings === undefined ? '' : tr('feed.buildings', { count: buildings }));
+}
+type ArrivalKind = 'spotted' | 'added' | 'production';
 type Arrive = (kind: ArrivalKind, id: string, item: Unit | Building) => void;
 type ArrivalBatch = { kind: ArrivalKind; started: number; eventId: string; names: Map<string, string> };
 const arrivalWindowMs = 1000;
 
-function arrivalText(kind: ArrivalKind, names: Map<string, string>) {
+function arrivalEvent(event: BattleEvent, batch: ArrivalBatch): BattleEvent {
+  const { kind, names } = batch;
   const counts = new Map<string, number>();
   for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
-  const summary = [...counts].map(([name, count]) => (names.size === 1 ? name : `${name} ×${count}`)).join('、');
-  if (kind === '发现') return { text: '发现敌方' + summary, shortText: '敌方' + summary };
-  if (kind === '生产')
-    return { text: names.size === 1 ? summary + '完成训练' : '训练完成，' + summary, shortText: summary };
-  return { text: '我方新增' + summary, shortText: summary };
+  const single = names.size === 1;
+  const summary = () =>
+    [...counts].map(([name, count]) => gameName(name) + (single ? '' : ' ×' + count)).join(tr('common.listSeparator'));
+  const key =
+    kind === 'spotted'
+      ? 'feed.spottedTargets'
+      : kind === 'added'
+        ? 'feed.additions'
+        : single
+          ? 'feed.trainingOne'
+          : 'feed.trainingMany';
+  // Keep only this poll's counts. Later observations may extend the batch.
+  return {
+    id: event.id,
+    time: event.time,
+    kind,
+    get text() {
+      return tr(key, { name: summary() });
+    },
+    get shortText() {
+      return kind === 'spotted' ? tr('feed.hostile', { name: summary() }) : summary();
+    },
+  };
 }
 
 function buildingId(b: Building) {
@@ -170,13 +219,14 @@ function unitChanges(before: Snapshot, after: Snapshot, source: Status['source']
       if (!previous) {
         // Only the demo source has an explicit completed-training identity.
         const trained = source === 'demo' && /^trained-\d+$/.test(unit.control?.instanceId ?? '');
-        arrive(trained ? '生产' : '新增', 'unit/' + id, unit);
+        arrive(trained ? 'production' : 'added', 'unit/' + id, unit);
       } else if ((previous.health?.current ?? 0) > 0 && unit.health?.current === 0) {
-        report('损失', '我方' + displayName(unit));
+        report('lost', { key: 'feed.friendly', values: { name: displayName(unit) } });
       }
     }
     for (const [id, unit] of old) {
-      if (id && !current.has(id) && unit.health?.current !== 0) report('减少', displayName(unit) + '移出我方名册');
+      if (id && !current.has(id) && unit.health?.current !== 0)
+        report('removed', { key: 'feed.removedUnit', values: { name: displayName(unit) } });
     }
   }
 }
@@ -195,14 +245,19 @@ function buildingChanges(before: Snapshot, after: Snapshot, report: Report, arri
     for (const [key, b] of old) {
       const next = current.get(key);
       if (!next) {
-        if (b.health?.current !== 0) report('减少', displayName(b) + '移出我方建筑列表');
+        if (b.health?.current !== 0)
+          report('removed', { key: 'feed.removedBuilding', values: { name: displayName(b) } });
         continue;
       }
       const head = next.production?.[0];
       if (b.production?.length === 0 && head) {
         const option = next.trainable?.find(o => o.typeId === head.typeId);
         const name = head.name ?? option?.name ?? head.typeId;
-        report(option?.structure ? '建造' : '生产', displayName(b) + '新增订单「' + name + '」', name);
+        report(
+          option?.structure ? 'build' : 'production',
+          { key: 'feed.newProduction', values: { building: displayName(b), product: name } },
+          name,
+        );
       }
       for (const item of b.production ?? []) {
         if (
@@ -216,10 +271,13 @@ function buildingChanges(before: Snapshot, after: Snapshot, report: Report, arri
     for (const [key, b] of current) {
       const previous = old.get(key);
       if (previous) {
-        if ((previous.health?.current ?? 0) > 0 && b.health?.current === 0) report('损失', '我方' + displayName(b));
-      } else if (neutral.has(key)) report('占领', '我方占领' + displayName(b), displayName(b));
-      else if (placed.delete(b.typeId)) report('建造', displayName(b) + '已建成');
-      else arrive('新增', 'building/' + key, b);
+        if ((previous.health?.current ?? 0) > 0 && b.health?.current === 0)
+          report('lost', { key: 'feed.friendly', values: { name: displayName(b) } });
+      } else if (neutral.has(key))
+        report('captured', { key: 'feed.capturedBuilding', values: { name: displayName(b) } }, displayName(b));
+      else if (placed.delete(b.typeId))
+        report('build', { key: 'feed.builtStructure', values: { name: displayName(b) } });
+      else arrive('added', 'building/' + key, b);
     }
   }
 }
@@ -258,8 +316,8 @@ function changes(
   if (oldPower && power) {
     const shortage = power.consumed - power.generated;
     const prior = oldPower.consumed - oldPower.generated;
-    if (prior <= 0 && shortage > 0) report('电力', '电力不足，缺口 ' + shortage);
-    if (prior > 0 && shortage <= 0) report('电力', '供电已恢复');
+    if (prior <= 0 && shortage > 0) report('power', { key: 'feed.shortage', values: { shortage } });
+    if (prior > 0 && shortage <= 0) report('power', { key: 'feed.powerRestored' });
   }
   unitChanges(before, after, source, report, arrive);
   buildingChanges(before, after, report, arrive);
@@ -284,11 +342,12 @@ function changes(
       );
     }
     if (enemy.health?.current === 0) {
-      if ((prior?.health?.current ?? 0) > 0) report(building ? '摧毁' : '消灭', '敌方' + displayName(enemy));
-    } else if (!prior) arrive('发现', id, enemy);
+      if ((prior?.health?.current ?? 0) > 0)
+        report(building ? 'destroyed' : 'eliminated', { key: 'feed.hostile', values: { name: displayName(enemy) } });
+    } else if (!prior) arrive('spotted', id, enemy);
   }
   for (const name of damage.check(now, buildings, site => scoutedEmptySite(after, site))) {
-    report('摧毁', '敌方' + name);
+    report('destroyed', { key: 'feed.hostile', values: { name } });
   }
 }
 
@@ -340,8 +399,18 @@ export class BattleReportTracker {
     if (!this.sequence) this.start = now;
     const elapsed = Math.max(this.report.elapsed, Math.floor((now - this.start) / 1000));
     const events: BattleEvent[] = [];
-    const report: Report = (kind, text, shortText) => {
-      const event = { id: snapshot.sequence + '/' + events.length, time: elapsed, kind, text, shortText };
+    const report: Report = (kind, message, shortName) => {
+      const event = {
+        id: snapshot.sequence + '/' + events.length,
+        time: elapsed,
+        kind,
+        get text() {
+          return eventText(message);
+        },
+        get shortText() {
+          return shortName && gameName(shortName);
+        },
+      };
       events.push(event);
       return event;
     };
@@ -355,7 +424,7 @@ export class BattleReportTracker {
     const arrive: Arrive = (kind, id, item) => {
       let batch = this.batches.get(kind);
       if (!batch) {
-        batch = { kind, started: now, eventId: report(kind, '').id, names: new Map() };
+        batch = { kind, started: now, eventId: report(kind, { key: 'feed.observe' }).id, names: new Map() };
         this.batches.set(kind, batch);
       }
       if (batch.names.has(id)) return;
@@ -370,23 +439,20 @@ export class BattleReportTracker {
     else {
       this.credits = [];
       this.batches.clear();
-      report(
-        '观测',
-        (this.sequence ? '恢复观测，' : '开始观测，') +
-          '我方 ' +
-          snapshot.unitCount +
-          ' 个单位' +
-          (snapshot.buildingCount != null ? '、' + snapshot.buildingCount + ' 座建筑' : ''),
-      );
+      report('observation', {
+        key: this.sequence ? 'feed.resume' : 'feed.start',
+        values: { count: snapshot.unitCount },
+        buildings: snapshot.buildingCount ?? undefined,
+      });
       visibleEnemies(snapshot)?.forEach(({ item, id }, index) => {
-        if (item.health?.current !== 0) arrive('发现', id ?? 'initial/' + index, item);
+        if (item.health?.current !== 0) arrive('spotted', id ?? 'initial/' + index, item);
       });
     }
     let recent = events.length ? [...events.reverse(), ...this.report.events].slice(0, 50) : this.report.events;
     if (updates.size) {
       recent = recent.map(event => {
         const batch = updates.get(event.id);
-        return batch ? { ...event, ...arrivalText(batch.kind, batch.names) } : event;
+        return batch ? arrivalEvent(event, batch) : event;
       });
     }
     this.sequence = snapshot.sequence;

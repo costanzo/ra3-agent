@@ -1,3 +1,5 @@
+import { exampleText } from '../../i18n/game';
+import { translatedLabels, tr } from '../../i18n';
 import { BenchmarkPanel, type BenchmarkResult } from './bot-benchmark';
 import type { OpenReplay } from './bot-inspector';
 import type { Versions } from '../../bot-api';
@@ -7,21 +9,36 @@ import { botName, type Battle } from '@/lib/use-battle';
 import type { BotRequest, LocalBot } from '../../bot-api';
 import type { Feed } from '../../feed';
 
-const modeNames: Record<AgentMode, string> = { observe: '仅观察', control: '自动指挥', paused: '已暂停' };
-const factions: Record<string, string> = { allies: '盟军', soviet: '苏联', japan: '旭日帝国', any: '全阵营' };
-const botSources: Record<LocalBot['kind'], string> = { example: '内置', project: '本地项目', script: '导入脚本' };
+const modeNames: Record<AgentMode, string> = translatedLabels({
+  observe: 'common.observeOnly',
+  control: 'bots.autoControl',
+  paused: 'common.paused',
+});
+const factions: Record<string, string> = translatedLabels({
+  allies: 'common.allies',
+  soviet: 'common.soviets',
+  japan: 'common.empireOfTheRisingSun',
+  any: 'bots.allFactions',
+});
+const botSources: Record<LocalBot['kind'], string> = translatedLabels({
+  example: 'bots.builtIn',
+  project: 'bots.localProject',
+  script: 'bots.importScript',
+});
 
 function BotDetails({ bot }: { bot: LocalBot }) {
   const { metadata } = bot;
+  const describe = (field: 'tags' | 'description', text: string) =>
+    bot.kind === 'example' ? exampleText(bot.id, field, text) : text;
   const details = [
-    '机器人来源 ' + botSources[bot.kind],
+    tr('bots.botSource') + ' ' + botSources[bot.kind],
     metadata?.faction && factions[metadata.faction],
-    ...(metadata?.tags ?? []),
-    metadata?.author && '作者 ' + metadata.author,
+    describe('tags', metadata?.tags?.join(' · ') ?? ''),
+    metadata?.author && tr('bots.author') + ' ' + metadata.author,
   ].filter(Boolean);
   return (
     <div className="bot-description">
-      {metadata?.description && <p>{metadata.description}</p>}
+      {metadata?.description && <p>{describe('description', metadata.description)}</p>}
       <p className="bot-meta">{details.join(' · ')}</p>
     </div>
   );
@@ -62,34 +79,34 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
   const status = feed.connection === 'connected' ? feed.status : undefined;
   const bot = isActive ? agent?.bot : undefined;
   const waiting = !status
-    ? '等待对局数据'
+    ? tr('bots.waitingForMatchData')
     : status.gamePhase !== 'in_match'
-      ? '等待对局'
+      ? tr('bots.waitingForMatch')
       : !agent?.canObserve && !bot?.error
-        ? '等待新快照'
+        ? tr('common.waitingForFreshData')
         : '';
   const activity =
     work?.phase === 'building'
-      ? '正在构建'
+      ? tr('bots.building')
       : work?.phase === 'installing'
-        ? '正在安装依赖'
+        ? tr('bots.installingDependencies')
         : isActive
           ? bot?.error
-            ? '运行失败'
+            ? tr('common.runFailed')
             : waiting || modeNames[agent?.mode ?? 'observe']
-          : '未启动';
+          : tr('bots.notStarted');
   const issue = bot?.error || (work?.phase === 'error' ? work.message : undefined);
   const entry = work?.entry ?? selected?.entry ?? 'dist/bot.*';
 
   const select = (id: string) => {
     if (id) void request({ type: 'select', id });
   };
-  const itemName = (item: LocalBot) => botName(item) + (item.id === active?.id ? ' · 运行中' : '');
+  const itemName = (item: LocalBot) => botName(item) + (item.id === active?.id ? ' ' + tr('bots.running') : '');
 
   return (
-    <section aria-label="机器人管理">
+    <section aria-label={tr('bots.manageBots')}>
       <div className="bot-layout">
-        <aside className="bot-list" aria-label="本地机器人">
+        <aside className="bot-list" aria-label={tr('bots.localBots')}>
           <div className="bot-create">
             <button
               className="agent-button"
@@ -98,14 +115,18 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
               disabled={busy || !library}
               onClick={() => setCreating(!creating)}
             >
-              新建项目
+              {tr('bots.newProject')}
             </button>
             {creating && (
               <div className="bot-filters">
-                <select aria-label="项目模板" value={template} onChange={e => setTemplate(e.target.value)}>
+                <select
+                  aria-label={tr('bots.projectTemplate')}
+                  value={template}
+                  onChange={e => setTemplate(e.target.value)}
+                >
                   {library?.templates.map(name => (
                     <option key={name} value={name}>
-                      {library.templateNames?.[name] ?? name}
+                      {exampleText(name, 'name', library.templateNames?.[name] ?? name)}
                     </option>
                   ))}
                 </select>
@@ -115,7 +136,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                   disabled={busy}
                   onClick={() => void request({ type: 'create', template })}
                 >
-                  选择位置并创建
+                  {tr('bots.chooseLocationAndCreate')}
                 </button>
               </div>
             )}
@@ -127,7 +148,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
               disabled={busy || !library}
               onClick={() => void request({ type: 'import', kind: 'project' })}
             >
-              导入项目
+              {tr('bots.importProject')}
             </button>
             <button
               className="agent-button"
@@ -135,18 +156,18 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
               disabled={busy || !library}
               onClick={() => void request({ type: 'import', kind: 'script' })}
             >
-              导入脚本
+              {tr('bots.importScript')}
             </button>
           </div>
           <label className="bot-picker">
-            <span>本地机器人</span>
+            <span>{tr('bots.localBots')}</span>
             <select
               value={selected?.id ?? ''}
               disabled={busy || !library}
               onChange={event => select(event.target.value)}
             >
               <option value="" disabled>
-                选择机器人
+                {tr('common.selectBot')}
               </option>
               {library?.items.map(item => (
                 <option value={item.id} key={item.id}>
@@ -165,7 +186,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                   onClick={() => select(item.id)}
                 >
                   <strong>{botName(item)}</strong>
-                  <span>{item.id === active?.id ? '运行中' : botSources[item.kind]}</span>
+                  <span>{item.id === active?.id ? tr('bots.runningLabel') : botSources[item.kind]}</span>
                 </button>
               </li>
             ))}
@@ -174,8 +195,8 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
         <div className="bot-main">
           {!selected ? (
             <div className="bot-empty">
-              <h2>{library ? '选择要运行的机器人' : '正在读取机器人'}</h2>
-              {library && <p>从内置示例开始，或新建 TypeScript 项目。</p>}
+              <h2>{library ? tr('bots.chooseABotToRun') : tr('bots.loadingBots')}</h2>
+              {library && <p>{tr('bots.startWithABuiltInBot')}</p>}
             </div>
           ) : (
             <>
@@ -195,18 +216,20 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
               </header>
               {selected.kind === 'project' && !isActive && (
                 <p className="bot-path">
-                  入口 {entry} · {work?.entry ? '已构建' : '待构建'}
+                  {tr('bots.entry')} {entry} · {work?.entry ? tr('bots.built') : tr('bots.buildRequired')}
                 </p>
               )}
               {active && !isActive && (
                 <p className="bot-active-hint">
-                  当前运行{' '}
+                  {tr('bots.activeBot')}{' '}
                   <button type="button" className="bot-text-button" disabled={busy} onClick={() => select(active.id)}>
                     {botName(active)}
                   </button>
                 </p>
               )}
-              {selected.kind !== 'example' && !isActive && <p className="bot-path">仅安装或运行可信项目。</p>}
+              {selected.kind !== 'example' && !isActive && (
+                <p className="bot-path">{tr('bots.onlyInstallOrRunProjectsYou')}</p>
+              )}
               {(isActive || selected.kind === 'project') && (
                 <div className="agent-actions bot-actions">
                   {isActive && (
@@ -216,7 +239,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                       disabled={busy}
                       onClick={() => void request({ type: 'reload', id: selected.id })}
                     >
-                      重新加载
+                      {tr('bots.reload')}
                     </button>
                   )}
                   {selected.kind === 'project' && (
@@ -226,7 +249,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                       disabled={busy}
                       onClick={() => void request({ type: 'edit', id: selected.id })}
                     >
-                      在 VS Code 打开
+                      {tr('bots.openInVsCode')}
                     </button>
                   )}
                   {selected.kind === 'project' && (
@@ -236,7 +259,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                       disabled={busy || isActive}
                       onClick={() => void request({ type: 'install', id: selected.id })}
                     >
-                      安装依赖
+                      {tr('bots.installDependencies')}
                     </button>
                   )}
                 </div>
@@ -252,7 +275,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                         void request({ type: 'watch', id: selected.id, enabled: event.target.checked })
                       }
                     />{' '}
-                    文件变更时重新加载
+                    {tr('bots.reloadOnFileChange')}
                   </label>
                   <button
                     type="button"
@@ -260,26 +283,26 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                     disabled={busy}
                     onClick={() => void request({ type: 'remove', id: selected.id })}
                   >
-                    从列表移除
+                    {tr('bots.removeFromList')}
                   </button>
                 </div>
               )}
               {issue && (
                 <div className="bot-issue bot-diagnostic-body" key={selected.id + issue}>
-                  <p role="alert">{bot?.error ? '运行失败' : '项目操作失败'}</p>
+                  <p role="alert">{bot?.error ? tr('common.runFailed') : tr('bots.projectOperationFailed')}</p>
                   <details>
-                    <summary>查看错误日志</summary>
+                    <summary>{tr('bots.viewErrorLog')}</summary>
                     <pre>{[...(bot?.error ? bot.logs : (work?.lines ?? [])), issue].join('\n')}</pre>
                   </details>
                 </div>
               )}
               <div className="bot-diagnostics">
                 {selected.kind === 'example' ? (
-                  <h3>批量测试</h3>
+                  <h3>{tr('bots.benchmarks')}</h3>
                 ) : (
-                  <div className="bot-tabs" aria-label="机器人诊断">
+                  <div className="bot-tabs" aria-label={tr('bots.botDiagnostics')}>
                     <button type="button" aria-pressed={view === 'benchmark'} onClick={() => setView('benchmark')}>
-                      批量测试
+                      {tr('bots.benchmarks')}
                     </button>
                     <button
                       type="button"
@@ -290,7 +313,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                         if (selected.kind === 'project') void request({ type: 'versions', id: selected.id });
                       }}
                     >
-                      版本
+                      {tr('bots.version')}
                     </button>
                   </div>
                 )}
@@ -325,40 +348,46 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                       }}
                     >
                       <label>
-                        本地版本标签
+                        {tr('bots.localVersionLabel')}
                         <input
                           name="version"
                           type="text"
                           maxLength={60}
                           defaultValue={selected.versionLabel}
-                          placeholder="例如 开局改版"
+                          placeholder={tr('bots.eGNewOpening')}
                         />
                       </label>
                       <button className="agent-button" disabled={busy}>
-                        保存标签
+                        {tr('bots.saveLabel')}
                       </button>
                     </form>
                     {versions && (
                       <>
                         <p>
-                          宿主 API v{versions.host} · 项目 API v{versions.declared}
-                          {!versions.compatible && ' · API 版本不兼容'}
+                          {tr('bots.hostApiV')}
+                          {versions.host} {tr('bots.projectApiV')}
+                          {versions.declared}
+                          {!versions.compatible && ' ' + tr('bots.incompatibleApiVersion')}
                         </p>
                         {versions.rows.map(row => (
                           <p key={row.name}>
-                            {row.name}　{row.current ?? '未安装'} · 随附版本 {row.target}
-                            {!row.managed ? ' · 手动管理' : row.changed ? ' · 内容或版本不同' : ' · 已匹配'}
+                            {row.name}　{row.current ?? tr('bots.notInstalled')} {tr('bots.bundled')} {row.target}
+                            {!row.managed
+                              ? ' ' + tr('bots.managedManually')
+                              : row.changed
+                                ? ' ' + tr('bots.contentOrVersionDiffers')
+                                : ' ' + tr('bots.matched')}
                           </p>
                         ))}
                         {versions.upgradable && (
                           <>
-                            <p>将替换 SDK 和 Runner 依赖并重新安装。源码保留，失败时恢复原依赖。</p>
+                            <p>{tr('bots.replacesAndReinstallsSdkAndRunner')}</p>
                             <button
                               className="agent-button"
                               disabled={busy || isActive}
                               onClick={() => void request({ type: 'upgrade', id: selected.id })}
                             >
-                              {isActive ? '停止后可更新' : '更新到随附版本'}
+                              {isActive ? tr('bots.stopToUpdate') : tr('bots.updateToBundledVersion')}
                             </button>
                           </>
                         )}

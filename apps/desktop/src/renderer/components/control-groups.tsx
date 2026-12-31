@@ -1,3 +1,7 @@
+import { locale } from '../../i18n';
+import { taskLabel } from '@/lib/field-order';
+import { gameName } from '../../i18n/game';
+import { tr } from '../../i18n';
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react';
 import type { Snapshot } from '../../feed';
 import {
@@ -11,8 +15,13 @@ import {
 import type { FieldOrder, GroupCommand } from '@/lib/field-order';
 import type { Marker } from '@/lib/map-objects';
 
-type Aim = '移动' | '行进攻击' | '指定攻击';
-const stances = { 警戒: 'guard', 侵略: 'aggressive', 固守: 'hold_ground', 停火: 'hold_fire' } as const;
+type Aim = 'move' | 'attack_move' | 'attack';
+const stances = {
+  guard: 'common.guard',
+  aggressive: 'orders.aggressive',
+  hold_ground: 'orders.shortHold',
+  hold_fire: 'orders.shortCease',
+} as const;
 const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 
 export type GroupPicker = {
@@ -49,7 +58,7 @@ export function useControlGroups(
   }, [enabled]);
   const { actors, slot } = state.current;
   const ready = enabled && actors.length > 0 && actors.every(actor => matchesMember(actor, available));
-  const group = useMemo(() => selectionGroup(state.current, snapshot), [state.current, snapshot]);
+  const group = useMemo(() => selectionGroup(state.current, snapshot), [state.current, snapshot, locale()]);
   function cancel() {
     setAim(undefined);
     setNotice('');
@@ -71,7 +80,7 @@ export function useControlGroups(
     }
     if (selected.size > 32) {
       setState({ ...state, current: { actors: [] } });
-      setNotice('最多选择 32 个单位，请缩小选区。');
+      setNotice(tr('groups.selectUpTo32UnitsReduce'));
       return;
     }
     setState({ ...state, current: { actors: [...selected.values()] } });
@@ -84,7 +93,7 @@ export function useControlGroups(
     setOpen(true);
     if (save) {
       if (!ready) {
-        setNotice('请先框选可操作的己方单位。');
+        setNotice(tr('groups.selectYourControllableUnitsFirst'));
         return;
       }
       saved.set(number, actors);
@@ -140,37 +149,37 @@ export function useControlGroups(
   }
   function target(point?: ScreenPoint, enemy?: Marker) {
     if (!aim || !ready) return;
-    if (aim === '指定攻击') {
+    if (aim === 'attack') {
       if (enemy?.side !== 'enemy' || !enemy.targetId) {
-        setNotice('请选择可见且可攻击的敌方目标。');
+        setNotice(tr('groups.chooseAVisibleEnemyYouCan'));
         return;
       }
       issue(
         aim,
         { type: 'attack', targetType: enemy.kind, targetId: enemy.targetId, playerId: enemy.owner },
-        '攻击 ' + enemy.name + ' · ' + enemy.targetId,
+        tr('common.attack') + ' ' + gameName(enemy.name) + ' · ' + enemy.targetId,
       );
     } else {
       if (!point || ![point.x, point.y].every(v => Number.isFinite(v) && v >= 0 && v <= 65536)) {
-        setNotice('请在地图范围内选择目的地。');
+        setNotice(tr('groups.chooseADestinationWithinTheMap'));
         return;
       }
       issue(
         aim,
-        { type: 'move', target: point, ...(aim === '行进攻击' && { mode: 'attack' as const }) },
-        aim + '到（' + Math.round(point.x) + '，' + Math.round(point.y) + '）',
+        { type: 'move', target: point, ...(aim === 'attack_move' && { mode: 'attack' as const }) },
+        tr('groups.orderPoint', { task: taskLabel(aim), x: Math.round(point.x), y: Math.round(point.y) }),
       );
     }
   }
   const hint =
     notice ||
-    (aim === '指定攻击'
-      ? '点击可见敌方目标'
+    (aim === 'attack'
+      ? tr('groups.clickAVisibleEnemy')
       : aim
-        ? '点击目的地'
+        ? tr('groups.clickADestination')
         : actors.length
-          ? (slot === undefined ? '已选' : slot + ' 号编组') + ' × ' + actors.length
-          : '拖动框选己方单位');
+          ? (slot === undefined ? tr('groups.selected') : tr('groups.slot', { slot })) + ' × ' + actors.length
+          : tr('groups.dragToSelectYourUnits'));
   const picker: GroupPicker | undefined = open
     ? { enabled, selected: new Set(actors.map(a => a.id)), aim, hint, choose, target }
     : undefined;
@@ -217,20 +226,20 @@ export function ControlGroups({
   return (
     <div className="manual-groups">
       <div className="manual-toolbar">
-        <strong>{group ? group.unit + ' × ' + group.count : '在地图上框选'}</strong>
+        <strong>{group ? group.unit + ' × ' + group.count : tr('groups.selectOnTheMap')}</strong>
         <button
           className="bot-text-button"
           disabled={!actors.length || blocked}
           onClick={() => control.choose([], false)}
         >
-          清空
+          {tr('groups.clear')}
         </button>
       </div>
-      <div className="manual-slots" role="group" aria-label="数字编组">
+      <div className="manual-slots" role="group" aria-label={tr('groups.controlGroups')}>
         {digits.map(n => {
           const count = saved.get(n)?.length;
           const save = saving || !count;
-          const label = (save ? '保存到' : '选择') + n + ' 号编组';
+          const label = tr(save ? 'groups.saveTo' : 'groups.choose', { slot: n });
           return (
             <button
               key={n}
@@ -239,7 +248,7 @@ export function ControlGroups({
               data-saved={!!count}
               disabled={blocked || (save && !ready)}
               aria-label={label}
-              title={label + (count ? ' · ' + count + ' 个单位' : '')}
+              title={label + (count ? ' · ' + count + ' ' + tr('common.units') : '')}
               onClick={() => control.activate(n, save)}
             >
               {n}
@@ -249,56 +258,70 @@ export function ControlGroups({
       </div>
       <div className="manual-toolbar">
         <button className="bot-text-button" disabled={!ready || blocked} onClick={control.save}>
-          {saving ? '取消保存' : '保存到…'}
+          {saving ? tr('groups.cancelSave') : tr('groups.saveToLabel')}
         </button>
         {slot !== undefined && (
           <button className="bot-text-button" disabled={blocked} onClick={control.forget}>
-            解散 {slot} 组
+            {tr('orders.slotDisband', { slot })}
           </button>
         )}
       </div>
       <p role="status">
         {notice ||
           (saving
-            ? '请选择要写入的编号。'
+            ? tr('groups.chooseAGroupNumber')
             : actors.length && !ready
-              ? '部分成员暂不可用。'
+              ? tr('groups.someMembersAreUnavailable')
               : aim
-                ? '在地图上选取目标。'
-                : 'Ctrl + 数字保存，数字键选组。')}
+                ? tr('groups.chooseATargetOnTheMap')
+                : tr('groups.ctrlNumberSavesNumberKeysSelect'))}
       </p>
-      <fieldset disabled={blocked || !ready || !canPlan} className="manual-actions" aria-label="手动编组指令">
-        {(['移动', '行进攻击', '指定攻击'] as const).map(task => (
+      <fieldset
+        disabled={blocked || !ready || !canPlan}
+        className="manual-actions"
+        aria-label={tr('groups.manualGroupOrders')}
+      >
+        {(['move', 'attack_move', 'attack'] as const).map(task => (
           <button
             key={task}
             className="agent-button"
-            disabled={!mapReady && task !== '指定攻击'}
-            title={!mapReady && task !== '指定攻击' ? '等待本局地图' : undefined}
+            disabled={!mapReady && task !== 'attack'}
+            title={!mapReady && task !== 'attack' ? tr('groups.waitingForMap') : undefined}
             aria-pressed={aim === task}
             onClick={() => control.point(task)}
           >
-            {task}
+            {taskLabel(task)}
           </button>
         ))}
-        <button className="agent-button" onClick={() => control.issue('停止', { type: 'stop' }, '停止当前行动')}>
-          停止
+        <button
+          className="agent-button"
+          onClick={() => control.issue('stop', { type: 'stop' }, tr('groups.stopCurrentAction'))}
+        >
+          {tr('common.stop')}
         </button>
-        <button className="agent-button" onClick={() => control.issue('散开', { type: 'scatter' }, '分散队形')}>
-          散开
+        <button
+          className="agent-button"
+          onClick={() => control.issue('scatter', { type: 'scatter' }, tr('groups.spreadOut'))}
+        >
+          {tr('common.scatter')}
         </button>
         {(Object.keys(stances) as (keyof typeof stances)[]).map(task => (
           <button
             key={task}
             className="agent-button"
             onClick={() =>
-              control.issue(task, { type: 'set_stance', stance: stances[task] }, '切换战斗姿态为「' + task + '」')
+              control.issue(
+                task,
+                { type: 'set_stance', stance: task },
+                tr('groups.changeStanceToLabel', { task: tr(stances[task]) }),
+              )
             }
           >
-            {task}
+            {tr(stances[task])}
           </button>
         ))}
       </fieldset>
-      {!canPlan && <p>启动机器人后可下达编组指令。</p>}
+      {!canPlan && <p>{tr('groups.startABotToIssueGroup')}</p>}
     </div>
   );
 }

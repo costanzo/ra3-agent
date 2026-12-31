@@ -1,3 +1,4 @@
+import { tr } from '../../i18n';
 import { isConstructionYard } from '@runtime/adapters/construction-adapter';
 import { terrainAt } from '../../../../../framework/sdk/src/terrain';
 import { TerrainPathfinder } from '../../../../../framework/sdk/src/terrain-pathfinder';
@@ -8,8 +9,31 @@ import type { BattleGroup } from './battle-report';
 import { canTakeControl } from './use-battle';
 import { orderErrors } from './use-snapshot-order';
 
-export const tasks = ['回防基地', '坚守阵地', '侵略姿态', '停止开火'] as const;
-const stances = { 坚守阵地: 'hold_ground', 侵略姿态: 'aggressive', 停止开火: 'hold_fire', 警戒: 'guard' } as const;
+export const tasks = ['defend_base', 'hold_ground', 'aggressive', 'hold_fire'] as const;
+const stances = {
+  hold_ground: 'hold_ground',
+  aggressive: 'aggressive',
+  hold_fire: 'hold_fire',
+  guard: 'guard',
+} as const;
+const taskLabels = new Map(
+  Object.entries({
+    defend_base: 'common.defendBase',
+    hold_ground: 'common.holdGround',
+    aggressive: 'common.aggressiveStance',
+    hold_fire: 'common.holdFire',
+    guard: 'common.guard',
+    move: 'orders.actionMove',
+    attack_move: 'orders.actionAttack',
+    attack: 'orders.actionTarget',
+    stop: 'common.stop',
+    scatter: 'common.scatter',
+  } as const),
+);
+export function taskLabel(task: string) {
+  const key = taskLabels.get(task);
+  return key ? tr(key) : task;
+}
 export type GroupCommand = Extract<UnitOrder['action'], { type: 'group' }>['order'];
 export type Member = { id: string; typeId: string; handle: string };
 export type OrderContext = { feed: Feed; agent: AgentStatus; groups: BattleGroup[]; map?: MatchMap };
@@ -88,23 +112,26 @@ export function planOrder(feed: Feed, group: BattleGroup, task: string, map?: Ma
     feed.snapshot?.freshness !== 'fresh' ||
     feed.snapshot.matchId !== feed.status.matchId
   )
-    return '请等待当前对局的最新快照。';
+    return tr('groups.waitForAFreshSnapshot');
 
   const { snapshot, status } = feed;
   let action: GroupCommand;
-  if (task === '回防基地') {
+  if (task === 'defend_base') {
     const target = rallyPoint(snapshot, map);
-    if (!target) return '无法确定唯一建造场附近的陆地落点，请改用单位面板指定坐标。';
+    if (!target) return tr('groups.cannotLocateAUniqueRallyPoint');
     action = { type: 'move', target };
   } else {
-    if (!Object.hasOwn(stances, task)) return '当前不支持这条编组指令。';
+    if (!Object.hasOwn(stances, task)) return tr('groups.unsupportedGroupOrder');
     action = { type: 'set_stance', stance: stances[task as keyof typeof stances] };
   }
   const chosen = members(snapshot, group, status.source === 'native', action, true);
   const count = chosen.length;
-  if (!count) return action.type === 'move' ? '该组没有可移动的单位。' : '没有可切换的单位，请检查当前姿态或驻防状态。';
+  if (!count)
+    return action.type === 'move' ? tr('groups.noMovableUnitsInThisGroup') : tr('groups.noEligibleUnitsCheckStanceAnd');
   const detail =
-    action.type === 'move' ? `移动到建造场附近（${action.target.x}, ${action.target.y}）` : `切换战斗姿态为「${task}」`;
+    action.type === 'move'
+      ? tr('groups.moveNearTheConstructionYard', { x: action.target.x, y: action.target.y })
+      : tr('groups.changeStanceToLabel', { task: taskLabel(task) });
   const skipped = group.count - count;
   return {
     matchId: snapshot.matchId,
@@ -113,7 +140,7 @@ export function planOrder(feed: Feed, group: BattleGroup, task: string, map?: Ma
     action,
     members: chosen,
     count,
-    description: detail + (skipped > 0 ? `，跳过 ${skipped} 个单位` : ''),
+    description: detail + (skipped > 0 ? tr('groups.skippedUnits', { skipped }) : ''),
   };
 }
 
@@ -127,11 +154,12 @@ export function groupRequest(matchId: string, actors: readonly Member[], order: 
 // A type row can exceed the game's selection limit. Check the remaining members
 // between batches because accepted actors have already left the bot's roster.
 export async function executeOrder(order: FieldOrder, read: () => OrderContext | null): Promise<string> {
-  if (confirmed.has(order)) return '这条指令已处理，请勿重复下达。';
+  if (confirmed.has(order)) return tr('groups.orderAlreadyHandledDoNotRepeat');
   confirmed.add(order);
   const { matchId, action } = order;
   let accepted = 0;
-  const report = (message: string) => `「${order.task}」已受理 ${accepted}/${order.count} 个单位。${message}`;
+  const report = (message: string) =>
+    tr('groups.acceptedForUnits', { task: taskLabel(order.task), accepted, count: order.count, message });
   while (accepted < order.members.length) {
     const batch = order.members.slice(accepted, accepted + 32);
     const context = read();
@@ -145,7 +173,7 @@ export async function executeOrder(order: FieldOrder, read: () => OrderContext |
       feed.status.snapshotState !== 'fresh' ||
       !(Date.now() - Date.parse(feed.snapshot.capturedAt) < sampleAgeLimit)
     )
-      return report('指挥权限或快照已变化，已停止发送。');
+      return report(tr('groups.controlOrSnapshotChangedSendingStopped'));
     const group = context.groups.find(g => g.id === order.groupId);
     const live = group && members(feed.snapshot, group, feed.status.source === 'native', action);
     // On confirmation validate the entire proposal. After a handoff the bot removes that unit from its squad.
@@ -157,23 +185,23 @@ export async function executeOrder(order: FieldOrder, read: () => OrderContext |
           !live.some(m => m.id === expected.id && m.handle === expected.handle && m.typeId === expected.typeId),
       )
     )
-      return report('编组或单位状态已变化，请重新选择。');
+      return report(tr('groups.groupOrUnitStatusChangedSelect'));
     if (
       action.type === 'move' &&
       (context.map?.matchId !== matchId || terrainAt(context.map, action.target).z === undefined)
     )
-      return report('本局地图或目标点已变化，请重新选择。');
-    if (order.task === '回防基地' && action.type === 'move') {
+      return report(tr('groups.mapOrTargetChangedSelectAgain'));
+    if (order.task === 'defend_base' && action.type === 'move') {
       const target = rallyPoint(feed.snapshot, context.map);
       if (!target || target.x !== action.target.x || target.y !== action.target.y)
-        return report('回防位置已变化，请重新选择。');
+        return report(tr('groups.rallyPointChangedSelectAgain'));
     }
     try {
       const result = await window.ra3.orderUnit(groupRequest(matchId, batch, action));
-      if (!result.ok) return report(orderErrors[result.reason] + '未受理的单位也可能已转为手动，请核对运行日志。');
+      if (!result.ok) return report(orderErrors[result.reason] + tr('groups.unconfirmedUnitsMayBeUnderManual'));
       accepted += batch.length;
     } catch {
-      return report('未收到回执，已停止发送。该单位可能已转为手动，请核对单位状态和运行日志。');
+      return report(tr('groups.noReceiptSendingStoppedCheckUnit'));
     }
   }
   return report('');

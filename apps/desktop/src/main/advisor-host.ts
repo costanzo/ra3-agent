@@ -1,3 +1,5 @@
+import type { Language } from '../i18n/languages';
+import { tr } from '../i18n';
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
 import { LlmError } from '../../../../framework/llm/src';
@@ -11,6 +13,13 @@ import type { AdvisorReply, AdvisorRequest, AdvisorState, AdvisorView } from '..
 
 export class AdvisorHost {
   private active = 'off';
+  private language: Language = 'zh-CN';
+
+  setLanguage(language: Language) {
+    if (this.language === language) return;
+    this.language = language;
+    this.post({ type: 'language', language });
+  }
   private worker?: Worker;
   private matchId?: string;
   private budget?: Budget;
@@ -35,13 +44,13 @@ export class AdvisorHost {
         try {
           this.profiles.resolve(id);
         } catch {
-          this.error = '无法恢复上次的模型，请编辑配置并重新填写密钥。';
+          this.error = tr('native.couldNotRestoreTheLastModel');
           return;
         }
       }
       this.active = id;
     } catch {
-      this.error = '无法读取参谋配置，请检查本机的 advisor.json。';
+      this.error = tr('native.couldNotReadAdvisorSettingsCheck');
     }
   }
 
@@ -74,7 +83,7 @@ export class AdvisorHost {
 
   private fail() {
     this.close();
-    this.error = '参谋分析已停止，请重新启用。';
+    this.error = tr('native.analysisStoppedEnableTheAdvisorAgain');
     this.publish(this.state);
   }
 
@@ -94,7 +103,7 @@ export class AdvisorHost {
 
   private start(matchId: string, data: AdvisorStart) {
     const worker = (this.worker = new Worker(this.workerFile, {
-      workerData: { ...data, budget: this.budget },
+      workerData: { ...data, budget: this.budget, language: this.language },
       env: {},
       resourceLimits: { maxOldGenerationSizeMb: 128 },
     }));
@@ -140,19 +149,19 @@ export class AdvisorHost {
   }
 
   async request(request: AdvisorRequest): Promise<AdvisorReply> {
-    if (this.busy) return { ok: false, reason: '请等待当前操作完成。' };
+    if (this.busy) return { ok: false, reason: tr('native.waitForTheCurrentOperationTo') };
     this.busy = true;
     try {
       if (request.type === 'analyze' || request.type === 'ask') {
         if (!this.view || request.matchId !== this.matchId || this.view.analyzing) {
-          return { ok: false, reason: '请等待当前对局的有效快照。' };
+          return { ok: false, reason: tr('native.waitForAFreshSnapshotOf') };
         }
-        if (this.view.error === 'budget') return { ok: false, reason: '本局模型用量已达上限。' };
+        if (this.view.error === 'budget') return { ok: false, reason: tr('common.budgetReached') };
         if (Date.now() - (this.view.budget.lastRequest ?? 0) < 10000) {
-          return { ok: false, reason: '两次分析需间隔 10 秒。' };
+          return { ok: false, reason: tr('native.wait10SecondsBetweenRequests') };
         }
         if (request.type === 'ask') {
-          if (request.profileId !== this.active) return { ok: false, reason: '模型已切换，请重新提问。' };
+          if (request.profileId !== this.active) return { ok: false, reason: tr('native.theModelChangedAskAgain') };
           const { id, question } = request;
           if (
             typeof id !== 'string' ||
@@ -162,14 +171,14 @@ export class AdvisorHost {
             question.length > 500 ||
             !question.trim()
           )
-            return { ok: false, reason: '请输入 1 至 500 字的问题。' };
+            return { ok: false, reason: tr('native.enterAQuestionOf1To') };
           // A scheduled analysis can take the slot between the last view and this message.
           // Wait only for admission, so a rejected submission keeps the player's draft.
           const accepted = await new Promise<boolean>(resolve => {
             this.confirmQuestion = resolve;
             this.post({ type: 'request', question: { id, text: question.trim() } });
           });
-          if (!accepted) return { ok: false, reason: '战局已变化或模型正忙，请稍后重新提问。' };
+          if (!accepted) return { ok: false, reason: tr('native.theMatchChangedOrTheModel') };
         } else this.post({ type: 'request' });
       } else if (request.type === 'remove') {
         await this.profiles.remove(request.id);
@@ -183,7 +192,7 @@ export class AdvisorHost {
           await this.profiles.select(request.id);
         } catch {
           this.publish(this.state);
-          return { ok: false, reason: '本次已停止模型调用，但未能保存选择。请检查参谋配置或其他窗口的修改。' };
+          return { ok: false, reason: tr('native.modelRequestsStoppedButYourPreference') };
         }
       } else if (request.type === 'save' || request.type === 'select') {
         const id =
@@ -200,9 +209,9 @@ export class AdvisorHost {
       const reason =
         error instanceof LlmError
           ? error.code === 'auth'
-            ? '请填写有效的 API 密钥。'
-            : '请检查模型和接口地址。'
-          : '无法使用此配置，请检查本机安全存储或重新填写密钥。';
+            ? tr('native.enterAValidApiKey')
+            : tr('native.checkTheModelAndEndpointUrl')
+          : tr('native.checkSecureStorageOrReEnter');
       return { ok: false, reason };
     } finally {
       this.confirmQuestion = undefined;

@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -23,18 +24,19 @@ export async function describeProject(root: string) {
   try {
     data = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   } catch {
-    throw new Error('无法读取项目的 package.json。请选择 Bot 项目根目录。');
+    throw new Error(tr('native.couldNotReadPackageJsonChoose'));
   }
   if (typeof data?.scripts?.build !== 'string' || !data.scripts.build.trim()) {
-    throw new Error('项目缺少 package.json 的 build 脚本。');
+    throw new Error(tr('native.missingBuildScriptInPackageJson'));
   }
 
   const configured = data.ra3Bot?.entry;
-  if (typeof configured !== 'string' || !configured.trim()) throw new Error('请在 package.json 中声明 ra3Bot.entry。');
+  if (typeof configured !== 'string' || !configured.trim())
+    throw new Error(tr('native.declareRa3botEntryInPackageJson'));
   const entry = resolve(root, configured);
   const path = relative(root, entry);
   if (!path || path === '..' || path.startsWith('..' + sep) || isAbsolute(path) || !isBotScript(entry)) {
-    throw new Error('Bot 入口必须是项目内的 .js、.cjs 或 .mjs 文件。请检查 package.json 的 ra3Bot.entry。');
+    throw new Error(tr('native.useAJsCjsOrMjs'));
   }
   const metadata = await readProjectMetadata(root);
   return { entry, name: metadata.name, metadata, declared: metadata.apiVersion, dependencies: data.dependencies };
@@ -43,7 +45,7 @@ export async function describeProject(root: string) {
 export async function projectEntry(root: string, project?: Awaited<ReturnType<typeof describeProject>>) {
   const { entry } = project ?? (await describeProject(root));
   if (await isFile(entry)) return entry;
-  throw new Error('构建后没有找到 Bot 入口。请检查 package.json 的 ra3Bot.entry。');
+  throw new Error(tr('native.entryNotFoundAfterBuildCheck'));
 }
 
 export function runNpm(root: string, task: 'build' | 'install', onOutput: (line: string) => void) {
@@ -70,12 +72,16 @@ export function runNpm(root: string, task: 'build' | 'install', onOutput: (line:
         if (line) onOutput(line + decoder.end());
       });
     }
-    child.once('error', error => reject(new Error('无法启动 npm。请检查 Node.js 安装。' + error.message)));
+    child.once('error', error => reject(new Error(tr('native.couldNotStartNpmCheckYour') + error.message)));
     child.once('close', code =>
       code === 0
         ? resolve()
         : reject(
-            new Error(task === 'install' ? '依赖安装失败，请查看错误日志。' : '编译失败，请在机器人页面查看错误日志。'),
+            new Error(
+              task === 'install'
+                ? tr('native.installationFailedCheckTheErrorLog')
+                : tr('native.buildFailedCheckTheErrorLog'),
+            ),
           ),
     );
   });

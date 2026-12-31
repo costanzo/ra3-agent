@@ -1,5 +1,8 @@
+import { plannedActions, skippedActions } from '../../i18n/orders';
+import { unitDisplay, callsign } from '../../i18n/game';
+import { tr } from '../../i18n';
 import type { AgentStatus } from '../../agent-api';
-import { namedUnitLabel, type UnitRosterView } from '../../unit-roster';
+import { type UnitRosterView } from '../../unit-roster';
 
 type Props = { agent: AgentStatus; status: string; roster?: UnitRosterView };
 
@@ -12,25 +15,27 @@ export function SquadReport({ agent, status, roster }: Props) {
   return (
     <section className="squad-report" aria-labelledby="agent-heading">
       <div className="agent-info">
-        <h2 id="agent-heading">小队动态</h2>
+        <h2 id="agent-heading">{tr('squads.squadActivity')}</h2>
         <div className="agent-detail" role="status" data-error={!!bot.error}>
           {bot.error ?? status}
         </div>
       </div>
       {agent.canObserve && agent.mode !== 'paused' && bot.sequence !== undefined && (
         <div className="agent-detail agent-task-detail bot-report">
-          <span>{bot.actions.length ? '计划 ' + bot.actions.join('、') : '本次无需操作'}</span>
+          <span>{plannedActions(bot)()}</span>
           {!!bot.skipped.length && (
             <details>
-              <summary>跳过 {bot.skipped.length} 项</summary>
-              {bot.skipped.map((item, index) => (
+              <summary>
+                {tr('common.skipped')} {bot.skipped.length} {tr('common.total')}
+              </summary>
+              {skippedActions(bot).map((item, index) => (
                 <div key={index}>{item}</div>
               ))}
             </details>
           )}
           {!!bot.logs.length && (
             <details>
-              <summary>运行日志</summary>
+              <summary>{tr('common.activityLog')}</summary>
               {bot.logs.map((item, index) => (
                 <div key={index}>{item}</div>
               ))}
@@ -41,8 +46,10 @@ export function SquadReport({ agent, status, roster }: Props) {
       {squads.map(squad => (
         <details className="agent-squad" key={squad.id}>
           <summary>
-            <strong>{squad.name}</strong>
-            <span>{squad.memberIds.length} 人</span>
+            <strong>{callsign(squad.name)}</strong>
+            <span>
+              {squad.memberIds.length} {tr('squads.members')}
+            </span>
           </summary>
           {squad.memberIds.length ? (
             <ul>
@@ -50,15 +57,15 @@ export function SquadReport({ agent, status, roster }: Props) {
                 const unit = namedUnits.get(id);
                 return (
                   <li key={id}>
-                    {unit ? namedUnitLabel(unit) : '未命名单位'}
-                    {unit?.availability === 'unobserved' && <span>暂未观测</span>}
-                    {unit?.availability === 'contained' && <span>驻防或搭乘中</span>}
+                    {unit ? unitDisplay(unit) : tr('squads.unnamedUnit')}
+                    {unit?.availability === 'unobserved' && <span>{tr('squads.notYetObserved')}</span>}
+                    {unit?.availability === 'contained' && <span>{tr('squads.garrisonedOrTransported')}</span>}
                   </li>
                 );
               })}
             </ul>
           ) : (
-            <p>暂无队员</p>
+            <p>{tr('squads.noSquadMembers')}</p>
           )}
         </details>
       ))}

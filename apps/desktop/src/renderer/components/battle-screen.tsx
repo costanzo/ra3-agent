@@ -1,3 +1,4 @@
+import { translatedLabels, tr, locale } from '../../i18n';
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -22,7 +23,7 @@ import type { Feed, Snapshot, Status } from '../../feed';
 import type { UnitRosterView } from '../../unit-roster';
 import type { MapObjects } from '@/lib/map-objects';
 import { battleGroups, type BattleGroup, type BattleReport } from '@/lib/battle-report';
-import { executeOrder, planOrder, tasks, type FieldOrder, type OrderContext } from '@/lib/field-order';
+import { taskLabel, executeOrder, planOrder, tasks, type FieldOrder, type OrderContext } from '@/lib/field-order';
 import { fieldReply } from '@/lib/field-chat';
 import { canTakeControl, type Battle } from '@/lib/use-battle';
 import { AdvisorPanel, AdvisorSwitch, ModelReply, replyPreview, useBattleAdvisor } from './advisor';
@@ -54,7 +55,7 @@ type Props = {
   gameSettings: () => void;
   dock: GameDockControls;
 };
-const number = (value?: number | null) => value?.toLocaleString('zh-CN') ?? '—';
+const number = (value?: number | null) => value?.toLocaleString(locale()) ?? '—';
 function Resources({
   mapName,
   status,
@@ -80,7 +81,7 @@ function Resources({
             <MapIcon size={17} />
             <MapName value={mapName} bilingual />
           </h1>
-          <time title="本局观测时长">
+          <time title={tr('battle.timeObserved')}>
             <Clock3 size={15} />
             {clock(report.elapsed)}
           </time>
@@ -91,31 +92,31 @@ function Resources({
           <div>
             <dt>
               <Banknote />
-              资金
+              {tr('common.credits')}
             </dt>
             <dd id="credits" title={credit}>
               {credit}
             </dd>
           </div>
-          <div title="最近 60 秒内的资金净变化，包含收入和支出">
+          <div title={tr('battle.netChangeOverTheLast60')}>
             <dt>
               <TrendingUp />
               <span className="credit-window">
-                {report.windowSeconds ? '近 ' + report.windowSeconds + ' 秒' : ''}净变化
+                {report.windowSeconds ? tr('battle.netChange', { seconds: report.windowSeconds }) : tr('battle.net')}
               </span>
             </dt>
             <dd data-negative={delta != null && delta < 0} className="credit-change" title={change}>
               {change}
             </dd>
           </div>
-          <div title="耗电 / 供电">
+          <div title={tr('battle.usageSupply')}>
             <dt>
               <Zap />
-              电力
+              {tr('common.power')}
             </dt>
             <dd
               id="power"
-              title={`耗电 ${consumed} / 供电 ${generated}`}
+              title={tr('battle.usedSupplied', { consumed, generated })}
               data-negative={power && power.consumed > power.generated}
             >
               {consumed}
@@ -125,7 +126,7 @@ function Resources({
           <div>
             <dt>
               <Users />
-              单位
+              {tr('common.unitsLabel')}
             </dt>
             <dd id="unit-count" title={units}>
               {units}
@@ -134,7 +135,7 @@ function Resources({
           <div>
             <dt>
               <Building2 />
-              建筑
+              {tr('common.buildings')}
             </dt>
             <dd title={buildings}>{buildings}</dd>
           </div>
@@ -144,15 +145,19 @@ function Resources({
   );
 }
 
-type ChatLine = { time: number; from: '我' | '编组' | '手动指令'; text: string; questionId?: string };
+type ChatLine = { time: number; from: 'player' | 'group' | 'order'; text: string; questionId?: string };
 type Proposal = { order: FieldOrder; name: string };
-const tabs = { command: '指挥中心', data: '战场数据', logs: '运行日志' };
+const tabs = translatedLabels({
+  command: 'battle.commandCenter',
+  data: 'common.fieldData',
+  logs: 'common.activityLog',
+});
 type Tab = keyof typeof tabs;
 
 function latestReply(line: ChatLine | undefined, { view, error }: ReturnType<typeof useBattleAdvisor>) {
   if (error) return error;
   if (line?.questionId) return replyPreview(view?.replies.find(r => r.id === line.questionId));
-  if (line && line.from !== '我') return line.text;
+  if (line && line.from !== 'player') return line.text;
   return view?.alerts[0]?.suggestion;
 }
 
@@ -174,7 +179,7 @@ export function BattleScreen(props: Props) {
   const blocked = profile && analysis.blocked;
   const latest = view?.replies.at(-1);
   const mapButton = useRef<HTMLButtonElement>(null);
-  const autoGroups = useMemo(() => battleGroups(snapshot, roster, agent), [snapshot, roster, agent]);
+  const autoGroups = useMemo(() => battleGroups(snapshot, roster, agent), [snapshot, roster, agent, locale()]);
   const docked = !!props.dock.size;
   const viewMap = visible && tab === 'command';
   const map = useMatchMap(matchId, feed.connection === 'connected' && !!feed.mapReady);
@@ -202,9 +207,10 @@ export function BattleScreen(props: Props) {
   const draftBlocked = blocked && draft.trim() && 'question' in fieldReply(draft, groups, active);
   const intro = !fresh
     ? stale
-      ? '等待新的战场快照。'
+      ? tr('battle.waitingForANewSnapshot')
       : waiting
-    : '提问会将本次问题和战局摘要发给模型。' + (battle.active ? '编组指令仍需手动确认。' : '');
+    : tr('battle.yourQuestionAndAMatchSummary') +
+      (battle.active ? ' ' + tr('battle.groupOrdersRequireYourConfirmation') : '');
   const authorized =
     !!battle.active && agent?.mode === 'control' && canTakeControl(feed, agent) && !battle.busy && !agent.bot?.error;
   const context = useRef<OrderContext | null>(null);
@@ -302,7 +308,7 @@ export function BattleScreen(props: Props) {
     select(id);
   }
   function append(from: ChatLine['from'], text: string, questionId?: string) {
-    if (!profile && from === '手动指令') {
+    if (!profile && from === 'order') {
       setReceipt(text);
       return;
     }
@@ -317,7 +323,7 @@ export function BattleScreen(props: Props) {
   function prepare(group: BattleGroup, task: string) {
     setReceipt('');
     if (!battle.active) {
-      append('手动指令', '请先在对战中心选择并启动机器人。');
+      append('order', tr('battle.selectAndStartABotIn'));
       showAdvisor();
       return;
     }
@@ -325,7 +331,7 @@ export function BattleScreen(props: Props) {
     const plan = planOrder(feed, group, task, map);
     if (typeof plan === 'string' || agent?.mode === 'paused' || agent?.matchId !== matchId) {
       propose(undefined);
-      append('手动指令', typeof plan === 'string' ? plan : '请先恢复观察，再拟定指令。');
+      append('order', typeof plan === 'string' ? plan : tr('battle.resumeObservationBeforePlanningAnOrder'));
     } else {
       propose({ name: group.name, order: plan });
     }
@@ -341,22 +347,22 @@ export function BattleScreen(props: Props) {
       propose(undefined);
       const id = crypto.randomUUID();
       if (await analysis.send({ type: 'ask', matchId, profileId: profile.id, id, question: response.question })) {
-        append('我', text, id);
+        append('player', text, id);
         if (question === undefined) edit(value => (value === draft ? '' : value));
       }
       return;
     }
     if (question === undefined) edit('');
-    append('我', text);
+    append('player', text);
     if ('answer' in response) {
       if (docked) drawer.open();
       propose(undefined);
-      append('编组', response.answer);
+      append('group', response.answer);
     } else prepare(response.group, response.task);
   }
   function cancelOrder() {
     propose(undefined);
-    if (profile) append('手动指令', '已取消指令。');
+    if (profile) append('order', tr('battle.orderCanceled'));
   }
   async function confirm() {
     if (!pending || sending || !context.current || active?.id !== pending.order.groupId) return;
@@ -366,7 +372,7 @@ export function BattleScreen(props: Props) {
     try {
       const token = batch.current;
       const result = await executeOrder(order, () => (token === batch.current ? context.current : null));
-      append('手动指令', name + ' · ' + result);
+      append('order', name + ' · ' + result);
     } finally {
       setSending(false);
     }
@@ -374,26 +380,29 @@ export function BattleScreen(props: Props) {
   const orderFeedback = (
     <>
       {pending && (
-        <div className="field-confirm" role="group" aria-label="待确认指令">
+        <div className="field-confirm" role="group" aria-label={tr('battle.pendingOrder')}>
           <strong>
-            {pending.name} × {pending.order.count} · {pending.order.task}
+            {pending.name} × {pending.order.count} · {taskLabel(pending.order.task)}
           </strong>
-          <p>{pending.order.description}。手动接管后，机器人不再调度这些单位。</p>
-          {!authorized && <p>先点「启用自动指挥」，再确认下达。</p>}
+          <p>
+            {pending.order.description}
+            {tr('battle.theBotWillStopControllingThese')}
+          </p>
+          {!authorized && <p>{tr('battle.enableAutoControlBeforeConfirming')}</p>}
           <button
             className="agent-button"
             data-tone="primary"
             disabled={!canIssue || !authorized || active?.id !== pending.order.groupId}
             onClick={() => void confirm()}
           >
-            确认下达
+            {tr('battle.confirmOrder')}
           </button>
           <button className="agent-button" onClick={cancelOrder}>
-            取消
+            {tr('common.cancel')}
           </button>
         </div>
       )}
-      {sending && <p role="status">正在提交编组指令…</p>}
+      {sending && <p role="status">{tr('battle.submittingGroupOrder')}</p>}
     </>
   );
   const { dock } = props;
@@ -411,10 +420,14 @@ export function BattleScreen(props: Props) {
       type="button"
       className="match-record"
       aria-pressed={recording}
-      aria-label={recording ? '结束录制' : '开始录制'}
+      aria-label={recording ? tr('battle.stopRecording') : tr('battle.startRecording')}
       disabled={!recording && (battle.pending === 'record' || battle.busy || !canRecord || !!clip)}
       title={
-        recording ? '结束录制并保存到对战记录' : canRecord ? '录制本局机器人决策' : '机器人运行且战场数据有效时可录制'
+        recording
+          ? tr('battle.stopAndSaveToMatchHistory')
+          : canRecord
+            ? tr('battle.recordBotDecisionsForThisMatch')
+            : tr('battle.requiresARunningBotAndFresh')
       }
       onClick={() => {
         if (recording) void battle.request({ type: 'finish-record', file: clip.file });
@@ -422,32 +435,36 @@ export function BattleScreen(props: Props) {
       }}
     >
       {recording ? <Square size={13} fill="currentColor" /> : <CircleDot size={16} />}
-      <span>{recording ? '结束录制' : '录制'}</span>
+      <span>{recording ? tr('battle.stopRecording') : tr('battle.record')}</span>
     </button>
   );
   const source = (
-    <button className="connection" title="打开游戏设置" onClick={props.gameSettings}>
-      {status.source === 'demo' ? '演示对局' : '实机对局'}
+    <button className="connection" title={tr('battle.openGameSettings')} onClick={props.gameSettings}>
+      {status.source === 'demo' ? tr('battle.demoMatch') : tr('battle.liveMatch')}
     </button>
   );
   return (
     <>
       {dock.size && (
         <div className="dock-title">
-          <button title="返回对战中心" aria-label="返回对战中心" onClick={props.back}>
+          <button
+            title={tr('battle.backToBattleCenter')}
+            aria-label={tr('battle.backToBattleCenter')}
+            onClick={props.back}
+          >
             <i className="brand-mark" />
             <span>RA3 Agent</span>
           </button>
           {recordButton}
           {source}
-          <button onClick={() => dock.toggle(false)} title="恢复独立窗口">
+          <button onClick={() => dock.toggle(false)} title={tr('battle.restoreSeparateWindows')}>
             <PanelsTopLeft size={16} />
-            独立窗口
+            {tr('battle.separateWindow')}
           </button>
-          <button onClick={() => window.ra3.gameDock('minimize')} aria-label="最小化">
+          <button onClick={() => window.ra3.gameDock('minimize')} aria-label={tr('battle.minimize')}>
             <Minus size={17} />
           </button>
-          <button onClick={() => window.ra3.gameDock('close')} aria-label="关闭工作台">
+          <button onClick={() => window.ra3.gameDock('close')} aria-label={tr('battle.closeWorkbench')}>
             <X size={17} />
           </button>
         </div>
@@ -456,10 +473,10 @@ export function BattleScreen(props: Props) {
         {!dock.size && (
           <button className="return-home" onClick={props.back}>
             <ArrowLeft size={16} />
-            对战中心
+            {tr('common.battleCenter')}
           </button>
         )}
-        <nav aria-label="对战导航">
+        <nav aria-label={tr('battle.matchNavigation')}>
           {(Object.keys(tabs) as Tab[]).map(id => (
             <button
               key={id}
@@ -480,12 +497,12 @@ export function BattleScreen(props: Props) {
             {dock.available && (
               <button
                 className="dock-toggle"
-                title="一体化对战"
-                aria-label="一体化对战"
+                title={tr('common.dockGameWindow')}
+                aria-label={tr('common.dockGameWindow')}
                 onClick={() => dock.toggle(true)}
               >
                 <PanelsTopLeft size={16} />
-                <span>一体化</span>
+                <span>{tr('battle.dock')}</span>
               </button>
             )}
             {source}
@@ -500,11 +517,11 @@ export function BattleScreen(props: Props) {
         )}
         {stale && (
           <p className="stale-note" role="alert">
-            快照已过期，当前显示上次观测。等待新快照后才能指挥。
+            {tr('battle.snapshotExpiredShowingTheLastObservation')}
           </p>
         )}
         <span className="sr-only" id="phase">
-          {stale ? '快照已过期' : fresh ? '对局中' : waiting}
+          {stale ? tr('common.snapshotExpired') : fresh ? tr('common.inMatch') : waiting}
         </span>
         {tab !== 'logs' && <Resources {...props} inert={drawer.isOpen} />}
         <div
@@ -535,23 +552,23 @@ export function BattleScreen(props: Props) {
             )}
             {large && (
               <button className="agent-button close-map" onClick={closeMap} autoFocus>
-                收起地图
+                {tr('battle.collapseMap')}
               </button>
             )}
           </div>
-          <section hidden={large} inert={drawer.isOpen} className="field-groups" aria-label="我方编组">
+          <section hidden={large} inert={drawer.isOpen} className="field-groups" aria-label={tr('battle.myGroups')}>
             <h2>
-              {manual.open ? '手动编组' : '我方编组'}
+              {manual.open ? tr('common.manualGroups') : tr('battle.myGroups')}
               <button
                 className="bot-text-button manual-toggle"
                 disabled={sending || (!fresh && !manual.open)}
                 onClick={manual.toggle}
               >
-                {manual.open ? '返回列表' : '框选编组'}
+                {manual.open ? tr('battle.backToList') : tr('battle.boxSelect')}
               </button>
               {!docked && profile && (
                 <button className="bot-text-button" onClick={showAdvisor}>
-                  查看参谋
+                  {tr('battle.showAdvisor')}
                 </button>
               )}
             </h2>
@@ -567,7 +584,9 @@ export function BattleScreen(props: Props) {
             ) : (
               <>
                 <div className="group-rows">
-                  {!groups.length && <p className="workspace-muted">{snapshot ? '暂无已识别单位' : waiting}</p>}
+                  {!groups.length && (
+                    <p className="workspace-muted">{snapshot ? tr('battle.noUnitsIdentified') : waiting}</p>
+                  )}
                   {groups.map((group, index) => (
                     <button
                       key={group.id}
@@ -579,7 +598,7 @@ export function BattleScreen(props: Props) {
                       <span>
                         <strong>{group.name}</strong>
                         <small>
-                          {group.squad ? group.unit : '按兵种'} × {group.count}
+                          {group.squad ? group.unit : tr('battle.byType')} × {group.count}
                         </small>
                       </span>
                       <span title={docked ? group.task : undefined}>{group.task}</span>
@@ -589,7 +608,7 @@ export function BattleScreen(props: Props) {
                 <div
                   className="group-actions"
                   role="group"
-                  aria-label="编组指令"
+                  aria-label={tr('battle.groupOrders')}
                   hidden={!profile && (!!pending || sending)}
                 >
                   {tasks.map(task => (
@@ -597,14 +616,14 @@ export function BattleScreen(props: Props) {
                       key={task}
                       className="agent-button"
                       disabled={!fresh || !active || !battle.active || sending}
-                      title={!battle.active ? '请先选择并启动机器人' : undefined}
+                      title={!battle.active ? tr('battle.selectAndStartABotFirst') : undefined}
                       onClick={() => {
                         if (!active) return;
-                        if (profile) append('我', active.name + ' · ' + task);
+                        if (profile) append('player', active.name + ' · ' + taskLabel(task));
                         prepare(active, task);
                       }}
                     >
-                      {task}
+                      {taskLabel(task)}
                     </button>
                   ))}
                 </div>
@@ -614,7 +633,11 @@ export function BattleScreen(props: Props) {
             {!profile && receipt && (
               <div className="order-receipt" role="status">
                 <span>{receipt}</span>
-                <button className="bot-text-button" aria-label="关闭指令回执" onClick={() => setReceipt('')}>
+                <button
+                  className="bot-text-button"
+                  aria-label={tr('battle.dismissReceipt')}
+                  onClick={() => setReceipt('')}
+                >
                   <X size={15} />
                 </button>
               </div>
@@ -624,27 +647,27 @@ export function BattleScreen(props: Props) {
           {docked && profile && (
             <button
               className="advisor-backdrop"
-              aria-label="收起战局参谋"
+              aria-label={tr('battle.hideAdvisor')}
               tabIndex={-1}
               onMouseDown={e => e.preventDefault()}
               onClick={drawer.close}
             />
           )}
-          <section ref={drawer.panel} hidden={large} className="field-advisor" aria-label="战局参谋">
+          <section ref={drawer.panel} hidden={large} className="field-advisor" aria-label={tr('common.battleAdvisor')}>
             <header>
               {docked && profile && (
                 <button
                   className="advisor-grip"
-                  aria-label={drawer.isOpen ? '收起战局参谋' : '展开战局参谋'}
+                  aria-label={drawer.isOpen ? tr('battle.hideAdvisor') : tr('battle.showAdvisorLabel')}
                   aria-controls="advisor-chat"
                   aria-expanded={drawer.isOpen}
-                  title="拖动或按上下方向键展开、收起，按 Esc 收起"
+                  title={tr('battle.dragOrUseTheUpAnd')}
                   {...drawer.handleProps}
                 />
               )}
               <h2>
                 <Headset size={18} />
-                战局参谋
+                {tr('common.battleAdvisor')}
               </h2>
               <AdvisorSwitch advisor={analysis} sending={sending} />
               {docked && profile && (
@@ -652,8 +675,8 @@ export function BattleScreen(props: Props) {
                   className="advisor-toggle"
                   aria-controls="advisor-chat"
                   aria-expanded={drawer.isOpen}
-                  aria-label={drawer.isOpen ? '收起对话' : '展开对话'}
-                  title={drawer.isOpen ? '收起对话' : '展开对话'}
+                  aria-label={drawer.isOpen ? tr('battle.collapseChat') : tr('battle.expandChat')}
+                  title={drawer.isOpen ? tr('battle.collapseChat') : tr('battle.expandChat')}
                   onClick={drawer.toggle}
                 >
                   {drawer.isOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
@@ -675,12 +698,17 @@ export function BattleScreen(props: Props) {
               <div className="field-chat" id="advisor-chat" ref={messages} tabIndex={0} hidden={collapsed}>
                 <AdvisorPanel advisor={analysis} fresh={fresh} />
                 {!lines.length && <p className="chat-intro">{intro}</p>}
-                <div role="log" aria-label="参谋对话">
+                <div role="log" aria-label={tr('battle.advisorChat')}>
                   {lines.map((line, i) => (
                     <div key={line.questionId ?? i} className="chat-turn">
-                      <div data-self={line.from === '我'} className="chat-line">
+                      <div data-self={line.from === 'player'} className="chat-line">
                         <small>
-                          {line.from}　{clock(line.time)}
+                          {tr(
+                            ({ player: 'battle.you', group: 'battle.group', order: 'battle.manualOrder' } as const)[
+                              line.from
+                            ],
+                          )}
+                          　{clock(line.time)}
                         </small>
                         <p>{line.text}</p>
                       </div>
@@ -697,7 +725,7 @@ export function BattleScreen(props: Props) {
             {profile && orderFeedback}
             {profile && !pending && !sending && (
               <div className="field-suggestions">
-                {['局势如何', '敌方动向', '经济状况'].map(q => (
+                {[tr('battle.matchOutlook'), tr('battle.enemyActivity'), tr('battle.economy')].map(q => (
                   <button key={q} className="agent-button" disabled={!fresh || !!blocked} onClick={() => void ask(q)}>
                     {q}
                   </button>
@@ -715,23 +743,23 @@ export function BattleScreen(props: Props) {
               >
                 {docked && active && (
                   <span className="composer-group" title={active.name}>
-                    {manual.open ? active.name : groups.indexOf(active) + 1 + ' 组'}
+                    {manual.open ? active.name : tr('groups.selectSlot', { slot: groups.indexOf(active) + 1 })}
                   </span>
                 )}
                 <textarea
-                  aria-label={battle.active ? '向参谋提问或下令' : '向参谋提问'}
+                  aria-label={battle.active ? tr('battle.askTheAdvisorOrIssueAn') : tr('battle.askTheAdvisor')}
                   rows={docked ? 1 : 2}
                   disabled={!fresh || sending}
                   maxLength={500}
                   value={draft}
                   placeholder={
                     stale
-                      ? '快照过期，等待恢复'
+                      ? tr('battle.snapshotExpiredWaitingForData')
                       : !battle.active
-                        ? '向模型提问'
+                        ? tr('battle.askTheModel')
                         : docked
-                          ? '向模型提问或下令'
-                          : '向模型提问，或输入编组指令'
+                          ? tr('battle.askOrGiveAnOrder')
+                          : tr('battle.askAQuestionOrEnterA')
                   }
                   onChange={e => edit(e.target.value)}
                   onKeyDown={e => {
@@ -750,8 +778,8 @@ export function BattleScreen(props: Props) {
                   )}
                   <button
                     type="submit"
-                    title="发送 (Enter)"
-                    aria-label="发送"
+                    title={tr('battle.sendEnter')}
+                    aria-label={tr('battle.send')}
                     className="agent-button"
                     data-tone="primary"
                     disabled={!fresh || sending || !draft.trim() || !!draftBlocked}

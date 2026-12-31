@@ -1,40 +1,43 @@
+import { botLabel } from '../../bot-label';
+import { historyBot } from '../../i18n/game';
+import { tr, locale } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Bot, History, Play, Settings, FolderOpen, Trash2 } from 'lucide-react';
 import type { LocalBot, RecordingClip } from '../../bot-api';
 import type { Feed } from '../../feed';
 import type { RecordRow } from '../../match-history';
-import { botName, type Battle } from '@/lib/use-battle';
+import { type Battle } from '@/lib/use-battle';
 import type { OpenReplay } from './bot-inspector';
 import { matchesMap } from '@/lib/map-label';
 import { MapName } from './map-name';
 import { clock } from './broadcasts';
 
 const pages = [
-  { id: 'play', label: '对战中心', icon: Play },
-  { id: 'bots', label: '机器人', icon: Bot },
-  { id: 'history', label: '对战记录', icon: History },
-  { id: 'settings', label: '设置', icon: Settings },
+  { id: 'play', label: 'common.battleCenter', icon: Play },
+  { id: 'bots', label: 'common.bots', icon: Bot },
+  { id: 'history', label: 'common.matchHistory', icon: History },
+  { id: 'settings', label: 'common.settings', icon: Settings },
 ] as const;
 export type Page = (typeof pages)[number]['id'] | 'battle';
 
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {
   return (
     <aside className="app-sidebar">
-      <button className="brand" aria-label="RA3 Agent 首页" onClick={() => navigate('play')}>
+      <button className="brand" aria-label={tr('history.ra3AgentHome')} onClick={() => navigate('play')}>
         <i className="brand-mark" aria-hidden="true" />
         <span>RA3 Agent</span>
       </button>
-      <nav aria-label="主导航">
+      <nav aria-label={tr('history.mainNavigation')}>
         {pages.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             className={id === 'settings' ? 'nav-settings' : undefined}
             onClick={() => navigate(id)}
-            aria-label={label}
+            aria-label={tr(label)}
             aria-current={id === page ? 'page' : undefined}
           >
             <Icon size={18} />
-            <span>{label}</span>
+            <span>{tr(label)}</span>
           </button>
         ))}
       </nav>
@@ -57,7 +60,7 @@ export function useRecords(
   const previous = useRef<RecordRow | null>(null);
   useEffect(() => {
     void window.ra3.getMatchHistory().then(setRecords, () => {
-      setHistoryError('无法加载对战记录。请检查 history/matches.json 或从备份恢复后重启。');
+      setHistoryError(tr('history.cannotLoadMatchHistoryCheckHistory'));
     });
   }, []);
   useEffect(() => {
@@ -69,7 +72,7 @@ export function useRecords(
     if (current && (current.id !== id || current.source !== status?.source)) {
       const row = { ...current, interrupted: !status && !disconnecting };
       void window.ra3.archiveMatch(row).then(setRecords, () => {
-        setHistoryError('本局记录未能保存。请关闭其他窗口，检查存储空间和目录权限后重启。');
+        setHistoryError(tr('history.cannotSaveThisMatchCloseOther'));
       });
       previous.current = null;
     }
@@ -85,7 +88,7 @@ export function useRecords(
     previous.current = {
       id,
       clips: last?.clips ?? (clip?.matchId === id ? [clip] : undefined),
-      bot: bot ? botName(bot) : (last?.bot ?? '手动对局'),
+      bot: bot ? botLabel(bot) : (last?.bot ?? '手动对局'),
       map,
       source: status.source,
       started: last?.started ?? Date.now(),
@@ -112,7 +115,13 @@ export function Records({
     onReplay(await battle.request({ type: 'view-recording', file }), trigger);
   }
   const query = search.trim().toLowerCase();
-  const shown = (records ?? []).filter(row => row.bot.toLowerCase().includes(query) || matchesMap(row.map, search));
+  const displayBot = (row: RecordRow) => historyBot(row.bot, battle.library?.items ?? []);
+  const shown = (records ?? []).filter(
+    row =>
+      displayBot(row).toLowerCase().includes(query) ||
+      row.bot.toLowerCase().includes(query) ||
+      matchesMap(row.map, search),
+  );
   async function deleteRows(trigger: HTMLButtonElement, selected: RecordRow[]) {
     if (disabled || !selected.length) return;
     const answer = await battle.request({ type: 'delete-history', selected });
@@ -125,19 +134,19 @@ export function Records({
   return (
     <section className="history-page">
       <header className="workspace-title">
-        <h1>对战记录</h1>
+        <h1>{tr('common.matchHistory')}</h1>
         <div className="bot-filters">
           <input
             ref={searchInput}
             type="search"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            aria-label="搜索记录"
-            placeholder="机器人或地图"
+            aria-label={tr('history.searchHistory')}
+            placeholder={tr('history.botOrMap')}
           />
           <button className="agent-button" disabled={disabled} onClick={event => void open(event.currentTarget)}>
             <FolderOpen size={16} />
-            打开录制
+            {tr('common.openRecording')}
           </button>
           <button
             type="button"
@@ -145,19 +154,19 @@ export function Records({
             disabled={disabled || !shown.length}
             onClick={event => void deleteRows(event.currentTarget, shown)}
           >
-            {query ? '删除匹配项' : '清空记录'}
+            {query ? tr('history.deleteMatches') : tr('history.clearHistory')}
           </button>
         </div>
       </header>
       {historyError && <p role="alert">{historyError}</p>}
       {!records && !historyError && (
         <p className="workspace-muted" role="status">
-          正在加载对战记录…
+          {tr('history.loadingMatchHistory')}
         </p>
       )}
       {reading && (
         <p className="workspace-muted" role="status">
-          正在读取录制…
+          {tr('history.readingRecording')}
         </p>
       )}
       <div className="observations">
@@ -165,13 +174,14 @@ export function Records({
           <div className="history-row" key={row.source + '/' + row.id}>
             <div className="history-summary">
               <span>
-                {row.source === 'demo' ? '演示' : '实机'} · {row.interrupted ? '连接中断' : '已结束'}
+                {row.source === 'demo' ? tr('history.demo') : tr('history.live')} ·{' '}
+                {row.interrupted ? tr('history.disconnected') : tr('history.ended')}
               </span>
-              <strong title={row.bot}>{row.bot}</strong>
+              <strong title={displayBot(row)}>{displayBot(row)}</strong>
               <MapName value={row.map} />
-              <time title="观测时长">{clock(row.elapsed)}</time>
+              <time title={tr('history.timeObserved')}>{clock(row.elapsed)}</time>
               <span>
-                {new Date(row.started).toLocaleString('zh-CN', {
+                {new Date(row.started).toLocaleString(locale(), {
                   month: '2-digit',
                   day: '2-digit',
                   hour: '2-digit',
@@ -187,11 +197,11 @@ export function Records({
                     key={clip.file}
                     className="agent-button"
                     disabled={disabled}
-                    title={new Date(clip.started).toLocaleTimeString('zh-CN') + ' · ' + row.bot}
+                    title={new Date(clip.started).toLocaleTimeString(locale()) + ' · ' + displayBot(row)}
                     onClick={event => void open(event.currentTarget, clip.file)}
                   >
                     <Play size={13} />
-                    {clips.length > 1 ? '回放 ' + (index + 1) : '回放'}
+                    {clips.length > 1 ? tr('history.replay') + ' ' + (index + 1) : tr('history.replay')}
                   </button>
                 ))}
               </div>
@@ -199,8 +209,11 @@ export function Records({
             <button
               type="button"
               className="agent-button history-delete"
-              aria-label={`删除 ${new Date(row.started).toLocaleString('zh-CN')} 的${row.bot}对战记录`}
-              title="删除记录"
+              aria-label={tr('history.deleteMatchRecordFrom', {
+                date: new Date(row.started).toLocaleString(locale()),
+                bot: displayBot(row),
+              })}
+              title={tr('history.deleteRecord')}
               disabled={disabled}
               onClick={event => void deleteRows(event.currentTarget, [row])}
             >
@@ -209,7 +222,9 @@ export function Records({
           </div>
         ))}
         {records && !shown.length && !historyError && (
-          <p className="workspace-muted">{query ? '没有匹配的记录' : '对局结束后，这里会保留最近的观测记录。'}</p>
+          <p className="workspace-muted">
+            {query ? tr('history.noMatchingRecords') : tr('history.recentMatchesWillAppearHereAfter')}
+          </p>
         )}
       </div>
     </section>

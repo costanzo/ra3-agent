@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { isRecordingName, type RecordingClip } from './bot-api';
 import type { Status } from './feed';
 
@@ -59,7 +60,7 @@ export function readObservations(records: unknown): RecordRow[] {
             ))),
     )
   )
-    throw new Error('对战记录格式无效。');
+    throw new Error(tr('native.invalidMatchHistoryFormat'));
   return records;
 }
 

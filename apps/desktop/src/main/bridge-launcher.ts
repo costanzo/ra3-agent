@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
@@ -9,7 +10,7 @@ import { stopLauncher } from './launcher-process';
 type Mode = 'demo' | 'native';
 const ok = { ok: true } as const;
 const failed = (reason: string) => ({ ok: false, reason }) as const;
-const external = '当前对局由其他程序提供，无法在这里切换模式。';
+const external = () => tr('common.anotherApplicationIsHostingThisMatch');
 
 export class BridgeLauncher {
   private process?: ChildProcess;
@@ -75,8 +76,8 @@ export class BridgeLauncher {
 
   async switchMode(mode: Mode, stopBot: () => Promise<BotReply>): Promise<BotReply> {
     if (this.closed || this.pending || !this.preferred || this.feed().connection === 'connecting')
-      return failed('正在准备对局，请稍后再试。');
-    if (!this.process && this.feed().connection === 'connected') return failed(external);
+      return failed(tr('native.preparingAMatchTryAgainShortly'));
+    if (!this.process && this.feed().connection === 'connected') return failed(external());
     if (this.ready(mode)) return ok;
     return this.change(mode, stopBot);
   }
@@ -95,11 +96,11 @@ export class BridgeLauncher {
   private async connect(mode: Mode, stopBot?: () => Promise<BotReply>): Promise<BotReply> {
     try {
       const path = await this.executable();
-      if (this.closed) return failed('应用正在退出。');
-      if (!path) return this.unavailable('缺少对战组件，请完整解压 RA3 Agent 后重试。');
+      if (this.closed) return failed(tr('native.theAppIsClosing'));
+      if (!path) return this.unavailable(tr('native.missingComponentsExtractTheEntireRa3'));
       if (stopBot) {
         // Do not carry a running bot, recording, or control lease across modes.
-        if (!this.process && this.feed().connection === 'connected') return failed(external);
+        if (!this.process && this.feed().connection === 'connected') return failed(external());
         const result = await stopBot();
         if (!result.ok) return result;
         if (this.process) {
@@ -109,23 +110,24 @@ export class BridgeLauncher {
             if (!this.process && this.feed().connection === 'disconnected') break;
             await setTimeout(100);
           }
-          if (this.process || this.feed().connection === 'connected') return failed('对局模式切换失败，请稍后再试。');
+          if (this.process || this.feed().connection === 'connected')
+            return failed(tr('native.couldNotSwitchModesTryAgain'));
         }
       }
-      if (this.closed) return failed('应用正在退出。');
-      if (this.feed().connection === 'connected') return stopBot ? failed(external) : ok;
+      if (this.closed) return failed(tr('native.theAppIsClosing'));
+      if (this.feed().connection === 'connected') return stopBot ? failed(external()) : ok;
 
       if (await this.startChild(path, mode)) return ok;
-      if (this.closed) return failed('应用正在退出。');
-      if (this.feed().connection === 'connected') return stopBot ? failed(external) : ok;
+      if (this.closed) return failed(tr('native.theAppIsClosing'));
+      if (this.feed().connection === 'connected') return stopBot ? failed(external()) : ok;
     } catch (error) {
       console.error('Match connection error', error);
     }
     if (stopBot) {
       this.retryAt = 0;
-      return failed('切换失败，正在恢复原模式。');
+      return failed(tr('native.switchFailedRestoringThePreviousMode'));
     }
-    return this.unavailable('暂时无法准备对局，正在自动重试。');
+    return this.unavailable(tr('native.couldNotPrepareTheMatchRetrying'));
   }
 
   private async startChild(path: string, mode: Mode) {

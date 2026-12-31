@@ -1,38 +1,39 @@
+import { translatedLabels, tr } from '../../i18n';
 import { useState } from 'react';
 import type { Feed, SoundFailure, SoundStatus } from '../../feed';
 
 type Unavailable = Extract<SoundStatus, { state: 'unavailable' }>;
 
-const unavailable: Record<Unavailable['reason'], string> = {
-  waiting_for_game: '等待游戏',
-  unsupported_source: '当前平台不支持',
-  unsupported_build: '当前构建不支持',
-  audio_not_ready: '音频未就绪',
-  read_failed: '音频状态读取失败',
-};
+const unavailable: Record<Unavailable['reason'], string> = translatedLabels({
+  waiting_for_game: 'sound.waitingForGame',
+  unsupported_source: 'sound.unavailableOnThisPlatform',
+  unsupported_build: 'sound.unsupportedBuild',
+  audio_not_ready: 'sound.audioNotReady',
+  read_failed: 'sound.cannotReadAudioStatus',
+});
 
-const failures: Record<SoundFailure, string> = {
-  busy: '暂时无法切换，请稍后再试',
-  session_changed: '游戏已切换',
-  unavailable: '音频未就绪',
-  write_failed: '切换失败',
-  invalid_host: '切换失败',
-  invalid_request: '切换失败',
-  request_failed: '无法确认切换',
-};
+const failures: Record<SoundFailure, string> = translatedLabels({
+  busy: 'sound.tryAgainLater',
+  session_changed: 'sound.gameChanged',
+  unavailable: 'sound.audioNotReady',
+  write_failed: 'sound.switchFailed',
+  invalid_host: 'sound.switchFailed',
+  invalid_request: 'sound.switchFailed',
+  request_failed: 'sound.switchUnconfirmed',
+});
 
 export function BackgroundSound({ sound, connection }: { sound: SoundStatus | null; connection: Feed['connection'] }) {
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<SoundFailure | null>(null);
   const ready = sound?.state === 'ready' ? sound : null;
   const detail = pending
-    ? '正在切换'
+    ? tr('sound.switching')
     : failure
       ? failures[failure]
       : sound?.state === 'unavailable'
         ? unavailable[sound.reason]
         : !ready && connection === 'connected'
-          ? '音频状态不可用'
+          ? tr('sound.audioUnavailable')
           : '';
 
   async function toggle() {
@@ -64,10 +65,10 @@ export function BackgroundSound({ sound, connection }: { sound: SoundStatus | nu
         disabled={!ready}
         onClick={() => void toggle()}
       >
-        后台声音
+        {tr('sound.backgroundAudio')}
         {ready && (
           <span className="sound-setting" aria-hidden="true">
-            {ready.backgroundEnabled ? '开' : '关'}
+            {ready.backgroundEnabled ? tr('sound.on') : tr('sound.off')}
           </span>
         )}
       </button>

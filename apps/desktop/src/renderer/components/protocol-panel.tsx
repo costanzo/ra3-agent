@@ -1,12 +1,14 @@
+import { gameName } from '../../i18n/game';
+import { translatedLabels, tr } from '../../i18n';
 import type { Protocol, Snapshot } from '../../feed';
 import { HudActionControl } from './hud-action-control';
 
-const stateLabels = {
-  active: '主动',
-  passive: '被动',
-  superseded: '已升级',
-  cooling_down: '冷却中',
-} satisfies Record<Protocol['state'], string>;
+const stateLabels = translatedLabels({
+  active: 'protocols.active',
+  passive: 'protocols.passive',
+  superseded: 'protocols.upgraded',
+  cooling_down: 'protocols.coolingDown',
+}) satisfies Record<Protocol['state'], string>;
 
 export function ProtocolPanel({
   protocols,
@@ -23,18 +25,18 @@ export function ProtocolPanel({
     <details className="protocol-panel">
       <summary>
         <span className="unit-group-chevron" aria-hidden="true" />
-        已选协议
+        {tr('protocols.selectedProtocols')}
       </summary>
       {protocols?.length ? (
         <ul>
           {protocols.map(protocol => (
             <li key={protocol.id}>
               <div>
-                <strong>{protocol.name}</strong>
+                <strong>{gameName(protocol.name)}</strong>
                 <span className="protocol-state">
                   {protocol.cooldownSeconds === undefined
                     ? stateLabels[protocol.state]
-                    : `冷却 ${protocol.cooldownSeconds} 秒`}
+                    : tr('protocols.cooldownS', { cooldownSeconds: protocol.cooldownSeconds })}
                 </span>
               </div>
               {local && !native && protocol.state === 'active' && (
@@ -46,14 +48,16 @@ export function ProtocolPanel({
                       action: { type: 'activate_protocol', protocolId: protocol.id },
                     })
                   }
-                  label="释放"
+                  label={tr('protocols.activate')}
                 />
               )}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="notice">{protocols ? '当前没有已选协议。' : '暂时无法读取已选协议。'}</p>
+        <p className="notice">
+          {protocols ? tr('protocols.noProtocolsSelected') : tr('protocols.selectedProtocolsUnavailable')}
+        </p>
       )}
     </details>
   );

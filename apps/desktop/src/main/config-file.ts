@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 
@@ -26,7 +27,7 @@ export class ConfigFile {
       return value;
     } catch {
       // A corrupt file must never become the baseline for replacing it with defaults.
-      this.readError = new Error(`无法读取配置文件 ${this.path}。原文件已保留，请修复文件或从备份恢复后重启应用。`);
+      this.readError = new Error(tr('native.cannotReadConfig', { path: this.path }));
       throw this.readError;
     }
   }
@@ -43,7 +44,7 @@ export class ConfigFile {
     try {
       try {
         if ((await readOptional(this.path)) !== this.previous) {
-          throw new Error(basename(this.path) + ' 已在其他窗口修改，请重启后重试。');
+          throw new Error(basename(this.path) + ' ' + tr('native.changedInAnotherWindowRestartThe'));
         }
         await handle.writeFile(text, 'utf8');
       } finally {
