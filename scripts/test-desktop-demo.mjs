@@ -68,7 +68,9 @@ try {
     ],
     selectedId: 'allied-infantry-rush',
   }));
-  start(await desktopExecutable(), [...(packageRoot ? [] : [resolve('apps/desktop')]),
+  const executable = await desktopExecutable();
+  const desktopArgs = packageRoot ? [] : [resolve('apps/desktop')];
+  start(executable, [...desktopArgs,
     '--user-data-dir=' + sandbox, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1']);
   const devtoolsPort = await until('DevTools port', async () => {
     const file = await readFile(join(sandbox, 'DevToolsActivePort'), 'utf8').catch(() => '');
@@ -597,6 +599,18 @@ try {
   assert.notEqual(secondClip.file, firstClip.file);
   assert.equal(secondClip.matchId, firstClip.matchId);
   console.log('Started two independent recordings without interrupting automatic control.');
+
+  // The same home selected via the environment must wake the --user-data-dir
+  // instance. A second launch must not consume --bot or restart the session.
+  const savedBots = await readFile(robots, 'utf8');
+  await promisify(execFile)(executable, [...desktopArgs, '--bot=' + script], {
+    env: { ...process.env, RA3_AGENT_HOME: sandbox }, timeout: 8000, windowsHide: true,
+  });
+  assert.equal(await readFile(robots, 'utf8'), savedBots);
+  assert.equal(await evaluate('window.ra3.getBotLibrary().then(s => s.activeId)'), 'allied-baseline');
+  assert.deepEqual(await recordedClip(), secondClip);
+  assert.equal(await mode(), 'control');
+  console.log('Duplicate launch exited without changing the active bot, control or recording.');
 
   const runner = resolve('framework/runner/dist/cli.cjs');
   const peer = join(sandbox, 'peer.cjs');

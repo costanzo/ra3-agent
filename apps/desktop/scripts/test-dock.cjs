@@ -40,6 +40,7 @@ async function check() {
     return Object.assign(new EventEmitter(), { stdin, stdout, stderr: new PassThrough() });
   });
   const { GameDock } = require('../dist/tests/game-dock.cjs');
+  const { focusDesktop } = require('../dist/tests/single-instance.cjs');
   let host;
   const dock = new GameDock(
     { show: false, width: 860, height: 560 },
@@ -54,6 +55,9 @@ async function check() {
     },
   );
   const contents = host.webContents;
+  // The transparent, non-focusable fixture otherwise stays behind other apps
+  // after restore and Chromium suspends its normal window's animation frames.
+  dock.normal.setAlwaysOnTop(true);
   host.showInactive();
   await contents.loadURL('data:text/html,<body>Ready</body>');
   // A hidden host can have a valid outer rectangle but no client area during the transfer.
@@ -83,6 +87,12 @@ async function check() {
     }
     dock.action('enter', feed);
     await checkFrame(true);
+    host.minimize();
+    await delay(350);
+    assert.ok(host.isMinimized());
+    focusDesktop(host);
+    await checkFrame(true);
+    assert.ok(!host.isMinimized() && !dock.normal.isVisible());
     dock.action('leave', feed);
     await checkFrame(false);
   }

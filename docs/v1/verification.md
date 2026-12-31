@@ -2845,3 +2845,27 @@ npm --prefix apps/desktop run test:workbench
 1. 静止、倒车、原地转炮、上下水和离开视野，校准机体角度的零方向、正负与范围，复查缓存和退局清空。核对阿库拉、长枪开火浮出与海翼变形过渡。潜航标志清除并不能证明浮出动画已结束。
 2. 固定星级与距离，分别记录正侧后、维和举盾、矿车与铁锤、爆心与边缘的实际掉血。复核方向阈值、衰减曲线、属性叠加、同级碾压、缩小加水面以及掘地攻击时的碰撞。
 3. 对照[海军技能表](../../framework/sdk/README.md#海军技能)逐一确认目标、指挥权、施放、实际冷却、快速发射耗血与重播同步。缺少通用炮塔朝向、反潜侦测、弹药余量和逐帧冷却依据的字段继续保持未知。
+
+<a id="desktop-i18n"></a>
+### I18N00 · 2026-12-31 桌面中英文范围核对
+
+基于 `d22b8f3` 制订[实施计划](desktop-i18n.md)。用户确认所有用户首次跟随系统，记住手动选择，新的参谋回复跟随界面语言，历史保留原文。
+
+- 用 `rg -l '\p{Han}' apps/desktop/src -g '*.ts' -g '*.tsx' -g '!*.test.ts'` 定位到 48 个文件，渲染端 33 个、主进程 14 个、共享层 1 个。统计包含注释和静态数据，仅用于界定排查范围。[设置](../../apps/desktop/src/renderer/components/battle.tsx)的外观页只有主题选择，关于页写死简体中文。[通用设置文件](../../scripts/app-paths.mjs)已有目录偏好，写入时需保留。
+- [地图名称表](../../apps/desktop/src/renderer/lib/map-label.ts)已有 70 个双语条目。按 [game-catalog](../../contracts/game-catalog.json) 的单位模板逐个匹配 [unit-catalog](../../contracts/unit-catalog.json) 中有英文名的家族下的 `forms[].id`，84/84 命中。另有 53 个建筑条目和 45 项协议需核对译名。
+- [手动指令](../../apps/desktop/src/renderer/lib/field-order.ts)和[记录合并](../../apps/desktop/src/match-history.ts)使用中文字符串判断业务分支。[参谋引擎](../../framework/advisor/src/engine.ts)的分析和问答提示均限定简体中文，[停止会话](../../apps/desktop/src/main/advisor-host.ts)会清空分析记录。[打包演示脚本](../../scripts/test-desktop-demo.mjs)存在中文控件定位和文案断言。
+
+本次只核对源码、文档和目录数据。未改应用、安装依赖、构建、启动演示、连接模型或运行游戏。开发与验收从 [I18N01](plan.md#desktop-i18n) 开始。
+
+<a id="host08"></a>
+### HOST08 · 2026-12-31 桌面单实例与原窗口唤醒
+
+基于 `d22b8f3` 和工作区改动。[桌面入口](../../apps/desktop/src/main/index.ts)在加载配置、机器人和启动轮询前申请 [Electron 单实例锁](../../apps/desktop/src/main/single-instance.ts)。按实际用户目录区分实例，保留默认 Electron 配置。原进程等初始化完成后唤醒当时的活动窗口。对照测试确认副进程用 `app.quit()` 仍会进入 ready 并争用图形缓存，改用 `app.exit(0)` 后复验无冲突。主进程保留退出时的录制和历史写入。
+
+- Windows 通过 Rust 格式、锁定依赖检查和 Release 构建，框架格式与 412/412 测试、桌面构建、工作台 67/67、Agent 25/25、战报 41/41 通过。沙箱内首次运行受用户临时目录和 npm 缓存权限影响，授权重跑后通过。
+- 运行 `scripts/pack-windows.ps1` 生成 `artifacts/host08/final/RA3-Agent.zip`，SHA-256 为 `43ec47b00da91171cc864ca7c6b1f81d295280ccbc8aa4f743a99b2b8569f4fc`。核验摘要、解压后的 404 个文件和 18 个包内链接。完整解压到 `artifacts/host08/verified/RA3-Agent`。
+- 开发版与解压版在临时目录同时启动三次，只留下一个主进程。最小化后分别从解压版、开发版和同一目录的 Windows 联接路径启动，原窗口句柄不变且恢复前台，副进程退出码均为 0。验证 `--user-data-dir` 优先于 `RA3_AGENT_HOME`，不同目录可并行，强制结束及正常退出后均可重新启动，退出保留外部演示服务。见 `artifacts/host08/final-lifecycle.log`。
+- `node scripts/test-desktop-demo.mjs artifacts/host08/verified/RA3-Agent` 通过[两局隔离演示](../../scripts/test-desktop-demo.mjs)。录制过程中再次启动并传入 `--bot`，机器人配置、运行对象、指挥状态和录制文件不变。独立 Runner 可观察，已核对菜单、过期、退局、下一局、回放与托管退出。见 `artifacts/host08/final-demo.log`，验证后端口 38133 已释放。
+- `npm --prefix apps/desktop run test:dock` 使用真实 Electron 窗口和模拟游戏助手，核对一体化窗口最小化与恢复、普通窗口保持隐藏、同一渲染内容复用和返回后重绘。仅将透明测试窗口置顶，避免其被遮挡后暂停重绘。
+
+**[UI02](plan.md#battle-ui) 待实机。** 本次未启动游戏。下次在 Steam TUC 1.12 单机一体化对战中最小化，双击同包桌面端，核对游戏和工作台同步恢复、指挥权不变及录制连续。保留 HOST02、LAUNCH02、I18N01 和 UNIT05 的原恢复位置。

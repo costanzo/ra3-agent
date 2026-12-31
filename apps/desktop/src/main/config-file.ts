@@ -9,8 +9,8 @@ async function readOptional(path: string) {
   }
 }
 
-// The two desktop builds can be open at once. Reserve the temporary file before
-// checking the previous contents so a stale instance cannot replace a newer edit.
+// External edits or older desktop builds can still change the same file.
+// Reserve the temporary file before checking for a stale write.
 export class ConfigFile {
   private previous?: string;
   private readError?: Error;

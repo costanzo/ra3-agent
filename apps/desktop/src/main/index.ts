@@ -10,6 +10,7 @@ import { advisorChannels, type AdvisorRequest } from '../advisor-api';
 import { AdvisorHost } from './advisor-host';
 import { AdvisorProfiles } from './advisor-profiles';
 import { desktopHome } from './app-home';
+import { claimDesktop, focusDesktop } from './single-instance';
 import { MatchHistory } from './match-history';
 import { MatchDiagnostics } from './match-diagnostics';
 import { agentChannels } from '../agent-api';
@@ -41,6 +42,7 @@ if (process.platform === 'win32') app.setAppUserModelId('com.costanzo.ra3-agent'
 const iconPath = join(__dirname, process.platform === 'win32' ? '../icon.ico' : '../icon.png');
 
 let window: DesktopWindow | null = null;
+let quitting = false;
 let dock: GameDock | undefined;
 let diagnostics: MatchDiagnostics | undefined;
 let history: MatchHistory | undefined;
@@ -234,12 +236,12 @@ function createWindow(): void {
   void current.webContents.loadFile(join(__dirname, '../renderer/index.html'));
 }
 
-void app.whenReady().then(async () => {
+async function initialize(home: string) {
   if (process.platform === 'win32') Menu.setApplicationMenu(null);
   app.dock?.setIcon(iconPath);
   let paths;
   try {
-    paths = await desktopHome(app.commandLine.hasSwitch('user-data-dir') ? app.getPath('userData') : undefined);
+    paths = await desktopHome(home);
   } catch (error) {
     dialog.showErrorBox('无法初始化 RA3 Agent 用户目录', error instanceof Error ? error.message : String(error));
     app.quit();
@@ -513,23 +515,52 @@ void app.whenReady().then(async () => {
       current.removeListener('closed', cancelOrder);
     }
   });
+  if (quitting) return;
   createWindow();
   live.start();
-  app.on('activate', async () => {
-    if (window) return;
-    await advisor?.load();
-    if (!window) createWindow();
-  });
-});
+}
 
-app.once('before-quit', event => {
-  dock?.close();
-  advisor?.close();
-  const reportsClosed = bots?.close();
-  event.preventDefault();
-  const stopped = live.close();
-  void Promise.allSettled([stopped, launcher.close(), reportsClosed, history?.flush()]).then(() => app.quit());
-});
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+function startDesktop() {
+  let home;
+  try {
+    home = claimDesktop(app);
+  } catch (error) {
+    dialog.showErrorBox('无法初始化 RA3 Agent 用户目录', error instanceof Error ? error.message : String(error));
+    app.exit(1);
+    return;
+  }
+  if (!home) {
+    // quit() still reaches ready and opens the primary's Chromium caches.
+    app.exit(0);
+    return;
+  }
+
+  const ready = app.whenReady().then(() => initialize(home));
+  async function activate() {
+    // A second launch can arrive while the library and advisor are still loading.
+    await ready;
+    if (quitting) return;
+    if (!window && process.platform === 'darwin') {
+      await advisor?.load();
+      if (!quitting && !window) createWindow();
+    }
+    // GameDock switches the active window without replacing its web contents.
+    if (!quitting) focusDesktop(window);
+  }
+  app.on('second-instance', activate);
+  app.on('activate', activate);
+  app.once('before-quit', event => {
+    quitting = true;
+    dock?.close();
+    advisor?.close();
+    const reportsClosed = bots?.close();
+    event.preventDefault();
+    const stopped = live.close();
+    void Promise.allSettled([stopped, launcher.close(), reportsClosed, history?.flush()]).then(() => app.quit());
+  });
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}
+
+startDesktop();

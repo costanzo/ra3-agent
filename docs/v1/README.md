@@ -6,6 +6,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 桌面单实例 | 2026-12-31 [HOST08](verification.md#host08) 已通过 Windows 开发版与解压版并发启动、最小化唤醒、异常重启和隔离演示。预览包 `artifacts/host08/final/RA3-Agent.zip`。先退出旧版。下次 [UI02](plan.md#battle-ui) 在真实一体化对战时最小化再双击，复核游戏和工作台一起恢复，指挥与录制连续。保留 HOST02、LAUNCH02、I18N01 和 UNIT05 的恢复位置。 |
+| Electron 中英文 | 2026-12-31 已制订[多语言计划](desktop-i18n.md)，完成 [I18N00 源码核对](verification.md#desktop-i18n)，尚未修改应用。下一步 [I18N01](plan.md#desktop-i18n) 先验证系统语言匹配、偏好保存和「设置 → 外观」即时切换。新参谋回复跟随界面，历史保留原文。保留 UNIT05、UI02、LLM04 和 LLM07 的恢复位置。 |
 | 单位数据与海军 | 2026-12-29 [UNIT01–04](verification.md#unit-data) 已完成共享目录、姿态观测、伤害估算、海军技能和自动验证。见[原始核对表](../RA3-单位数据对照.xlsx)与 [SDK 示例](../../framework/sdk/README.md#单位资料朝向和潜艇)。下一步 [UNIT05](plan.md#unit-data) 用本次重建的配套组件在 Steam TUC 1.12 单机验证读数、技能、实际掉血与重播。既有 GROUP02、RANGE02、RANGE04 等实机任务独立保留。 |
 | 数字编组 | 2026-12-29 [GROUP01](verification.md#groups) 完成[桌面框选](../../apps/README.md#框选编组)和 [SDK 编组](../../framework/sdk/README.md#数字编组与统一下令)。Windows 预览 `artifacts/groups-01/windows/RA3-Agent.zip`。下一步 [GROUP02](plan.md#groups) 完全退出游戏后用同包组件在单机核对一条指令调动两名成员、玩家手选恢复和重播。保留 TACTICS03、TERRAIN02、JOINT03–04、CMD08 与 UI02。 |
 | 建造与采矿 | 2026-12-29 [DOCK06](verification.md#dock06) 建造计划统一自动放置，保留玩家接管。旧项目见 [SDK 迁移说明](../../framework/sdk/README.md#地图与自动建造)。[DOCK05](verification.md#dock05) 已移除实时矿车告警，可用[离线采矿审计](../../scripts/audit-harvest.mjs)复查返厂轨迹。 |

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import os, { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { agentHome, appPaths } from '../../../../scripts/app-paths.mjs';
 import { desktopHome } from './app-home';
 import { LocalBotLibrary } from './bot-library';
 import { MatchHistory } from './match-history';
+import { claimDesktop } from './single-instance';
+import type { App } from 'electron';
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-home-'));
@@ -203,6 +205,47 @@ test('a damaged robot list stays untouched until a repaired file is loaded', asy
     assert.ok((await bots.run({ type: 'select', id: 'hello-bot' })).ok);
     assert.equal((await json(path)).items[0].versionLabel, 'A');
   }
+});
+
+test('桌面锁保留默认 Electron 配置，按实际用户目录区分隔离实例', async t => {
+  const dir = await realpath(await fixture(t));
+  t.mock.method(os, 'homedir', () => dir);
+  const home = join(dir, '.ra3-agent');
+  const profile = join(dir, 'RA3 Agent');
+  const isolated = join(dir, '隔离 目录');
+  const previous = process.env.RA3_AGENT_HOME;
+  t.after(() => {
+    if (previous === undefined) delete process.env.RA3_AGENT_HOME;
+    else process.env.RA3_AGENT_HOME = previous;
+  });
+  const locks = new Set<string>();
+  function launch(explicit?: string) {
+    let userData = explicit ?? profile;
+    return claimDesktop({
+      commandLine: { hasSwitch: name => name === 'user-data-dir' && !!explicit },
+      getName: () => 'RA3 Agent',
+      getPath: name => (name === 'userData' ? userData : dir),
+      setPath: (name, path) => {
+        assert.equal(name, 'userData');
+        userData = path;
+      },
+      requestSingleInstanceLock: () => {
+        if (locks.has(userData)) return false;
+        locks.add(userData);
+        return true;
+      },
+    } as App);
+  }
+  delete process.env.RA3_AGENT_HOME;
+  assert.equal(agentHome(), home);
+  assert.equal(launch(), home);
+  assert.deepEqual([...locks], [profile]);
+  process.env.RA3_AGENT_HOME = isolated;
+  assert.equal(launch(home), null);
+  assert.equal(launch(), isolated);
+  assert.equal(launch(isolated), null);
+  assert.deepEqual([...locks], [profile, isolated]);
+  assert.deepEqual(await readdir(isolated), []);
 });
 
 test('explicit profiles take precedence over the environment and support custom output directories', async t => {
