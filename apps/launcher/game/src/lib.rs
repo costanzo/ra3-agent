@@ -12,6 +12,7 @@ mod profiles;
 mod session;
 
 pub use catalogs::buildings::ALLIED_REFINERY;
+pub use catalogs::initialize_catalog;
 pub use catalogs::units::can_target_kamikaze;
 pub use model::{
     ATTACK_DOG, AbilityTarget, Building, BuildingControl, Clearance, Containment, EnemyUnits,

@@ -87,7 +87,7 @@ pub(super) fn encode(
         // Both PlayerTech purchase paths (RVAs 0x61b3e9 and 0x622386)
         // append message 590 and the asset-name hash as a single integer.
         SELECT_PROTOCOL
-            if actor == 0 && b > 0 && crate::catalogs::protocols::ALLIED_OPENING.contains(&a) =>
+            if actor == 0 && b > 0 && crate::catalogs::protocols::allied_opening().contains(&a) =>
         {
             message(590, &[Int(a)])
         }

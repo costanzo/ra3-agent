@@ -1,5 +1,5 @@
 import type { Action } from '../../sdk/src';
-import { productName, gameCatalog, gameObject } from '../../sdk/src/catalog';
+import { catalog, productName } from '../../sdk/src/catalog';
 import { protocolName } from '../../sdk/src/protocols';
 import type { CommandDraft } from './command-history';
 import type { BuildingOrder, Order, Snapshot, UnitOrder } from './feed';
@@ -98,7 +98,7 @@ export function createCommandLabels(
   const localizedProduct = (kind: Parameters<typeof productName>[0]) => gameName(productName(kind));
   const localizedProtocol = (id: Parameters<typeof protocolName>[0]) => gameName(protocolName(id));
   function factoryName(kind: string) {
-    const factory = gameCatalog.objects.find(o => o.products?.some(id => gameObject(id)?.kind === kind));
+    const factory = catalog.producersFor(kind)[0];
     return factory && gameName(factory.name);
   }
 

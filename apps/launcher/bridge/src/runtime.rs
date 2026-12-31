@@ -9,6 +9,7 @@ pub(crate) const CAPTURE_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Serve a single launcher session until the caller requests shutdown.
 pub fn run(source: Source, stopped: fn() -> bool) -> Result<(), Box<dyn Error>> {
+    ra3_agent_game::initialize_catalog()?;
     Builder::new_current_thread()
         .enable_all()
         .build()?

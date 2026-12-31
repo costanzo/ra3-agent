@@ -1,13 +1,12 @@
 import type { Actor, Snapshot } from './index';
-import { gameCatalog, gameObject, isTrainableKind } from './catalog';
+import { catalog, gameObject, isTrainableKind } from './catalog';
 import { terrainAt } from './terrain';
 
 /** Look up the mobile product, including when the building is a map or terrain variant. */
 export function coreFor(buildingType: string) {
-  const building = gameObject(buildingType);
-  if (building?.category !== 'building') return;
-  const core = gameCatalog.objects.find(o => o.deploysInto === building.id);
-  if (core && isTrainableKind(core.kind)) return { ...core, kind: core.kind, deploysInto: building.id } as const;
+  const core = catalog.coreForBuilding(buildingType);
+  if (core?.deploysInto && isTrainableKind(core.kind))
+    return { ...core, kind: core.kind, deploysInto: core.deploysInto } as const;
 }
 
 export function hasYard(buildings: Snapshot['buildings'], builders: Iterable<{ readonly id: string }>) {

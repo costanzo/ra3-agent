@@ -52,9 +52,11 @@ flowchart LR
 
 ### 游戏目录和脚本边界
 
-[游戏目录](contracts/game-catalog.json)保存模板 ID、变体、阵营、科技前置、生产选项、技能、模式、指定攻击限制与协议。[Cargo 构建脚本](apps/launcher/game/build.rs)生成 Game 静态表，[SDK 生成器](framework/scripts/generate-catalog.mjs)生成公开类型和目录。原生派发细节仅供 Launcher 使用。生成文件随构建更新，提交共享源文件即可。桌面显示与参谋从同一目录取名。
+[游戏目录](contracts/game-catalog.json)保存模板 ID、变体、阵营、科技前置、生产选项、技能、模式、指定攻击限制与协议。官网与 SDK 共享[单位形态、装甲与机动数据](contracts/unit-catalog.json)，由同一版 EA XML 生成[武器、弹头与分类数据](contracts/weapon-catalog.json)。[更新与校验方法](apps/site/README.md#图鉴数据)。
 
-官网与 SDK 共享[单位形态、装甲与机动数据](contracts/unit-catalog.json)，由同一版 EA XML 生成[武器、弹头与分类数据](contracts/weapon-catalog.json)。SDK 按具体模板关联，Game 构建时按分类生成潜艇和可指定水面载具名单。当前环境、浮潜、姿态与控制权由对局逐帧提供。[更新与校验方法](apps/site/README.md#图鉴数据)。
+- **Launcher** 在单文件中内嵌游戏目录和武器目录。Bridge 监听前，[Game 加载器](apps/launcher/game/src/catalogs/loader.rs)用 Serde 解析需要的字段，校验引用、射程和派发参数，按武器挂载的分类识别潜艇与可指定的水面载具。[进程内只读目录](apps/launcher/game/src/catalogs/mod.rs)提供名称、生产关系、技能等查询。修改内嵌数据需重建 Launcher，原生指令不读取外部数据包。
+- **SDK** 构建时[整理公开 JSON](framework/scripts/generate-catalog.mjs)，展开单位形态、统一阵营名称、移除派发参数和图鉴文案，仅为模板、生产类型与开局协议生成 TypeScript 类型。Node SDK 随包带 JSON，Electron、Runner 和单文件 Bot 把 JSON 文本打入自己的包。每个 SDK 实例在初始化时[校验并冻结数据](framework/sdk/src/catalog-source.ts)，[创建只读索引](framework/sdk/src/catalog-index.ts)。Runtime、桌面和参谋通过同一套接口查询。
+- **离线复算** 使用宿主目录版本与 Bot 自带目录摘要分别核对。构建时按内容摘要保留 `contracts/generated/catalogs/<contentHash>.catalog.json`，该目录被 Git 忽略。长期保留的录制需另存对应数据包和 Bot。Runner 可在初始化前显式选择兼容的归档数据，进程运行中不更换。见 [SDK 回放说明](framework/sdk/README.md#catalog-replay)。
 
 目录表示平台认识的对象，实际能力来自每帧快照。Runtime 将快照映射为 SDK 数据，提供步兵、车辆与轰炸机视图，通过 `actors`、`evacuations` 和 `maintenance` 补充本地对象能力。脚本返回提案，宿主复核当前对象、可见性、手动接管和预算，最后由 Bridge 根据当前快照校验命令。[能力矩阵](docs/v1/platform.md)区分已登记、可提交、可确认和待实机项。
 

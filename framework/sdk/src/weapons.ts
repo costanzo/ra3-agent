@@ -1,5 +1,5 @@
 import type { WeaponState } from './index';
-import { gameCatalog, gameObject, weaponLoadout } from './catalog';
+import { catalog, gameCatalog, gameObject, weaponLoadout } from './catalog';
 import { flightMode } from './capabilities';
 import type {
   WeaponDamage,
@@ -93,8 +93,7 @@ function conditions(user: WeaponUser, name: string, loadout: WeaponLoadout) {
   const statuses = new Set(user.statuses);
   const upgrades = new Set(user.upgrades);
   const modifiers = new Set(user.modifiers);
-  for (const id of modifiers)
-    for (const status of gameCatalog.weaponCatalog.modifiers[id]?.statuses ?? []) statuses.add(status);
+  for (const id of modifiers) for (const status of catalog.modifier(id)?.statuses ?? []) statuses.add(status);
   const base = name.replace(/_(Naval|Ground|Ambush)$/, '');
   const mode = user.weaponMode;
   const alternate = gameObject(base)?.mode?.alternate ?? toggles[base];
@@ -276,8 +275,7 @@ export function weaponProfiles(user: WeaponUser, target?: WeaponTarget): readonl
   const { statuses, upgrades, modifiers } = conditions(user, name, loadout);
   if (statuses.has('NO_ATTACK')) return [];
   const info = target && targetInfo(target);
-  const catalog = gameCatalog.weaponCatalog;
-  const buffs = Array.from(modifiers, id => catalog.modifiers[id]).filter(Boolean);
+  const buffs = Array.from(modifiers, catalog.modifier).filter(modifier => modifier !== undefined);
   const reach = multiplier(buffs, 'range');
   const power = multiplier(buffs, 'damage');
   const rateOfFireMultiplier = multiplier(buffs, 'rateOfFire');
@@ -292,7 +290,7 @@ export function weaponProfiles(user: WeaponUser, target?: WeaponTarget): readonl
     )
       continue;
     const id = slot.weapon;
-    const weapon = catalog.weapons[id];
+    const weapon = catalog.weapon(id)!; // All slot references are validated when the catalog loads.
     // These two base slots lack an explicit ForbiddenObjectStatus for the replacement.
     if (
       (id === 'AlliedFighterAircraftCannon' && statuses.has('WEAPON_UPGRADED_01')) ||
@@ -375,7 +373,7 @@ export function attackProfile(user: WeaponUser, target: WeaponTarget = { domain:
       const shrunk =
         user.shrunk ||
         user.statuses?.includes('SHRUNK') ||
-        user.modifiers?.some(id => gameCatalog.weaponCatalog.modifiers[id]?.statuses?.includes('SHRUNK'));
+        user.modifiers?.some(id => catalog.modifier(id)?.statuses?.includes('SHRUNK'));
       const size = shrunk && def.control === 'vehicle' ? gameCatalog.shrinkRay.range : 1;
       // Orders may allow an approach or sortie beyond the physical reach. Match Rust's limits.
       orderRange =

@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { placementCandidates, validTerrain } from '@ra3-agent/sdk';
+import { catalogVersion } from '../../sdk/src/catalog';
 import { metadataBanner } from '../../scripts/bot-metadata.mjs';
 import { layout, parseSuite } from '../../runtime/src/bot/scenario-config';
 import { runMatch } from '../../runtime/src/bot/scenario';
@@ -134,6 +135,14 @@ test('seeded shocks exercise the Bot, preserve identity and replay with late con
   assert.ok(result.events.every(e => e.recoveredAt && e.recoveredAt > e.at));
   const steps = rows.filter((r): r is Step => !('type' in r));
   assert.equal(steps.length, 307);
+  assert.deepEqual(
+    steps.flatMap(step => step.catalogVersion ?? []),
+    [catalogVersion],
+  );
+  assert.deepEqual(
+    rows.flatMap(row => ('botCatalogHash' in row ? [row.botCatalogHash] : [])),
+    [catalogVersion.contentHash],
+  );
   assert.equal(steps.find(r => r.resetEvents)?.snapshot.sequence, 53);
   const feedback = steps.flatMap(r => r.results);
   const delayed = feedback.find(r => r.status === 'unknown');

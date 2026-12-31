@@ -26,6 +26,7 @@ await build({
   outdir: 'dist',
   outExtension: { '.js': '.cjs' },
   bundle: true,
+  loader: { '.catalog.json': 'text' },
   platform: 'node',
   external: ['electron'],
   alias: { '@ra3-agent/sdk': '../../framework/sdk/src/index.ts' },
@@ -36,6 +37,7 @@ await build({
   entryPoints: ['src/renderer/index.tsx'],
   outdir: 'dist/renderer',
   bundle: true,
+  loader: { '.catalog.json': 'text' },
   format: 'iife',
   platform: 'browser',
   define: {

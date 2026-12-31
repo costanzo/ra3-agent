@@ -20,6 +20,7 @@ import {
   readScriptMetadata,
 } from '../../../../framework/scripts/bot-metadata.mjs';
 import { collect, draw, measure } from '../../../../framework/sdk/src/debug';
+import { catalogVersion } from '../../../../framework/sdk/src/catalog';
 import type { Snapshot as BotSnapshot } from '../../../../framework/sdk/src';
 import { overlays } from '../renderer/lib/map-diagnostics';
 import { MatchMapTracker } from '../renderer/lib/map-objects';
@@ -402,7 +403,7 @@ test('prepared observation records the first input of each match, respecting man
   write(input(match, 2));
   assert.equal(library.state.recording, undefined);
   assert.deepEqual(await compressedClip(library.recorder, dir, first.file), [
-    input(match),
+    { ...input(match), catalogVersion },
     { type: 'discarded', matchId: match, sequence: 1, reason: '录制已停止' },
   ]);
   write({ type: 'match_end', reason: 'left_match', matchId: match, results: [] });
@@ -528,6 +529,7 @@ test('live recording starts on a full input without restarting the bot or changi
   const [row, discarded] = await compressedClip(library.recorder, dir, file);
   assert.equal(discarded.type, 'discarded');
   assert.equal(row.snapshot.sequence, 2);
+  assert.deepEqual(row.catalogVersion, catalogVersion);
   assert.equal(row.snapshot.terrain.name, 'island');
   assert.equal(row.reuseTerrain, undefined);
   assert.ok((await library.run(record, dir)).ok);
@@ -561,7 +563,7 @@ test('compression failure keeps the original clip playable and shutdown drains t
   write(row);
   const file = recorder.current!.file;
   const raw = clipPath(dir, file);
-  assert.deepEqual(JSON.parse(await readFile(raw, 'utf8')), row);
+  assert.deepEqual(JSON.parse(await readFile(raw, 'utf8')), { ...row, catalogVersion });
   await writeFile(raw + '.br', 'existing');
   const warning = t.mock.method(console, 'warn', () => {});
   recorder.close();
@@ -573,7 +575,7 @@ test('compression failure keeps the original clip playable and shutdown drains t
   assert.equal((await readClip(dir, file))?.file, raw);
   assert.equal((await readClip(dir, file))?.frames.length, 1);
   assert.equal(await readFile(raw + '.br', 'utf8'), 'existing');
-  assert.deepEqual((await compressedClip(recorder, dir, next))[0], row);
+  assert.deepEqual((await compressedClip(recorder, dir, next))[0], { ...row, catalogVersion });
   assert.deepEqual((await readdir(dir)).sort(), [file, file + '.br', next + '.br'].sort());
   assert.equal(recorder.error, undefined);
   await assert.rejects(readClip(dir, '../' + next + '.br'), /文件名无效/);

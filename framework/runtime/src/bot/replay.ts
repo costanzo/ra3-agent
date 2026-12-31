@@ -1,5 +1,6 @@
 import { recordingLines } from '../../../../scripts/recording-lines.mjs';
 import { isDeepStrictEqual } from 'node:util';
+import { catalogVersion } from '../../../sdk/src/catalog';
 import { validAction } from './actions';
 import { BotProcess } from './process';
 import { isBoundary, type Decision, type Recording, type Step } from './protocol';
@@ -16,6 +17,8 @@ export interface ReplayFrame extends Decision {
 
 const replayIssues = {
   invalidRecord: '无效的回放记录',
+  hostCatalogMismatch: '宿主的游戏数据与录制版本不一致，请使用录制时的数据包复算，或直接查看录制。',
+  botCatalogMismatch: '机器人的游戏数据与录制版本不一致，请使用录制时的机器人版本复算，或直接查看录制。',
   mismatchedDiscard: '失效记录与决策帧不匹配',
   invalidArbitration: '无效的调度记录',
   missingArbitration: '决策帧缺少仲裁或失效记录',
@@ -150,6 +153,9 @@ export async function replay(
           )
         )
           throw new InvalidRecording('invalidArbitration');
+        // Older scripts and recordings may not declare their bundled SDK data.
+        if (worker?.catalogHash && step.botCatalogHash !== undefined && step.botCatalogHash !== worker.catalogHash)
+          throw new InvalidRecording('botCatalogMismatch');
         emit(step.trace);
         continue;
       }
@@ -184,6 +190,12 @@ export async function replay(
         !Array.isArray(step.snapshot.buildings)
       )
         throw new InvalidRecording('invalidSnapshot');
+      if (
+        entry !== undefined &&
+        step.catalogVersion !== undefined &&
+        !isDeepStrictEqual(step.catalogVersion, catalogVersion)
+      )
+        throw new InvalidRecording('hostCatalogMismatch');
       if (match !== step.snapshot.matchId) {
         if (match) throw new InvalidRecording('missingBoundary');
         match = step.snapshot.matchId;

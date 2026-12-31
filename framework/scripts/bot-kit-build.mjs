@@ -7,6 +7,7 @@ if (process.argv[2] === '--bundle') {
     entryPoints: ['src/bot.ts'],
     outfile: 'dist/bot.cjs',
     bundle: true,
+    loader: { '.catalog.json': 'text' },
     platform: 'node',
     target: 'node22',
     format: 'cjs',

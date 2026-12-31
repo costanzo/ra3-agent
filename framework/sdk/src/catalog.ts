@@ -1,14 +1,7 @@
-import type { UnitKind, VehicleKind } from './index';
-import {
-  objects,
-  units,
-  protocols,
-  shrinkRay,
-  veterancy,
-  weaponCatalog,
-  type Structure,
-  type TrainableKind,
-} from './generated/catalog';
+import { createCatalogIndex } from './catalog-index';
+import { readCatalog } from './catalog-source';
+import type { UnitProfile } from './unit-profile';
+import type { WeaponCatalog } from './weapon-catalog';
 
 export type AbilityTargetKind = 'none' | 'position' | 'enemy_vehicle' | 'infantry';
 export interface AbilityDefinition {
@@ -56,6 +49,15 @@ export interface GameObjectDefinition {
   readonly upgrade?: Readonly<{ anyOf: readonly string[]; label: string }>;
 }
 
+export interface UnitDefinition extends GameObjectDefinition {
+  readonly category: 'unit';
+  readonly faction: Exclude<GameObjectDefinition['faction'], 'neutral'>;
+}
+
+export interface BuildingDefinition extends GameObjectDefinition {
+  readonly category: 'building';
+}
+
 export interface ProtocolDefinition {
   readonly id: string;
   readonly name: string;
@@ -66,94 +68,30 @@ export interface ProtocolDefinition {
   readonly opening?: string;
 }
 
-function freeze<T>(value: T): T {
-  if (value && typeof value === 'object') {
-    for (const child of Object.values(value)) freeze(child);
-    Object.freeze(value);
-  }
-  return value;
+export interface CatalogVersion {
+  readonly schemaVersion: number;
+  readonly gameVersion: string;
+  readonly sourceRevision: string;
+  readonly contentHash: string;
 }
 
-/** Static metadata only. Availability always comes from the current frame. */
-export const gameCatalog = freeze({ objects, units, protocols, veterancy, shrinkRay, weaponCatalog });
-const byKey = new Map<string, GameObjectDefinition>();
-const profiles = new Map<string, (typeof units)[number]>();
-const trained = new Set<string>();
-const built = new Set<string>();
-const productIds = new Set(objects.flatMap(item => item.products ?? []));
-export const UNIT_KINDS = new Map<string, UnitKind>();
-export const VEHICLES = new Map<string, VehicleKind>();
-export const PRODUCTS = new Map<string, TrainableKind>();
-export const STRUCTURES = new Map<string, Structure>();
-export const CONSTRUCTION_YARDS = new Set<string>();
-export const BUILDERS = new Set<string>();
-
-for (const entry of objects) {
-  const { id, template, kind, demo, variants = [] } = entry;
-  const ids = [id, ...variants];
-  for (const key of [...ids, template, kind, demo]) if (key && !byKey.has(key)) byKey.set(key, entry);
-  if (entry.yard) for (const key of [...ids, template, demo]) if (key) CONSTRUCTION_YARDS.add(key);
-  if (entry.control === 'infantry') {
-    UNIT_KINDS.set(id, kind as UnitKind);
-    if (demo) UNIT_KINDS.set(demo, kind as UnitKind);
-  }
-  if (entry.control === 'vehicle') VEHICLES.set(id, kind as VehicleKind);
-  if (!productIds.has(id)) continue;
-  if (entry.category === 'unit') {
-    trained.add(kind);
-    PRODUCTS.set(id, kind as TrainableKind);
-    if (demo) PRODUCTS.set(demo, kind as TrainableKind);
-  } else {
-    built.add(kind);
-    for (const key of ids) STRUCTURES.set(key, kind as Structure);
-  }
-}
-for (const o of objects) {
-  if (o.products?.some(id => STRUCTURES.has(id))) {
-    for (const id of [o.id, ...(o.variants ?? [])]) BUILDERS.add(id);
-  }
+export interface CatalogData {
+  readonly objects: readonly (UnitDefinition | BuildingDefinition)[];
+  readonly units: readonly UnitProfile[];
+  readonly protocols: readonly ProtocolDefinition[];
+  readonly veterancy: Readonly<{ veteranDamage: number; heroicRange: number; heroicRateOfFire: number }>;
+  readonly shrinkRay: Readonly<{ damage: number; range: number; rateOfFire: number }>;
+  readonly weaponCatalog: WeaponCatalog;
 }
 
-// Display names resolve to the family's base template. Exact IDs always retain their variant.
-for (const profile of units) {
-  profiles.set(profile.template, profile);
-  if (profile.template !== profile.family) continue;
-  const definition = byKey.get(profile.template);
-  for (const alias of [profile.name, profile.english]) {
-    profiles.set(alias, profile);
-    if (definition && !byKey.has(alias)) byKey.set(alias, definition);
-  }
+export interface CatalogPack {
+  readonly version: CatalogVersion;
+  readonly data: CatalogData;
 }
 
-/** Static data for one exact template. Includes non-trainable and spawned forms. */
-export function unitProfile(unit: string | { readonly typeId?: string; readonly kind?: string } | undefined) {
-  const key = typeof unit === 'string' ? unit : (unit?.typeId ?? unit?.kind);
-  return key === undefined ? undefined : profiles.get(byKey.get(key)?.template ?? key);
-}
+/** Immutable template data. Availability and ownership come from the current frame. */
+export const { data: gameCatalog, version: catalogVersion } = readCatalog();
+export const catalog = createCatalogIndex(gameCatalog);
 
-export function isTrainableKind(value: unknown): value is TrainableKind {
-  return typeof value === 'string' && trained.has(value);
-}
-
-export function isStructure(value: unknown): value is Structure {
-  return typeof value === 'string' && built.has(value);
-}
-
-export function gameObject(type: string | undefined) {
-  return type === undefined ? undefined : byKey.get(type);
-}
-
-/** An empty slots array is distinct from an unknown or unmapped template. */
-export function weaponLoadout(type: string | undefined) {
-  const name = gameObject(type)?.template ?? unitProfile(type)?.template ?? type;
-  if (name && Object.hasOwn(weaponCatalog.loadouts, name)) return weaponCatalog.loadouts[name];
-}
-
-export function productName(type: string): string {
-  return gameObject(type)?.name ?? type;
-}
-
-export function queryType(typeId: string | undefined): string | undefined {
-  if (typeId && CONSTRUCTION_YARDS.has(typeId)) return 'construction_yard';
-  return gameObject(typeId)?.kind ?? typeId;
-}
+// Keep the original SDK entry points as aliases of the same queries.
+export const { gameObject, unitProfile, isTrainableKind, isStructure, weaponLoadout, productName, queryType } = catalog;

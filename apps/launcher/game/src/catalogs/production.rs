@@ -9,23 +9,24 @@ use std::collections::{HashMap, HashSet};
 pub(crate) const ALLIED_TECH2: u32 = 0xB0AD_E8C1;
 pub(crate) const ALLIED_TECH3: u32 = 0xC286_8D5F;
 
-const fn unit(template_hash: u32, base_cost: i32) -> ProductionOption {
-    ProductionOption {
-        template_hash,
-        base_cost,
-        structure: false,
-    }
+pub(crate) fn options(id: u32) -> &'static [ProductionOption] {
+    super::catalog()
+        .buildings
+        .get(&buildings::canonical_id(id))
+        .map_or(&[], |building| &building.products)
 }
 
-const fn structure(template_hash: u32, base_cost: i32) -> ProductionOption {
-    ProductionOption {
-        template_hash,
-        base_cost,
-        structure: true,
-    }
+fn required_structures(id: u32) -> &'static [u32] {
+    super::catalog()
+        .requires
+        .get(&id)
+        .map_or(&[], Vec::as_slice)
 }
 
-include!(concat!(env!("OUT_DIR"), "/production.rs"));
+pub(crate) fn required_upgrade(id: u32) -> Option<(&'static [u32], &'static str)> {
+    let (ids, label) = super::catalog().upgrades.get(&id)?;
+    Some((ids, label))
+}
 
 pub(crate) fn offers(
     options: &[ProductionOption],
@@ -87,7 +88,11 @@ mod tests {
 
     #[test]
     fn tech_readings_distinguish_unknown_missing_and_any_matching_upgrade() {
-        let tank = [unit(0x07B9_1527, 950)];
+        let tank = [ProductionOption {
+            template_hash: 0x07B9_1527,
+            base_cost: 950,
+            structure: false,
+        }];
         for (ready, tech2, tech3, expected, enabled) in [
             (Some(true), None, Some(true), UpgradeRequirement::Met, true),
             (

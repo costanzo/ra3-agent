@@ -1,26 +1,24 @@
 import type { Snapshot } from '../feed';
 import type { ConstructionView, ConstructionYard } from '../core/contracts';
 import type { Structure } from '../../../sdk/src';
-import { BUILDERS, CONSTRUCTION_YARDS, STRUCTURES } from '../../../sdk/src/catalog';
+import { catalog } from '../../../sdk/src/catalog';
 import { productionReason } from '../../../sdk/src/technology';
 
-export function isConstructionYard(typeId: string): boolean {
-  return CONSTRUCTION_YARDS.has(typeId);
-}
+export const isConstructionYard = catalog.isConstructionYard;
 
 export function readConstruction(snapshot: Snapshot): ConstructionView {
   const yards = new Map<string, ConstructionYard>();
   const owned: ConstructionView['owned'][number][] = [];
   const buildings = snapshot.buildings;
   for (const building of buildings ?? []) {
-    const kind = STRUCTURES.get(building.typeId);
+    const kind = catalog.structureKind(building.typeId);
     if (kind) owned.push({ kind, position: building.position });
-    if (!building.instanceId || !BUILDERS.has(building.typeId) || !building.production) continue;
+    if (!building.instanceId || !catalog.isBuilder(building.typeId) || !building.production) continue;
     const costs = new Map<Structure, number>();
     const enabled = new Set<Structure>();
     const disabledReasons = new Map<Structure, string>();
     for (const option of building.trainable ?? []) {
-      const kind = STRUCTURES.get(option.typeId);
+      const kind = catalog.structureKind(option.typeId);
       if (kind && option.structure) {
         if (enabled.has(kind)) continue;
         costs.set(kind, option.cost);
@@ -31,7 +29,7 @@ export function readConstruction(snapshot: Snapshot): ConstructionView {
     }
     if (!costs.size) continue;
     const queue = building.production.map(item => ({
-      kind: STRUCTURES.get(item.typeId) ?? null,
+      kind: catalog.structureKind(item.typeId) ?? null,
       ready: item.state === 'ready_to_place',
     }));
     const disabled = new Set([...costs.keys()].filter(kind => !enabled.has(kind)));

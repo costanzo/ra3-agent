@@ -2,6 +2,7 @@ import { botBanner, flatTerrain, recorded } from './fixtures';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -10,6 +11,7 @@ import { brotliDecompressSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { autoReinforcement, compose, nextStep, opening, scout, sentry, type Behavior } from '../../sdk/src';
+import { catalogVersion } from '../../sdk/src/catalog';
 import { AgentRuntime } from '../../runtime/src/core/runtime';
 import { BridgeClient } from '../../runtime/src/bridge-client';
 import type { SoundSettings, SoundStatus } from '../../runtime/src/feed';
@@ -519,7 +521,10 @@ test('a late discard from the previous Bot cannot enter a newly opened recording
       .trim()
       .split('\n')
       .map(line => JSON.parse(line)),
-    [JSON.parse(JSON.stringify(steps[0])), { type: 'discarded', matchId: 'a', sequence: 1, reason: '录制已停止' }],
+    [
+      { ...JSON.parse(JSON.stringify(steps[0])), catalogVersion },
+      { type: 'discarded', matchId: 'a', sequence: 1, reason: '录制已停止' },
+    ],
   );
 });
 
@@ -625,6 +630,13 @@ test('live CLI handles first-frame control, group interruption and recording fai
   const trail = () => readFileSync(resolve(dir, 'trail'), 'utf8');
   await run('control', '--control');
   assert.equal(trail(), 'control/1\nsent\nend\n');
+  const [input, decision] = readFileSync(resolve(dir, 'control.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map(line => JSON.parse(line));
+  assert.deepEqual(input.catalogVersion, catalogVersion);
+  assert.equal(decision.type, 'arbitration');
+  assert.ok(!('botCatalogHash' in decision)); // This API v2 script does not embed a version.
   await assert.rejects(run('busy', '--control'), { code: 1, stderr: /control_busy/ });
   assert.equal(readFileSync(resolve(dir, 'busy.jsonl'), 'utf8'), '');
   await assert.rejects(run('throw', '--control'), { code: 1, stdout: /first-step-failed/ });
@@ -692,6 +704,84 @@ test('compress recordings without overwriting files and replay the same input un
   await cli('--compress', file, '--replace');
   assert.deepEqual(readdirSync(dir), ['录制.jsonl.br']);
   assert.deepEqual(brotliDecompressSync(readFileSync(compressed)), bytes);
+});
+
+test('recalculation checks host and bundled Bot catalogs independently, while viewing and legacy replay stay available', async t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-catalog-replay-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = resolve(dir, 'recording.jsonl');
+  const entry = resolve(dir, 'bot.cjs');
+  const hash = 'a'.repeat(64);
+  writeFileSync(
+    entry,
+    `module.exports = class {
+    static apiVersion = 2;
+    static catalogVersion = { contentHash: '${hash}' };
+    onStep() {}
+  }`,
+  );
+  const { agent, steps } = setup();
+  await setImmediate();
+  agent.close();
+  const [input, arbitration] = recorded(steps[0]);
+  const save = (version?: typeof catalogVersion, botCatalogHash?: string) => {
+    const rows = [
+      { ...input, catalogVersion: version },
+      { ...arbitration, botCatalogHash },
+    ];
+    writeFileSync(file, rows.map(row => JSON.stringify(row)).join('\n'));
+  };
+  const review = (script?: string) => replay(script, file, () => {});
+  save();
+  await review(entry);
+  save(catalogVersion, hash);
+  await review(entry);
+  save({ ...catalogVersion, contentHash: 'b'.repeat(64) }, hash);
+  await assert.rejects(review(entry), /第 1 行.*宿主的游戏数据/);
+  await review();
+  save(catalogVersion, 'c'.repeat(64));
+  await assert.rejects(review(entry), /第 2 行.*机器人的游戏数据/);
+  await review();
+  writeFileSync(entry, 'module.exports = class { static apiVersion = 2; onStep() {} }');
+  await review(entry);
+});
+
+test('CLI can replay with an archived host catalog and keeps data overrides out of live sessions', async t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-catalog-archive-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const entry = resolve(dir, 'old-bot.cjs');
+  const file = resolve(dir, 'old.jsonl');
+  const archived = resolve(dir, '历史目录.catalog.json');
+  const run = (...args: string[]) => promisify(execFile)(process.execPath, [resolve(__dirname, 'cli.cjs'), ...args]);
+  const digest = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  const { stdout } = await run('--export-catalog', archived);
+  const pack = JSON.parse(readFileSync(archived, 'utf8'));
+  assert.deepEqual(pack.version, catalogVersion);
+  assert.equal(stdout.trim(), digest(pack.data));
+  await assert.rejects(run('--export-catalog', archived), /EEXIST/);
+  await assert.rejects(run(entry, '--control', '--catalog', archived), /仅用于 --replay/);
+  writeFileSync(entry, botBanner + 'module.exports = class { static apiVersion = 2; onStep() {} }');
+  const { agent, steps } = setup();
+  await setImmediate();
+  agent.close();
+  const [input, arbitration] = recorded(steps[0]);
+  pack.data.objects[0].cost += 1;
+  pack.version.contentHash = digest(pack.data);
+  writeFileSync(
+    file,
+    [JSON.stringify({ ...input, catalogVersion: pack.version }), JSON.stringify(arbitration)].join('\n'),
+  );
+  writeFileSync(archived, JSON.stringify(pack));
+  const review = () => run(entry, '--replay', file, '--catalog', archived);
+  await assert.rejects(run(entry, '--replay', file), /宿主的游戏数据/);
+  assert.equal(JSON.parse((await review()).stdout).matchesRecording, true);
+  pack.data.objects[0].cost += 1;
+  writeFileSync(archived, JSON.stringify(pack));
+  await assert.rejects(review(), /摘要不一致/);
+  pack.data.objects[0].kind = 'unknown_type';
+  pack.version.contentHash = digest(pack.data);
+  writeFileSync(archived, JSON.stringify(pack));
+  await assert.rejects(review(), /SDK 类型不兼容/);
 });
 
 test('replay awaits explicit ends, interruptions, explicit switches and EOF, and reports cleanup errors', async t => {

@@ -1,7 +1,10 @@
 import type { Snapshot } from './index';
 
-import { opening, protocols } from './generated/catalog';
-export const alliedProtocols = Object.freeze(opening);
+import { catalog, gameCatalog } from './catalog';
+import type { OpeningProtocols } from './generated/catalog';
+export const alliedProtocols: OpeningProtocols = Object.freeze(
+  Object.fromEntries(gameCatalog.protocols.flatMap(p => (p.opening ? [[p.opening, Number(p.id)]] : []))),
+) as OpeningProtocols;
 
 export interface SelectedProtocol {
   readonly id: number;
@@ -21,11 +24,10 @@ export interface ProtocolView {
 }
 
 const supported = new Set<number>(Object.values(alliedProtocols));
-const byId = new Map(protocols.map(protocol => [Number(protocol.id), protocol]));
 type ProtocolInput = ProtocolView & Pick<Snapshot, 'source'>;
 
 export function protocolName(id: number) {
-  return byId.get(id)?.name ?? String(id);
+  return catalog.protocol(id)?.name ?? String(id);
 }
 
 export function canSelectProtocol(input: ProtocolInput, id: number) {
@@ -47,7 +49,7 @@ export function selectProtocol(input: Snapshot, protocolId: number) {
 export function demoProtocolReady(owned: ProtocolView['protocols'], id: number) {
   const rows = owned?.filter(p => p.id === id);
   return (
-    byId.get(id)?.active === true &&
+    catalog.protocol(id)?.active === true &&
     rows?.length === 1 &&
     rows[0].state === 'active' &&
     (rows[0].cooldownSeconds === undefined || rows[0].cooldownSeconds === 0)
@@ -70,7 +72,7 @@ export function activateProtocol(input: Snapshot, protocolId: number) {
 /** Static metadata and selected state may be known even when no order can be issued. */
 export function protocolDetails(input: ProtocolInput, id: number) {
   return {
-    definition: byId.get(id),
+    definition: catalog.protocol(id),
     selected: input.protocols?.find(p => p.id === id),
     canSelect: canSelectProtocol(input, id),
     canActivate: canActivateProtocol(input, id),

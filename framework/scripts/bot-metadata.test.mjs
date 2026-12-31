@@ -11,6 +11,14 @@ import {
   readScriptMetadata,
 } from './bot-metadata.mjs';
 import { discoverExamples, packExamples } from './examples.mjs';
+import { catalogTypes, projectCatalog } from './generate-catalog.mjs';
+import { validateCatalog } from '../sdk/dist/catalog-validation.js';
+
+function generate(...sources) {
+  const pack = projectCatalog(...sources);
+  validateCatalog(pack);
+  return pack;
+}
 
 const bot = {
   id: 'test.example',
@@ -189,7 +197,6 @@ test('attacker ranges and warheads agree with the EA weapon snapshot used by the
 });
 
 test('unit profiles reject missing units, invalid armor, duplicates and incompatible XML snapshots', async () => {
-  const { generate } = await import('./generate-catalog.mjs');
   const game = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
   const roster = JSON.parse(await readFile('../contracts/unit-catalog.json', 'utf8'));
   const remaining = roster.units.filter(u => u.template !== 'AlliedMiner');
@@ -204,7 +211,6 @@ test('unit profiles reject missing units, invalid armor, duplicates and incompat
 });
 
 test('weapon snapshot covers the EA roster and rejects missing mounts and modifier drift', async () => {
-  const { generate } = await import('./generate-catalog.mjs');
   const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
   const snapshot = JSON.parse(await readFile('../contracts/weapon-catalog.json', 'utf8'));
   const { units, sourceRevision } = JSON.parse(await readFile('../contracts/unit-catalog.json', 'utf8'));
@@ -225,14 +231,14 @@ test('weapon snapshot covers the EA roster and rejects missing mounts and modifi
   const bad = structuredClone(snapshot);
   delete bad.weapons.JapanBaseDefenseGunAir;
   assert.throws(() => generate(data, bad), /Unknown weapon JapanBaseDefenseGunAir/);
-  delete snapshot.loadouts.SovietMiner;
-  assert.throws(() => generate(data, snapshot), /Missing weapon loadout SovietMiner/);
+  const missing = structuredClone(snapshot);
+  delete missing.loadouts.SovietMiner;
+  assert.throws(() => generate(data, missing), /Missing weapon loadout SovietMiner/);
   snapshot.modifiers.Unit_Heroic.range = 5;
   assert.throws(() => generate(data, snapshot), /Order modifiers differ/);
 });
 
 test('catalog generation checks alternate weapons and heroic multipliers', async () => {
-  const { generate } = await import('./generate-catalog.mjs');
   const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
   const javelin = data.objects.find(o => o.kind === 'javelin');
   assert.throws(() => generate({ ...data, veterancy: { ...data.veterancy, heroicRange: -1 } }), /Invalid veterancy/);
@@ -243,7 +249,6 @@ test('catalog generation checks alternate weapons and heroic multipliers', async
 });
 
 test('catalog generation rejects duplicate IDs and missing products', async () => {
-  const { generate } = await import('./generate-catalog.mjs');
   const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
   assert.throws(() => generate({ ...data, objects: [...data.objects, data.objects[0]] }), /repeated/);
   const missing = structuredClone(data);
@@ -256,8 +261,45 @@ test('catalog generation rejects duplicate IDs and missing products', async () =
   assert.throws(() => generate(data), /Invalid product/);
 });
 
+test('runtime validation rejects malformed identities and aliases before building indexes', async () => {
+  const pack = generate(JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8')));
+  const { objects, units, protocols } = pack.data;
+  for (const id of ['0x00000000', [objects[0].id], 123, '0xdeadbeef']) {
+    const changed = [{ ...objects[0], id }, ...objects.slice(1)];
+    assert.throws(
+      () => validateCatalog({ ...pack, data: { ...pack.data, objects: changed } }),
+      /Invalid or repeated ID/,
+    );
+  }
+  const reject = (data, error) =>
+    assert.throws(() => validateCatalog({ ...pack, data: { ...pack.data, ...data } }), error);
+  reject({ objects: 'invalid' }, /Invalid catalog version or data/);
+  reject({ objects: [{ ...objects[0], demo: objects[1].id }, ...objects.slice(1)] }, /Ambiguous identifier/);
+  reject({ units: [{ ...units[0], english: '0x00000000' }, ...units.slice(1)] }, /Invalid unit profile alias/);
+  reject({ protocols: [{ ...protocols[0], active: 'false' }, ...protocols.slice(1)] }, /Invalid protocol/);
+});
+
+test('runtime validation checks weapon arrays, effect references and unit mechanics before queries', async () => {
+  const pack = generate(JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8')));
+  const reject = (change, error) => {
+    const input = structuredClone(pack);
+    change(input.data);
+    assert.throws(() => validateCatalog(input), error);
+  };
+  const cannon = data => data.weaponCatalog.weapons.AlliedAntiVehicleVehicleTech1Cannon;
+  reject(data => delete cannon(data).damage, /Invalid weapon AlliedAntiVehicleVehicleTech1Cannon/);
+  reject(data => (cannon(data).damage[0].source = 'missing'), /Invalid weapon/);
+  reject(data => (cannon(data).damage[0].filter = 999), /Invalid weapon/);
+  reject(data => (cannon(data).modifiers = [{ id: 'missing' }]), /Invalid weapon/);
+  reject(data => (cannon(data).range = '150'), /Invalid weapon/);
+  reject(data => (cannon(data).timings = { reload: [5, 1] }), /Invalid weapon/);
+  reject(data => (data.weaponCatalog.loadouts.AlliedMiner.slots = {}), /Invalid weapon loadout/);
+  reject(data => (data.units[0].crusher.conditions = null), /Incomplete unit profile/);
+  reject(data => (data.units[0].geometry = 'invalid'), /Incomplete unit profile/);
+  reject(data => (data.units[0].speeds[0].surfaces = 1), /Incomplete unit profile/);
+});
+
 test('catalog generation rejects unsupported yard deployment and an air-only unit with no air limit', async () => {
-  const { generate } = await import('./generate-catalog.mjs');
   const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
   const fighter = data.objects.find(o => o.attack?.airOnly);
   fighter.deploysYard = true;
@@ -268,7 +310,6 @@ test('catalog generation rejects unsupported yard deployment and an air-only uni
 });
 
 test('catalog maps every Imperial core to its own building and distinguishes MCVs from outpost vehicles', async () => {
-  const { generate } = await import('./generate-catalog.mjs');
   const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
   const byTemplate = new Map(data.objects.map(o => [o.template, o]));
   const yard = byTemplate.get('JapanConstructionYard');
@@ -295,13 +336,16 @@ test('catalog maps every Imperial core to its own building and distinguishes MCV
       assert.ok(vehicle.abilities.some(a => a.id === 'deploy' && a.target === 'position'));
     }
   }
-  const source = generate(data);
+  const pack = generate(data);
+  const types = catalogTypes(pack.data);
+  assert.doesNotMatch(types, /export const|0x04F32965/);
+  assert.match(types, /export type TrainableKind/);
+  const source = JSON.stringify(pack);
   assert.match(source, /"deploysInto":"0x04F32965"/);
   assert.doesNotMatch(source, /0xCD754906/);
 });
 
 test('catalog rejects ambiguous, noncanonical or incompatible core deployments', async () => {
-  const { generate } = await import('./generate-catalog.mjs');
   const data = JSON.parse(await readFile('../contracts/game-catalog.json', 'utf8'));
   const core = data.objects.find(o => o.template === 'JapanRefineryEgg');
   const building = data.objects.find(o => o.id === core.deploysInto);

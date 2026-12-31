@@ -74,7 +74,7 @@ export class BotManager {
 
   constructor(
     name: string,
-    private readonly process: Pick<BotProcess, 'step' | 'end'>,
+    private readonly process: Pick<BotProcess, 'step' | 'end' | 'catalogHash'>,
     private readonly record?: (step: Recording) => void,
   ) {
     this.status = { name, actions: [], skipped: [], logs: [] };
@@ -291,7 +291,7 @@ export class BotManager {
     };
     this.status.trace = trace;
     this.recording = undefined;
-    this.record?.({ type: 'arbitration', trace });
+    this.record?.({ type: 'arbitration', trace, botCatalogHash: this.process.catalogHash });
     let selected: Intent | undefined;
     for (const [i, row] of candidates.entries()) {
       const { id, action } = row;

@@ -1,24 +1,14 @@
 //! Unit abilities for all factions from the shared game catalog.
 //! IDs of special powers are the SAGE hashes of their lowercase asset names.
 
-use crate::model::{Ability, AbilityDispatch as Dispatch, TargetKind, TargetUnitKind};
+use crate::model::{Ability, TargetUnitKind};
 
-const fn power(
-    id: &'static str,
-    label: &'static str,
-    target: TargetKind,
-    hash: u32,
-    target_type: u32,
-) -> Ability {
-    Ability {
-        id,
-        label,
-        target,
-        dispatch: Dispatch::Power { hash, target_type },
-    }
+pub(crate) fn for_unit(id: u32) -> &'static [Ability<'static>] {
+    super::catalog()
+        .units
+        .get(&id)
+        .map_or(&[], |unit| &unit.abilities)
 }
-
-include!(concat!(env!("OUT_DIR"), "/abilities.rs"));
 
 pub(crate) fn has_airborne_form(template: u32) -> bool {
     matches!(template, 0xC398_6ED4 | 0x6E8C_5FFF | 0xB142_DEC6)

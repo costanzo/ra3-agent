@@ -811,6 +811,8 @@ export const messages = {
   'protocols.selectedProtocolsUnavailable': '暂时无法读取已选协议。',
   'protocols.upgraded': '已升级',
   'recording.invalidRecord': '无效的回放记录',
+  'recording.hostCatalogMismatch': '宿主的游戏数据与录制版本不一致，请使用录制时的数据包复算，或直接查看录制。',
+  'recording.botCatalogMismatch': '机器人的游戏数据与录制版本不一致，请使用录制时的机器人版本复算，或直接查看录制。',
   'recording.mismatchedDiscard': '失效记录与决策帧不匹配',
   'recording.invalidArbitration': '无效的调度记录',
   'recording.missingArbitration': '决策帧缺少仲裁或失效记录',

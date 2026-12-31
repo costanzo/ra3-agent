@@ -207,8 +207,9 @@ pub(super) fn selectable_protocols(
         return None;
     }
     Some(
-        protocols::ALLIED_OPENING
-            .into_iter()
+        protocols::allied_opening()
+            .iter()
+            .copied()
             .filter(|id| {
                 !owned.iter().any(|tech| tech.id == *id)
                     && !disabled[..size]
@@ -395,7 +396,7 @@ mod tests {
         let player = 0x300000usize;
         let store = 0x400000u32;
         let list = 0x500000u32;
-        let [air, high_tech, scan] = protocols::ALLIED_OPENING;
+        let [air, high_tech, scan]: [u32; 3] = protocols::allied_opening().try_into().unwrap();
         let owned = [Protocol {
             id: scan,
             name: "侦察扫描",
@@ -425,7 +426,7 @@ mod tests {
         let allies = Faction::Allies;
         assert_eq!(
             choices(allies, Some(1), Some(&[]), 0),
-            Some(protocols::ALLIED_OPENING.to_vec())
+            Some(protocols::allied_opening().to_vec())
         );
         assert_eq!(choices(allies, Some(1), Some(&owned), 4), Some(vec![air]));
         assert_eq!(choices(allies, Some(0), Some(&owned), 0), Some(vec![]));

@@ -1,3 +1,5 @@
+use crate::catalogs::{WeaponLimits, weapon_limits};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(u32)]
 pub enum Stance {
@@ -16,16 +18,9 @@ pub struct WeaponState {
     pub shrunk: bool,
 }
 
-// Each pair is (base order limit, XML weapon reach), in world units.
-struct WeaponLimits {
-    ground: (u32, u32),
-    air: Option<(u32, u32)>,
-    minimum: u32,
-    air_only: bool,
-    vehicle: bool,
+pub fn alternate_weapon_label(id: u32) -> Option<&'static str> {
+    crate::catalogs::alternate_weapon_label(id)
 }
-
-include!(concat!(env!("OUT_DIR"), "/ranges.rs"));
 
 impl WeaponLimits {
     fn orders(&self, airborne: bool, state: WeaponState) -> Option<std::ops::RangeInclusive<f64>> {
@@ -38,7 +33,7 @@ impl WeaponLimits {
         };
         // Never scale an approach or sortie limit as though it were a weapon.
         let maximum = if state.veterancy == Some(3) {
-            f64::from(base).max(f64::from(reach) * HEROIC_RANGE)
+            f64::from(base).max(f64::from(reach) * self.heroic_range)
         } else {
             f64::from(base)
         };
@@ -48,7 +43,7 @@ impl WeaponLimits {
             f64::from(self.minimum)
         };
         let size = if self.vehicle && state.shrunk {
-            SHRUNK_RANGE
+            self.shrunk_range
         } else {
             1.
         };
@@ -143,7 +138,8 @@ pub enum AbilityTarget {
     Unit(u32),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TargetKind {
     None,
     Position,
@@ -181,9 +177,9 @@ pub fn attack_target_range(
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Ability {
-    pub id: &'static str,
-    pub label: &'static str,
+pub struct Ability<'a> {
+    pub id: &'a str,
+    pub label: &'a str,
     pub target: TargetKind,
     #[cfg(any(windows, test))]
     pub(crate) dispatch: AbilityDispatch,

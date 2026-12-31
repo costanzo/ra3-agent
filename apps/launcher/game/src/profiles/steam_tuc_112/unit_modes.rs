@@ -47,14 +47,7 @@ const IN_SPIDER_HOLE: usize = 221;
 const USER_1: usize = 283;
 const DISGUISED: usize = 329;
 
-#[derive(Clone, Copy)]
-pub(super) struct ToggleMode {
-    pub normal: &'static str,
-    pub alternate: &'static str,
-    pub power_hash: u32,
-}
-
-include!(concat!(env!("OUT_DIR"), "/modes.rs"));
+pub(super) use crate::catalogs::units::{ToggleMode, toggle_mode};
 
 pub(super) fn toggle_active(thing: &[u8]) -> bool {
     has_status(thing, GENERIC_TOGGLE_STATE)
@@ -80,7 +73,7 @@ pub(super) fn pose(template: u32, thing: &[u8], kind_low: Option<u32>) -> UnitPo
     let angle = f32::from_bits(word(thing, FACING));
     // The Sea-Wing's transformation and the Yari's charge can mask SUBMERGED
     // in the mode label. Preserve the status independently for all three subs.
-    let submarine = crate::catalogs::units::SUBMARINES.contains(&template);
+    let submarine = crate::catalogs::units::is_submarine(template);
     let airborne = if has_airborne_form(template) {
         Some(airborne_form(template, thing))
     } else if template == 0x12E7_D7A4 {

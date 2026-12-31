@@ -1,4 +1,5 @@
 import { measure } from './debug';
+import { catalogVersion } from './catalog';
 import type { Structure, TrainableKind } from './generated/catalog';
 import type { ProtocolView } from './protocols';
 export {
@@ -33,6 +34,12 @@ export type { Structure, TrainableKind, UnitTemplate } from './generated/catalog
 export * from './unit-profile';
 export * from './unit-combat';
 export {
+  catalog,
+  catalogVersion,
+  type CatalogData,
+  type CatalogVersion,
+  type UnitDefinition,
+  type BuildingDefinition,
   gameCatalog,
   gameObject,
   unitProfile,
@@ -321,6 +328,7 @@ export interface BotContext {
 /** Export a default Bot subclass. Every match gets a fresh instance. */
 export abstract class Bot implements Behavior {
   static readonly apiVersion = apiVersion;
+  static readonly catalogVersion = catalogVersion;
   configureManagers?(managers: ManagerRegistry): MaybeAsync<void>;
   onStart?(context: BotContext): MaybeAsync<void>;
   onEvent?(event: WorldEvent, world: World): MaybeAsync<void>;

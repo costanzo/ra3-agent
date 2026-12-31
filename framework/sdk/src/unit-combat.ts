@@ -1,4 +1,4 @@
-import { gameCatalog, unitProfile } from './catalog';
+import { catalog, unitProfile } from './catalog';
 import { observedAirborne } from './capabilities';
 import type { ArmorCondition, CrushLevels, LocomotorProfile } from './unit-profile';
 import type { WeaponDamage } from './weapon-catalog';
@@ -158,7 +158,7 @@ export function estimateDamage(part: WeaponDamage, subject: Subject, options: Hi
   const active = modeModifier(target);
   if (active && options.armorModifier && active !== options.armorModifier) return;
   const modifier = active ?? options.armorModifier;
-  const armorMultiplier = modifier === undefined ? 1 : gameCatalog.weaponCatalog.modifiers[modifier]?.armor;
+  const armorMultiplier = modifier === undefined ? 1 : catalog.modifier(modifier)?.armor;
   if (armorMultiplier === undefined) return;
   const percent = Object.hasOwn(armor.damage, part.type) ? armor.damage[part.type]! : armor.default;
   const amount = part.value * targetMultiplier * (percent / 100) * (armor.scalar / 100) * armorMultiplier;

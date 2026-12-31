@@ -1,5 +1,24 @@
 import { closeSync, openSync, writeFileSync } from 'node:fs';
+import { catalogVersion } from '../../../sdk/src/catalog';
 import type { Recording } from './protocol';
+
+// Stamp the sink, since a desktop clip can start well after the worker's first decision.
+export function withCatalogVersion(write: (row: Recording) => void) {
+  let firstInput = true;
+  let firstDecision = true;
+  return (row: Recording) => {
+    if ('snapshot' in row) {
+      if (firstInput) row = { ...row, catalogVersion };
+      firstInput = false;
+    } else if (row.type === 'arbitration') {
+      if (!firstDecision && row.botCatalogHash) row = { type: row.type, trace: row.trace };
+      firstDecision = false;
+    } else if (row.type === 'match_end' || row.type === 'match_interrupted') {
+      firstInput = firstDecision = true;
+    }
+    write(row);
+  };
+}
 
 export class Recorder {
   path?: string;
@@ -21,7 +40,7 @@ export class Recorder {
       if (pending) writeFileSync(file, JSON.stringify(pending) + '\n');
       pending = undefined;
     };
-    const write = (row: Recording) => {
+    const write = withCatalogVersion(row => {
       // The previous Bot may still be shutting down after a new recording starts.
       // The OS can reuse the descriptor, so compare the writer itself.
       if (this.current?.write !== write) return;
@@ -40,7 +59,7 @@ export class Recorder {
         this.error = '录制中断 · ' + String(error);
         this.close();
       }
-    };
+    });
     this.current = { file, write, finish };
     this.path = path;
     this.error = undefined;

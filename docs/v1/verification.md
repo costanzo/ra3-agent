@@ -2881,3 +2881,19 @@ I18N00 仅记录开发前的源码和目录核对。后续实现及验收见上�
 - `npm --prefix apps/desktop run test:dock` 使用真实 Electron 窗口和模拟游戏助手，核对一体化窗口最小化与恢复、普通窗口保持隐藏、同一渲染内容复用和返回后重绘。仅将透明测试窗口置顶，避免其被遮挡后暂停重绘。
 
 **[UI02](plan.md#battle-ui) 待实机。** 本次未启动游戏。下次在 Steam TUC 1.12 单机一体化对战中最小化，双击同包桌面端，核对游戏和工作台同步恢复、指挥权不变及录制连续。保留 HOST02、LAUNCH02、I18N01 和 UNIT05 的原恢复位置。
+
+<a id="catalog"></a>
+## CAT01–04 游戏目录运行时加载 · 2026-12-31
+
+基于 `3e6662d` 和本次工作区。三份源目录未改动。默认公开数据包的 SHA-256（按 `JSON.stringify(pack.data)` 计算）为 `988f7621db2be10c805a792cd88320d547a87ccd97a40eb7e47536149ad89971`。见[架构和边界](../../ARCHITECTURE.md#游戏目录和脚本边界)及[导出和复算方法](../../framework/sdk/README.md#catalog-replay)。
+
+| 范围 | 验证结果 |
+| --- | --- |
+| Windows Launcher | `cargo fmt --check`、工作区锁定依赖的检查、测试及 release 构建通过。Bridge 66、Game 67、CLI 3 项通过。交互窗口与离线游戏映像 2 项按默认设置忽略。[加载测试](../../apps/launcher/game/src/catalogs/tests.rs)覆盖前向引用、非法 ID、缺失依赖、价格、射程、派发参数、变体共用生产选项和目录复用。 |
+| 框架 | `format:check`、`test` 通过，422 项。[索引测试](../../framework/runner/src/catalog-index.test.ts)核对双向生产关系、两种激流、形态、建筑变体、协议、武器和只读对象。[目录校验](../../framework/scripts/bot-metadata.test.mjs)拒绝重复 ID、别名冲突、无效弹头引用、缺失伤害及碾压条件。 |
+| 版本与复算 | [Runner 测试](../../framework/runner/src/runner.test.ts)验证新旧录制、只读查看、宿主与 Bot 各自的版本不匹配、导出时防覆盖、历史包复算、摘要损坏、类型不兼容和实战模式拒绝外部包。每个对局或片段仅首帧写宿主版本，支持版本声明的 Bot 在首次仲裁写摘要。 |
+| 旧版对照 | 与本机 HOST08 包内 SDK 对比，完整公开数据深度相等。遍历对象的 ID、模板、短名、演示别名与建筑变体，7 个原有查询接口共 3318 次结果一致。用 HOST08 Runner 和盟军基线脚本生成两局模拟，均达到目标。新版 Runner 分别带旧版与新版基线 Bot 复算 `artifacts/catalog-01/before.jsonl`，均 200/200 帧与录制一致。 |
+| 桌面 | Electron 构建、`test:agent` 25 项、`test:battle` 43 项、`test:workbench` 73 项通过。包含独立项目安装、离线 SDK 编译、单文件分发和压缩分片回放。 |
+| 隔离演示 | Windows 开发版运行 [test-desktop-demo.mjs](../../scripts/test-desktop-demo.mjs)，核对菜单、入局、过期、退局清空、再次入局、单位与建筑及玩家命令、分段录制和中英文历史回放。最终构建首次在历史回放阶段等待 Electron 响应超时，未调整脚本，单独重跑完整流程通过并释放 38133 端口。 |
+
+**[CAT05](plan.md#catalog) 待实机。** 本次未运行真实游戏。下次与 UNIT05、UI02 使用同一批构建，在 Steam TUC 1.12 单机核对装甲工厂变体和守护者基础报价、科技限制、武器模式及实际技能反馈。保留新录制、对应 Bot 和公开数据包，退局后复算。

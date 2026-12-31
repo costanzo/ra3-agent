@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 运行时游戏目录 | 2026-12-31 [CAT01–04](verification.md#catalog) 已通过加载、关系查询、旧脚本、归档复算和隔离演示。见[架构](../../ARCHITECTURE.md#游戏目录和脚本边界)、[SDK 查询](../../framework/sdk/README.md#游戏目录和逐帧能力)及[归档方法](../../framework/sdk/README.md#catalog-replay)。下一步 [CAT05](plan.md#catalog) 随 UNIT05、UI02 用配套构建复核实战生产与技能，再重算新录制。保留 I18N06 等原有任务。 |
 | 桌面单实例 | 2026-12-31 [HOST08](verification.md#host08) 已通过 Windows 开发版与解压版并发启动、最小化唤醒、异常重启和隔离演示。预览包 `artifacts/host08/final/RA3-Agent.zip`。先退出旧版。下次 [UI02](plan.md#battle-ui) 在真实一体化对战时最小化再双击，复核游戏和工作台一起恢复，指挥与录制连续。保留 HOST02、LAUNCH02、I18N06 和 UNIT05 的恢复位置。 |
 | Electron 中英文 | 2026-12-31 [I18N01–05](verification.md#desktop-i18n) 完成中英文切换与 Windows 解压包演示。预览包 `artifacts/i18n/windows/RA3-Agent.zip` 包含 HOST08。首次跟随系统，在「设置 → 外观 → 界面语言」切换。新发起的参谋回答跟随界面，历史保留原文。[扩展说明](desktop-i18n.md)。下一步 [I18N06](plan.md#desktop-i18n) 随 UI02 核对游戏窗口和实机录制，随 LLM04、LLM07 核对真实模型。保留 UNIT05 等任务恢复位置。 |
 | 单位数据与海军 | 2026-12-29 [UNIT01–04](verification.md#unit-data) 已完成共享目录、姿态观测、伤害估算、海军技能和自动验证。见[原始核对表](../RA3-单位数据对照.xlsx)与 [SDK 示例](../../framework/sdk/README.md#单位资料朝向和潜艇)。下一步 [UNIT05](plan.md#unit-data) 用本次重建的配套组件在 Steam TUC 1.12 单机验证读数、技能、实际掉血与重播。既有 GROUP02、RANGE02、RANGE04 等实机任务独立保留。 |

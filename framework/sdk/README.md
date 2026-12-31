@@ -221,6 +221,24 @@ export default class MonitorBot extends Bot {
 
 ## 游戏目录和逐帧能力
 
+用只读的 `catalog` 查询静态关系。下面的例子中，同一类激流有陆上和海上两个生产模板。按短名查询会得到两座生产建筑，按具体模板查询只返回对应的生产建筑。
+
+```ts
+import { catalog, catalogVersion } from '@ra3-agent/sdk';
+
+const guardian = catalog.unit('guardian');
+const factory = catalog.building('war_factory');
+const options = catalog.productsFor('war_factory');    // 按装甲工厂的生产顺序排列
+const producers = catalog.producersFor('riptide');     // 装甲工厂和船坞
+const ground = catalog.producersFor('AlliedAntiInfantryVehicle_Ground');
+const forms = catalog.formsFor('riptide');             // 两种形态的护甲、机动和技能资料
+const cannon = catalog.weapon('AlliedAntiVehicleVehicleTech1Cannon');
+const prices = options.map(item => [item.name, item.cost]);
+const version = catalogVersion.contentHash;
+```
+
+单项查询找不到匹配项时返回 `undefined`。关系查询的数组在初始化时建立一次，未知类型返回空数组。游戏里的每辆车仍有自己的实例 ID、位置、生命值和当前武器状态。生产目录列出基础选项与价格，实际下单前仍需检查当前帧的 `building.canTrain`。
+
 `gameCatalog.objects` 列出已知单位和建筑，`gameCatalog.protocols` 列出已识别协议。用 `gameObject('AlliedFighterAircraft')`、`gameObject('0x3C82B910')` 或旧短名查询定义。未知类型返回 `undefined`。对象的 `products`、`requires`、`variants` 为模板 ID，`kind` 是动作与费用表的键。海陆激流共用 `riptide`，具体模板由生产建筑决定。协议定义的 ID 为十六进制字符串，选取动作接收数值 ID。
 
 | 要做什么 | 在当前帧检查什么 |
@@ -855,6 +873,22 @@ npm.cmd start -- --replay session.jsonl
 默认模式允许多个进程同时观察。`--control` 在每局首个可操作帧申请指挥权，获准后直接以 `control` 模式决策。当前已有指挥者时，Runner 报 `control_busy` 并以非零状态退出。被接管或续期失败时也会停止。需要交接时先暂停桌面指挥或结束当前 Runner，再启动新的控制方。
 
 录制可与 `--control` 同用，文件路径需要尚未存在。每个决策行保存实际的 Bot 输入和之前收到的命令结果。可选 `resetEvents` 记录基线重置。回放使用录制时的模式与结果，在本地重新计算候选动作，每次决策输出一行 JSON，整个过程可以离线运行。历史结果反映当时的对局，修改策略后产生的新动作不会改变录制数据。录制写入出错时，CLI 会报告文件不完整并停止。回放会等待上一局的 `onEnd` 和子进程退出，清理失败会报告录制行号和对局 ID。
+
+<a id="catalog-replay"></a>
+### 保存和复用回放所需的游戏数据
+
+每局或每个录制片段的首个输入会保存宿主 `catalogVersion`，包括数据格式、游戏版本、XML 修订和公开数据的 SHA-256 摘要。支持版本声明的 Bot 会在第一次仲裁时记录自己的 `botCatalogHash`。旧录制、旧脚本缺少相应字段时，Runner 继续复算，但无法确认缺失的版本。已知版本不一致时会提示是哪一方不同并停止复算，桌面仍可直接查看符合录制格式的历史决策。
+
+在独立项目中用录制时的 Runner 导出数据，另存当时的 Bot 单文件。升级后可以显式加载这份数据复算。
+
+```sh
+npm exec --offline -- ra3-bot --export-catalog match.catalog.json
+npm exec --offline -- ra3-bot dist/bot.cjs --replay match.jsonl --catalog match.catalog.json
+```
+
+导出不会覆盖已有文件。`--catalog` 只为离线复算选择宿主数据，不改变 Bot 随包携带的 SDK。目录内容、关联关系与类型集合会在启动时校验。若模板、生产类型或开局协议已不兼容，请使用录制时的 Runner 和 Bot。摘要用于识别数据版本，不能证明文件来源。
+
+### 对局边界
 
 录制中的对局边界按宿主实际观测区分，均不用于自动判定胜负。
 

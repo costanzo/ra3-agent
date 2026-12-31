@@ -6,6 +6,7 @@ import type { Reply, Request } from './protocol';
 
 const logs: string[] = [];
 let bot: Bot | undefined;
+let botCatalogHash: string | undefined;
 let matchId: string | undefined;
 let terrain: Terrain | undefined;
 let managers: ManagerPipeline | undefined;
@@ -21,6 +22,8 @@ async function load(id: string) {
   if (typeof Entry !== 'function' || Entry.apiVersion !== apiVersion) {
     throw new Error(`入口须默认导出 Bot API v${apiVersion} 的 Bot 子类并实现 onStep`);
   }
+  const hash = Entry.catalogVersion?.contentHash;
+  if (typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)) botCatalogHash = hash;
   const instance: Bot = new Entry();
   if (typeof instance.onStep !== 'function') throw new Error('Bot 需要实现 onStep');
   bot = instance;
@@ -110,6 +113,10 @@ process.on('message', (request: Request) => {
   queue = queue.then(async () => {
     try {
       const reply = await handle(request);
+      if (reply.type === 'decision' && botCatalogHash) {
+        reply.botCatalogHash = botCatalogHash;
+        botCatalogHash = undefined;
+      }
       if (request.type === 'step' && request.sampleMemory && reply.type === 'decision') {
         reply.rssBytes = process.memoryUsage.rss();
       }

@@ -19,6 +19,7 @@ import {
 import { validAction } from './actions';
 import { BotProcess } from './process';
 import type { Recording } from './protocol';
+import { withCatalogVersion } from './recorder';
 import { Scheduler, type Candidate } from './scheduler';
 import { layout, type Disruption, type ScenarioConfig } from './scenario-config';
 
@@ -457,7 +458,8 @@ interface MatchOptions {
 }
 
 export async function runMatch(entry: string, matchId: string, options: MatchOptions) {
-  const { config, interrupt, write, sample } = options;
+  const { config, interrupt, sample } = options;
+  const write = options.write && withCatalogVersion(options.write);
   const worker = new BotProcess(entry, undefined, options.cwd);
   const game = new Scenario(config, options.seed);
   const scheduler = new Scheduler();
@@ -501,6 +503,7 @@ export async function runMatch(entry: string, matchId: string, options: MatchOpt
       sample?.(sequence, elapsedMs, candidates, rssBytes);
       write?.({
         type: 'arbitration',
+        botCatalogHash: worker.catalogHash,
         trace: {
           matchId,
           sequence,

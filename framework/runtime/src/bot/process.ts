@@ -1,10 +1,12 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { join, resolve } from 'node:path';
+import { replayCatalogArgs } from './catalog-archive';
 import type { CommandResult } from '../../../sdk/src';
 import type { Decision, Reply, Step } from './protocol';
 
 /** One worker per match. The parent owns deadlines, validation and all Bridge requests. */
 export class BotProcess {
+  catalogHash?: string;
   private child?: ChildProcess;
   private pending?: { resolve(value: Decision): void; reject(error: Error): void; timer: NodeJS.Timeout };
   private closed = false;
@@ -22,7 +24,7 @@ export class BotProcess {
   private start() {
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' } as NodeJS.ProcessEnv;
     for (const key of Object.keys(env)) if (/^RA3_ADVISOR_KEY_/i.test(key)) delete env[key];
-    const child = fork(join(__dirname, 'bot-worker.cjs'), [resolve(this.entry)], {
+    const child = fork(join(__dirname, 'bot-worker.cjs'), [resolve(this.entry), ...replayCatalogArgs()], {
       cwd: this.cwd,
       execArgv: [],
       env,
@@ -51,6 +53,7 @@ export class BotProcess {
         return this.fail(new Error('Bot 返回了无效的决策'));
       }
       clearTimeout(this.pending.timer);
+      this.catalogHash ??= reply.botCatalogHash;
       this.pending.resolve(reply);
       this.pending = undefined;
     });

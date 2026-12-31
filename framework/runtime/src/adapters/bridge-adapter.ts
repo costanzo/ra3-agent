@@ -16,7 +16,7 @@ import {
   type Submission,
   type VisibleEnemy,
 } from '../core/contracts';
-import { gameObject, PRODUCTS, STRUCTURES, UNIT_KINDS, VEHICLES } from '../../../sdk/src/catalog';
+import { catalog, gameObject } from '../../../sdk/src/catalog';
 import { canAfford, clearanceCost, trainingCost } from '../../../sdk/src/economy';
 import { demoProtocolReady } from '../../../sdk/src/protocols';
 import { protocolAllowed } from '../core/protocols';
@@ -228,7 +228,7 @@ function observeBuildings(snapshot: Snapshot): ObservedBuilding[] {
               name,
               progress,
               ...(state !== undefined && { state }),
-              kind: PRODUCTS.get(typeId) ?? STRUCTURES.get(typeId),
+              kind: catalog.trainableKind(typeId) ?? catalog.structureKind(typeId),
             })) ?? null,
         }),
       });
@@ -259,7 +259,7 @@ function readProduction(snapshot: Snapshot): ProductionView {
       if (cost === undefined || !Number.isSafeInteger(cost) || cost < 0) complete = false;
       else remainingQueueCost += Math.ceil((cost * (100 - Math.min(100, Math.max(0, item.progress ?? 0)))) / 100);
     }
-    const queue = building.production?.map(item => PRODUCTS.get(item.typeId) ?? null) ?? null;
+    const queue = building.production?.map(item => catalog.trainableKind(item.typeId) ?? null) ?? null;
     if (types.size && queue === null) complete = false;
     if (!building.instanceId) {
       if (queue?.some(kind => kind !== null)) complete = false;
@@ -268,7 +268,7 @@ function readProduction(snapshot: Snapshot): ProductionView {
     const options = new Map<TrainableKind, number>();
     const disabled = new Map<TrainableKind, string>();
     for (const option of types.values()) {
-      const kind = PRODUCTS.get(option.typeId);
+      const kind = catalog.trainableKind(option.typeId);
       if (!kind || option.structure) continue;
       const reason = productionReason(option);
       if (reason) disabled.set(kind, reason);
@@ -387,7 +387,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       });
       handles.set(unit, id);
     }
-    const vehicle = VEHICLES.get(unit.typeId);
+    const vehicle = catalog.vehicleKind(unit.typeId);
     if (
       vehicle &&
       canUseNative &&
@@ -432,7 +432,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       unit.nativeControl &&
       unit.health &&
       unit.health.current > 0 &&
-      PRODUCTS.get(unit.typeId) === 'vindicator'
+      catalog.trainableKind(unit.typeId) === 'vindicator'
     ) {
       const id = String(unit.nativeId);
       const canReturn = !!unit.nativeControl.abilities?.some(a => a.id === 'return' && a.target === 'none');
@@ -450,7 +450,7 @@ export function readFrame(feed: Feed, now: number, nativeAvailable: boolean, map
       directBuildingAttack ||= attackEnabled;
       continue;
     }
-    const kind = UNIT_KINDS.get(unit.typeId);
+    const kind = catalog.infantryKind(unit.typeId);
     if (!kind) continue;
     const infantry = kind !== 'attack_dog';
     const id = demo ? unit.control?.instanceId : unit.nativeId?.toString();
@@ -616,8 +616,8 @@ export async function sendIntent(
       option =>
         (action.type === 'place' || !productionReason(option)) &&
         (action.type === 'train'
-          ? !option.structure && PRODUCTS.get(option.typeId) === action.kind
-          : option.structure && STRUCTURES.get(option.typeId) === action.kind),
+          ? !option.structure && catalog.trainableKind(option.typeId) === action.kind
+          : option.structure && catalog.structureKind(option.typeId) === action.kind),
     );
     if (!type) {
       return { kind: 'rejected', reason: 'production_unavailable', notSent: true };

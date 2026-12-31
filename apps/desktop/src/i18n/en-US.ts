@@ -830,6 +830,10 @@ export const messages = {
   'protocols.selectedProtocolsUnavailable': 'Selected protocols unavailable.',
   'protocols.upgraded': 'Upgraded',
   'recording.invalidRecord': 'Invalid replay record',
+  'recording.hostCatalogMismatch':
+    'The host game data differs from the recording. Use the original data pack to recalculate decisions, or open the recording for viewing.',
+  'recording.botCatalogMismatch':
+    'The bot game data differs from the recording. Use the original bot version to recalculate decisions, or open the recording for viewing.',
   'recording.mismatchedDiscard': 'Discard record does not match the decision frame',
   'recording.invalidArbitration': 'Invalid scheduling record',
   'recording.missingArbitration': 'Missing scheduling or discard record for the decision frame',

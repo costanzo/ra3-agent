@@ -80,7 +80,7 @@ pub(super) fn read_capabilities(
 }
 
 // Both observation and final order validation use the current unit state.
-pub(super) fn available_abilities(hash: u32, thing: &[u8]) -> &'static [Ability] {
+pub(super) fn available_abilities(hash: u32, thing: &[u8]) -> &'static [Ability<'static>] {
     let abilities = abilities::for_unit(hash);
     // SpecialPower_TeslaNova requires OVER_WATER. Recheck on dispatch as well.
     if hash == 0xAFF6_2E78 && !unit_modes::over_water(thing) {
@@ -159,7 +159,7 @@ pub(super) fn find_toggle(
     base: usize,
     address: u32,
     thing: &[u8],
-    mode: ToggleMode,
+    mode: ToggleMode<'_>,
 ) -> Option<u32> {
     let modules = word(thing, MODULES) as usize;
     let read_word = |read: &mut _, pointer, offset| {

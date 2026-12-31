@@ -2,22 +2,52 @@
 //!
 //! Includes selectable faction units in XMLFiles/*/Units, their mobile form
 //! variants, and the Empire's mobile cores in XMLFiles/Japan/Eggs. Entries use
-//! the SAGE hash of the lower-case GameObject ID and are ordered by hash.
+//! the SAGE hash of the lower-case GameObject ID.
 
-use crate::model::Faction::{self, Allies, Japan, Soviet};
+use super::WeaponLimits;
+use crate::model::{Ability, Faction};
+
+pub(super) struct UnitDefinition<'a> {
+    pub name: &'a str,
+    pub faction: Faction,
+    pub submarine: bool,
+    pub water_vehicle: bool,
+    pub mode: Option<ToggleMode<'a>>,
+    pub primary: Option<WeaponLimits>,
+    pub alternate: Option<WeaponLimits>,
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    pub abilities: Vec<Ability<'a>>,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) struct ToggleMode<'a> {
+    pub normal: &'a str,
+    pub alternate: &'a str,
+    pub power_hash: u32,
+}
 
 pub(crate) fn name(hash: u32) -> Option<&'static str> {
     template(hash).map(|(name, _)| name)
 }
 
 pub(crate) fn template(hash: u32) -> Option<(&'static str, Faction)> {
-    TEMPLATES
-        .binary_search_by_key(&hash, |&(id, _, _)| id)
-        .ok()
-        .map(|index| (TEMPLATES[index].1, TEMPLATES[index].2))
+    let unit = super::catalog().units.get(&hash)?;
+    Some((unit.name, unit.faction))
 }
 
-include!(concat!(env!("OUT_DIR"), "/units.rs"));
+#[cfg(any(windows, test))]
+pub(crate) fn is_submarine(id: u32) -> bool {
+    super::catalog()
+        .units
+        .get(&id)
+        .is_some_and(|unit| unit.submarine)
+}
+
+#[cfg(any(windows, test))]
+pub(crate) fn toggle_mode(id: u32) -> Option<ToggleMode<'static>> {
+    super::catalog().units.get(&id)?.mode
+}
 
 // SpecialPower_KamikazeAttack also allows some structures and neutral objects.
 // Only enemy unit handles have a verified targeting path here.
@@ -27,11 +57,14 @@ pub fn can_target_kamikaze(
     airborne: Option<bool>,
     submerged: Option<bool>,
 ) -> bool {
-    WATER_VEHICLES.contains(&template)
+    let Some(unit) = super::catalog().units.get(&template) else {
+        return false;
+    };
+    unit.water_vehicle
         && over_water
         && airborne == Some(false)
         && submerged != Some(true)
-        && (!SUBMARINES.contains(&template) || submerged == Some(false))
+        && (!unit.submarine || submerged == Some(false))
 }
 
 #[cfg(test)]
@@ -40,7 +73,7 @@ fn unit_ability_targets_agree_with_their_catalog_metadata() {
     use super::abilities;
     use crate::model::{AbilityDispatch, TargetKind};
 
-    for &(template, _, _) in TEMPLATES {
+    for &template in super::catalog().units.keys() {
         for ability in abilities::for_unit(template) {
             match ability.dispatch {
                 AbilityDispatch::Unload => assert_eq!(ability.target, TargetKind::None),

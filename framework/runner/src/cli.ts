@@ -1,17 +1,14 @@
 import { closeSync, mkdirSync, openSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { agentHome, appPaths } from '../../../scripts/app-paths.mjs';
-import { replay } from '../../runtime/src/bot/replay';
-import { simulate } from '../../runtime/src/bot/scenario';
 import { parseArgs } from 'node:util';
-import { LiveSession } from '../../runtime/src/live-session';
-import { scriptBotFactory } from '../../runtime/src/bot/manager';
-import { Recorder } from '../../runtime/src/bot/recorder';
-import { compressRecording } from '../../runtime/src/bot/compress-recording';
-import { benchmark } from '../../runtime/src/bot/benchmark';
-import { describeScript } from '../../runtime/src/bot/script';
+import { openReplayCatalog } from '../../runtime/src/bot/catalog-archive';
+import { readCatalog } from '../../sdk/src/catalog-source';
 
-function live(entry: string, name: string, control: boolean, record?: string) {
+async function live(entry: string, name: string, control: boolean, record?: string) {
+  const { LiveSession } = await import('../../runtime/src/live-session');
+  const { scriptBotFactory } = await import('../../runtime/src/bot/manager');
+  const { Recorder } = await import('../../runtime/src/bot/recorder');
   function fail(message: string) {
     console.error(message);
     process.exitCode = 1;
@@ -25,7 +22,7 @@ function live(entry: string, name: string, control: boolean, record?: string) {
     cwd: process.cwd(),
     onCleanup: done => session.trackCleanup(done),
   });
-  const session: LiveSession = new LiveSession({
+  const session: InstanceType<typeof LiveSession> = new LiveSession({
     createBot,
     autoControl: control,
     offline: () => !!recorder.error,
@@ -87,14 +84,31 @@ async function main() {
       control: { type: 'boolean' },
       record: { type: 'string' },
       replay: { type: 'string' },
+      catalog: { type: 'string' },
+      'export-catalog': { type: 'string' },
       compress: { type: 'string' },
       replace: { type: 'boolean' },
       help: { type: 'boolean' },
     },
   });
+  if (values['export-catalog'] !== undefined) {
+    if (!values['export-catalog'] || positionals.length || Object.keys(values).length !== 1)
+      throw new Error('用法：ra3-bot --export-catalog 新文件.catalog.json');
+    const pack = readCatalog();
+    writeFileSync(values['export-catalog'], JSON.stringify(pack), { flag: 'wx' });
+    console.log(pack.version.contentHash);
+    return;
+  }
+  // Choose the archive before importing any runtime module that constructs the host's SDK indexes.
+  if (values.catalog !== undefined) {
+    if (!values.catalog || !values.replay || Object.keys(values).some(k => k !== 'catalog' && k !== 'replay'))
+      throw new Error('--catalog 仅用于 --replay 离线复算');
+    openReplayCatalog(values.catalog);
+  }
   if (values.compress !== undefined || values.replace) {
     if (!values.compress || positionals.length || Object.keys(values).some(k => k !== 'compress' && k !== 'replace'))
       throw new Error('用法：ra3-bot --compress 录制.jsonl [--replace]');
+    const { compressRecording } = await import('../../runtime/src/bot/compress-recording');
     console.log(await compressRecording(values.compress, { replace: values.replace }));
     return;
   }
@@ -104,6 +118,8 @@ async function main() {
     );
     console.log('ra3-bot <bot.js> --benchmark suite.json [--report new-directory] [--compare baseline.js]');
     console.log('ra3-bot --print-home');
+    console.log('ra3-bot --export-catalog 新文件.catalog.json');
+    console.log('ra3-bot <bot.js> --replay file.jsonl[.br] [--catalog 历史数据包.catalog.json]');
     console.log('ra3-bot --compress file.jsonl [--replace]  默认保留原文件，--replace 会在校验通过后删除原文件');
     if (!values.help) process.exitCode = 1;
     return;
@@ -119,6 +135,7 @@ async function main() {
       values.simulate !== undefined
     )
       throw new Error('批量测试仅支持离线运行，请指定新的报告目录或省略 --report');
+    const { benchmark } = await import('../../runtime/src/bot/benchmark');
     const { passed, directory, candidate, baseline } = await benchmark(
       positionals[0],
       values.benchmark,
@@ -131,10 +148,12 @@ async function main() {
   }
   if (values.compare !== undefined || values.report !== undefined)
     throw new Error('--compare 和 --report 仅用于 --benchmark');
+  const { describeScript } = await import('../../runtime/src/bot/script');
   const { label } = await describeScript(positionals[0]);
   if (values.simulate !== undefined) {
     if (values.control || values.replay !== undefined || values.record !== undefined)
       throw new Error('模拟仅支持离线决策');
+    const { simulate } = await import('../../runtime/src/bot/scenario');
     const file = openSync(recording(values.simulate, 'simulate'), 'wx');
     try {
       const summaries = await simulate(
@@ -151,9 +170,10 @@ async function main() {
   if (values.faults) throw new Error('--faults 仅用于 --simulate');
   if (values.replay !== undefined) {
     if (values.control || values.record !== undefined) throw new Error('回放仅支持离线决策');
+    const { replay } = await import('../../runtime/src/bot/replay');
     return replay(positionals[0], values.replay, row => console.log(JSON.stringify(row)));
   }
-  live(
+  return live(
     positionals[0],
     label,
     values.control ?? false,
