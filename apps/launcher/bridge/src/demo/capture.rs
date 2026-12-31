@@ -64,6 +64,9 @@ pub async fn run(state: Arc<GameState>, demo: Arc<DemoBackend>) {
             state.begin_match(match_key, DEMO_PLAYER_ID, None);
             demo.publish(match_key, demo_sample(cycle_ms));
         }
+        // Coalesce any immediate demo command updates with the next tick, even
+        // during the pause used to exercise stale snapshots.
+        state.notify();
     }
 }
 

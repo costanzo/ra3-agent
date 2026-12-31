@@ -78,7 +78,7 @@ impl TryFrom<u32> for TrainCount {
     }
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QueueState {
     Queued,
@@ -89,7 +89,7 @@ pub enum QueueState {
     ReadyToPlace,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrainingOption {
     pub type_id: std::borrow::Cow<'static, str>,
@@ -103,7 +103,7 @@ pub struct TrainingOption {
     pub requirements: Option<ProductionRequirements>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductionRequirements {
     pub producer_ready: Option<bool>,

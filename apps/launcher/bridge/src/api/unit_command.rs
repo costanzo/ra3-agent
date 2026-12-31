@@ -296,7 +296,7 @@ impl Direction {
     }
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stance {
     Aggressive,
@@ -316,7 +316,7 @@ impl From<Stance> for ra3_agent_game::Stance {
     }
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -329,14 +329,14 @@ pub struct NativeCapabilities {
     pub abilities: Vec<NativeAbility>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 pub struct NativeAbility {
     pub id: &'static str,
     pub label: &'static str,
     pub target: AbilityTargetKind,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AbilityTargetKind {
     None,
@@ -357,14 +357,14 @@ impl From<ra3_agent_game::TargetKind> for AbilityTargetKind {
     }
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeMode {
     pub alternate: bool,
     pub next_label: &'static str,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     pub instance_id: String,

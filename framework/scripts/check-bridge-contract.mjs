@@ -45,6 +45,12 @@ export function checkExamples() {
   }
 }
 
+export function checkEvent(name, data) {
+  const stream = api.paths['/v1/events'].get.responses['200'].content['text/event-stream'];
+  check({ $ref: '#/components/schemas/FeedEventName' }, name, 'SSE event');
+  check(stream['x-event-data'], data, 'SSE ' + name);
+}
+
 export function checkExchange(path, body, headers, response, data) {
   const operation = api.paths[path]?.[body === undefined ? 'get' : 'post'];
   if (response.status === 404) {

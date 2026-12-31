@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::{
     control::CameraFocus,
+    events::Events,
     orders::{Body, Order},
     player, production, sound,
     telemetry::Status,
@@ -38,7 +39,12 @@ struct ErrorBody<R> {
 }
 
 pub fn router(game: Arc<GameState>, commands: CommandService) -> Router {
+    let events = Events::start(game.clone());
     Router::new()
+        .route(
+            "/v1/events",
+            get(move || async move { ([(header::CACHE_CONTROL, "no-store")], events.subscribe()) }),
+        )
         .route("/v1/status", get(status))
         .route("/v1/snapshot", get(snapshot))
         .route("/v1/map", get(match_map))

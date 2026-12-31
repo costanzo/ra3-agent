@@ -119,6 +119,7 @@ test('首帧早于地形时尽快重读地图，成功后复用同局结果', as
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     const path = new URL(url).pathname;
+    if (path === '/v1/events') return new Response(null, { status: 404 });
     if (path === '/v1/status') return Response.json({ matchId, source: 'native', gamePhase: 'in_match' });
     if (path === '/v1/snapshot') return Response.json({ matchId, freshness: 'fresh' });
     if (path === '/v1/map' && ++reads > 1) return matchId === 'late' ? lateMap : Response.json({ matchId, terrain });

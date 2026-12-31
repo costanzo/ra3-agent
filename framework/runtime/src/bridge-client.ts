@@ -1,6 +1,9 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { MatchControl, type ControlError } from './control';
+import { readEventStream } from './event-stream';
+import { applyFeedEvent, type StreamFeed } from './feed-events';
 import type { paths } from '../../../contracts/generated/openapi';
-import type { DesktopMatchMap, MatchMap } from './feed';
+import { MAX_SAMPLE_AGE_MS, type DesktopMatchMap, type MatchMap } from './feed';
 import { validTerrain } from '../../sdk/src/terrain';
 import type {
   CameraFailure,
@@ -22,6 +25,7 @@ import type {
 
 const BRIDGE_URL = 'http://127.0.0.1:38133';
 const POLL_INTERVAL_MS = 100;
+const RECONNECT_MS = 250;
 const REQUEST_TIMEOUT_MS = 1250;
 const COMMAND_TIMEOUT_MS = 4500;
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -63,6 +67,12 @@ function isJson(response: Response) {
 
 export class BridgeClient {
   private current: Feed = { connection: 'connecting' };
+  // The wire baseline tracks terrain availability on the server. The public
+  // feed exposes mapReady only once we have validated the corresponding map.
+  private stream?: StreamFeed;
+  private pending = Promise.resolve();
+  private expiry?: NodeJS.Timeout;
+  private mapRetry?: NodeJS.Timeout;
   private timer?: NodeJS.Timeout;
   private controller?: AbortController;
   private stopped = false;
@@ -132,12 +142,15 @@ export class BridgeClient {
   }
 
   start(): void {
-    void this.poll();
+    if (!this.stopped && !this.controller) void this.connect();
   }
 
   stop() {
     this.stopped = true;
+    this.stream = undefined;
     this.mapRequest = undefined;
+    clearTimeout(this.expiry);
+    clearTimeout(this.mapRetry);
     clearTimeout(this.timer);
     this.controller?.abort();
     return this.control.release();
@@ -149,12 +162,14 @@ export class BridgeClient {
 
   private refreshMap(feed: Feed) {
     const id = feed.connection === 'connected' && feed.status.gamePhase === 'in_match' && feed.status.matchId;
-    if (!id) {
+    if (!id || (this.stream && !this.stream.mapReady)) {
+      clearTimeout(this.mapRetry);
       this.mapRequest = undefined;
       return;
     }
     const previous = this.mapRequest;
     if (previous?.matchId === id && (previous.map || Date.now() < previous.retryAt)) return;
+    clearTimeout(this.mapRetry);
     // Terrain loads independently of the first snapshot. Retry the initial miss promptly.
     const retryDelay = previous?.matchId === id ? 3000 : 250;
     const result = request('/v1/map', AbortSignal.timeout(REQUEST_TIMEOUT_MS))
@@ -167,8 +182,23 @@ export class BridgeClient {
     this.mapRequest = { matchId: id, result, retryAt: Infinity };
     void result.then(map => {
       if (this.mapRequest?.result !== result) return;
-      if (map) this.mapRequest.map = map;
-      else this.mapRequest.retryAt = Date.now() + retryDelay;
+      if (map) {
+        this.mapRequest.map = map;
+        if (this.stream) {
+          void this.update(() => {
+            if (this.mapRequest?.result === result && this.current.connection === 'connected' && !this.current.mapReady)
+              return this.current;
+          });
+        }
+      } else if (this.stream) {
+        // A ready notification may be the last event for this match. Retry
+        // transient map errors independently of subsequent snapshot traffic.
+        this.mapRetry = setTimeout(() => {
+          if (this.mapRequest?.result !== result) return;
+          this.mapRequest.retryAt = 0;
+          this.refreshMap(this.current);
+        }, retryDelay);
+      } else this.mapRequest.retryAt = Date.now() + retryDelay;
     });
   }
 
@@ -241,7 +271,7 @@ export class BridgeClient {
   }
 
   // A bot can start before the game does. Consume the request on the first
-  // ready reading so later polls won't undo a manual change.
+  // ready reading so later updates won't undo a manual change.
   enableBackgroundSoundWhenReady(): void {
     if (this.stopped) return;
     const sound = this.current.connection === 'connected' ? this.current.sound : null;
@@ -261,6 +291,7 @@ export class BridgeClient {
 
   async setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null> {
     this.waitingForSound = false;
+    const revision = this.soundRevision;
     try {
       const response = await fetch(`${BRIDGE_URL}/sound`, {
         method: 'PUT',
@@ -273,17 +304,19 @@ export class BridgeClient {
         if (response.ok) {
           const sound = (await response.json()) as SoundStatus;
           if (sound.state === 'ready' && sound.sessionId === settings.sessionId) {
-            const current = this.current;
-            if (
-              !this.stopped &&
-              current.connection === 'connected' &&
-              current.sound?.state === 'ready' &&
-              current.sound.sessionId === sound.sessionId
-            ) {
+            await this.update(() => {
+              const current = this.current;
+              if (
+                revision !== this.soundRevision ||
+                current.connection !== 'connected' ||
+                current.sound?.state !== 'ready' ||
+                current.sound.sessionId !== sound.sessionId
+              )
+                return;
               this.soundRevision++;
-              this.current = { ...current, sound };
-              this.onChange(this.current);
-            }
+              if (this.stream) this.stream = { ...this.stream, sound };
+              return { ...current, sound };
+            });
             return null;
           }
         } else {
@@ -292,7 +325,7 @@ export class BridgeClient {
         }
       }
     } catch {
-      // A later poll can confirm the setting if the bridge did not reply.
+      // A later observation can confirm the setting if the bridge did not reply.
     }
     return 'request_failed';
   }
@@ -304,7 +337,7 @@ export class BridgeClient {
   ): Promise<OrderResult> {
     const token = this.control.token(order.matchId);
     if (!token) return { ok: false, reason: 'control_lost' };
-    // Polling can advance the feed before this request completes.
+    // Streaming can advance the feed before this request completes.
     const feed = this.feed;
     const before = feed.connection === 'connected' && feed.status.matchId === order.matchId ? feed : undefined;
     const timeout = AbortSignal.timeout(COMMAND_TIMEOUT_MS);
@@ -354,39 +387,116 @@ export class BridgeClient {
     return { ok: false, reason: 'request_failed' };
   }
 
-  private async poll(): Promise<void> {
+  // Serialize stream events, map completion, local expiry and sound replies.
+  // LiveSession may be awaiting its initial control grant inside onChange.
+  private update(next: () => Feed | undefined, pollMs?: number): Promise<void> {
+    const result = this.pending.then(async () => {
+      if (this.stopped) return;
+      const feed = next();
+      if (!feed) return;
+      const prior = this.current;
+      this.refreshMap(feed);
+      if (feed.connection === 'connected') {
+        const id = feed.status.gamePhase === 'in_match' ? feed.status.matchId : null;
+        // Local timers, map completion and PUT replies cannot extend a lease.
+        if (feed === this.stream || pollMs !== undefined) this.control.observe(id);
+        this.current = { ...feed, mapReady: !!id && this.matchMap?.matchId === id };
+        if (this.stream && (prior.connection !== 'connected' || prior.snapshot !== feed.snapshot))
+          this.scheduleExpiry(feed.snapshot);
+      } else {
+        this.current = feed;
+        clearTimeout(this.expiry);
+      }
+      try {
+        await this.onChange(this.current, pollMs);
+      } catch (error) {
+        console.error('Bridge feed callback failed', error);
+        throw error;
+      }
+      if (this.waitingForSound) this.enableBackgroundSoundWhenReady();
+    });
+    // A rejected event must not block the subsequent disconnect notification.
+    this.pending = result.catch(() => {});
+    return result;
+  }
+
+  private scheduleExpiry(snapshot: Snapshot | null) {
+    clearTimeout(this.expiry);
+    if (snapshot?.freshness !== 'fresh') return;
+    const deadline = Date.parse(snapshot.capturedAt) + MAX_SAMPLE_AGE_MS;
+    const remaining = deadline - Date.now();
+    if (!(remaining > 0)) return; // readFrame already treats this sample as stale.
+    this.expiry = setTimeout(() => {
+      void this.update(() => {
+        if (this.current.connection !== 'connected' || this.current.snapshot !== snapshot) return;
+        if (Date.now() < deadline) {
+          this.scheduleExpiry(snapshot);
+          return;
+        }
+        // Re-evaluate the runtime's age limit even when all we get is heartbeats.
+        // The server's own stale transition comes later and keeps its meaning.
+        return this.current;
+      });
+    }, remaining);
+  }
+
+  private async connect() {
     const controller = new AbortController();
-    const started = performance.now();
-    const soundRevision = this.soundRevision;
     this.controller = controller;
     try {
-      const feed = await readFeed(controller.signal);
-      if (!this.stopped) {
-        if (
-          soundRevision !== this.soundRevision &&
-          feed.connection === 'connected' &&
-          feed.sound?.state === 'ready' &&
-          this.current.connection === 'connected' &&
-          this.current.sound?.state === 'ready' &&
-          this.current.sound.sessionId === feed.sound.sessionId
-        ) {
-          feed.sound = this.current.sound;
-        }
-        this.current = feed;
-        this.refreshMap(feed);
-        if (feed.connection === 'connected') {
-          const id = feed.status.gamePhase === 'in_match' ? feed.status.matchId : null;
-          this.control.observe(id);
-          feed.mapReady = !!id && this.matchMap?.matchId === id;
-        }
-        await this.onChange(feed, Math.round(performance.now() - started));
-        if (this.waitingForSound) this.enableBackgroundSoundWhenReady();
-      }
+      const outcome = await readEventStream(
+        BRIDGE_URL + '/v1/events',
+        controller,
+        REQUEST_TIMEOUT_MS,
+        (event, data) =>
+          this.update(() => {
+            const feed = applyFeedEvent(this.stream, event, data);
+            if (feed.sound !== this.stream?.sound) this.soundRevision++;
+            this.stream = feed;
+            return feed;
+          }),
+        () => {
+          const status = this.stream?.status;
+          if (status?.gamePhase === 'in_match') this.control.observe(status.matchId);
+        },
+      );
+      // Only an explicit missing endpoint identifies an older Launcher. On
+      // any other failure reconnect for a new init, never mix two baselines.
+      if (outcome === 'unsupported') await this.pollLegacy(controller.signal);
+    } catch {
+      // Incomplete events and missing delta baselines follow the same path as EOF.
     } finally {
-      this.controller = undefined;
-      if (!this.stopped) {
-        this.timer = setTimeout(() => void this.poll(), POLL_INTERVAL_MS);
-      }
+      controller.abort();
+    }
+    if (this.stopped) return;
+    this.stream = undefined;
+    this.control.release();
+    await this.update(() => ({ connection: 'disconnected' })).catch(() => {});
+    if (!this.stopped) this.timer = setTimeout(() => void this.connect(), RECONNECT_MS);
+  }
+
+  private async pollLegacy(signal: AbortSignal) {
+    while (!signal.aborted) {
+      const started = performance.now();
+      const soundRevision = this.soundRevision;
+      const feed = await readFeed(signal);
+      if (feed.connection !== 'connected') break;
+      await this.update(
+        () => {
+          if (
+            soundRevision !== this.soundRevision &&
+            feed.sound?.state === 'ready' &&
+            this.current.connection === 'connected' &&
+            this.current.sound?.state === 'ready' &&
+            this.current.sound.sessionId === feed.sound.sessionId
+          ) {
+            feed.sound = this.current.sound;
+          }
+          return feed;
+        },
+        Math.round(performance.now() - started),
+      );
+      await delay(POLL_INTERVAL_MS, undefined, { signal });
     }
   }
 }

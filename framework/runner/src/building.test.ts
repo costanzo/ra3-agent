@@ -188,6 +188,7 @@ test('Bridge shares terrain requests across polls, discards an old native map in
     release = resolve;
   });
   t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('/v1/events')) return new Response(null, { status: 404 });
     if (url.endsWith('/status'))
       return Response.json({
         source: current === 'one' ? 'native' : 'demo',

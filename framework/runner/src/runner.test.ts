@@ -114,6 +114,7 @@ test('bot sound waits for audio, respects cancellation and only enables once per
   let sound: SoundStatus = { state: 'unavailable', reason: 'waiting_for_game' };
   const writes: SoundSettings[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    if (url.endsWith('/v1/events')) return new Response(null, { status: 404 });
     if (url.endsWith('/v1/status')) return Response.json({ source: 'demo', gamePhase: 'menu' });
     if (options.method === 'PUT') {
       writes.push(JSON.parse(String(options.body)));
@@ -585,6 +586,7 @@ test('live CLI handles first-frame control, group interruption and recording fai
     let mapRequested = false
     globalThis.fetch = async (url, options) => {
       const path = new URL(url).pathname
+      if (path === '/v1/events') return new Response(null, { status: 404 })
       if (path === '/sound') return Response.json({state: 'unavailable', reason: 'audio_not_ready'})
       if (path === '/v1/status') {
         if (arbitrated) {

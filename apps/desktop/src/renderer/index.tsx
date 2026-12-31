@@ -4,6 +4,7 @@ import { i18n, tr } from '../i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { joinedMatchId, type Feed } from '../feed';
+import { watchFrames } from '../feed-ipc';
 import type { UnitRosterView } from '../unit-roster';
 import { BattleBar, BattleSetup, Settings } from '@/components/battle';
 import { useBattle } from '@/lib/use-battle';
@@ -26,31 +27,19 @@ function useRa3Feed() {
     const api = window.ra3;
     if (!api) return;
 
-    let active = true;
-    let receivedUpdate = false;
     const map = new MatchMapTracker();
     const tracker = new BattleReportTracker();
-    const receive = (feed: Feed) => setView({ feed, objects: map.receive(feed), report: tracker.receive(feed) });
-    const unsubscribe = api.onFeedChanged(nextFeed => {
-      if (!active) return;
-      receivedUpdate = true;
-      receive(nextFeed);
+    return watchFrames(api.onFeedBatch, frames => {
+      // A sighting or elimination can last a single frame. Retain all samples
+      // for history and scouting, but render only the final view of each batch.
+      let objects = emptyMap;
+      let report = emptyReport;
+      for (const feed of frames) {
+        objects = map.receive(feed);
+        report = tracker.receive(feed);
+      }
+      setView({ feed: frames.at(-1)!, objects, report });
     });
-
-    // A pushed feed takes precedence over the initial read if they overlap.
-    void api.getFeed().then(
-      currentFeed => {
-        if (active && !receivedUpdate) receive(currentFeed);
-      },
-      () => {
-        if (active && !receivedUpdate) receive({ connection: 'disconnected' });
-      },
-    );
-
-    return () => {
-      active = false;
-      unsubscribe();
-    };
   }, []);
 
   return view;

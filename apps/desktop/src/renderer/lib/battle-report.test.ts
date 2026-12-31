@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AgentStatus } from '../../agent-api';
 import type { Feed, Snapshot } from '../../feed';
+import { orderedFeed, watchFrames, type FeedBatch } from '../../feed-ipc';
+import { DesktopUpdates } from '../../main/desktop-updates';
 import type { UnitRosterView } from '../../unit-roster';
 import { readObservations, recordingFilesForDeletion, saveObservation, type RecordRow } from '../../match-history';
 import { battleGroups, BattleReportTracker, emptyReport } from './battle-report';
@@ -150,6 +152,135 @@ function feed(snapshot: Snapshot, source: 'native' | 'demo' = 'native'): Feed {
     sound: null,
   };
 }
+
+test('桌面批量发送帧差异，播报保留只出现一帧的目标和击杀', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const packets: FeedBatch[] = [];
+  const updates = new DesktopUpdates(
+    packet => packets.push(structuredClone(packet)),
+    () => {},
+    () => false,
+  );
+  const first = sample(1, {
+    units: [unit('self'), unit('moving')],
+    unitCount: 2,
+    unitRoster: [],
+    enemies: [{ playerId: 2, unitCount: 0, units: [] }],
+  });
+  const { unitRoster: _removed, ...rest } = first;
+  const second = {
+    ...rest,
+    sequence: 2,
+    units: [first.units[0], unit('moving', 20)],
+    enemies: [{ playerId: 2, unitCount: 1, units: [{ ...unit('tank'), localVisibility: 'visible' as const }] }],
+  };
+  const third = {
+    ...second,
+    sequence: 3,
+    enemies: [{ ...second.enemies[0], units: [{ ...second.enemies[0].units[0], health: { current: 0, max: 100 } }] }],
+  };
+  const last = { ...third, sequence: 4, units: [first.units[0]], unitCount: 1, enemies: null };
+  for (const snapshot of [first, second, third, last]) updates.receive(feed(snapshot));
+  assert.equal(packets.length, 1);
+  t.mock.timers.tick(200);
+  assert.equal(packets.length, 2);
+  const packet = packets[1];
+  assert.ok('patches' in packet);
+  assert.deepEqual((packet.patches[0].snapshot as Partial<Snapshot>).units, [null, second.units[1]]);
+  assert.ok(!Object.hasOwn(packet.patches[1].snapshot as object, 'units'));
+  const tracker = new BattleReportTracker();
+  const batches: Feed[][] = [];
+  watchFrames(
+    accept => {
+      packets.forEach(accept);
+      return () => {};
+    },
+    frames => batches.push(frames),
+  );
+  const frames = batches.flat();
+  assert.deepEqual(
+    frames,
+    [first, second, third, last].map(snapshot => feed(snapshot)),
+  );
+  const report = frames.map(frame => tracker.receive(frame)).at(-1)!;
+  assert.ok(report.events.some(event => event.kind === 'spotted'));
+  assert.ok(report.events.some(event => event.kind === 'eliminated'));
+});
+
+test('最小化时每秒汇总显示，指挥权、过期、退局与换局立即送达，旧帧不会回流', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const frames: Feed[] = [];
+  const statuses: AgentStatus[] = [];
+  let receive!: (packet: FeedBatch) => void;
+  watchFrames(
+    accept => {
+      receive = accept;
+      return () => {};
+    },
+    batch => frames.push(batch.at(-1)!),
+  );
+  const updates = new DesktopUpdates(
+    receive,
+    status => statuses.push(status),
+    () => true,
+  );
+  const agent: AgentStatus = {
+    matchId: 'match',
+    canControl: true,
+    canObserve: true,
+    mode: 'observe',
+    reason: 'running',
+    bot: { name: 'test', sequence: 1, actions: [], logs: [], skipped: [] },
+  };
+  updates.status(agent);
+  updates.receive(feed(sample(1)));
+  for (const sequence of [2, 3]) {
+    updates.status({ ...agent, bot: { ...agent.bot!, sequence } });
+    updates.receive(feed(sample(sequence)));
+  }
+  t.mock.timers.tick(500);
+  assert.equal(frames.length, 1);
+  assert.equal(statuses.length, 1);
+  t.mock.timers.tick(500);
+  assert.deepEqual(frames.at(-1), feed(sample(3)));
+  assert.equal(statuses.at(-1)?.bot?.sequence, 3);
+  updates.status({ ...agent, mode: 'control' });
+  assert.equal(statuses.at(-1)?.mode, 'control');
+  const stale = feed(sample(3, { freshness: 'stale' }));
+  updates.receive(stale);
+  assert.deepEqual(frames.at(-1), stale);
+  updates.receive({ connection: 'disconnected' });
+  assert.deepEqual(frames.at(-1), { connection: 'disconnected' });
+  const next = feed(sample(1, { matchId: 'other' }));
+  updates.receive(next);
+  assert.deepEqual(frames.at(-1), next);
+  const count = frames.length;
+  t.mock.timers.tick(2000);
+  assert.equal(frames.length, count);
+});
+
+test('重载等待全量状态，过期 IPC 包被忽略，序号不连续只请求一次重同步', () => {
+  const seen: number[] = [];
+  let resync = 0;
+  const accept = orderedFeed(
+    batch => seen.push(batch.revision),
+    () => resync++,
+  );
+  const first = { revision: 2, feed: feed(sample(7)) };
+  const next = { revision: 3, patches: [{ mapReady: true }] };
+  accept(next);
+  accept(first);
+  accept(next);
+  accept(first);
+  accept(next);
+  accept({ ...next, revision: 5 });
+  accept({ ...next, revision: 6 });
+  assert.deepEqual(seen, [2, 3]);
+  assert.equal(resync, 1);
+  accept({ revision: 6, feed: feed(sample(10)) });
+  accept({ ...next, revision: 7 });
+  assert.deepEqual(seen, [2, 3, 6, 7]);
+});
 
 test('按真实编组分配，兵种分组保留无 ID 的明细和名册中不带位置的单位', () => {
   const roster: UnitRosterView = {

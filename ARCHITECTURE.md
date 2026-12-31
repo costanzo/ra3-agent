@@ -1,6 +1,6 @@
 # RA3 Agent 项目架构
 
-RA3 Agent 显示红色警戒 3 战况，并在 Windows 上支持通过本地 HTTP 按游戏对象 ID 和世界坐标提交指令。Rust 启动器内置 Bridge，Bridge 管理游戏状态和最新快照。Electron 负责轮询和展示。Windows 原生模式为匹配的 Steam TUC 1.12 构建探测对局和本地玩家，采集可识别的单位与资金。
+RA3 Agent 显示红色警戒 3 战况，并在 Windows 上支持通过本地 HTTP 按游戏对象 ID 和世界坐标提交指令。Rust 启动器内置 Bridge，Bridge 管理游戏状态和最新快照。Electron 主进程订阅 Bridge 的 SSE 事件，渲染进程通过 IPC 接收更新。Windows 原生模式为匹配的 Steam TUC 1.12 构建探测对局和本地玩家，采集可识别的单位与资金。
 
 ## 进程与数据流
 
@@ -27,14 +27,15 @@ flowchart LR
         Main["Electron 主进程"]
         Preload["preload"]
         Renderer["渲染进程"]
-        Main -->|IPC| Preload
+        Main -->|增量 IPC| Preload
         Preload -->|window.ra3| Renderer
     end
 
     Game -->|Windows 只读对局与单位采集| Reader
     Reader -->|原生指令与后台声音控制| Game
     Demo --> Capture
-    HTTP -->|127.0.0.1:38133 · HTTP JSON| Main
+    HTTP -->|127.0.0.1:38133 · SSE| Main
+    Main -->|HTTP 查询与操作| HTTP
 ```
 
 启动器可以独立运行，也可以由 Electron 托管。Bridge 与启动器在同一进程中运行，Game 库通过 Windows API 从外部读取匹配构建的对局状态与单位数据。两个应用通过固定的本地回环地址 `127.0.0.1:38133` 通信。[启动方式](apps/README.md)
@@ -46,7 +47,7 @@ flowchart LR
 | `apps/launcher/cli/` | 解析启动模式、调用 Bridge 入口并处理退出信号。 | [CLI 入口](apps/launcher/cli/src/main.rs) |
 | `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native/runtime.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/api/http.rs) |
 | `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建、采集对局数据，并读取和控制当前游戏进程的后台声音。 | [进程访问](apps/launcher/game/src/platform/windows/process.rs) · [对局识别](apps/launcher/game/src/profiles/steam_tuc_112/observation.rs) · [后台声音](apps/launcher/game/src/profiles/steam_tuc_112/sound.rs) |
-| `apps/desktop/` | Electron 主进程负责窗口和 HTTP 轮询，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](framework/runtime/src/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
+| `apps/desktop/` | Electron 主进程负责窗口、SSE 订阅和 HTTP 操作，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](framework/runtime/src/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
 | `framework/` | npm workspace，包含 SDK、Runtime、Runner、模型客户端和战局参谋。示例随框架构建。 | [工作区清单](framework/package.json) · [构建脚本](framework/scripts/build.mjs) · [Runner](framework/runner/src/cli.ts) |
 | `contracts/` | 维护 HTTP 路由、字段和响应，共享三阵营对象、生产关系及能力定义。 | [OpenAPI 契约](contracts/openapi.yaml) · [游戏目录](contracts/game-catalog.json) |
 
@@ -70,7 +71,7 @@ flowchart LR
 
 CLI 通过 Cargo 路径依赖直接调用 Bridge 的 `run`，传入运行模式和退出回调。Bridge 在 Tokio 运行时中启动采集任务和 Axum 服务。独立运行时，Ctrl+C 通知 Bridge 关闭 HTTP 服务并停止采集。[CLI 入口](apps/launcher/cli/src/main.rs) · [Bridge 生命周期](apps/launcher/bridge/src/runtime.rs)
 
-Electron 预加载时读取演示偏好。主进程等待首次轮询，优先复用现有 Bridge，否则按偏好自动启动。切换模式时先停止机器人和录制，等待旧连接断开、快照清空后再启动新进程。启动和重连均不加载已保存的机器人或授予自动指挥权。创建子进程时指定 `--desktop` 并通过环境变量 `RA3_AGENT_DESKTOP_MODE` 提供模式。托管进程同时监听标准输入，管道关闭就退出。桌面端等待最多 3 秒后再强制终止自己启动的进程。外部启动器只通过 HTTP 连接。[桌面托管](apps/desktop/src/main/bridge-launcher.ts) · [停止流程](apps/desktop/src/main/launcher-process.ts)
+Electron 预加载时读取演示偏好。主进程等待首次连接结果，优先复用现有 Bridge，否则按偏好自动启动。切换模式时先停止机器人和录制，等待旧连接断开、快照清空后再启动新进程。启动和重连均不加载已保存的机器人或授予自动指挥权。创建子进程时指定 `--desktop` 并通过环境变量 `RA3_AGENT_DESKTOP_MODE` 提供模式。托管进程同时监听标准输入，管道关闭就退出。桌面端等待最多 3 秒后再强制终止自己启动的进程。外部启动器只通过 HTTP 连接。[桌面托管](apps/desktop/src/main/bridge-launcher.ts) · [停止流程](apps/desktop/src/main/launcher-process.ts)
 
 ### Rust 内部边界
 
@@ -126,6 +127,7 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 
 | 接口 | 响应 |
 | --- | --- |
+| `GET /v1/events` | 返回 `200 text/event-stream`，推送当前状态和后续变化。见[事件契约](contracts/openapi.yaml)与[客户端合并逻辑](framework/runtime/src/feed-events.ts)。 |
 | `GET /v1/status` | 返回 `200`，包含数据来源、构建及兼容状态、对局阶段、快照状态、当前对局 ID、已识别的本地玩家 ID，以及可用的本地玩家金额。 |
 | `GET /v1/snapshot` | 有当前对局快照时返回 `200`，响应标明 `fresh` 或 `stale`。暂无可用快照时返回 `503` 和 `reason`，例如 `waiting_for_game`、`capture_unavailable` 或 `not_in_match`。 |
 | `GET /v1/map`、`GET /v1/map/{matchId}/preview` | 原生与演示共用按局加载的 `terrain`，高程数据不随 HTTP 快照重复传输。仅原生对局提供预览图。未就绪或不可用时返回 `204`。 |
@@ -138,17 +140,21 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 
 [三类命令](apps/README.md#指挥和生产接口)共用 `matchId`、`action` 和 `200 {status, sequence}` 回执。Bridge 在 Demo 写入快照时再次核对租约，`applied` 携带已更新的序号。原生命令按本局快照校验后交给 Game，在模拟线程复核对象归属并提交。原生 `submitted` 携带后续观察的起始序号，游戏内实际效果另行确认。
 
-[实时会话](framework/runtime/src/live-session.ts)统一处理 Electron 和 Runner 的轮询、指挥权和发令队列。每个宿主可以独立观察。自动指挥和手动操作都必须取得当前对局的[租约](apps/launcher/bridge/src/state/control.rs)，上述三个命令接口要求 `X-RA3-Control` 请求头。声音与镜头独立。租约在最后一次申请或续期的 5 秒后失效，正常轮询约每秒续期一次。暂停、退局、切换机器人或退出宿主时主动释放。显式接管必须匹配用户确认时的冲突，旧请求无法接管新持有人。原生发令在排队前和提交前检查指挥权。已提交的操作仍可能生效。
+[实时会话](framework/runtime/src/live-session.ts)统一处理 Electron 和 Runner 的实时订阅、指挥权和发令队列。每个宿主可以独立观察。自动指挥和手动操作都必须取得当前对局的[租约](apps/launcher/bridge/src/state/control.rs)，上述三个命令接口要求 `X-RA3-Control` 请求头。声音与镜头独立。租约在最后一次申请或续期的 5 秒后失效，收到有效数据或心跳时检查租约，约每秒续期一次。暂停、退局、切换机器人或退出宿主时主动释放。显式接管必须匹配用户确认时的冲突，旧请求无法接管新持有人。原生发令在排队前和提交前检查指挥权。已提交的操作仍可能生效。
 
-主进程和独立 Runner 并行读取 `/v1/status` 和 `/sound`，仅在对局阶段为 `in_match` 时查询 `/v1/snapshot`。每轮结束 100 毫秒后发起下一轮，每个轮询请求的超时为 1.25 秒，三类命令的请求超时为 4.5 秒。主进程以 `matchId` 匹配状态和快照，避免对局切换时展示另一场的数据。状态请求失败时标记启动器断连。快照或声音请求单独失败时仍保留连接状态。[HTTP 客户端](framework/runtime/src/bridge-client.ts)
+[BridgeClient](framework/runtime/src/bridge-client.ts) 为每个宿主建立一条 `GET /v1/events` 长连接。首连、重新订阅、进入新局或订阅者跟不上时用 `init` 建立完整基线。[发布端](apps/launcher/bridge/src/api/events.rs)从同一次加锁读取状态和共享快照，在锁外计算变化并编码。无订阅者时跳过编码，多个订阅者共享同一条更新。每个订阅者只需记录收到的发布版本。过期定时器与游戏采集独立，退出时主动结束流。
 
-地形就绪后，主进程随当前对局的下一次通知发送 `mapReady`。视图以数据来源和对局 ID 区分地图，在地形加载后重新计算坐标范围。进入回放、模拟或批量测试时会废弃已排队的实局操作，离线任务结束后也不会补发。
+[增量](apps/launcher/bridge/src/api/delta.rs)以 `matchId` 和 `baseSequence` 指定基线。接收端按整条消息更新，先校验再替换本地缓存。只改变采集时间和序号时用 `tick` 推进决策和录制。静默时约每秒发送一次注释心跳，不推进游戏帧。运行时在采样满 2.5 秒后停用该帧，Bridge 在 7 秒后推送过期状态，窗口无响应时可提前失效。
 
-preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.onFeedChanged()` 订阅后续更新。React 用 `useState` 保存一份最新战况，用 `useEffect` 建立和释放 IPC 订阅。渲染进程启用沙箱和上下文隔离，并区分启动器断连、已连接但暂无快照，以及有数据但快照已过期等状态。[主进程](apps/desktop/src/main/index.ts) · [preload](apps/desktop/src/preload.ts) · [界面状态](apps/desktop/src/renderer/index.tsx)
+首包超时 1.25 秒，首包后连续 3.5 秒无数据和心跳、流关闭或增量基线错误时，宿主清空快照和地形，释放指挥权，250 毫秒后重新订阅。只有旧启动器明确返回 404 或 405 时才恢复每轮结束后等待 100 毫秒的查询方式。三类命令仍用 HTTP，超时 4.5 秒。
+
+启动器通知地形就绪后，主进程按局读取并缓存 `/v1/map`，成功后通知界面 `mapReady`。视图以数据来源和对局 ID 区分地图，在地形加载后重新计算坐标范围。进入回放、模拟或批量测试时会废弃已排队的实局操作，离线任务结束后也不会补发。
+
+preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.onFeedChanged()` 订阅后续更新。[桌面推送](apps/desktop/src/main/desktop-updates.ts)将变化按序打包，正常约 200 毫秒一次，最小化时约 1 秒一次。切局、过期、控制模式变化和窗口恢复立即刷新。React 用 `onFeedBatch` 接收[增量 IPC](apps/desktop/src/feed-ipc.ts)，逐帧更新播报和地图记忆，每批显示最后一帧。重载或批次缺失时重新获取基线。机器人、指令和录制独立于显示频率。渲染进程启用沙箱和上下文隔离，并区分启动器断连、已连接但暂无快照，以及有数据但快照已过期等状态。[主进程](apps/desktop/src/main/index.ts) · [preload](apps/desktop/src/preload.ts) · [界面状态](apps/desktop/src/renderer/index.tsx)
 
 ## TypeScript Agent
 
-Electron 和独立 Runner 通过 [LiveSession](framework/runtime/src/live-session.ts) 轮询 Bridge、申请本局指挥权并提交命令。两端只运行选定的 [SDK 机器人](framework/sdk/README.md)。桌面的「盟军自动对战」来自 [allied-baseline](framework/examples/allied-baseline/src/bot.ts)，与其他示例使用相同的加载入口。
+Electron 和独立 Runner 通过 [LiveSession](framework/runtime/src/live-session.ts) 订阅 Bridge、申请本局指挥权并提交命令。两端只运行选定的 [SDK 机器人](framework/sdk/README.md)。桌面的「盟军自动对战」来自 [allied-baseline](framework/examples/allied-baseline/src/bot.ts)，与其他示例使用相同的加载入口。
 
 ```mermaid
 flowchart LR

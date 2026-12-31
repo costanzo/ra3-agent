@@ -6,7 +6,7 @@ type Failure = components['schemas']['ControlFailure'] | { reason: 'request_fail
 export type ControlError = Failure['reason'];
 type Reply = { ok: true; lease: Lease } | ({ ok: false } & Failure);
 
-// Renew from live polls only. If the host stalls or loses its connection the
+// Renew only on live observations (including SSE heartbeats). If the host stalls the
 // Bridge will independently free the slot five seconds after the last renewal.
 export class MatchControl {
   private lease?: Lease;

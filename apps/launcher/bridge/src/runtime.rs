@@ -46,13 +46,14 @@ async fn serve(source: Source, stopped: fn() -> bool) -> Result<(), Box<dyn Erro
         }
     };
     println!("RA3 Agent bridge listening at http://{ADDR}");
-    let server = axum::serve(listener, crate::api::router(state, commands)).with_graceful_shutdown(
-        async move {
+    let server = axum::serve(listener, crate::api::router(state.clone(), commands))
+        .with_graceful_shutdown(async move {
             while !stopped() {
                 sleep(Duration::from_millis(100)).await;
             }
-        },
-    );
+            // Long-lived responses must end before axum can finish draining connections.
+            state.stop_events();
+        });
 
     tokio::select! {
         result = server => {

@@ -421,8 +421,10 @@ name = "ra3-agent-bridge"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures-util",
  "ra3-agent-game",
  "serde",
+ "serde_json",
  "time",
  "tokio",
  "uuid",

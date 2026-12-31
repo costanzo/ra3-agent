@@ -6,10 +6,11 @@ use crate::{
 };
 use axum::body::Bytes;
 use std::{
-    sync::RwLock,
+    sync::{Arc, RwLock},
     time::{Duration, Instant},
 };
 use time::OffsetDateTime;
+use tokio::sync::watch;
 use uuid::Uuid;
 
 const STALE_AFTER: Duration = Duration::from_secs(7);
@@ -42,7 +43,7 @@ struct Match {
     local_player_credits: Option<i32>,
     id: Uuid,
     lease: Option<control::Lease>,
-    snapshot: Option<(Snapshot, Instant)>,
+    snapshot: Option<(Arc<Snapshot>, Instant)>,
     terrain: Option<Terrain>,
     map_preview: Option<Bytes>,
 }
@@ -57,28 +58,54 @@ struct State {
     sound: sound::Status,
 }
 
-pub struct GameState(RwLock<State>);
+pub struct GameState(RwLock<State>, watch::Sender<bool>);
+
+/// A coherent reading of the public state. Keep terrain and the control lease private.
+pub(crate) struct View {
+    pub status: Status,
+    pub sound: sound::Status,
+    pub snapshot: Option<Arc<Snapshot>>,
+    pub snapshot_reason: Option<MissingReason>,
+    pub map_ready: bool,
+    pub expires_at: Option<Instant>,
+}
 
 impl GameState {
     pub fn new(source: Source) -> Self {
-        Self(RwLock::new(State {
-            source,
-            capture_health: None,
-            game_build: None,
-            build_support: BuildSupport::Unknown,
-            game_phase: GamePhase::WaitingForGame,
-            current_match: None,
-            sound: match source {
-                Source::Demo => sound::Status::demo(Uuid::new_v4(), false),
-                Source::Native => sound::Status::Unavailable {
-                    reason: if cfg!(windows) {
-                        sound::Unavailable::WaitingForGame
-                    } else {
-                        sound::Unavailable::UnsupportedSource
+        Self(
+            RwLock::new(State {
+                source,
+                capture_health: None,
+                game_build: None,
+                build_support: BuildSupport::Unknown,
+                game_phase: GamePhase::WaitingForGame,
+                current_match: None,
+                sound: match source {
+                    Source::Demo => sound::Status::demo(Uuid::new_v4(), false),
+                    Source::Native => sound::Status::Unavailable {
+                        reason: if cfg!(windows) {
+                            sound::Unavailable::WaitingForGame
+                        } else {
+                            sound::Unavailable::UnsupportedSource
+                        },
                     },
                 },
-            },
-        }))
+            }),
+            watch::channel(false).0,
+        )
+    }
+
+    pub(crate) fn changes(&self) -> watch::Receiver<bool> {
+        self.1.subscribe()
+    }
+
+    // One signal per complete observation, never in the middle of a native poll.
+    pub(crate) fn notify(&self) {
+        self.1.send_modify(|_| {});
+    }
+
+    pub(crate) fn stop_events(&self) {
+        self.1.send_replace(true);
     }
 
     pub fn sound(&self) -> sound::Status {
@@ -166,6 +193,7 @@ impl GameState {
         {
             current.map_preview = terrain.preview.take().map(Bytes::from);
             current.terrain = Some(terrain.into());
+            self.notify();
         }
     }
 
@@ -229,13 +257,13 @@ impl GameState {
         prepare(current.id, current.snapshot.is_some(), &mut telemetry);
         current.local_player_credits = telemetry.local.player.credits;
         current.snapshot = Some((
-            Snapshot {
+            Arc::new(Snapshot {
                 match_id: current.id,
                 sequence,
                 captured_at: captured.utc,
                 freshness: SnapshotState::Fresh,
                 telemetry,
-            },
+            }),
             captured.instant,
         ));
     }
@@ -247,8 +275,9 @@ impl GameState {
             .current_match
             .as_mut()
             .and_then(|m| m.snapshot.as_mut())
+            && snapshot.freshness != SnapshotState::Stale
         {
-            snapshot.freshness = SnapshotState::Stale;
+            Arc::make_mut(snapshot).freshness = SnapshotState::Stale;
         }
     }
 
@@ -295,6 +324,7 @@ impl GameState {
         if matches!(freshness(sample, *accepted), SnapshotState::Stale) {
             return Err(SnapshotError::Unavailable.into());
         }
+        let sample = Arc::make_mut(sample);
         apply(&mut sample.telemetry)?;
         sample.sequence += 1;
         Ok(sample.sequence)
@@ -321,7 +351,10 @@ impl GameState {
     }
 
     pub fn status(&self) -> Status {
-        let state = self.0.read().expect("game state");
+        Self::read_status(&self.0.read().expect("game state"))
+    }
+
+    fn read_status(state: &State) -> Status {
         Status {
             capture_health: state.capture_health.clone(),
             source: state.source,
@@ -344,6 +377,26 @@ impl GameState {
         }
     }
 
+    pub(crate) fn view(&self) -> View {
+        let state = self.0.read().expect("game state");
+        let status = Self::read_status(&state);
+        let current = state.current_match.as_ref();
+        let sample = current.and_then(|m| m.snapshot.as_ref());
+        let expires_at = sample
+            .filter(|_| status.snapshot_state == SnapshotState::Fresh)
+            .map(|(_, accepted)| *accepted + STALE_AFTER);
+        let snapshot_reason = (status.game_phase == GamePhase::InMatch && sample.is_none())
+            .then(|| Self::missing_reason(&state));
+        View {
+            status,
+            sound: state.sound,
+            snapshot: sample.map(|(snapshot, _)| Arc::clone(snapshot)),
+            snapshot_reason,
+            map_ready: current.is_some_and(|m| m.terrain.is_some()),
+            expires_at,
+        }
+    }
+
     #[cfg(any(windows, test))]
     pub fn match_id(&self) -> Option<Uuid> {
         self.0
@@ -361,11 +414,15 @@ impl GameState {
             .as_ref()
             .and_then(|m| m.snapshot.as_ref())
         {
-            let mut snapshot = snapshot.clone();
+            let mut snapshot = (**snapshot).clone();
             snapshot.freshness = freshness(&snapshot, *accepted);
             return Ok(snapshot);
         }
-        Err(match (state.build_support, state.game_phase) {
+        Err(Self::missing_reason(&state))
+    }
+
+    fn missing_reason(state: &State) -> MissingReason {
+        match (state.build_support, state.game_phase) {
             (_, GamePhase::WaitingForGame) => MissingReason::WaitingForGame,
             #[cfg(any(windows, test))]
             (BuildSupport::Unsupported, _) => MissingReason::UnsupportedBuild,
@@ -375,7 +432,7 @@ impl GameState {
             }
             (_, GamePhase::InMatch) => MissingReason::WaitingForSample,
             _ => MissingReason::NotInMatch,
-        })
+        }
     }
 }
 

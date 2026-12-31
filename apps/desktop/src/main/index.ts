@@ -13,6 +13,7 @@ import { advisorChannels, type AdvisorRequest } from '../advisor-api';
 import { AdvisorHost } from './advisor-host';
 import { AdvisorProfiles } from './advisor-profiles';
 import { desktopHome } from './app-home';
+import { DesktopUpdates } from './desktop-updates';
 import { claimDesktop, focusDesktop } from './single-instance';
 import { MatchHistory } from './match-history';
 import { MatchDiagnostics } from './match-diagnostics';
@@ -53,6 +54,15 @@ let advisor: AdvisorHost | undefined;
 let joinedMatch: string | null = null;
 let handledControlMatch: string | null = null;
 const nativeAvailable = process.platform === 'win32';
+const updates = new DesktopUpdates(
+  batch => {
+    if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, batch);
+  },
+  status => {
+    if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
+  },
+  () => !window || window.isDestroyed() || window.isMinimized(),
+);
 const journal = new CommandJournal(change => {
   if (change.type === 'entry') diagnostics?.command(change.entry);
   if (window && !window.isDestroyed()) window.webContents.send(commandHistoryChannels.changed, change);
@@ -93,13 +103,13 @@ const live = new LiveSession({
     }
     advisor?.receive(joinedMatch || !frame.world ? frame : { world: null, reason: 'not_in_match', matchId: null });
     syncAgentSquad();
-    if (window && !window.isDestroyed()) window.webContents.send(feedChannels.changed, feed);
+    updates.receive(feed);
   },
   onStatus(status) {
     diagnostics?.agent(status);
     if (status.bot?.error) bots?.recorder.close();
     syncAgentSquad();
-    if (window && !window.isDestroyed()) window.webContents.send(agentChannels.changed, status);
+    updates.status(status);
   },
   onCommand(intent, update) {
     if (update.state === 'sending') {
@@ -213,17 +223,15 @@ function createWindow(): void {
     nodeIntegration: false,
     sandbox: true,
   };
-  if (nativeAvailable) {
-    dock = new GameDock(
-      options,
-      webPreferences,
-      () => launcher.executable(),
-      next => {
-        window = next;
-      },
-    );
+  const restore = () => updates.flush();
+  function activateWindow(next: DesktopWindow) {
+    if (window && !window.isDestroyed()) window.removeListener('restore', restore);
+    window = next;
+    window.on('restore', restore);
   }
+  if (nativeAvailable) dock = new GameDock(options, webPreferences, () => launcher.executable(), activateWindow);
   const current = dock?.normal ?? new BrowserWindow({ ...options, webPreferences });
+  if (!dock) activateWindow(current);
   current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   current.webContents.on('will-navigate', event => event.preventDefault());
   current.on('closed', () => {
@@ -235,7 +243,6 @@ function createWindow(): void {
       live.pause();
     }
   });
-  window = current;
   void current.webContents.loadFile(join(__dirname, '../renderer/index.html'));
 }
 
@@ -405,6 +412,9 @@ async function initialize(home: string) {
       dock?.action(action, client.feed);
   });
   ipcMain.handle(feedChannels.get, () => client.feed);
+  ipcMain.on(feedChannels.sync, event => {
+    if (event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame) updates.sync();
+  });
   ipcMain.handle(feedChannels.map, (event, matchId: unknown) => {
     if (
       event.sender !== window?.webContents ||

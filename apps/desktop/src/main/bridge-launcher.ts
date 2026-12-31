@@ -47,8 +47,8 @@ export class BridgeLauncher {
     this.observe(this.feed());
   }
 
-  // Wait for the first poll so an existing Bridge always gets first use. A
-  // transient missed poll must never replace a live child or an external host.
+  // Give an existing Bridge the first connection attempt. A transient disconnect
+  // must never replace a live child or an external host.
   observe(feed: Feed) {
     if (!this.preferred || this.closed || this.pending || feed.connection === 'connecting') return;
     if (feed.connection === 'connected') {

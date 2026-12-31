@@ -2897,3 +2897,24 @@ I18N00 仅记录开发前的源码和目录核对。后续实现及验收见上�
 | 隔离演示 | Windows 开发版运行 [test-desktop-demo.mjs](../../scripts/test-desktop-demo.mjs)，核对菜单、入局、过期、退局清空、再次入局、单位与建筑及玩家命令、分段录制和中英文历史回放。最终构建首次在历史回放阶段等待 Electron 响应超时，未调整脚本，单独重跑完整流程通过并释放 38133 端口。 |
 
 **[CAT05](plan.md#catalog) 待实机。** 本次未运行真实游戏。下次与 UNIT05、UI02 使用同一批构建，在 Steam TUC 1.12 单机核对装甲工厂变体和守护者基础报价、科技限制、武器模式及实际技能反馈。保留新录制、对应 Bot 和公开数据包，退局后复算。
+
+<a id="events"></a>
+## SSE01–03 实时事件流 · 2026-12-31
+
+Windows，Node 22.13.0，基于 `6644a6e` 和本次工作区。保留原 GET、PUT、POST，新增 [SSE 订阅](../../apps/README.md#订阅实时战况)。[架构说明](../../ARCHITECTURE.md#http-与-electron)列出超时、降级和刷新频率。
+
+| 范围 | 验证结果 |
+| --- | --- |
+| Launcher | Rust 格式、工作区锁定依赖的检查、测试、release 构建通过。Bridge 72、Game 67、CLI 3 项通过，另有 2 项默认忽略。[发布测试](../../apps/launcher/bridge/src/api/events/tests.rs)验证无人订阅、心跳、慢读重置、切局、主动与定时过期、声音、地图和停机。[差异测试](../../apps/launcher/bridge/src/api/delta.rs)核对重排、缺失 ID、清空字段及阵营变化。 |
+| 框架 | 格式、构建和 429 项测试通过。[接收测试](../../framework/runner/src/event-stream.test.ts)覆盖 UTF-8 和 CRLF 分块、无查询订阅、声音与地图、心跳续租、本地过期、超时断连和重连。[合并测试](../../framework/runner/src/feed-events.test.ts)核对对象复用、可空字段、缺失基线、越界引用、倒序与跨局拒绝。 |
+| 桌面 | Electron 构建、Agent 25、战场 46、工作台 73 项通过。[IPC 与播报](../../apps/desktop/src/renderer/lib/battle-report.test.ts)核对中间帧、最小化、立即推送和缺包重同步。初次框架和工作台测试、桌面构建因 Windows 沙箱限制访问临时路径及 npm 缓存失败，开放所需目录后复测通过。 |
+| 演示 | 开发版和解压版均通过 [test-desktop-demo.mjs](../../scripts/test-desktop-demo.mjs)，覆盖重载、菜单、入局、过期、切局、两局录制与回放、手动接管和控制恢复。另用 [test-control-demo.mjs](../../scripts/test-control-demo.mjs) 验证原有 HTTP 操作、第二个观察端、独占租约、接管和崩溃恢复。 |
+| 本地包 | `artifacts/sse-01/windows/RA3-Agent.zip`，178116780 字节，SHA-256 为 `8536b686bead060330cb8665d315c192e9a002a3f40a8000cce02ea0e75aacc4`。已核对摘要、解压、检查 18 处文档链接。未发布。 |
+
+**快照与负载对照。** 在仓库根目录运行 `node framework/scripts/test-events-demo.mjs artifacts/sse-01/verify/RA3-Agent/resources/launcher/ra3-agent-launcher.exe`。[脚本](../../framework/scripts/test-events-demo.mjs)使用独立的桌面托管演示进程，按 OpenAPI 校验事件并通过实际 TypeScript 解码和合并。250 个序号与同序号 GET 快照逐一深度相等。另有第二个订阅者中途加入。录得 2 次 init、1 次 status、249 次 snapshot_delta、1 次 snapshot_stale、1 次 match_end 及 16 次心跳。停机时 SSE 主动结束。此项已加入 Windows 工作流。
+
+将 249 条增量的 JSON 和同帧完整 `{status, snapshot, sound}` 分别用 Node 的 `JSON.stringify` 编码，合计 489204 与 2236129 字节，相差 78.1%。不含初始基线、心跳、SSE 和 HTTP 封装。用于核验的逐帧 GET 仅存在于对照脚本。
+
+**客户端耗时对照。** 每轮让两个独立 Node 进程用同一版 LiveSession 同时观察同一场 Demo。一个订阅 SSE，另一个仅为事件入口模拟 404 以启用兼容轮询。首帧后预热 2.5 秒，统计随后 20 秒的请求、不同序号和 `process.cpuUsage()` 增量，第二轮交换进程启动顺序。两轮轮询分别发出 579、582 次读取，收到 193、194 个新序号，客户端 CPU 时间为 672、937 毫秒。SSE 均沿用一条连接，期间无额外查询，均收到 200 个新序号，CPU 时间为 62、484 毫秒。原始记录在本机 `artifacts/sse-01/compare.jsonl`。两次耗时波动较大，未计入 Launcher、Electron 渲染、Bot 或录制开销。
+
+**[SSE04](plan.md#events) 待实机。** 本次未启动真实游戏。下一步使用同包组件，在获授权的 Windows Steam TUC 1.12 单机局核对采集、失联停发、恢复和跨局录制，分进程对照菜单、平稳及繁忙时段的 CPU 与帧延迟。保留 CAT05、UNIT05、UI02 和 I18N06 的位置。

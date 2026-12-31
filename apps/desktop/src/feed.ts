@@ -14,6 +14,7 @@ import type {
 import type { AgentMode, AgentStatus } from './agent-api';
 import type { CommandHistoryChange, CommandHistoryPage, CommandHistoryQuery } from './command-history';
 import type { UnitRosterView } from './unit-roster';
+import type { WatchFeed } from './feed-ipc';
 
 import type { BotLibrary, BotReply, BotRequest } from './bot-api';
 import type { RecordRow } from './match-history';
@@ -63,6 +64,7 @@ export interface DesktopApi {
   getMatchMap(matchId: string): Promise<DesktopMatchMap | null>;
   focusCamera(request: CameraFocus): Promise<CameraFailure | null>;
   onFeedChanged(callback: (feed: Feed) => void): () => void;
+  onFeedBatch: WatchFeed;
   getUnitRoster(): Promise<UnitRosterView>;
   onUnitRosterChanged(callback: (roster: UnitRosterView) => void): () => void;
   setBackgroundSound(settings: SoundSettings): Promise<SoundFailure | null>;
@@ -83,6 +85,7 @@ export const feedChannels = {
   map: 'ra3:map:get',
   camera: 'ra3:camera:focus',
   changed: 'ra3:feed:changed',
+  sync: 'ra3:feed:sync',
   sound: 'ra3:sound:set',
   buildingOrder: 'ra3:building:order',
   playerOrder: 'ra3:player:order',

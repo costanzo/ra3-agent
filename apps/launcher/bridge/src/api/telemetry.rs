@@ -20,7 +20,7 @@ pub enum GamePhase {
     InMatch,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BuildSupport {
     Unknown,
@@ -29,7 +29,7 @@ pub enum BuildSupport {
     Unsupported,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SnapshotState {
     Pending,
@@ -37,7 +37,7 @@ pub(crate) enum SnapshotState {
     Stale,
 }
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CaptureHealth {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -53,7 +53,7 @@ pub(crate) struct CaptureHealth {
     pub working_set_bytes: Option<u64>,
 }
 
-#[derive(Clone, Copy, Default, Serialize)]
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum WindowState {
     #[default]
@@ -66,7 +66,7 @@ pub(crate) enum WindowState {
     Unresponsive,
 }
 
-#[derive(Clone, Copy, Default, Serialize)]
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum CaptureState {
     #[default]
@@ -79,7 +79,7 @@ pub(crate) enum CaptureState {
     ReadFailed,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -207,7 +207,7 @@ impl From<ra3_agent_game::MapTerrain> for Terrain {
     }
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Telemetry {
     #[serde(flatten)]
@@ -218,7 +218,7 @@ pub struct Telemetry {
     pub map_buildings: Vec<Building>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerTelemetry {
     pub player: Player,
@@ -230,7 +230,7 @@ pub struct PlayerTelemetry {
     pub buildings: Vec<Building>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnitIdentity {
     pub observation_id: String,
@@ -239,7 +239,7 @@ pub struct UnitIdentity {
     pub faction: Faction,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnemyTelemetry {
     pub player_id: u32,
@@ -253,7 +253,7 @@ pub struct EnemyTelemetry {
     pub buildings: Vec<Building>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Player {
     pub id: u32,
@@ -270,7 +270,7 @@ pub struct Player {
     pub selectable_protocols: Option<Vec<u32>>,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Faction {
     Allies,
@@ -278,7 +278,7 @@ pub enum Faction {
     Japan,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Protocol {
     pub id: u32,
@@ -298,13 +298,13 @@ pub enum ProtocolState {
     CoolingDown,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 pub struct Power {
     pub generated: u32,
     pub consumed: u32,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Unit {
     #[serde(flatten)]
@@ -334,7 +334,7 @@ pub struct Unit {
     pub control: Option<unit_command::Capabilities>,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnitPose {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -346,7 +346,7 @@ pub struct UnitPose {
     pub airborne: Option<bool>,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Visibility {
     Visible,
@@ -372,7 +372,7 @@ impl From<TargetUnitKind> for ra3_agent_game::TargetUnitKind {
     }
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Building {
     #[serde(flatten)]
@@ -390,7 +390,7 @@ pub struct Building {
     pub native_control: Option<BuildingControl>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildingControl {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -400,7 +400,7 @@ pub struct BuildingControl {
     pub repairing: Option<bool>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductionItem {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -412,7 +412,7 @@ pub struct ProductionItem {
     pub state: Option<production::QueueState>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorldObject {
     pub type_id: String,
@@ -427,20 +427,20 @@ pub struct WorldObject {
     pub no_attack: Option<bool>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 pub struct Health {
     pub current: f32,
     pub max: f32,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 pub struct Position {
     pub x: f64,
     pub y: f64,
     pub z: f64,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MissingReason {
     WaitingForGame,

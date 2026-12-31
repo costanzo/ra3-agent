@@ -22,7 +22,7 @@ interface Options {
 
 const native = process.platform === 'win32';
 
-// Both hosts use this boundary for polling, controller lifetime and order dispatch.
+// Both hosts use this boundary for live updates, controller lifetime and order dispatch.
 // Observation never takes a lease. Only the CLI can opt into automatic control.
 export class LiveSession {
   readonly client: BridgeClient;
@@ -73,6 +73,9 @@ export class LiveSession {
   private async receive(feed: Feed, ms?: number) {
     const frame = this.frame();
     this.options.beforeFrame?.(feed, frame, ms);
+    // Dropping the stream revokes our local lease. Reconnecting to that same
+    // match must not silently resume issuing orders with the previous grant.
+    if (feed.connection === 'disconnected' && this.controlling) this.pause();
     let auto = false;
     if (this.options.autoControl && frame.world && this.enabled !== frame.matchId && hasBotControls(frame)) {
       const generation = this.generation;

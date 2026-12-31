@@ -33,7 +33,7 @@ pub async fn run(state: Arc<GameState>, mut requests: mpsc::Receiver<Request>) {
         runtime = spawn_blocking(move || {
             match request {
                 Some(request) => control::dispatch(
-                    state,
+                    Arc::clone(&state),
                     runtime.session.inspection.as_ref(),
                     runtime.capture.current.as_ref(),
                     &mut runtime.sound,
@@ -41,6 +41,7 @@ pub async fn run(state: Arc<GameState>, mut requests: mpsc::Receiver<Request>) {
                 ),
                 None => runtime.poll(&state),
             }
+            state.notify();
             runtime
         })
         .await

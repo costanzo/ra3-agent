@@ -1,4 +1,6 @@
 pub(crate) mod control;
+pub(crate) mod delta;
+mod events;
 mod http;
 pub(crate) mod orders;
 pub(crate) mod player;

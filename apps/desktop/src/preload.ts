@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { feedChannels, type DesktopApi, type DockState, type Feed } from './feed';
+import { feedChannels, type DesktopApi, type DockState } from './feed';
+import { orderedFeed, watchFrames, type FeedBatch, type WatchFeed } from './feed-ipc';
 import { agentChannels, type AgentStatus } from './agent-api';
 import { commandHistoryChannels, type CommandHistoryChange } from './command-history';
 import { unitRosterChannels, type UnitRosterView } from './unit-roster';
@@ -8,6 +9,16 @@ import { botChannels, type BotLibrary } from './bot-api';
 import { advisorChannels, type AdvisorState } from './advisor-api';
 
 import { languageChannels } from './i18n/languages';
+
+const onFeedBatch: WatchFeed = callback => {
+  const sync = () => ipcRenderer.send(feedChannels.sync);
+  const accept = orderedFeed(callback, sync);
+  const receive = (_event: Electron.IpcRendererEvent, batch: FeedBatch) => accept(batch);
+  ipcRenderer.on(feedChannels.changed, receive);
+  sync();
+  return () => ipcRenderer.removeListener(feedChannels.changed, receive);
+};
+
 const api: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke(languageChannels.read),
   setLanguage: preference => ipcRenderer.invoke(languageChannels.save, preference),
@@ -60,11 +71,8 @@ const api: DesktopApi = {
     ipcRenderer.on(agentChannels.changed, receive);
     return () => ipcRenderer.removeListener(agentChannels.changed, receive);
   },
-  onFeedChanged(callback) {
-    const receive = (_event: Electron.IpcRendererEvent, feed: Feed) => callback(feed);
-    ipcRenderer.on(feedChannels.changed, receive);
-    return () => ipcRenderer.removeListener(feedChannels.changed, receive);
-  },
+  onFeedBatch,
+  onFeedChanged: callback => watchFrames(onFeedBatch, frames => callback(frames.at(-1)!)),
 };
 
 contextBridge.exposeInMainWorld('ra3', api);

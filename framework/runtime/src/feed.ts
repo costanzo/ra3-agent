@@ -1,5 +1,8 @@
 import type { components } from '../../../contracts/generated/openapi';
 
+// The host stops making decisions before the Launcher marks a cached sample stale.
+export const MAX_SAMPLE_AGE_MS = 2500;
+
 export type Status = components['schemas']['Status'];
 export type Snapshot = components['schemas']['Snapshot'];
 export type MatchMap = components['schemas']['MatchMap'];

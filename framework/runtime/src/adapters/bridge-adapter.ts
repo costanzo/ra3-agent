@@ -1,6 +1,15 @@
 import { validDestination, validFormation, validRoute } from '../../../sdk/src/unit-actions';
 import { checkGroup } from '../core/group';
-import type { Feed, MatchMap, OrderReason, OrderResult, Snapshot, UnitOrder, BuildingOrder } from '../feed';
+import {
+  MAX_SAMPLE_AGE_MS,
+  type Feed,
+  type MatchMap,
+  type OrderReason,
+  type OrderResult,
+  type Snapshot,
+  type UnitOrder,
+  type BuildingOrder,
+} from '../feed';
 import type { BridgeClient } from '../bridge-client';
 import { isConstructionYard, readConstruction } from './construction-adapter';
 import {
@@ -36,8 +45,6 @@ import type {
   Vehicle,
   WeaponState,
 } from '../../../sdk/src';
-
-const MAX_SAMPLE_AGE_MS = 2500;
 
 // Native detail rows are capped. Keep identity-only records separate from actionable actors.
 function overflowIdentities({ units, unitCount, unitRoster }: Snapshot) {

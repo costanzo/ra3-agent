@@ -6,6 +6,26 @@ info:
 servers:
   - url: http://127.0.0.1:38133
 paths:
+  /v1/events:
+    get:
+      operationId: subscribeEvents
+      summary: Subscribe to current Bridge state, then atomic changes.
+      description: |
+        The first event is init. Reconnect for a new baseline after any gap, malformed
+        change or mismatched matchId/baseSequence. No history is replayed. A slow client
+        may get a new init. Lines starting with a colon are transport heartbeats only.
+        The event name describes the primary change in the JSON data. Apply all fields
+        together, even when one event contains several changes. A tick advances sequence
+        and capture time without replacing telemetry. A stale status invalidates the
+        retained snapshot even without a new sequence. Discard the previous match on
+        disconnect or match change. Fetch /v1/map when mapReady becomes true.
+      responses:
+        '200':
+          description: UTF-8 SSE. Each data field is a serialized FeedEvent object.
+          content:
+            text/event-stream:
+              schema: { type: string }
+              x-event-data: { $ref: '#/components/schemas/FeedEvent' }
   /v1/status:
     get:
       operationId: getStatus
@@ -366,6 +386,98 @@ components:
           schema:
             $ref: '#/components/schemas/OrderFailure'
   schemas:
+    FeedEventName:
+      type: string
+      enum: [init, status, sound, map_ready, snapshot, snapshot_delta, tick, snapshot_stale, match_end]
+    FeedEvent:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: |
+        init includes status, sound, snapshot, snapshotReason and mapReady. Later events
+        omit unchanged fields. Null clears a field. Never send snapshot and delta together.
+      not: { required: [snapshot, delta] }
+      properties:
+        status: { $ref: '#/components/schemas/Status' }
+        sound: { $ref: '#/components/schemas/SoundStatus' }
+        mapReady: { type: boolean }
+        snapshot:
+          oneOf:
+            - $ref: '#/components/schemas/Snapshot'
+            - { type: 'null' }
+        snapshotReason:
+          type: [string, 'null']
+          enum: [waiting_for_game, unsupported_build, capture_unavailable, not_in_match, waiting_for_sample, null]
+        delta: { $ref: '#/components/schemas/SnapshotDelta' }
+    SnapshotDelta:
+      allOf:
+        - $ref: '#/components/schemas/FriendlyChanges'
+        - type: object
+          required: [matchId, baseSequence, sequence, capturedAt, freshness]
+          properties:
+            matchId: { type: string, format: uuid }
+            baseSequence: { type: integer, minimum: 1 }
+            sequence: { type: integer, minimum: 1 }
+            capturedAt: { type: string, format: date-time }
+            freshness: { type: string, enum: [fresh, stale] }
+            mapBuildingCount: { type: integer, minimum: 0 }
+            mapBuildings: { $ref: '#/components/schemas/BuildingRows' }
+            allies:
+              type: [array, 'null']
+              description: Complete new order. base selects a previous ally by zero-based index.
+              items:
+                oneOf:
+                  - $ref: '#/components/schemas/AllySnapshot'
+                  - allOf:
+                      - $ref: '#/components/schemas/SideBase'
+                      - $ref: '#/components/schemas/FriendlyChanges'
+            enemies:
+              type: [array, 'null']
+              description: Complete new order. base selects a previous enemy by zero-based index.
+              items:
+                oneOf:
+                  - $ref: '#/components/schemas/EnemySnapshot'
+                  - allOf:
+                      - $ref: '#/components/schemas/SideBase'
+                      - $ref: '#/components/schemas/ForceChanges'
+    SideBase:
+      type: object
+      required: [base]
+      properties:
+        base: { type: integer, minimum: 0 }
+    FriendlyChanges:
+      allOf:
+        - $ref: '#/components/schemas/ForceChanges'
+        - type: object
+          properties:
+            player: { $ref: '#/components/schemas/Player' }
+            credits:
+              type: [integer, 'null']
+              description: Replaces player.credits when no other player field changed.
+            unitRoster:
+              type: [array, 'null']
+              description: Full replacement. Null removes the optional roster.
+              items: { $ref: '#/components/schemas/UnitIdentity' }
+    ForceChanges:
+      type: object
+      properties:
+        unitCount: { type: integer, minimum: 0 }
+        units:
+          type: array
+          description: New order. Integers reuse zero-based baseline rows. Objects are full replacements. Unreferenced rows disappear.
+          items:
+            oneOf:
+              - { type: integer, minimum: 0 }
+              - { $ref: '#/components/schemas/Unit' }
+        buildingCount: { type: integer, minimum: 0 }
+        buildings: { $ref: '#/components/schemas/BuildingRows' }
+    BuildingRows:
+      type: array
+      description: New order. Integers reuse zero-based baseline rows. Objects are full replacements. Unreferenced rows disappear.
+      items:
+        oneOf:
+          - { type: integer, minimum: 0 }
+          - { $ref: '#/components/schemas/Building' }
     ControlRequest:
       oneOf:
         - type: object

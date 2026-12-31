@@ -125,6 +125,7 @@ impl DemoBackend {
         }
         let status = sound::Status::demo(session_id, settings.background_enabled);
         self.state.set_sound(status);
+        self.state.notify();
         Ok(status)
     }
 }

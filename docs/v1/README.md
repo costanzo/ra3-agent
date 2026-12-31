@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 实时事件流 | 2026-12-31 [SSE01–03](verification.md#events) 完成 Launcher [SSE 增量推送](../../apps/README.md#订阅实时战况)、Electron 与 Runner 订阅和桌面分批刷新。Windows 测试包 `artifacts/sse-01/windows/RA3-Agent.zip` 已通过解压演示。下一步 [SSE04](plan.md#events) 随 CAT05、UNIT05 和 UI02 用同包组件在单机对照不同负载下的 CPU、指挥、断线、切局和回放。保留 I18N06 等原实机任务。 |
 | 运行时游戏目录 | 2026-12-31 [CAT01–04](verification.md#catalog) 已通过加载、关系查询、旧脚本、归档复算和隔离演示。见[架构](../../ARCHITECTURE.md#游戏目录和脚本边界)、[SDK 查询](../../framework/sdk/README.md#游戏目录和逐帧能力)及[归档方法](../../framework/sdk/README.md#catalog-replay)。下一步 [CAT05](plan.md#catalog) 随 UNIT05、UI02 用配套构建复核实战生产与技能，再重算新录制。保留 I18N06 等原有任务。 |
 | 桌面单实例 | 2026-12-31 [HOST08](verification.md#host08) 已通过 Windows 开发版与解压版并发启动、最小化唤醒、异常重启和隔离演示。预览包 `artifacts/host08/final/RA3-Agent.zip`。先退出旧版。下次 [UI02](plan.md#battle-ui) 在真实一体化对战时最小化再双击，复核游戏和工作台一起恢复，指挥与录制连续。保留 HOST02、LAUNCH02、I18N06 和 UNIT05 的恢复位置。 |
 | Electron 中英文 | 2026-12-31 [I18N01–05](verification.md#desktop-i18n) 完成中英文切换与 Windows 解压包演示。预览包 `artifacts/i18n/windows/RA3-Agent.zip` 包含 HOST08。首次跟随系统，在「设置 → 外观 → 界面语言」切换。新发起的参谋回答跟随界面，历史保留原文。[扩展说明](desktop-i18n.md)。下一步 [I18N06](plan.md#desktop-i18n) 随 UI02 核对游戏窗口和实机录制，随 LLM04、LLM07 核对真实模型。保留 UNIT05 等任务恢复位置。 |
