@@ -414,7 +414,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="Check the committed catalog without writing")
     args = parser.parse_args()
     data = build_catalog(args.xml_root)
-    output = ROOT.parents[1] / "contracts/unit-catalog.json"
+    output = ROOT.parents[1] / "game-data/catalog/unit-catalog.json"
     content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     if args.check:
         if output.read_text(encoding="utf-8") != content:

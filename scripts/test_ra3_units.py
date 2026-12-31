@@ -179,9 +179,9 @@ class UnitCatalogTests(unittest.TestCase):
 
 class CommittedWeaponTests(unittest.TestCase):
     def test_every_displayed_payload_matches_the_same_sdk_weapon(self):
-        contracts = script.parents[3] / "contracts"
-        site = json.loads((contracts / "unit-catalog.json").read_bytes())
-        sdk = json.loads((contracts / "weapon-catalog.json").read_bytes())
+        catalog = script.parents[3] / "game-data/catalog"
+        site = json.loads((catalog / "unit-catalog.json").read_bytes())
+        sdk = json.loads((catalog / "weapon-catalog.json").read_bytes())
         self.assertEqual(site["sourceRevision"], sdk["sourceRevision"])
         for unit in site["units"]:
             for weapon in unit["weapons"]:

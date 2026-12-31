@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ra3_weapons import JOIN, _read, load_weapons
 
-ROOT = Path(__file__).resolve().parents[1]
+CATALOG_DIR = Path(__file__).resolve().parents[1] / "game-data/catalog"
 REVISION = "3aad8e412961ab543192ae70f8503dc8e178e095"
 FACTIONS = ("Allied", "Soviet", "Japan")
 DIRECTORIES = ("Units", "Eggs", "Structures", "Units_Campaign", "Units_SinglePlayerCampaign")
@@ -191,7 +191,7 @@ def build(source):
             for binding in entries[name].get(section, []):
                 if binding["weapon"] not in weapons:
                     raise ValueError(f"Unknown weapon on {name}: {binding}")
-    catalog = json.loads((ROOT / "contracts/game-catalog.json").read_text(encoding="utf-8"))
+    catalog = json.loads((CATALOG_DIR / "game-catalog.json").read_text(encoding="utf-8"))
     missing = {o["template"] for o in catalog["objects"]} - entries.keys()
     if missing != UNMAPPED:
         raise ValueError(f"Check unresolved catalog templates: {sorted(missing)}")
@@ -221,7 +221,7 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true", help="Compare against the checked-in snapshot")
     args = parser.parse_args()
     data = build(args.xml_root)
-    output = ROOT / "contracts/weapon-catalog.json"
+    output = CATALOG_DIR / "weapon-catalog.json"
     content = serialize(data)
     if args.check:
         if output.read_text(encoding="utf-8") != content:

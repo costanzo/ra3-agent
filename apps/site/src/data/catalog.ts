@@ -1,5 +1,5 @@
-import snapshot from '../../../../contracts/unit-catalog.json';
-import game from '../../../../contracts/game-catalog.json';
+import snapshot from '../../../../game-data/catalog/unit-catalog.json';
+import game from '../../../../game-data/catalog/game-catalog.json';
 import { route } from './project';
 
 export const factions = {

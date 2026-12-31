@@ -4,7 +4,7 @@
 
 ## GEN09 展开、生产和协议观测
 
-- [共享目录](../../contracts/game-catalog.json)中的 `deploysInto` 关联十种核心及对应建筑。三阵营海陆基地车由 `deploysYard` 标识。仅本地单位在已有读数为「部署中」时设置 `deploying`，即使控制句柄消失也保留观测。核心不加入旧的 `deployment` 基地车集合。原生单位明细不足时，仅在 `unitRoster` 数量、唯一 ID、模板和明细一致时补发 `roster.self.unitIdentities`。身份名单可验证展开前后核心是否在场，不提供位置、控制权或生产完整性。
+- [共享目录](../../game-data/catalog/game-catalog.json)中的 `deploysInto` 关联十种核心及对应建筑。三阵营海陆基地车由 `deploysYard` 标识。仅本地单位在已有读数为「部署中」时设置 `deploying`，即使控制句柄消失也保留观测。核心不加入旧的 `deployment` 基地车集合。原生单位明细不足时，仅在 `unitRoster` 数量、唯一 ID、模板和明细一致时补发 `roster.self.unitIdentities`。身份名单可验证展开前后核心是否在场，不提供位置、控制权或生产完整性。
 - [原生生产](../../apps/launcher/game/src/catalogs/production.rs)按每座己方生产建筑逐项返回 `requirements`。20 项产品有科技要求，41 项有前置建筑，其中 3 项有多个建筑前置。任一可替代升级为真则满足，全部为假才是缺失，其余为未知。未就绪时不猜测科技。建筑前置按已完成建筑的规范 ID 计算，原禁用文案仍保留首个原因。
 - `building.productionOptions` 与 `productionQueue` 仅从己方明细生成。缺少队列项 ID 时不按名称或顺序编造。演示支持按 UUID 操作队首，离线模拟只报告已有模拟进度。`activatableProtocols` 由演示来源、支持状态、已选协议及冷却决定，不会从原生目录推测施放能力。
 
@@ -15,7 +15,7 @@
 
 ## GEN01–GEN05 实现差异
 
-- [共享目录](../../contracts/game-catalog.json)与当前 `trainable` 共同决定可训练和可建造的选项。`disabledReasons` 保留本帧的禁用说明。升阳建造场可同时出现在 `producers` 和 `yards`，共享一个队列。
+- [共享目录](../../game-data/catalog/game-catalog.json)与当前 `trainable` 共同决定可训练和可建造的选项。`disabledReasons` 保留本帧的禁用说明。升阳建造场可同时出现在 `producers` 和 `yards`，共享一个队列。
 - 旧步兵、车辆、轰炸机集合继续可用。`actors` 和 `maintenance` 补充本地对象的原生能力，World 通过控制 ID 关联。缺失数据保留只读。各阵营和动作的验证边界见[能力矩阵](platform.md)。
 
 ## W02–W07 实现差异

@@ -2464,7 +2464,7 @@ Windows 预览包 `artifacts/armor-01/preview/RA3-Agent.zip` 基于 `9493d01` �
 
 基于 `8ecdfb3`。更新 [Astro 项目站](../../apps/site/README.md)的首页、下载安装、开发者指南与图鉴，区分 [v0.1.1 内测版](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.1)和当前源码。首页使用 Electron 隔离演示的指挥中心、战局复盘和对战中心截图。建筑名称来自共享目录，示例与内置数量来自各项目的分发配置。
 
-- **造价。** [EA 步兵战车模板](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/Allied/Units/AlliedAntiAirVehicleTech1.xml#L53)、[突击驱逐舰模板](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/Allied/Units/AlliedAntiNavyShipTech1.xml#L58)与 [1.12 累积补丁中的 1.08 调价](https://www.cnclabs.com/downloads/details/962/)相符。新增[回归测试](../../framework/scripts/bot-metadata.test.mjs)先复现两处偏差，修正[共享目录](../../contracts/game-catalog.json)至 800 和 1500 后，71 种可生产单位与核心的全部 81 个出厂模板价格一致。[装甲推进预算](../strategies/allied-armored-push.md#开局与资金)调整至 15800。
+- **造价。** [EA 步兵战车模板](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/Allied/Units/AlliedAntiAirVehicleTech1.xml#L53)、[突击驱逐舰模板](https://github.com/electronicarts/CnC_Modding_Support/blob/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml/Allied/Units/AlliedAntiNavyShipTech1.xml#L58)与 [1.12 累积补丁中的 1.08 调价](https://www.cnclabs.com/downloads/details/962/)相符。新增[回归测试](../../framework/scripts/bot-metadata.test.mjs)先复现两处偏差，修正[共享目录](../../game-data/catalog/game-catalog.json)至 800 和 1500 后，71 种可生产单位与核心的全部 81 个出厂模板价格一致。[装甲推进预算](../strategies/allied-armored-push.md#开局与资金)调整至 15800。
 - **浏览器。** Node 22.23.5，按默认根路径和 `RA3_PAGES_BASE=/ra3-agent` 分别构建，均生成 82 页，无诊断。检查站内链接、锚点、资源和 77 个图鉴详情页。Chrome 在 320–1440 px 检查主要页面宽度、导航、截图切换、阵营筛选、旧译名搜索与清空筛选。Impeccable 桌面和手机首屏检查通过。
 - **下载与离线运行。** Windows ZIP、独立开发包和校验文件链接均返回 200。下载 v0.1.1 的独立开发包，核对清单中的 SHA-256，通过指南中的离线安装、构建、3 个场景及 recovery 录制回放。当前源码重新打包检查了 13 个文档链接。
 - **本地回归。** macOS arm64 上 Rust 格式、工作区检查、86 项测试与 Windows x64 MSVC 目标编译检查通过。框架格式及 313 项测试、桌面构建、Agent 57、对战 37、工作台 65 项通过。工作台初跑遇到 macOS 的 /var 与 /private/var 路径差异，使用解析后的 TMPDIR 重跑通过。独立控制演示验证了接管和恢复。Electron 用临时用户目录和关闭后台限速的启动参数，核对菜单、加载、入局、过期、退局、下一局与回放。
@@ -2484,7 +2484,7 @@ Windows 预览包 `artifacts/armor-01/preview/RA3-Agent.zip` 基于 `9493d01` �
 <a id="range01"></a>
 ## 2026-12-27 · RANGE01 · 当前武器、升星与射程
 
-基于 `f81fa3e`。原[共享目录](../../contracts/game-catalog.json)只提供按模板划分的下令距离，守护者切换后仍按 150 校验。现由 [SDK](../../framework/sdk/README.md#指定目标攻击)、宿主、Bridge 和 Game 逐帧核对目标、武器和星级。仅使用有指定攻击能力的本地单位，不扩大可指挥单位或纯飞机目标的范围。
+基于 `f81fa3e`。原[共享目录](../../game-data/catalog/game-catalog.json)只提供按模板划分的下令距离，守护者切换后仍按 150 校验。现由 [SDK](../../framework/sdk/README.md#指定目标攻击)、宿主、Bridge 和 Game 逐帧核对目标、武器和星级。仅使用有指定攻击能力的本地单位，不扩大可指挥单位或纯飞机目标的范围。
 
 **EA 原始数据。** 对照 `electronicarts/CnC_Modding_Support` 的 `3aad8e4` 与本机 Steam TUC 1.12。
 
@@ -2511,14 +2511,14 @@ XML 给出名义射程。下令校验沿用平面中心距离和部分原有下�
 <a id="range03"></a>
 ## 2026-12-27 · RANGE03 · 三阵营武器目录
 
-接续 [RANGE01](#range01)。[离线导入脚本](../../scripts/import-weapons.py)和[武器解析器](../../scripts/ra3_weapons.py)使用 [EA 原版 XML 的固定提交](https://github.com/electronicarts/CnC_Modding_Support/tree/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml)。从仓库根目录运行以下命令，去掉 `--check` 可重建[武器快照](../../contracts/weapon-catalog.json)。正常构建和脚本运行不需要原始 XML。
+接续 [RANGE01](#range01)。[离线导入脚本](../../scripts/import-weapons.py)和[武器解析器](../../scripts/ra3_weapons.py)使用 [EA 原版 XML 的固定提交](https://github.com/electronicarts/CnC_Modding_Support/tree/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml)。从仓库根目录运行以下命令，去掉 `--check` 可重建[武器快照](../../game-data/catalog/weapon-catalog.json)。正常构建和脚本运行不需要原始 XML。
 
 ```powershell
 python -B scripts/import-weapons.py "<EA 仓库>/Red Alert 3/Xml" --check
 python -B -m unittest discover -s scripts -p test_ra3_weapons.py
 ```
 
-**覆盖范围。** 导入三阵营 Units、Eggs、Structures、Units_Campaign、Units_SinglePlayerCampaign 和 Neutral/Structures 中的 218 个 GameObject，包含战役、伴生和辅助对象。提取 345 个武器模板（含弹头）、212 条挂点绑定。未合并资料片或地图覆盖。以下按[共享目录](../../contracts/game-catalog.json)的模板行计，建筑变体 ID 按主模板查询，海陆出厂模板分别计数。
+**覆盖范围。** 导入三阵营 Units、Eggs、Structures、Units_Campaign、Units_SinglePlayerCampaign 和 Neutral/Structures 中的 218 个 GameObject，包含战役、伴生和辅助对象。提取 345 个武器模板（含弹头）、212 条挂点绑定。未合并资料片或地图覆盖。以下按[共享目录](../../game-data/catalog/game-catalog.json)的模板行计，建筑变体 ID 按主模板查询，海陆出厂模板分别计数。
 
 | 阵营 | 已匹配单位 | 有作战武器槽的单位 | 已匹配建筑 | 有作战武器槽的建筑 |
 | --- | ---: | ---: | ---: | ---: |
@@ -2622,7 +2622,7 @@ cargo test --locked --manifest-path apps/launcher/Cargo.toml -p ra3-agent-game c
 <a id="joint01"></a>
 ## 2026-12-28 · JOINT01 · 盟军三路合击设计预检
 
-[设计稿](../strategies/allied-joint-offensive.md)按 `2d8073c` 的[生产目录](../../contracts/game-catalog.json)、[预算](../../framework/sdk/src/economy.ts)与[平台能力](platform.md)核对。双矿护矿编制 10350，接二级许可和正面装甲 14550，加机场与一架维和轰炸机 16750，再加船坞与第二辆激流 18500。另补一座电厂共 19300。两厂的激流使用同一短名，水翼船与突击驱逐舰没有原生指定攻击。
+[设计稿](../strategies/allied-joint-offensive.md)按 `2d8073c` 的[生产目录](../../game-data/catalog/game-catalog.json)、[预算](../../framework/sdk/src/economy.ts)与[平台能力](platform.md)核对。双矿护矿编制 10350，接二级许可和正面装甲 14550，加机场与一架维和轰炸机 16750，再加船坞与第二辆激流 18500。另补一座电厂共 19300。两厂的激流使用同一短名，水翼船与突击驱逐舰没有原生指定攻击。
 
 本机从仓库根目录运行 `node artifacts/joint-01/preflight.cjs`，结果留在 `artifacts/joint-01/survey.json`。输入为 R01 的 `artifacts/r01-map-probe/terrain.jsonl`。复核时取 `map_mp_2_black1b` 和 `map_mp_2_rao1` 的历史地形，以出生点近似建造场，忽略动态占用，依次取兵营、电厂、首矿、重工、电厂、二矿、机场、电厂的首个可用候选并加入已占地块。四组均找到八个地块。
 
@@ -2821,7 +2821,7 @@ cargo test --locked --manifest-path apps/launcher/Cargo.toml -p ra3-agent-game c
 <a id="unit-data"></a>
 ### 2026-12-29 · UNIT01–04 · 单位数据与海军
 
-以 `d7ae416` 为工作区基线。保留[开发前的单位对照工作簿](../RA3-单位数据对照.xlsx)，SHA-256 为 `4D128DB4523631738EB6518CA4DC6E9CD3D59D9AC7B4E52EA1E980423A381F49`。官网与 SDK 从 [EA 固定提交](https://github.com/electronicarts/CnC_Modding_Support/tree/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml)生成[单位快照](../../contracts/unit-catalog.json)和[武器快照](../../contracts/weapon-catalog.json)。在仓库根目录将 `$xml` 指向该提交的 `Red Alert 3/Xml`，运行以下命令和[工作区验证](#自动化与构建)。
+以 `d7ae416` 为工作区基线。保留[开发前的单位对照工作簿](../RA3-单位数据对照.xlsx)，SHA-256 为 `4D128DB4523631738EB6518CA4DC6E9CD3D59D9AC7B4E52EA1E980423A381F49`。官网与 SDK 从 [EA 固定提交](https://github.com/electronicarts/CnC_Modding_Support/tree/3aad8e412961ab543192ae70f8503dc8e178e095/Red%20Alert%203/Xml)生成[单位快照](../../game-data/catalog/unit-catalog.json)和[武器快照](../../game-data/catalog/weapon-catalog.json)。在仓库根目录将 `$xml` 指向该提交的 `Red Alert 3/Xml`，运行以下命令和[工作区验证](#自动化与构建)。
 
 ```powershell
 python -B apps/site/scripts/import-units.py $xml --check
@@ -2863,7 +2863,7 @@ npm --prefix apps/desktop run test:workbench
 基于 `d22b8f3` 制订[实施计划](desktop-i18n.md)。用户确认所有用户首次跟随系统，记住手动选择，新的参谋回复跟随界面语言，历史保留原文。
 
 - 用 `rg -l '\p{Han}' apps/desktop/src -g '*.ts' -g '*.tsx' -g '!*.test.ts'` 定位到 48 个文件，渲染端 33 个、主进程 14 个、共享层 1 个。统计包含注释和静态数据，仅用于界定排查范围。[设置](../../apps/desktop/src/renderer/components/battle.tsx)的外观页只有主题选择，关于页写死简体中文。[通用设置文件](../../scripts/app-paths.mjs)已有目录偏好，写入时需保留。
-- [地图名称表](../../apps/desktop/src/renderer/lib/map-label.ts)已有 70 个双语条目。按 [game-catalog](../../contracts/game-catalog.json) 的单位模板逐个匹配 [unit-catalog](../../contracts/unit-catalog.json) 中有英文名的家族下的 `forms[].id`，84/84 命中。另有 53 个建筑条目和 45 项协议需核对译名。
+- [地图名称表](../../apps/desktop/src/renderer/lib/map-label.ts)已有 70 个双语条目。按 [game-catalog](../../game-data/catalog/game-catalog.json) 的单位模板逐个匹配 [unit-catalog](../../game-data/catalog/unit-catalog.json) 中有英文名的家族下的 `forms[].id`，84/84 命中。另有 53 个建筑条目和 45 项协议需核对译名。
 - [手动指令](../../apps/desktop/src/renderer/lib/field-order.ts)和[记录合并](../../apps/desktop/src/match-history.ts)使用中文字符串判断业务分支。[参谋引擎](../../framework/advisor/src/engine.ts)的分析和问答提示均限定简体中文，[停止会话](../../apps/desktop/src/main/advisor-host.ts)会清空分析记录。[打包演示脚本](../../scripts/test-desktop-demo.mjs)存在中文控件定位和文案断言。
 
 I18N00 仅记录开发前的源码和目录核对。后续实现及验收见上方 I18N01–05。
@@ -2928,3 +2928,13 @@ Windows，Node 22.13.0，基于 `6644a6e` 和本次工作区。保留原 GET、P
 - **独立项目。** 用 `npm.cmd --prefix framework run pack:offline -- ../artifacts/host09/allied-baseline.tar.gz` 打包并解压，包内 21 个文档链接通过核验。按[独立项目步骤](release.md#r04-生成和核验独立项目包)离线安装、检查类型、模拟、批测、回放、打包。两局模拟均达标，smoke 3/3，事件恢复 6/6，复算 207/207 帧一致。PowerShell 用 `npm.cmd` 保留 `--report` 等参数。
 - **隔离演示。** 本机 38133 已占用。临时构建将演示启动器、桌面副本和两个演示脚本的回环端口改为 39749，禁用原生模式，用独立用户目录和 Electron 离屏窗口验证。仓库默认端口与配置未变。[指挥权演示](../../scripts/test-control-demo.mjs)验证冲突、接管、租约过期、旧凭证拒绝与快照过期。[桌面演示](../../scripts/test-desktop-demo.mjs)验证版本页仅列 SDK、中英文切换、首帧观察、指挥与录制、并行观察、退局、跨局和回放。首次渲染验证发现页面重载时文档根节点可能暂时为空，已修正等待条件。复测通过，版本页截图在 `artifacts/host09/versions.png`。
 - **实机待验。** 未连接用户正在运行的游戏，未更改 Bridge 的 HTTP 访问方式。按 [HOST02](plan.md#hosts)、UI02 和 SSE04 在下一次获授权的单机对局核对桌面指挥、录制、切局及 SDK 离线复算，保留 CAT05、UNIT05 和 I18N06 的实机任务。
+
+<a id="cat06"></a>
+## CAT06 · 分离游戏数据和接口契约
+
+2026-12-31，基于 `41dfb3e`。三份源文件移入 [game-data/catalog](../../game-data/catalog/)，回放归档改写到 `game-data/generated/`。OpenAPI、Bot Schema 和 HTTP 生成类型仍在 `contracts/`。见[维护方法](../../game-data/README.md)。
+
+- **内容一致性。** 三份 JSON 的 Git 对象与迁移前完全一致。迁移前后分别计算 SHA-256，源数据、两份契约及现有归档均未改变。新增[归档检查](../../framework/scripts/bot-metadata.test.mjs)，对照当前源数据和打包结果。
+- **导入与官网。** 用 EA XML 提交 `3aad8e412961ab543192ae70f8503dc8e178e095` 执行两个导入器的 `--check`，核对 77 个单位家族、89 个形态、218 个对象、345 种武器与 212 条挂载关系。Python 13 项测试通过。Node.js 24.24.0 下官网构建 82 页，开发服务器的守护者坦克详情页能显示单位和装甲工厂名称。
+- **构建与回放。** Rust 格式和锁定依赖的工作区检查通过，142 项测试通过、2 项默认忽略。框架格式检查和 431 项测试、桌面构建、Agent 25 项和战场 46 项通过。用 SDK CLI 的 `--catalog` 读取迁移后的归档，盟军基线 Bot 重算 CAT01–04 留存的两局模拟 `artifacts/catalog-01/before.jsonl`，200/200 帧与原录制一致。
+- **后续。** 本次只调整路径，保留原有数据格式和 SDK 查询接口。未运行实机对局，[CAT05](plan.md#catalog) 的验收位置不变。

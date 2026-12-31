@@ -38,8 +38,8 @@ pub(crate) struct WeaponLimits {
     pub shrunk_range: f64,
 }
 
-const GAME: &str = include_str!("../../../../../contracts/game-catalog.json");
-const WEAPONS: &str = include_str!("../../../../../contracts/weapon-catalog.json");
+const GAME: &str = include_str!("../../../../../game-data/catalog/game-catalog.json");
+const WEAPONS: &str = include_str!("../../../../../game-data/catalog/weapon-catalog.json");
 static CATALOG: LazyLock<Result<GameCatalog<'static>, String>> = LazyLock::new(|| {
     // The typed source owns decoded names and labels. Observations borrow them
     // without allocating or copying strings for each unit on each frame.

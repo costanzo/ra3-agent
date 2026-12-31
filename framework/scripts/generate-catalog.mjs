@@ -3,8 +3,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
-const snapshot = JSON.parse(await readFile(new URL('../../contracts/weapon-catalog.json', import.meta.url), 'utf8'));
-const roster = JSON.parse(await readFile(new URL('../../contracts/unit-catalog.json', import.meta.url), 'utf8'));
+export async function readCatalogSource(name) {
+  const file = new URL(`../../game-data/catalog/${name}-catalog.json`, import.meta.url);
+  return JSON.parse(await readFile(file, 'utf8'));
+}
+
+const snapshot = await readCatalogSource('weapon');
+const roster = await readCatalogSource('unit');
 
 // Only ship the mechanical data, not the site's prose or its separate weapon summaries.
 function unitProfiles(weapons, catalog) {
@@ -78,7 +83,7 @@ export function catalogTypes({ objects, units, protocols }) {
 }
 
 if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const catalog = JSON.parse(await readFile(new URL('../../contracts/game-catalog.json', import.meta.url), 'utf8'));
+  const catalog = await readCatalogSource('game');
   const out = new URL('../sdk/src/generated/', import.meta.url);
   const pack = projectCatalog(catalog);
   await mkdir(out, { recursive: true });

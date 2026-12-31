@@ -109,7 +109,8 @@ npm.cmd test
 | `framework/examples/` | TypeScript 项目模板和桌面内置机器人 |
 | `framework/scripts/` | 框架构建、Bot 项目创建和离线打包 |
 | `scripts/` | 跨项目演示验证、Windows 打包和发布工具 |
-| `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义状态、快照、指挥和生产接口 |
+| `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)和 [Bot 元数据规范](contracts/bot.schema.json) |
+| `game-data/` | Launcher、SDK 和官网共用的[游戏数据](game-data/README.md)，包括单位、建筑、生产关系与武器 |
 
 ## 致谢
 

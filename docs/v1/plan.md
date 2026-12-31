@@ -26,6 +26,7 @@
 - [x] **CAT03** SDK 只生成必要的类型和公开 JSON 资源，初始化时校验并建立索引。核对外部 Bot、Electron 和 Runner。
 - [x] **CAT04** 宿主和 Bot 分别记录目录版本，支持导出及离线载入历史目录。检查旧脚本、旧录制、版本不匹配与无效数据包。[自动验证](verification.md#catalog)
 - [ ] **CAT05** 随 UNIT05、UI02 在 Windows Steam TUC 1.12 单机复核变体建筑、基础报价、科技门槛、武器模式、技能可用性和新录制复算。对比使用同一目录版本的 Launcher、桌面与 SDK CLI。
+- [x] **CAT06** 2026-12-31 按用户要求分开[游戏数据](../../game-data/README.md)与接口契约。三份源数据按原格式迁移，更新 Launcher、SDK、官网和导入工具的路径，回放归档独立存放。[迁移核验](verification.md#cat06)通过，保留 CAT05 实机验收。
 
 <a id="unit-data"></a>
 ## 单位数据与海军

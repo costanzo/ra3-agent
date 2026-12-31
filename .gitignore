@@ -3,6 +3,7 @@
 /apps/desktop/dist/
 /apps/desktop/src/generated/
 /contracts/generated/
+/game-data/generated/
 /framework/**/node_modules/
 /framework/**/dist/
 /framework/sdk/src/generated/

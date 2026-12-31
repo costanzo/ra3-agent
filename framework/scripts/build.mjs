@@ -5,10 +5,10 @@ import { metadataBanner } from './bot-metadata.mjs';
 // Validate the packaged JSON with the same loader used by consumers before bundling any hosts.
 import { catalogVersion, gameCatalog } from '../sdk/dist/catalog.js';
 
-const archive = '../contracts/generated/catalogs';
+const archive = new URL('../../game-data/generated/', import.meta.url);
 await mkdir(archive, { recursive: true });
 await writeFile(
-  `${archive}/${catalogVersion.contentHash}.catalog.json`,
+  new URL(`${catalogVersion.contentHash}.catalog.json`, archive),
   JSON.stringify({ version: catalogVersion, data: gameCatalog }),
 );
 
