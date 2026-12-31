@@ -38,7 +38,7 @@
 
 ### 哪些文字能随语言改变
 
-- **游戏术语。** 复用[地图双语表](../../apps/desktop/src/renderer/lib/map-label.ts)和 [SDK 单位资料](../../framework/sdk/src/catalog.ts)中的 `unitProfile(typeId)?.english`。保留中英文和地图编号搜索，避免英文名称重复显示。按目录 ID 补齐建筑、科技、模式和协议译名。技能要结合对象模板与技能 ID，同为 `deploy` 的基地车和采矿车展开目标不同。
+- **游戏术语。** 复用[地图双语表](../../apps/desktop/src/renderer/lib/map-label.ts)和 [SDK 单位资料](../../framework/sdk/src/catalog.ts)中的 `unitProfile(typeId)?.english`。保留中英文和地图编号搜索，避免英文名称重复显示。在[游戏数据词表](../../game-data/localization/)按模板、词条键和协议 ID 维护中英文名。技能要结合对象模板与技能 ID，同为 `deploy` 的基地车和采矿车展开目标不同。
 - **程序判断。** [编组指令](../../apps/desktop/src/renderer/lib/field-order.ts)、瞄准模式、聊天角色、[日志筛选](../../apps/desktop/src/renderer/components/runtime-log.tsx)和对应 CSS 使用稳定标识。中英文明确指令映射到同一动作，仍需玩家确认和状态复核。普通问题、歧义输入和模型输出不得触发发令。单位呼号和分组身份保持稳定。
 - **动态内容。** [战报](../../apps/desktop/src/renderer/lib/battle-report.ts)与[回放时间线](../../apps/desktop/src/renderer/lib/replay-timeline.ts)保存事件类型和参数，到展示时才生成语句。对 [Runtime 指令说明](../../framework/runtime/src/command-labels.ts)和应用错误保留可供桌面格式化的结构化信息，沿用现有调用方的默认输出。切换语言不会新增日志、改变统计或重算决策。
 - **历史和外部内容。** [对战记录](../../apps/desktop/src/match-history.ts)用「手动对局」「对局地图」判断合并，[删除校验](../../apps/desktop/src/main/match-history.ts)比较原始行。将这些旧值隔离在存取适配层，显示时再翻译，删除仍传原始行。内置机器人按稳定 ID 翻译，无法可靠识别的旧名称、玩家输入、第三方项目名、脚本日志、路径和原始报错保留原文。系统自带的文件选择器控件由操作系统决定语言。
@@ -55,4 +55,4 @@
 2. **隔离演示。** 在 38133 空闲时运行 `node scripts/test-desktop-demo.mjs`，再按 [Windows CI](../../.github/workflows/windows.yml) 验证解压包。脚本用稳定标识定位，独立断言两种语言的关键文案和无障碍名称。覆盖菜单、入局、过期、恢复、退局和下一局，核对切换前后机器人、指挥权和录制连续。用同一段旧录制核对两种语言下的事件、帧和回放位置。
 3. **窗口与实机。** 在 1060×760、最小 660×530 和一体化窄栏检查深浅主题、键盘焦点、按钮、长播报和图表。I18N06 单独记录 Windows Steam TUC 1.12 实机和真实模型结果，缺证据时保留待验证状态。演示、编译和模拟模型分别记录。
 4. **添加第三种语言。** 在 [languages.ts](../../apps/desktop/src/i18n/languages.ts) 中登记语言代码、自称和匹配规则。下拉框直接读取这份清单。参照 [en-US.ts](../../apps/desktop/src/i18n/en-US.ts) 新建词典，并在 [index.ts](../../apps/desktop/src/i18n/index.ts) 的 `dictionaries` 中静态注册。保持具名参数一致，按 `Intl.PluralRules` 覆盖复数形式。新增页面文案走 `tr` 或 `translatedLabels`，避免在模块初始化时生成固定译文。
-5. **扩展动态内容。** 在 [game.ts](../../apps/desktop/src/i18n/game.ts) 和 [orders.ts](../../apps/desktop/src/i18n/orders.ts) 增加术语和指令格式化，主进程[指令记录](../../apps/desktop/src/main/command-labels.ts)补充相应的显示字段。沿用原对象 ID、命令、回执与存档。需要新的本地指令别名时，为歧义、否定和询问增加反例。同步扩展参谋的 `AdvisorLanguage`、提示词和本地事实文案。按上面的步骤补齐测试。首版不依赖在线翻译服务，不改变游戏本体语言、HTTP 契约、Bot API 或录制格式。
+5. **扩展动态内容。** 先在[游戏词表](../../game-data/localization/)补齐游戏名称，再在 [game.ts](../../apps/desktop/src/i18n/game.ts) 和 [orders.ts](../../apps/desktop/src/i18n/orders.ts) 增加桌面专用术语和指令格式化，主进程[指令记录](../../apps/desktop/src/main/command-labels.ts)补充相应的显示字段。沿用原对象 ID、命令、回执与存档。需要新的本地指令别名时，为歧义、否定和询问增加反例。同步扩展参谋的 `AdvisorLanguage`、提示词和本地事实文案。按上面的步骤补齐测试。首版不依赖在线翻译服务，不改变游戏本体语言、HTTP 契约、Bot API 或录制格式。

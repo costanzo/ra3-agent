@@ -1,0 +1,470 @@
+[
+  {
+    "id": "0x07B91527",
+    "template": "AlliedAntiVehicleVehicleTech1",
+    "faction": "allies",
+    "kind": "guardian",
+    "control": "vehicle"
+  },
+  {
+    "id": "0x09705D80",
+    "template": "AlliedAntiStructureShip",
+    "faction": "allies"
+  },
+  {
+    "id": "0x0FB02C55",
+    "template": "JapanAntiInfantryInfantry",
+    "faction": "japan"
+  },
+  {
+    "id": "0x12E7D7A4",
+    "template": "JapanScoutInfantry",
+    "faction": "japan"
+  },
+  {
+    "id": "0x139CBC97",
+    "template": "AlliedAntiInfantryInfantry",
+    "faction": "allies",
+    "kind": "peacekeeper",
+    "demo": "Peacekeeper",
+    "control": "infantry"
+  },
+  {
+    "id": "0x1545FAC2",
+    "template": "SovietMCV_Naval",
+    "nameKey": "SovietMCV",
+    "faction": "soviet",
+    "deploysYard": true
+  },
+  {
+    "id": "0x174F874F",
+    "template": "SovietCommandoTech1",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x1791E072",
+    "template": "JapanLightTransportVehicle",
+    "faction": "japan"
+  },
+  {
+    "id": "0x19AB11AF",
+    "template": "SovietAntiInfantryInfantry",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x1A2CA9AB",
+    "template": "JapanAntiVehicleShip",
+    "faction": "japan"
+  },
+  {
+    "id": "0x1C2EF767",
+    "template": "JapanMCV",
+    "faction": "japan",
+    "deploysYard": true
+  },
+  {
+    "id": "0x1C331EB6",
+    "template": "AlliedAntiInfantryVehicle",
+    "faction": "allies",
+    "kind": "riptide",
+    "control": "vehicle"
+  },
+  {
+    "id": "0x1F496B6B",
+    "template": "JapanBaseDefenseEgg",
+    "faction": "japan",
+    "deploysInto": "0x89AE48EA"
+  },
+  {
+    "id": "0x20DBDFCC",
+    "template": "JapanEngineer",
+    "faction": "japan"
+  },
+  {
+    "id": "0x2412FB82",
+    "template": "JapanBaseDefenseAdvancedEgg",
+    "faction": "japan",
+    "deploysInto": "0x2D795EEA"
+  },
+  {
+    "id": "0x28DA574E",
+    "template": "AlliedMCV",
+    "deploysYard": true,
+    "faction": "allies"
+  },
+  {
+    "id": "0x2A196E71",
+    "template": "AlliedMiner",
+    "faction": "allies"
+  },
+  {
+    "id": "0x2C358C61",
+    "template": "SovietAntiVehicleInfantry",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x2E211A99",
+    "template": "AlliedAntiAirShip",
+    "faction": "allies"
+  },
+  {
+    "id": "0x33026FA1",
+    "template": "SovietScoutInfantry",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x3C82B910",
+    "template": "AlliedFighterAircraft",
+    "faction": "allies"
+  },
+  {
+    "id": "0x3E11865D",
+    "template": "SovietHeavyAntiVehicleInfantry",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x4068B3D7",
+    "template": "AlliedAntiInfantryVehicle_Ground",
+    "nameKey": "AlliedAntiInfantryVehicle",
+    "faction": "allies",
+    "kind": "riptide",
+    "control": "vehicle"
+  },
+  {
+    "id": "0x40ACAD6D",
+    "template": "SovietAntiGroundAircraft",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x4AA5D515",
+    "template": "AlliedInfiltrationInfantry",
+    "faction": "allies"
+  },
+  {
+    "id": "0x509D5101",
+    "template": "AlliedSupportAircraft",
+    "faction": "allies"
+  },
+  {
+    "id": "0x522BCB61",
+    "template": "SovietAntiAirShip_Ground",
+    "nameKey": "SovietAntiAirShip",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x52BFE9C5",
+    "template": "AlliedAntiVehicleVehicleTech3",
+    "faction": "allies"
+  },
+  {
+    "id": "0x53E0EB12",
+    "template": "AlliedCommandoTech1",
+    "faction": "allies"
+  },
+  {
+    "id": "0x57F07A3A",
+    "template": "JapanBarracksEgg",
+    "faction": "japan",
+    "deploysInto": "0x04F32965"
+  },
+  {
+    "id": "0x59908E62",
+    "template": "JapanAntiVehicleVehicleTech3",
+    "faction": "japan"
+  },
+  {
+    "id": "0x5AE534FC",
+    "template": "AlliedAntiNavyShipTech1",
+    "faction": "allies"
+  },
+  {
+    "id": "0x5C1C0F0F",
+    "template": "JapanSuperWeaponAdvancedEgg",
+    "faction": "japan",
+    "deploysInto": "0x1AFC9A6E"
+  },
+  {
+    "id": "0x5FC93021",
+    "template": "JapanSuperWeaponEgg",
+    "faction": "japan",
+    "deploysInto": "0xD6D22475"
+  },
+  {
+    "id": "0x60F0B4E9",
+    "template": "SovietAntiInfantryVehicle",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x648D1440",
+    "template": "AlliedMCV_Naval",
+    "nameKey": "AlliedMCV",
+    "deploysYard": true,
+    "faction": "allies"
+  },
+  {
+    "id": "0x6586A5A0",
+    "template": "JapanCommandoTech1",
+    "faction": "japan"
+  },
+  {
+    "id": "0x6E8C5FFF",
+    "template": "JapanAntiAirVehicleTech1",
+    "faction": "japan"
+  },
+  {
+    "id": "0x75288D70",
+    "template": "AlliedMiner_Naval",
+    "nameKey": "AlliedMiner",
+    "faction": "allies"
+  },
+  {
+    "id": "0x78D3E32C",
+    "template": "JapanTechStructureEgg",
+    "faction": "japan",
+    "deploysInto": "0xD20CC8DE"
+  },
+  {
+    "id": "0x7D0549DD",
+    "template": "JapanAntiVehicleInfantry",
+    "faction": "japan"
+  },
+  {
+    "id": "0x7F54CED1",
+    "template": "SovietFighterAircraft",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x821381DE",
+    "template": "SovietAntiStructureVehicle",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x83D5A86B",
+    "template": "AlliedBomberAircraft",
+    "faction": "allies"
+  },
+  {
+    "id": "0x8ACA3F75",
+    "template": "AlliedAntiNavalScout",
+    "faction": "allies"
+  },
+  {
+    "id": "0x8D0A384A",
+    "template": "SovietAntiNavyShipTech2",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x8D1B7107",
+    "template": "SovietBomberAircraft_Special",
+    "nameKey": "SovietBomberAircraft",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x90B81D3C",
+    "template": "JapanAntiStructureVehicle",
+    "faction": "japan"
+  },
+  {
+    "id": "0x911C7E98",
+    "template": "SovietAntiVehicleVehicleTech2",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x92718B35",
+    "template": "SovietSurveyor_Naval",
+    "nameKey": "SovietSurveyor",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x92CDE50F",
+    "template": "JapanMiner",
+    "faction": "japan"
+  },
+  {
+    "id": "0x94B3590B",
+    "template": "SovietAntiVehicleVehicleTech1",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x951764B9",
+    "template": "SovietMiner_Naval",
+    "nameKey": "SovietMiner",
+    "faction": "soviet"
+  },
+  {
+    "id": "0x9C5D3BB8",
+    "template": "AlliedAntiVehicleInfantry",
+    "faction": "allies",
+    "kind": "javelin",
+    "demo": "JavelinSoldier",
+    "control": "infantry"
+  },
+  {
+    "id": "0x9E45383C",
+    "template": "SovietAntiVehicleVehicleTech3",
+    "faction": "soviet"
+  },
+  {
+    "id": "0xA02E31D3",
+    "template": "JapanWarFactoryEgg",
+    "faction": "japan",
+    "deploysInto": "0xA689B39A"
+  },
+  {
+    "id": "0xA08AABD3",
+    "template": "SovietEngineer",
+    "faction": "soviet"
+  },
+  {
+    "id": "0xA768E216",
+    "template": "JapanInfiltrationInfantry",
+    "faction": "japan"
+  },
+  {
+    "id": "0xAF4C0DA5",
+    "template": "SovietMCV",
+    "faction": "soviet",
+    "deploysYard": true
+  },
+  {
+    "id": "0xAFF62E78",
+    "template": "SovietAntiNavyShipTech1",
+    "faction": "soviet"
+  },
+  {
+    "id": "0xB142DEC6",
+    "template": "JapanAntiAirShip",
+    "faction": "japan"
+  },
+  {
+    "id": "0xB74F8348",
+    "template": "AlliedAntiGroundAircraft",
+    "faction": "allies",
+    "kind": "vindicator",
+    "control": "aircraft"
+  },
+  {
+    "id": "0xBA8E535F",
+    "template": "JapanAntiVehicleVehicleTech1_Naval",
+    "nameKey": "JapanAntiVehicleVehicleTech1",
+    "faction": "japan"
+  },
+  {
+    "id": "0xBB06395A",
+    "template": "AlliedAntiAirVehicleTech1",
+    "faction": "allies",
+    "kind": "ifv",
+    "control": "vehicle"
+  },
+  {
+    "id": "0xBB686AE1",
+    "template": "SovietSurveyor",
+    "faction": "soviet"
+  },
+  {
+    "id": "0xBCEF51B9",
+    "template": "SovietAntiStructureShip",
+    "faction": "soviet"
+  },
+  {
+    "id": "0xC3986ED4",
+    "template": "JapanAntiInfantryVehicle",
+    "faction": "japan"
+  },
+  {
+    "id": "0xC6B3F8AA",
+    "template": "JapanPowerPlantEgg",
+    "faction": "japan",
+    "deploysInto": "0x309480DD"
+  },
+  {
+    "id": "0xCCBD2C91",
+    "template": "SovietAntiAirShip",
+    "faction": "soviet"
+  },
+  {
+    "id": "0xCEB7DA1F",
+    "template": "JapanAntiVehicleVehicleTech1",
+    "faction": "japan"
+  },
+  {
+    "id": "0xCEDA61FD",
+    "template": "JapanNavyScoutShip",
+    "faction": "japan"
+  },
+  {
+    "id": "0xD2ECDA2C",
+    "template": "JapanMCV_Naval",
+    "nameKey": "JapanMCV",
+    "faction": "japan",
+    "deploysYard": true
+  },
+  {
+    "id": "0xD48ED838",
+    "template": "AlliedAntiStructureVehicle",
+    "faction": "allies"
+  },
+  {
+    "id": "0xD741D327",
+    "template": "SovietScoutVehicle",
+    "faction": "soviet"
+  },
+  {
+    "id": "0xD81C1012",
+    "template": "JapanAntiVehicleInfantryTech3",
+    "faction": "japan"
+  },
+  {
+    "id": "0xDDACA5DD",
+    "template": "JapanAntiVehicleInfantry_Ambush",
+    "nameKey": "JapanAntiVehicleInfantry",
+    "faction": "japan"
+  },
+  {
+    "id": "0xDDFC28DE",
+    "template": "AlliedScoutInfantry",
+    "faction": "allies",
+    "kind": "attack_dog",
+    "demo": "AttackDog",
+    "control": "infantry"
+  },
+  {
+    "id": "0xE1E9179B",
+    "template": "AlliedEngineer",
+    "faction": "allies",
+    "kind": "engineer"
+  },
+  {
+    "id": "0xE27A88A0",
+    "template": "JapanMiner_Naval",
+    "nameKey": "JapanMiner",
+    "faction": "japan"
+  },
+  {
+    "id": "0xF0455D99",
+    "template": "JapanNavalYardEgg",
+    "faction": "japan",
+    "deploysInto": "0x263DA9AF"
+  },
+  {
+    "id": "0xF6DAC2A4",
+    "template": "SovietMiner",
+    "faction": "soviet"
+  },
+  {
+    "id": "0xFC5E3314",
+    "template": "JapanAntiStructureShip",
+    "faction": "japan"
+  },
+  {
+    "id": "0xFF4A8B60",
+    "template": "JapanRefineryEgg",
+    "faction": "japan",
+    "deploysInto": "0x5D02B20C"
+  },
+  {
+    "id": "0xFFA811AE",
+    "template": "SovietBomberAircraft",
+    "faction": "soviet"
+  }
+]

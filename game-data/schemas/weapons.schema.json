@@ -1,0 +1,110 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object", "minProperties": 1,
+  "propertyNames": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+  "additionalProperties": {
+    "type": "object", "additionalProperties": false,
+    "required": ["range", "minRange", "targets", "forbiddenTargets", "incompatibleModifiers", "clip", "timings", "damage"],
+    "properties": {
+      "range": { "$ref": "#/definitions/nonnegative" },
+      "minRange": { "$ref": "#/definitions/nonnegative" },
+      "continueRange": { "$ref": "#/definitions/nonnegative" },
+      "scaleRangeByAmmo": { "type": "boolean" },
+      "canFireWhileMoving": { "type": "boolean" },
+      "killsOwner": { "type": "boolean" },
+      "targets": { "$ref": "#/definitions/tokens" },
+      "forbiddenTargets": { "$ref": "#/definitions/tokens" },
+      "requiredStatus": { "$ref": "#/definitions/tokens" },
+      "forbiddenStatus": { "$ref": "#/definitions/tokens" },
+      "incompatibleModifiers": { "$ref": "#/definitions/tokens" },
+      "clip": { "type": "integer", "minimum": 0 },
+      "reloadType": { "$ref": "#/definitions/text" },
+      "windupType": { "$ref": "#/definitions/text" },
+      "timings": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "firing": { "$ref": "#/definitions/timing" },
+          "reload": { "$ref": "#/definitions/timing" },
+          "windup": { "$ref": "#/definitions/timing" },
+          "between": { "$ref": "#/definitions/timing" }
+        }
+      },
+      "damage": { "type": "array", "items": { "$ref": "#/definitions/damage" } },
+      "filters": { "type": "array", "items": { "$ref": "#/definitions/filter" } },
+      "modifiers": {
+        "type": "array",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["id"],
+          "properties": {
+            "id": { "$ref": "#/definitions/text" },
+            "filter": { "type": "integer", "minimum": 0 },
+            "requiredUpgrade": { "$ref": "#/definitions/text" },
+            "forbiddenUpgrade": { "$ref": "#/definitions/text" }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "tokens": { "type": "array", "items": { "$ref": "#/definitions/text" } },
+    "nonnegative": { "type": "number", "minimum": 0 },
+    "timing": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "items": { "$ref": "#/definitions/nonnegative" }
+    },
+    "filter": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "mechanism", "rule"],
+      "properties": {
+        "source": { "$ref": "#/definitions/text" },
+        "mechanism": { "$ref": "#/definitions/text" },
+        "rule": { "enum": ["ALL", "ANY", "NONE"] },
+        "parent": { "type": "integer", "minimum": 0 },
+        "include": { "$ref": "#/definitions/tokens" },
+        "exclude": { "$ref": "#/definitions/tokens" },
+        "includeThings": { "$ref": "#/definitions/tokens" },
+        "excludeThings": { "$ref": "#/definitions/tokens" },
+        "status": { "$ref": "#/definitions/tokens" },
+        "forbiddenStatus": { "$ref": "#/definitions/tokens" },
+        "relationship": { "$ref": "#/definitions/tokens" }
+      }
+    },
+    "damage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "mechanism", "type", "value"],
+      "properties": {
+        "source": { "$ref": "#/definitions/text" },
+        "mechanism": { "$ref": "#/definitions/text" },
+        "type": { "$ref": "#/definitions/text" },
+        "value": { "type": "number" },
+        "unit": { "enum": ["percentMaxHealth", "secondary"] },
+        "filter": { "type": "integer", "minimum": 0 },
+        "requiredUpgrade": { "$ref": "#/definitions/text" },
+        "forbiddenUpgrade": { "$ref": "#/definitions/text" },
+        "radius": { "$ref": "#/definitions/nonnegative" },
+        "minRadius": { "$ref": "#/definitions/nonnegative" },
+        "damageTaperOff": { "$ref": "#/definitions/nonnegative" },
+        "lineWidth": { "$ref": "#/definitions/nonnegative" },
+        "arcDegrees": { "$ref": "#/definitions/nonnegative" },
+        "delay": { "$ref": "#/definitions/nonnegative" },
+        "interval": { "$ref": "#/definitions/nonnegative" },
+        "duration": { "$ref": "#/definitions/nonnegative" },
+        "atSelfPosition": { "type": "boolean" },
+        "estimate": { "type": "boolean" },
+        "radiusAffects": { "$ref": "#/definitions/tokens" },
+        "targetScalars": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["multiplier", "filter"],
+            "properties": {
+              "multiplier": { "$ref": "#/definitions/nonnegative" },
+              "filter": { "$ref": "#/definitions/filter" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

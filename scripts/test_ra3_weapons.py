@@ -1,10 +1,13 @@
 """Run with python -B -m unittest discover -s scripts -p test_ra3_weapons.py."""
 
 from importlib import import_module
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+from ra3_catalog import DATA_DIR, catalog_path, load_manifest, write_catalog
 from ra3_weapons import load_weapons
 
 
@@ -140,3 +143,58 @@ class WeaponTests(unittest.TestCase):
         for invalid in ("=$MISSING", "=$CYCLE", "=$BASE+bad"):
             with self.assertRaisesRegex(ValueError, "Invalid KindOf"):
                 expand(invalid, defines)
+
+
+class WeaponCatalogTests(unittest.TestCase):
+    def test_committed_snapshots_serialize_in_stable_order_and_resolve_bindings(self):
+        manifest = load_manifest()
+        contents = {name: catalog_path(manifest, name).read_text(encoding="utf-8")
+                    for name in ("weapons", "modifiers", "loadouts")}
+        data = {**json.loads(contents["loadouts"]), "modifiers": json.loads(contents["modifiers"]),
+                "weapons": json.loads(contents["weapons"])}
+        importer = import_module("import-weapons")
+        self.assertEqual(importer.serialize(data), contents)
+        self.assertEqual(set(data["unmapped"]), importer.UNMAPPED)
+        for template, entry in data["loadouts"].items():
+            for binding in entry["slots"] + entry.get("effects", []):
+                self.assertIn(binding["weapon"], data["weapons"], template)
+
+    def test_check_reports_missing_and_stale_files_without_writing(self):
+        manifest = load_manifest()
+        with TemporaryDirectory() as temp, patch("ra3_catalog.DATA_DIR", Path(temp)):
+            (Path(temp) / "catalog").mkdir()
+            write_catalog(manifest, {"modifiers": "old"})
+            contents = {"modifiers": "new", "weapons": "new"}
+            with self.assertRaisesRegex(SystemExit, r"modifiers\.json.*weapons\.json"):
+                write_catalog(manifest, contents, check=True)
+            self.assertEqual(catalog_path(manifest, "modifiers").read_text(), "old")
+            self.assertFalse(catalog_path(manifest, "weapons").exists())
+            manifest["catalog"]["weapons"] = "catalog/../manifest.json"
+            with self.assertRaisesRegex(ValueError, "Invalid catalog path"):
+                write_catalog(manifest, contents)
+            self.assertEqual(catalog_path(manifest, "modifiers").read_text(), "old")
+
+    def test_checkout_revision_must_match_but_an_archive_needs_no_git(self):
+        with TemporaryDirectory() as temp:
+            xml = Path(temp) / "Red Alert 3/Xml"
+            xml.mkdir(parents=True)
+            manifest = load_manifest(xml)
+            (Path(temp) / ".git").mkdir()
+            with patch("ra3_catalog.shutil.which", return_value="git"), \
+                    patch("ra3_catalog.subprocess.check_output", return_value="0" * 40):
+                with self.assertRaisesRegex(ValueError, "XML revision"):
+                    load_manifest(xml)
+            with patch("ra3_catalog.shutil.which", return_value=None):
+                self.assertEqual(load_manifest(xml), manifest)
+
+    def test_manifest_cannot_redirect_generated_assets_into_manual_catalogs(self):
+        manifest = load_manifest()
+        paths = manifest["catalog"]
+        paths["weapons"], paths["units"] = paths["units"], paths["weapons"]
+        with TemporaryDirectory() as temp, patch("ra3_catalog.DATA_DIR", Path(temp)):
+            schema = "schemas/manifest.schema.json"
+            (Path(temp) / "schemas").mkdir()
+            (Path(temp) / schema).write_bytes((DATA_DIR / schema).read_bytes())
+            (Path(temp) / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Catalog paths"):
+                load_manifest()

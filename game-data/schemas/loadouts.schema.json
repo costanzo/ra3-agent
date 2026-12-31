@@ -1,0 +1,55 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object", "additionalProperties": false,
+  "required": ["unmapped", "loadouts"],
+  "properties": {
+    "unmapped": { "$ref": "#/definitions/tokens" },
+    "loadouts": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "kindOf", "maxVeterancy", "slots"],
+        "properties": {
+          "path": { "$ref": "#/definitions/text" },
+          "kindOf": { "$ref": "#/definitions/tokens" },
+          "maxVeterancy": { "type": "integer", "minimum": 0 },
+          "garrison": { "type": "integer", "minimum": 0 },
+          "slots": { "type": "array", "items": { "$ref": "#/definitions/slot" } },
+          "effects": { "type": "array", "items": { "$ref": "#/definitions/effect" } },
+          "statusUpgrades": { "type": "object", "additionalProperties": { "$ref": "#/definitions/tokens" } }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "tokens": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/definitions/text" } },
+    "slot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["weapon", "role", "slot", "slotId", "order"],
+      "properties": {
+        "weapon": { "$ref": "#/definitions/text" },
+        "role": { "enum": ["combat", "support", "dummy"] },
+        "slot": { "$ref": "#/definitions/text" },
+        "slotId": { "$ref": "#/definitions/text" },
+        "order": { "$ref": "#/definitions/text" },
+        "requires": { "$ref": "#/definitions/tokens" },
+        "forbids": { "$ref": "#/definitions/tokens" },
+        "upgrade": { "$ref": "#/definitions/text" }
+      }
+    },
+    "effect": {
+      "type": "object", "additionalProperties": false,
+      "required": ["weapon", "role", "module"],
+      "properties": {
+        "weapon": { "$ref": "#/definitions/text" },
+        "role": { "enum": ["ability", "death", "crush", "collision", "effect"] },
+        "module": { "$ref": "#/definitions/text" },
+        "power": { "$ref": "#/definitions/text" },
+        "requires": { "$ref": "#/definitions/tokens" },
+        "forbids": { "$ref": "#/definitions/tokens" }
+      }
+    }
+  }
+}

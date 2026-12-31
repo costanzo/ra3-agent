@@ -1,28 +1,91 @@
-use super::{catalog, initialize_catalog, loader::Source, production, units};
+use super::{
+    catalog, initialize_catalog,
+    loader::Source,
+    production,
+    resources::{MANIFEST, Resources},
+    units,
+};
+use crate::model::AbilityDispatch;
 
-// Deliberately declare the producer before its product. Cross-references must
-// resolve independently of input order, including JSON-escaped labels.
-const GAME: &str = r#"{
-    "veterancy":{"heroicRange":1.25}, "shrinkRay":{"range":0.5},
-    "objects":[
-        {"id":"0x00000001","name":"Factory","template":"factory","category":"building",
-         "faction":"allies","variants":["0x00000003"],"products":["0x00000002"]},
-        {"id":"0x00000002","name":"\u5355\u4f4d","template":"tank","category":"unit",
-         "faction":"allies","cost":950,"requires":["0x00000001"],"attack":{"range":150,"air":null},
-         "abilities":[{"id":"deploy","label":"Deploy","target":"position","hash":"0x00000009","type":1}]}
-    ],
-    "protocols":[{"id":"0x00000004","name":"Protocol","faction":"allies","family":0,"rank":0,"active":false}]
-}"#;
-const WEAPONS: &str = r#"{"loadouts":{"tank":{"kindOf":["VEHICLE","AMPHIBIOUS"]}}}"#;
+// The producer references a unit from another file, whose name is a shared,
+// JSON-escaped family label. No domain must depend on another's record order.
+const FIXTURE: &[(&str, &str)] = &[
+    (
+        "buildings",
+        r#"[{"id":"0x00000001","template":"factory","faction":"allies","variants":["0x00000003"]}]"#,
+    ),
+    (
+        "units",
+        r#"[{"id":"0x00000002","template":"tank","nameKey":"family","faction":"allies"}]"#,
+    ),
+    (
+        "production",
+        r#"{"factory":{"products":["0x00000002"]},"tank":{"cost":950}}"#,
+    ),
+    (
+        "technologies",
+        r#"{"upgrades":{"level2":["0x00000005"]},"requirements":{"tank":{"requires":["0x00000001"],"upgrade":"level2"}}}"#,
+    ),
+    ("attackLimits", r#"{"tank":{"range":150,"air":null}}"#),
+    (
+        "abilities",
+        r#"{"tank":{"abilities":[{"id":"deploy","label":"deploy_hub","target":"position"}],"mode":{"normal":"a","alternate":"b"}}}"#,
+    ),
+    (
+        "dispatch",
+        r#"{"abilities":{"deploy":{"hash":"0x00000009","type":1}},"modes":{"tank":{"hash":"0x00000010"}}}"#,
+    ),
+    (
+        "protocols",
+        r#"[{"id":"0x00000004","faction":"allies","family":0,"rank":0,"active":false}]"#,
+    ),
+    (
+        "locale",
+        r#"{"objects":{"factory":"Factory","family":"\u5355\u4f4d"},"protocols":{"0x00000004":"Protocol"},"terms":{"deploy_hub":"Deploy","a":"Main","b":"Alternate","level2":"Upgrade"}}"#,
+    ),
+    (
+        "modifiers",
+        r#"{"Unit_Heroic":{"range":1.25},"AttributeMod_AlliedSupportAircraftShrinkRay":{"range":0.5}}"#,
+    ),
+    (
+        "loadouts",
+        r#"{"loadouts":{"tank":{"kindOf":["VEHICLE","AMPHIBIOUS"]}}}"#,
+    ),
+];
+
+fn fixture<'a>() -> Resources<'a> {
+    let mut files = Resources::open(MANIFEST).unwrap();
+    for &(key, json) in FIXTURE {
+        files.replace(key, json);
+    }
+    files
+}
 
 #[test]
 fn isolated_index_resolves_forward_references_and_projects_classification() {
-    let source = Source::parse(GAME).unwrap();
-    let data = source.index(WEAPONS).unwrap();
+    let source = Source::parse(&fixture()).unwrap();
+    let data = source.index().unwrap();
     let unit = &data.units[&2];
     assert_eq!(unit.name, "单位");
     assert!(unit.water_vehicle && !unit.submarine);
+    assert_eq!(unit.abilities[0].label, "Deploy");
+    assert!(matches!(
+        unit.abilities[0].dispatch,
+        AbilityDispatch::Power {
+            hash: 9,
+            target_type: 1
+        }
+    ));
+    let mode = unit.mode.unwrap();
+    assert_eq!(
+        (mode.normal, mode.alternate, mode.power_hash),
+        ("Main", "Alternate", 16)
+    );
+    let limits = unit.primary.as_ref().unwrap();
+    assert_eq!((limits.heroic_range, limits.shrunk_range), (1.25, 0.5));
     assert_eq!(data.requires[&2], [1]);
+    assert_eq!(data.upgrades[&2], (vec![5], "Upgrade"));
+    assert_eq!(data.protocols[&4].name, "Protocol");
     let product = data.buildings[&data.variants[&3]].products[0];
     assert_eq!(
         (product.template_hash, product.base_cost, product.structure),
@@ -31,42 +94,125 @@ fn isolated_index_resolves_forward_references_and_projects_classification() {
 }
 
 #[test]
-fn invalid_inputs_fail_before_publishing_the_catalog() {
-    for (old, new, expected) in [
-        ("0x00000004", "0x00000003", "duplicate catalog ID"),
-        ("0x00000004", "0x+1234567", "invalid catalog ID"),
-        ("0x00000004", "0x000000af", "invalid catalog ID"),
-        ("0x00000004", "0x00000000", "invalid catalog ID"),
-        (r#""name":"Protocol""#, r#""name":"""#, "invalid protocol"),
+fn manifest_must_match_the_embedded_profile() {
+    let original: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+    for (path, invalid) in [
+        ("/schemaVersion", serde_json::json!(2)),
+        ("/gameVersion", serde_json::json!("unknown")),
+        ("/sourceRevision", serde_json::json!("latest")),
+        ("/defaultLocale", serde_json::json!("en-US")),
         (
-            r#""variants":["0x00000003"]"#,
-            r#""requires":["0x00000001"]"#,
-            "invalid prerequisite",
+            "/locales/zh-CN",
+            serde_json::json!("localization/en-US.json"),
         ),
         (
-            r#""products":["0x00000002"]"#,
-            r#""products":["0x00000005"]"#,
-            "invalid product",
+            "/catalog/production",
+            serde_json::json!("catalog/units.json"),
         ),
         (
-            r#""requires":["0x00000001"]"#,
-            r#""requires":["0x00000002"]"#,
-            "invalid prerequisite",
+            "/dispatch",
+            serde_json::json!("profiles/unknown/dispatch.json"),
         ),
-        (r#""type":1"#, r#""type":2"#, "invalid dispatch"),
-        (r#""range":150"#, r#""range":0"#, "invalid weapon limits"),
-        (r#""cost":950"#, r#""cost":null"#, "missing price"),
     ] {
-        let error = Source::parse(&GAME.replace(old, new))
-            .and_then(|source| source.index(WEAPONS).map(|_| ()))
-            .expect_err("invalid fixture accepted");
-        assert!(error.contains(expected), "{error}");
+        let mut manifest = original.clone();
+        *manifest.pointer_mut(path).unwrap() = invalid;
+        assert!(
+            matches!(Resources::open(&manifest.to_string()), Err(e) if e.contains("manifest.json")),
+            "{path}"
+        );
     }
-    let source = Source::parse(GAME).unwrap();
-    assert!(
-        matches!(source.index(r#"{"loadouts":{}}"#), Err(message) if message.contains("missing weapon loadout"))
-    );
-    assert!(matches!(source.index("{}"), Err(message) if message.contains("weapon-catalog.json")));
+}
+
+#[test]
+fn invalid_inputs_fail_before_publishing_the_catalog() {
+    for (key, old, new, expected) in [
+        (
+            "protocols",
+            "0x00000004",
+            "0x00000003",
+            "duplicate catalog ID",
+        ),
+        (
+            "protocols",
+            "0x00000004",
+            "0x+1234567",
+            "invalid catalog ID",
+        ),
+        (
+            "protocols",
+            "0x00000004",
+            "0x000000af",
+            "invalid catalog ID",
+        ),
+        (
+            "protocols",
+            "0x00000004",
+            "0x00000000",
+            "invalid catalog ID",
+        ),
+        ("locale", "Protocol", "", "missing translation"),
+        ("locale", "deploy_hub", "missing", "missing translation"),
+        ("units", "family", "missing", "missing translation"),
+        ("units", "tank", "factory", "duplicate template"),
+        (
+            "technologies",
+            "0x00000001",
+            "0x00000002",
+            "invalid prerequisite",
+        ),
+        ("technologies", "level2", "missing", "invalid upgrade"),
+        (
+            "technologies",
+            "tank",
+            "missing",
+            "unknown catalog template",
+        ),
+        ("production", "0x00000002", "0x00000005", "invalid product"),
+        ("production", "950", "null", "missing price"),
+        ("dispatch", r#""type":1"#, r#""type":2"#, "invalid dispatch"),
+        (
+            "dispatch",
+            "deploy",
+            "unused",
+            "unexpected ability dispatch",
+        ),
+        (
+            "dispatch",
+            r#""deploy":{"hash":"0x00000009","type":1}"#,
+            "",
+            "invalid dispatch",
+        ),
+        (
+            "dispatch",
+            r#""tank":{"hash":"0x00000010"}"#,
+            "",
+            "missing mode dispatch",
+        ),
+        ("dispatch", "tank", "unused", "unexpected mode dispatch"),
+        (
+            "abilities",
+            r#""id":"deploy""#,
+            r#""id":"deploy","hash":"0x00000009""#,
+            "unknown field",
+        ),
+        ("attackLimits", "150", "0", "invalid weapon limits"),
+        ("modifiers", "1.25", "0.75", "invalid range modifiers"),
+        ("loadouts", "tank", "missing", "missing weapon loadout"),
+        ("loadouts", "loadouts", "missing", "loadouts.json"),
+    ] {
+        let json = FIXTURE
+            .iter()
+            .find(|(name, _)| *name == key)
+            .unwrap()
+            .1
+            .replacen(old, new, 1);
+        let mut files = fixture();
+        files.replace(key, &json);
+        let error = Source::parse(&files)
+            .and_then(|source| source.index().map(|_| ()))
+            .expect_err("invalid fixture accepted");
+        assert!(error.contains(expected), "{key} {old}: {error}");
+    }
 }
 
 #[test]

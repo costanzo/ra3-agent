@@ -1,20 +1,17 @@
-"""Generate the shared unit profiles and site descriptions from EA's Red Alert 3 XML."""
+"""Generate the shared unit profiles and armor templates from EA's Red Alert 3 XML."""
 import argparse
-import csv
 import json
 import re
 import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from functools import lru_cache
-from itertools import groupby
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT.parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from ra3_catalog import catalog_path, load_manifest, write_catalog
 from ra3_weapons import load_weapons
 
-SOURCE_REVISION = "3aad8e412961ab543192ae70f8503dc8e178e095"
 FACTIONS = {
     "Allied": ("allies", ("Barracks", "WarFactory", "NavalYard", "Airfield")),
     "Soviet": ("soviets", ("Barracks", "WarFactory", "NavalYard", "Airfield")),
@@ -31,33 +28,6 @@ WEAPON_ATTRS = {"WeaponTemplate", "DeathWeapon", "DeathWeaponTemplate", "FireWea
 UI_INVISIBLE_WEAPONS = re.compile(r"Dummy|ContactPoint|Docking|NoWeapon|CatalystInfantryDeathWeapon", re.I)
 XAI = "{uri:ea.com:eala:asset:instance}"
 SCIENCE = {"RequiredObject", "NeededUpgrade", "RequiredScience", "ForbiddenObject"}
-WEAPON_NAMES = {
-    "AlliedAntiVehicleVehicleTech1Cannon": "主炮",
-    "AlliedAntiVehicleVehicleTech1TargetPainter": "目标指示器",
-    "AlliedAntiStructureAttackDrones": "释放舰载无人机",
-    "AlliedAttackDroneMissle": "舰载导弹",
-    "JapanAntiInfantryVehicleGun": "机甲机枪",
-    "JapanFighterAircraftGun": "战机机炮",
-    "JapanAntiAirShipWeapon": "海翼防空导弹",
-    "JapanAntiAirShipGun": "天翼对地机炮",
-    "JapanAntiAirVehicleTech1_LandMissileLauncher": "打击者 VX 防空导弹",
-    "JapanAntiAirVehicleTech1_AirMissileLauncher": "直升机 VX 对地导弹",
-    "SovietAntiVehicleVehicleTech1CannonWeapon": "主炮",
-    "SovietAntiVehicleVehicleTech1LeechBeamWeapon": "吸血光束",
-    "SovietAntiVehicleInfantryMagneticBomb": "磁性地雷",
-    "SovietAntiVehicleFlakLauncher": "对地高射炮",
-    "SovietAntiVehicleFlakLauncher_Aircraft": "对空高射炮",
-    "AlliedAntiAirVehicleTech1MissileGroundLauncher": "对地导弹",
-    "AlliedAntiAirVehicleTech1MissileLauncher": "对空导弹",
-    "AAAVT1_RepairWeapon": "维修装置",
-    "JapanAntiAirShipWeapon_JapanAdvancedMissilePacks": "海翼防空导弹（升级）",
-    "JapanNavalScoutShipKamikazeMeleeAttack": "自爆突袭（发起）",
-    "JapanNavalScoutShipKamikazeAttackWarhead": "自爆突袭（引爆）",
-    "SovietAntiNavyShipTech2SuperTorpedos": "超级鱼雷",
-    "JapanAntiVehicleShipTorpedoSpread": "扇形鱼雷",
-    "SovietAntiNavyShipTech1TeslaNovaImpact": "电弧扩散",
-    "AlliedAntiNavalScoutSonarSweepWeapon": "声呐冲击",
-}
 
 
 def number(value):
@@ -90,20 +60,7 @@ def read_assets(source, paths, tags):
     return elements, locations
 
 
-def damage_summary(weapon):
-    """Only coalesce identical consecutive payloads. Keep alternate effects and filters separate."""
-    for part, repeats in groupby(weapon["damage"]):
-        yield {
-            **part, "count": sum(1 for _ in repeats),
-            "unit": part.get("unit"), "estimate": part.get("estimate", False),
-            "requiredUpgrade": part.get("requiredUpgrade"), "forbiddenUpgrade": part.get("forbiddenUpgrade"),
-            "radius": part.get("radius"), "arcDegrees": part.get("arcDegrees"),
-            "damageTaperOff": part.get("damageTaperOff"), "atSelfPosition": part.get("atSelfPosition", False),
-            "interval": part.get("interval"), "duration": part.get("duration"), "delay": part.get("delay"),
-        }
-
-
-def build_catalog(source):
+def build_catalog(source, roster):
     resolved_weapons = load_weapons(source)
     defines = {d.attrib["name"]: d.attrib["value"]
                for d in xml(source / "GlobalData/GlobalDefines.xml").findall("Defines/Define")}
@@ -193,7 +150,7 @@ def build_catalog(source):
                     producers[canonical(unit)].append((unit, building))
 
     def weapons(identifiers):
-        bindings = defaultdict(lambda: {"modes": set(), "upgrades": set(), "slots": set(), "forms": set()})
+        bindings = defaultdict(lambda: {"modes": set(), "upgrades": set(), "forms": set()})
         for identifier in identifiers:
             for node in reversed(ancestors(identifier)):
                 for child in node.iter():
@@ -212,44 +169,15 @@ def build_catalog(source):
                         bindings[ref]["modes"].update(child.get("ObjectStatus", "").split())
                         if upgrade := child.get("Upgrade"):
                             bindings[ref]["upgrades"].add(upgrade)
-                        bindings[ref]["slots"].add(child.get("Ordering", "ABILITY"))
                         bindings[ref]["forms"].add(identifier)
-        result = []
-        for index, (identifier, binding) in enumerate(bindings.items(), start=1):
-            if identifier in WEAPON_NAMES:
-                label = WEAPON_NAMES[identifier]
-            elif "SECONDARY_WEAPON" in binding["slots"] and "PRIMARY_WEAPON" not in binding["slots"]:
-                label = "副武器"
-            elif "ABILITY" in binding["slots"]:
-                label = "技能武器"
-            else:
-                label = "主武器" if index == 1 else "武器变体"
-            stats = resolved_weapons[identifier]
-            attack_range = stats["range"]
-            if identifier.startswith("Leech_"):
-                label = "缴获武器"
-            if identifier.startswith("AAAVT1_") and identifier not in WEAPON_NAMES:
-                label = "载员武器"
-            if identifier.endswith("ForBridges"):
-                label += "（桥梁）"
-            result.append({
-                "id": identifier,
-                "label": label,
-                "path": locations[identifier],
-                "range": attack_range if 0 < attack_range < 10000 else None,
-                "minRange": stats["minRange"],
-                "targets": stats["targets"],
-                "modes": sorted(binding["modes"].union(stats.get("requiredStatus", []))),
-                "upgrades": sorted(binding["upgrades"]),
-                "forms": sorted(binding["forms"]),
-                "clip": stats["clip"],
-                "timings": stats["timings"],
-                "filters": stats.get("filters", []),
-                "damage": list(damage_summary(stats)),
-                "killsOwner": stats.get("killsOwner", False),
-                "delayed": identifier == "SovietAntiVehicleInfantryMagneticBomb",
-            })
-        return result
+        return [{
+            "id": weapon,
+            "path": locations[weapon],
+            "modes": sorted(binding["modes"].union(resolved_weapons[weapon].get("requiredStatus", []))),
+            "upgrades": sorted(binding["upgrades"]),
+            "forms": sorted(binding["forms"]),
+            "delayed": weapon == "SovietAntiVehicleInfantryMagneticBomb",
+        } for weapon, binding in bindings.items()]
 
     def movement(node):
         loc = node.attrib["Locomotor"]
@@ -312,6 +240,24 @@ def build_catalog(source):
                     })
         return result
 
+    armors = {}
+
+    def armor_binding(node, identifier):
+        name = node.get("Armor")
+        if name not in assets or assets[name].tag != "ArmorTemplate":
+            raise ValueError(f"Unknown ArmorTemplate {name} for {identifier}")
+        if name not in armors:
+            armors[name] = {
+                "default": stat(attr(name, "Default") or "100"),
+                "side": stat(attr(name, "SideDamageScalar") or "100"),
+                "rear": stat(attr(name, "RearDamageScalar") or "100"),
+                "scalar": stat(attr(name, "DamageScalar") or "100"),
+                "damage": {row.get("Damage"): stat(row.get("Percent"))
+                           for row in children(name, "Armor", lambda row: row.get("Damage"))
+                           if row.get("Damage")},
+            }
+        return {"condition": node.get("Conditions", node.get("Condition", "NORMAL")), "id": name}
+
     def form(identifier):
         dependencies = []
         for node in ancestors(identifier):
@@ -325,10 +271,6 @@ def build_catalog(source):
                               lambda node: node.get("id") or node.get("Locomotor"))
         armor_sets = children(identifier, "ArmorSet",
                               lambda node: node.get("Conditions", node.get("Condition", "NORMAL")))
-        for node in armor_sets:
-            name = node.get("Armor")
-            if name not in assets or assets[name].tag != "ArmorTemplate":
-                raise ValueError(f"Unknown ArmorTemplate {name} for {identifier}")
         if not armor_sets:
             raise ValueError(f"Missing ArmorSet for {identifier}")
         if not speed_sets:
@@ -349,16 +291,7 @@ def build_catalog(source):
             "requirements": [{"kind": node.tag, "id": node.text.strip()}
                              for node in dependencies if node.tag in SCIENCE and node.text],
             "speeds": [movement(node) for node in speed_sets],
-            "armors": [{
-                "condition": node.get("Conditions", node.get("Condition", "NORMAL")),
-                "id": node.attrib["Armor"], "default": stat(attr(node.attrib["Armor"], "Default") or "100"),
-                "side": stat(attr(node.attrib["Armor"], "SideDamageScalar") or "100"),
-                "rear": stat(attr(node.attrib["Armor"], "RearDamageScalar") or "100"),
-                "scalar": stat(attr(node.attrib["Armor"], "DamageScalar") or "100"),
-                "damage": {row.get("Damage"): stat(row.get("Percent"))
-                           for row in children(node.attrib["Armor"], "Armor", lambda row: row.get("Damage"))
-                           if row.get("Damage")},
-            } for node in armor_sets],
+            "armors": [armor_binding(node, identifier) for node in armor_sets],
         }
 
     def ability_for(unit):
@@ -373,18 +306,17 @@ def build_catalog(source):
                                "target": attr(power, "TargetType")})
         return result
 
-    with (ROOT / "src/data/unit-notes.tsv").open(encoding="utf-8", newline="") as notes:
-        rows = list(csv.DictReader(notes, delimiter="\t"))
-    regular = {row["template"] for row in rows if row["category"] not in SPECIAL_CATALOG_SECTIONS}
+    regular = {row["template"] for row in roster if row["category"] not in SPECIAL_CATALOG_SECTIONS}
     if regular != producers.keys():
-        raise ValueError(f"Roster mismatches. Missing notes: {producers.keys() - regular}. "
-                         f"Extra notes: {regular - producers.keys()}.")
-    if len({row["slug"] for row in rows}) != len(rows):
-        raise ValueError("Duplicate unit slug.")
+        raise ValueError(f"Roster mismatches. Missing: {producers.keys() - regular}. "
+                         f"Extra: {regular - producers.keys()}.")
+    for key in ("template", "slug"):
+        if len({row[key] for row in roster}) != len(roster):
+            raise ValueError(f"Duplicate unit {key}.")
 
     units = []
     counts = defaultdict(int)
-    for row in rows:
+    for row in roster:
         identifier = row["template"]
         faction = next(code for prefix, (code, _) in FACTIONS.items() if identifier.startswith(prefix))
         production = producers.get(identifier, ())
@@ -399,13 +331,13 @@ def build_catalog(source):
                 if any(unit[field] is None for field in ("price", "buildSeconds", "health")):
                     raise ValueError(f"Missing essential production stat for {unit['id']}")
         units.append({
-            **row, "faction": faction,
+            "template": identifier, "faction": faction,
             "production": [{"form": unit, "building": building} for unit, building in production],
             "forms": forms, "weapons": weapons(identifiers), "powers": ability_for(identifier),
         })
     if dict(counts) != EXPECTED_PRODUCTION_COUNTS:
         raise ValueError(f"Unexpected production counts {dict(counts)}.")
-    return {"sourceRevision": SOURCE_REVISION, "productionCounts": dict(counts), "units": units}
+    return {"productionCounts": dict(counts), "units": units}, dict(sorted(armors.items()))
 
 
 def main():
@@ -413,15 +345,15 @@ def main():
     parser.add_argument("xml_root", type=Path, help="Path to Red Alert 3/Xml in EA's archive")
     parser.add_argument("--check", action="store_true", help="Check the committed catalog without writing")
     args = parser.parse_args()
-    data = build_catalog(args.xml_root)
-    output = ROOT.parents[1] / "game-data/catalog/unit-catalog.json"
-    content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-    if args.check:
-        if output.read_text(encoding="utf-8") != content:
-            raise SystemExit(f"{output} is stale")
-    else:
-        output.write_text(content, encoding="utf-8", newline="\n")
-    print(f"{len(data['units'])} units, {sum(len(u['forms']) for u in data['units'])} forms in {output}")
+    manifest = load_manifest(args.xml_root)
+    roster = json.loads(catalog_path(manifest, "roster").read_bytes())
+    profiles, armors = build_catalog(args.xml_root, roster)
+    write_catalog(manifest, {
+        "unitProfiles": json.dumps(profiles, ensure_ascii=False, indent=2) + "\n",
+        "armors": json.dumps(armors, ensure_ascii=False, indent=2) + "\n",
+    }, check=args.check)
+    forms = sum(len(u["forms"]) for u in profiles["units"])
+    print(f"{len(profiles['units'])} units, {forms} forms, {len(armors)} armor templates")
 
 
 if __name__ == "__main__":

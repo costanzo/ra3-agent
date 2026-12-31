@@ -6,7 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 游戏数据目录 | 2026-12-31 [CAT06](verification.md#cat06) 已分离接口契约和[游戏数据](../../game-data/README.md)。源文件位于 `game-data/catalog/`，本地回放归档位于 `game-data/generated/`。文件内容及公开数据版本保持一致。下一步仍是 [CAT05](plan.md#catalog) 随 UNIT05、UI02 核对实战生产与技能。保留 HOST02、SSE04 和 I18N06 的原有任务。 |
+| 游戏数据目录 | 2026-12-31 [CAT07](verification.md#cat07) 已按领域拆分[游戏数据](../../game-data/README.md)。从[清单](../../game-data/manifest.json)查找对象定义、中英文词表和版本派发参数。公开数据包与拆分前逐字节一致，旧录制 200 帧复算一致。下一步 [CAT05](plan.md#catalog) 随 UNIT05、UI02 核对实战生产与技能。保留 HOST02、SSE04 和 I18N06 的原有任务。 |
 | SDK 离线工具 | 2026-12-31 [HOST09](verification.md#host09) 合并 Runner 和 SDK。`ra3-bot` 仅支持离线测试，实时机器人由 Electron 运行。旧项目见[升级指南](developer.md)。以下条目中的独立实时 Runner 均为历史行为。下一步 [HOST02](plan.md#hosts) 随 UI02、SSE04，在获授权的单机对局用桌面端验证观察、指挥、录制及切局，再用 SDK 复算。保留 CAT05、UNIT05、I18N06 等原有任务。 |
 | 实时事件流 | 2026-12-31 [SSE01–03](verification.md#events) 完成 Launcher [SSE 增量推送](../../apps/README.md#订阅实时战况)、Electron 与 Runner 订阅和桌面分批刷新。Windows 测试包 `artifacts/sse-01/windows/RA3-Agent.zip` 已通过解压演示。下一步 [SSE04](plan.md#events) 随 CAT05、UNIT05 和 UI02 用同包组件在单机对照不同负载下的 CPU、指挥、断线、切局和回放。保留 I18N06 等原实机任务。 |
 | 运行时游戏目录 | 2026-12-31 [CAT01–04](verification.md#catalog) 已通过加载、关系查询、旧脚本、归档复算和隔离演示。见[架构](../../ARCHITECTURE.md#游戏目录和脚本边界)、[SDK 查询](../../framework/sdk/README.md#游戏目录和逐帧能力)及[归档方法](../../framework/sdk/README.md#catalog-replay)。下一步 [CAT05](plan.md#catalog) 随 UNIT05、UI02 用配套构建复核实战生产与技能，再重算新录制。保留 I18N06 等原有任务。 |

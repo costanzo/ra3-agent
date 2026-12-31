@@ -1,0 +1,1449 @@
+{
+  "AlliedAntiAirShipArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 75,
+      "RADIATION": 5
+    }
+  },
+  "AlliedAntiAirVehicleTech1Armor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 25,
+      "AUTO_CANNON": 100,
+      "IMPACT": 75,
+      "ROCKET": 75,
+      "FLAK": 100,
+      "CANNON": 170,
+      "PRISM": 170,
+      "TESLA": 170,
+      "EXPLOSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "AlliedAntiGroundAircraftArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "AlliedAntiInfantryInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 20,
+      "ROCKET": 20,
+      "GRENADE": 100,
+      "GUN": 100,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "AlliedAntiInfantryInfantryRiotArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 500,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 5,
+      "CANNON": 5,
+      "ROCKET": 5,
+      "GUN": 20,
+      "MELEE": 0,
+      "AUTO_CANNON": 20,
+      "IMPACT": 5,
+      "EXPLOSIVE": 5000,
+      "FLAK": 5,
+      "PRISM": 5,
+      "TESLA": 20,
+      "RADIATION": 100
+    }
+  },
+  "AlliedAntiInfantryVehicleArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 25,
+      "AUTO_CANNON": 100,
+      "IMPACT": 75,
+      "ROCKET": 75,
+      "FLAK": 100,
+      "CANNON": 170,
+      "PRISM": 170,
+      "TESLA": 170,
+      "EXPLOSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "AlliedAntiNavalScoutArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CONCUSSIVE": 100,
+      "MELEE": 0,
+      "GUN": 20,
+      "AUTO_CANNON": 100,
+      "ROCKET": 100,
+      "FLAK": 200,
+      "CANNON": 125,
+      "PRISM": 75,
+      "TESLA": 90,
+      "EXPLOSIVE": 100,
+      "IMPACT": 75,
+      "RADIATION": 100
+    }
+  },
+  "AlliedAntiNavyShipTech1Armor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 25,
+      "IMPACT": 75,
+      "ROCKET": 100,
+      "FLAK": 150,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 50,
+      "RADIATION": 5
+    }
+  },
+  "AlliedAntiStructureShipArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 75,
+      "RADIATION": 5
+    }
+  },
+  "AlliedAntiStructureVehicleArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "ROCKET": 100,
+      "FLAK": 100,
+      "CANNON": 125,
+      "PRISM": 125,
+      "TESLA": 125,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "AlliedAntiVehicleInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 10,
+      "ROCKET": 10,
+      "GRENADE": 100,
+      "GUN": 150,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 20,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "AlliedAntiVehicleVehicleTech1Armor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 25,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "AlliedAntiVehicleVehicleTech3Armor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 25,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "AlliedBomberAircraftArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 100,
+      "AUTO_CANNON": 125,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GRENADE": 100,
+      "GUN": 100,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "AlliedDroneArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "AlliedEngineerArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 20,
+      "ROCKET": 20,
+      "GRENADE": 100,
+      "GUN": 100,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "AlliedFighterAircraftArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "AlliedInfiltrationInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 20,
+      "ROCKET": 20,
+      "GRENADE": 100,
+      "GUN": 100,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "AlliedMCVArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 125,
+      "PRISM": 125,
+      "TESLA": 125,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "AlliedMinerArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 150,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "AlliedScoutInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 10,
+      "ROCKET": 10,
+      "GRENADE": 50,
+      "GUN": 150,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 50,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "AlliedSupportAircraftArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "BaseCommandoArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "ROCKET": 20,
+      "FLAK": 10,
+      "PRISM": 100,
+      "GUN": 100,
+      "AUTO_CANNON": 200,
+      "MELEE": 100,
+      "TESLA": 1000,
+      "SNIPER": 12,
+      "CANNON": 25,
+      "RADIATION": 100,
+      "EXPLOSIVE": 50
+    }
+  },
+  "CryoBeamFrozenArmor": {
+    "default": 90000,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MAGIC": 100,
+      "TESLA": 100,
+      "PRISM": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiAirShipAirArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiAirShipWaterArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 75,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiAirVehicleTech1Armor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 125,
+      "PRISM": 125,
+      "TESLA": 125,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiInfantryInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 20,
+      "ROCKET": 20,
+      "GRENADE": 100,
+      "GUN": 100,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "JapanAntiInfantryInfantryArmorUpgraded": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 20,
+      "ROCKET": 20,
+      "GRENADE": 100,
+      "GUN": 100,
+      "MELEE": 50,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "JapanAntiInfantryVehicleArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 25,
+      "AUTO_CANNON": 100,
+      "IMPACT": 75,
+      "ROCKET": 75,
+      "FLAK": 100,
+      "CANNON": 170,
+      "PRISM": 170,
+      "TESLA": 170,
+      "EXPLOSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiStructureShipArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 75,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiStructureVehicleArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "ROCKET": 100,
+      "FLAK": 100,
+      "CANNON": 125,
+      "PRISM": 125,
+      "TESLA": 125,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiVehicleInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 10,
+      "ROCKET": 10,
+      "GRENADE": 100,
+      "GUN": 150,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 20,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "JapanAntiVehicleInfantryArmor_SpiderHole": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 5,
+      "CANNON": 5,
+      "ROCKET": 5,
+      "FLAK": 5,
+      "PRISM": 5,
+      "GUN": 25,
+      "AUTO_CANNON": 50,
+      "MELEE": 0,
+      "TESLA": 5,
+      "EXPLOSIVE": 100,
+      "RADIATION": 100,
+      "CONCUSSIVE": 100,
+      "IMPACT": 100
+    }
+  },
+  "JapanAntiVehicleInfantryTech3Armor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiVehicleShipArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 50,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 50,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiVehicleVehicleTech1Armor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 25,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiVehicleVehicleTech1EnergizedArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 25,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanAntiVehicleVehicleTech3Armor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 25,
+      "IMPACT": 75,
+      "ROCKET": 100,
+      "FLAK": 150,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 250,
+      "CONCUSSIVE": 50,
+      "RADIATION": 5
+    }
+  },
+  "JapanCommandoTech1Armor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "ROCKET": 20,
+      "FLAK": 10,
+      "PRISM": 100,
+      "GUN": 100,
+      "AUTO_CANNON": 200,
+      "MELEE": 100,
+      "TESLA": 1000,
+      "SNIPER": 12,
+      "CANNON": 25,
+      "RADIATION": 100,
+      "EXPLOSIVE": 50
+    }
+  },
+  "JapanEggArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 100,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "ROCKET": 150,
+      "FLAK": 150,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 150,
+      "EXPLOSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanEngineerArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 20,
+      "ROCKET": 20,
+      "GRENADE": 100,
+      "GUN": 100,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "JapanFighterAircraftArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 100,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GRENADE": 100,
+      "GUN": 100,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "JapanGroundAircraftArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "JapanInfiltrationInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 20,
+      "ROCKET": 20,
+      "GRENADE": 100,
+      "GUN": 100,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "JapanLightTransportVehicleArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "ROCKET": 150,
+      "FLAK": 150,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 150,
+      "EXPLOSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanMCVArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 125,
+      "PRISM": 125,
+      "TESLA": 125,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanMinerArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 150,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanNavyScoutShipArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "JapanScoutInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 75,
+      "FLAK": 75,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "MechaKingArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 0,
+      "CANNON": 50,
+      "ROCKET": 50,
+      "GRENADE": 50,
+      "GUN": 50,
+      "MELEE": 0,
+      "AUTO_CANNON": 50,
+      "IMPACT": 50,
+      "EXPLOSIVE": 50,
+      "FLAK": 50,
+      "PRISM": 50,
+      "CRUSH": 0,
+      "TESLA": 0
+    }
+  },
+  "ShrinkRayEffectArmor": {
+    "default": 200,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {}
+  },
+  "SovietAntiAirShipArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 125,
+      "PRISM": 125,
+      "TESLA": 125,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "SovietAntiGroundAircraftArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "SovietAntiInfantryInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 20,
+      "ROCKET": 20,
+      "GRENADE": 100,
+      "GUN": 100,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "SovietAntiInfantryVehicleArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 25,
+      "AUTO_CANNON": 100,
+      "IMPACT": 75,
+      "ROCKET": 75,
+      "FLAK": 100,
+      "CANNON": 170,
+      "PRISM": 170,
+      "TESLA": 170,
+      "EXPLOSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "SovietAntiNavyShipTech1Armor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 75,
+      "RADIATION": 5
+    }
+  },
+  "SovietAntiNavyShipTech2Armor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 50,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 50,
+      "RADIATION": 5
+    }
+  },
+  "SovietAntiStructureShipArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 75,
+      "RADIATION": 5
+    }
+  },
+  "SovietAntiStructureVehicleArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "ROCKET": 100,
+      "FLAK": 100,
+      "CANNON": 125,
+      "PRISM": 125,
+      "TESLA": 125,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "SovietAntiVehicleInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 10,
+      "ROCKET": 10,
+      "GRENADE": 100,
+      "GUN": 150,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 20,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "SovietAntiVehicleVehicleTech1Armor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 25,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "SovietAntiVehicleVehicleTech2Armor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 50,
+      "IMPACT": 75,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "SovietAntiVehicleVehicleTech3Armor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 25,
+      "IMPACT": 75,
+      "ROCKET": 100,
+      "FLAK": 150,
+      "CANNON": 100,
+      "PRISM": 100,
+      "TESLA": 100,
+      "EXPLOSIVE": 250,
+      "CONCUSSIVE": 50,
+      "RADIATION": 5
+    }
+  },
+  "SovietBomberAircraftArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "SovietEngineerArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 20,
+      "ROCKET": 20,
+      "GRENADE": 100,
+      "GUN": 100,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "SovietFighterAircraftArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "CANNON": 200,
+      "AUTO_CANNON": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "EXPLOSIVE": 75,
+      "GUN": 200,
+      "SNIPER": 1,
+      "MELEE": 0,
+      "RADIATION": 5
+    }
+  },
+  "SovietHeavyAntiVehicleInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 10,
+      "ROCKET": 10,
+      "GRENADE": 100,
+      "GUN": 150,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 100,
+      "FLAK": 10,
+      "PRISM": 30,
+      "TESLA": 50,
+      "RADIATION": 100
+    }
+  },
+  "SovietMCVArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 125,
+      "PRISM": 125,
+      "TESLA": 125,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "SovietMinerArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 150,
+      "PRISM": 150,
+      "TESLA": 150,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  },
+  "SovietScoutInfantryArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "SNIPER": 100,
+      "CANNON": 25,
+      "ROCKET": 25,
+      "GRENADE": 50,
+      "GUN": 150,
+      "MELEE": 100,
+      "AUTO_CANNON": 150,
+      "IMPACT": 100,
+      "EXPLOSIVE": 50,
+      "FLAK": 25,
+      "PRISM": 100,
+      "TESLA": 1000,
+      "RADIATION": 100
+    }
+  },
+  "SovietScoutVehicleArmor": {
+    "default": 100,
+    "side": 100,
+    "rear": 100,
+    "scalar": 100,
+    "damage": {
+      "GUN": 150,
+      "ROCKET": 25,
+      "IMPACT": 200,
+      "CANNON": 25,
+      "PRISM": 25,
+      "MELEE": 0,
+      "SNIPER": 100,
+      "TESLA": 10000,
+      "EXPLOSIVE": 75,
+      "FLAK": 25,
+      "AUTO_CANNON": 200,
+      "RADIATION": 0
+    }
+  },
+  "SovietSurveyorArmor": {
+    "default": 100,
+    "side": 105,
+    "rear": 110,
+    "scalar": 100,
+    "damage": {
+      "MELEE": 0,
+      "SNIPER": 0,
+      "GUN": 50,
+      "AUTO_CANNON": 100,
+      "IMPACT": 100,
+      "FLAK": 100,
+      "ROCKET": 100,
+      "CANNON": 125,
+      "PRISM": 125,
+      "TESLA": 125,
+      "EXPLOSIVE": 100,
+      "CONCUSSIVE": 100,
+      "RADIATION": 5
+    }
+  }
+}

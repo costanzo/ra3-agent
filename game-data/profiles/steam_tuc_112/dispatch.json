@@ -1,0 +1,98 @@
+{
+  "abilities": {
+    "blackout_missile": {
+      "hash": "0x10B23B1D",
+      "type": 3
+    },
+    "deploy": {
+      "hash": "0xCD754906",
+      "type": 1
+    },
+    "torpedo_spread": {
+      "hash": "0xD3266E24",
+      "type": 4
+    },
+    "return": {
+      "hash": "0x7A150B97",
+      "type": 4
+    },
+    "bribe": {
+      "hash": "0x4EA04D20",
+      "type": 4
+    },
+    "disguise": {
+      "hash": "0xC089396F",
+      "type": 2
+    },
+    "shrink_ray": {
+      "hash": "0xFCF9F1FD",
+      "type": 2
+    },
+    "time_belt": {
+      "hash": "0x6602622C",
+      "type": 4
+    },
+    "paradrop": {
+      "hash": "0xEA58F67B",
+      "type": 4
+    },
+    "jump": {
+      "hash": "0x1AD3B5D2",
+      "type": 0
+    },
+    "super_torpedoes": {
+      "hash": "0x6A979C94",
+      "type": 4
+    },
+    "tesla_nova": {
+      "hash": "0xCE1F3606",
+      "type": 4
+    },
+    "transform": {
+      "hash": "0x147D5DD5",
+      "type": 4
+    },
+    "kamikaze": {
+      "hash": "0x8FC63407",
+      "type": 2
+    },
+    "shield": {
+      "hash": "0x51977DD6",
+      "type": 4
+    },
+    "bark": {
+      "hash": "0xC86EF9D8",
+      "type": 4
+    },
+    "ramming_speed": {
+      "hash": "0x8AB135F4",
+      "type": 3
+    }
+  },
+  "modes": {
+    "AlliedAntiVehicleVehicleTech1": {
+      "hash": "0x35C496FE"
+    },
+    "AlliedAntiInfantryInfantry": {
+      "hash": "0x06E5BFEC"
+    },
+    "AlliedAntiAirShip": {
+      "hash": "0xA685F09C"
+    },
+    "AlliedAntiVehicleVehicleTech3": {
+      "hash": "0x018C29E4"
+    },
+    "AlliedAntiNavyShipTech1": {
+      "hash": "0x3E5612C7"
+    },
+    "AlliedAntiVehicleInfantry": {
+      "hash": "0xBD9492EB"
+    },
+    "SovietAntiStructureShip": {
+      "hash": "0xEC5BEF3E"
+    },
+    "AlliedEngineer": {
+      "hash": "0x3A5A938F"
+    }
+  }
+}

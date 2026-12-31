@@ -1,0 +1,406 @@
+{
+  "AlliedAntiVehicleVehicleTech1": {
+    "mode": {
+      "normal": "AlliedAntiVehicleVehicleTech1.normal",
+      "alternate": "AlliedAntiVehicleVehicleTech1.alternate"
+    }
+  },
+  "AlliedAntiStructureShip": {
+    "abilities": [
+      {
+        "id": "blackout_missile",
+        "label": "blackout_missile",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedAntiInfantryInfantry": {
+    "mode": {
+      "normal": "AlliedAntiInfantryInfantry.normal",
+      "alternate": "AlliedAntiInfantryInfantry.alternate"
+    }
+  },
+  "SovietMCV_Naval": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_yard",
+        "target": "position"
+      }
+    ]
+  },
+  "JapanAntiVehicleShip": {
+    "abilities": [
+      {
+        "id": "torpedo_spread",
+        "label": "torpedo_spread",
+        "target": "none"
+      }
+    ]
+  },
+  "JapanMCV": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_yard",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedAntiInfantryVehicle": {
+    "abilities": [
+      {
+        "id": "unload",
+        "label": "unload",
+        "target": "none"
+      }
+    ]
+  },
+  "JapanBaseDefenseEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanBaseDefense",
+        "target": "position"
+      }
+    ]
+  },
+  "JapanBaseDefenseAdvancedEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanBaseDefenseAdvanced",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedMCV": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_yard",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedMiner": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_outpost",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedAntiAirShip": {
+    "mode": {
+      "normal": "AlliedAntiAirShip.normal",
+      "alternate": "AlliedAntiAirShip.alternate"
+    }
+  },
+  "AlliedFighterAircraft": {
+    "abilities": [
+      {
+        "id": "return",
+        "label": "return",
+        "target": "none"
+      }
+    ]
+  },
+  "AlliedAntiInfantryVehicle_Ground": {
+    "abilities": [
+      {
+        "id": "unload",
+        "label": "unload",
+        "target": "none"
+      }
+    ]
+  },
+  "AlliedInfiltrationInfantry": {
+    "abilities": [
+      {
+        "id": "bribe",
+        "label": "bribe",
+        "target": "none"
+      },
+      {
+        "id": "disguise",
+        "label": "disguise",
+        "target": "infantry"
+      }
+    ]
+  },
+  "AlliedSupportAircraft": {
+    "abilities": [
+      {
+        "id": "shrink_ray",
+        "label": "shrink_ray",
+        "target": "enemy_vehicle"
+      }
+    ]
+  },
+  "AlliedAntiVehicleVehicleTech3": {
+    "mode": {
+      "normal": "AlliedAntiVehicleVehicleTech3.normal",
+      "alternate": "AlliedAntiVehicleVehicleTech3.alternate"
+    }
+  },
+  "AlliedCommandoTech1": {
+    "abilities": [
+      {
+        "id": "time_belt",
+        "label": "time_belt",
+        "target": "none"
+      }
+    ]
+  },
+  "JapanBarracksEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanBarracks",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedAntiNavyShipTech1": {
+    "mode": {
+      "normal": "AlliedAntiNavyShipTech1.normal",
+      "alternate": "AlliedAntiNavyShipTech1.alternate"
+    }
+  },
+  "JapanSuperWeaponAdvancedEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanSuperWeaponAdvanced",
+        "target": "position"
+      }
+    ]
+  },
+  "JapanSuperWeaponEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanSuperWeapon",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedMCV_Naval": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_yard",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedMiner_Naval": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_outpost",
+        "target": "position"
+      }
+    ]
+  },
+  "JapanTechStructureEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanTechStructure",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedBomberAircraft": {
+    "abilities": [
+      {
+        "id": "paradrop",
+        "label": "paradrop",
+        "target": "none"
+      }
+    ]
+  },
+  "AlliedAntiNavalScout": {
+    "abilities": [
+      {
+        "id": "jump",
+        "label": "jump",
+        "target": "position"
+      }
+    ]
+  },
+  "SovietAntiNavyShipTech2": {
+    "abilities": [
+      {
+        "id": "super_torpedoes",
+        "label": "super_torpedoes",
+        "target": "none"
+      }
+    ]
+  },
+  "SovietSurveyor_Naval": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_outpost",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedAntiVehicleInfantry": {
+    "mode": {
+      "normal": "AlliedAntiVehicleInfantry.normal",
+      "alternate": "AlliedAntiVehicleInfantry.alternate"
+    }
+  },
+  "JapanWarFactoryEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanWarFactory",
+        "target": "position"
+      }
+    ]
+  },
+  "SovietMCV": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_yard",
+        "target": "position"
+      }
+    ]
+  },
+  "SovietAntiNavyShipTech1": {
+    "abilities": [
+      {
+        "id": "tesla_nova",
+        "label": "tesla_nova",
+        "target": "none"
+      }
+    ]
+  },
+  "JapanAntiAirShip": {
+    "abilities": [
+      {
+        "id": "transform",
+        "label": "transform",
+        "target": "none"
+      }
+    ]
+  },
+  "AlliedAntiGroundAircraft": {
+    "abilities": [
+      {
+        "id": "return",
+        "label": "return",
+        "target": "none"
+      }
+    ]
+  },
+  "AlliedAntiAirVehicleTech1": {
+    "abilities": [
+      {
+        "id": "unload",
+        "label": "unload",
+        "target": "none"
+      }
+    ]
+  },
+  "SovietSurveyor": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_outpost",
+        "target": "position"
+      }
+    ]
+  },
+  "SovietAntiStructureShip": {
+    "mode": {
+      "normal": "SovietAntiStructureShip.normal",
+      "alternate": "SovietAntiStructureShip.alternate"
+    }
+  },
+  "JapanPowerPlantEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanPowerPlant",
+        "target": "position"
+      }
+    ]
+  },
+  "JapanNavyScoutShip": {
+    "abilities": [
+      {
+        "id": "kamikaze",
+        "label": "kamikaze",
+        "target": "enemy_vehicle"
+      }
+    ]
+  },
+  "JapanMCV_Naval": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_yard",
+        "target": "position"
+      }
+    ]
+  },
+  "AlliedAntiStructureVehicle": {
+    "abilities": [
+      {
+        "id": "shield",
+        "label": "shield",
+        "target": "none"
+      }
+    ]
+  },
+  "AlliedScoutInfantry": {
+    "abilities": [
+      {
+        "id": "bark",
+        "label": "bark",
+        "target": "none"
+      }
+    ]
+  },
+  "AlliedEngineer": {
+    "mode": {
+      "normal": "AlliedEngineer.normal",
+      "alternate": "AlliedEngineer.alternate"
+    }
+  },
+  "JapanNavalYardEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanNavalYard",
+        "target": "position"
+      }
+    ]
+  },
+  "JapanAntiStructureShip": {
+    "abilities": [
+      {
+        "id": "ramming_speed",
+        "label": "ramming_speed",
+        "target": "position"
+      }
+    ]
+  },
+  "JapanRefineryEgg": {
+    "abilities": [
+      {
+        "id": "deploy",
+        "label": "deploy_JapanRefinery",
+        "target": "position"
+      }
+    ]
+  }
+}

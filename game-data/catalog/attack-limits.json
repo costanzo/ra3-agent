@@ -1,0 +1,65 @@
+{
+  "AlliedAntiVehicleVehicleTech1": {
+    "range": 150,
+    "air": null,
+    "damage": 60,
+    "alternate": {
+      "range": 300,
+      "air": null,
+      "damage": 0
+    }
+  },
+  "AlliedAntiInfantryInfantry": {
+    "range": 125,
+    "air": null,
+    "weaponRange": 150,
+    "damage": 40,
+    "alternate": null
+  },
+  "AlliedAntiInfantryVehicle": {
+    "range": 150,
+    "air": null
+  },
+  "AlliedFighterAircraft": {
+    "range": 16384,
+    "air": 16384,
+    "airOnly": true,
+    "weaponAir": 200,
+    "minimumRange": 10,
+    "damage": 20
+  },
+  "AlliedAntiInfantryVehicle_Ground": {
+    "range": 150,
+    "air": null
+  },
+  "AlliedAntiVehicleInfantry": {
+    "range": 195,
+    "air": 300,
+    "weaponRange": 175,
+    "damage": 25,
+    "alternate": {
+      "range": 250,
+      "air": 250,
+      "minimumRange": 50,
+      "damage": 40
+    }
+  },
+  "AlliedAntiGroundAircraft": {
+    "range": 16384,
+    "air": null,
+    "weaponRange": 100,
+    "damage": 120
+  },
+  "AlliedAntiAirVehicleTech1": {
+    "range": 150,
+    "air": 290,
+    "weaponAir": 300,
+    "damage": 10,
+    "airDamage": 25
+  },
+  "AlliedScoutInfantry": {
+    "range": 90,
+    "air": null,
+    "weaponRange": 30
+  }
+}

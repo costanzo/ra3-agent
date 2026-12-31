@@ -1,0 +1,181 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "number": { "type": "number", "minimum": 0 },
+    "nullable": { "type": ["number", "null"], "minimum": 0 },
+    "roster": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["template", "category", "slug"],
+        "properties": {
+          "template": { "$ref": "#/definitions/text" },
+          "slug": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "category": { "enum": ["infantry", "support", "vehicle", "naval", "air", "core", "campaign", "spawned"] }
+        }
+      }
+    },
+    "armors": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["default", "side", "rear", "scalar", "damage"],
+        "properties": {
+          "default": { "$ref": "#/definitions/number" },
+          "side": { "$ref": "#/definitions/number" },
+          "rear": { "$ref": "#/definitions/number" },
+          "scalar": { "$ref": "#/definitions/number" },
+          "damage": { "type": "object", "additionalProperties": { "$ref": "#/definitions/number" } }
+        }
+      }
+    },
+    "unitProfiles": {
+      "type": "object", "additionalProperties": false, "required": ["productionCounts", "units"],
+      "properties": {
+        "productionCounts": {
+          "type": "object", "additionalProperties": false, "required": ["allies", "soviets", "empire"],
+          "properties": {
+            "allies": { "type": "integer", "minimum": 0 },
+            "soviets": { "type": "integer", "minimum": 0 },
+            "empire": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "units": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["template", "faction", "production", "forms", "weapons", "powers"],
+            "properties": {
+              "template": { "$ref": "#/definitions/text" },
+              "faction": { "enum": ["allies", "soviets", "empire"] },
+              "production": {
+                "type": "array",
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": ["form", "building"],
+                  "properties": {
+                    "form": { "$ref": "#/definitions/text" },
+                    "building": { "$ref": "#/definitions/text" }
+                  }
+                }
+              },
+              "forms": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/form" } },
+              "weapons": {
+                "type": "array",
+                "items": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["id", "path", "modes", "upgrades", "forms", "delayed"],
+                  "properties": {
+                    "id": { "$ref": "#/definitions/text" },
+                    "path": { "$ref": "#/definitions/text" },
+                    "modes": { "type": "array", "items": { "$ref": "#/definitions/text" } },
+                    "upgrades": { "type": "array", "items": { "$ref": "#/definitions/text" } },
+                    "forms": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/text" } },
+                    "delayed": { "type": "boolean" }
+                  }
+                }
+              },
+              "powers": {
+                "type": "array",
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": ["id", "path", "target", "reload"],
+                  "properties": {
+                    "id": { "$ref": "#/definitions/text" },
+                    "path": { "$ref": "#/definitions/text" },
+                    "target": { "$ref": "#/definitions/text" },
+                    "reload": { "$ref": "#/definitions/nullable" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "form": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "path", "price", "buildSeconds", "health", "sight", "shroudRange", "detectionRange", "transportCapacity", "crusher", "geometry", "requirements", "speeds", "armors"],
+      "properties": {
+        "id": { "$ref": "#/definitions/text" },
+        "path": { "$ref": "#/definitions/text" },
+        "price": { "$ref": "#/definitions/nullable" },
+        "buildSeconds": { "$ref": "#/definitions/nullable" },
+        "health": { "$ref": "#/definitions/number" },
+        "sight": { "$ref": "#/definitions/number" },
+        "shroudRange": { "$ref": "#/definitions/number" },
+        "detectionRange": { "$ref": "#/definitions/nullable" },
+        "transportCapacity": { "$ref": "#/definitions/nullable" },
+        "crusher": {
+          "type": "object", "additionalProperties": false,
+          "required": ["crusherLevel", "crushableLevel", "conditions", "decelerationPercent", "minVelocityPercent", "equalLevelProps", "weapon"],
+          "properties": {
+            "crusherLevel": { "$ref": "#/definitions/number" },
+            "crushableLevel": { "$ref": "#/definitions/number" },
+            "conditions": {
+              "type": "array",
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["source", "condition", "crusherLevel", "crushableLevel"],
+                "properties": {
+                  "source": { "$ref": "#/definitions/text" },
+                  "condition": { "$ref": "#/definitions/text" },
+                  "crusherLevel": { "$ref": "#/definitions/number" },
+                  "crushableLevel": { "$ref": "#/definitions/number" }
+                }
+              }
+            },
+            "decelerationPercent": { "$ref": "#/definitions/number" },
+            "minVelocityPercent": { "$ref": "#/definitions/number" },
+            "equalLevelProps": { "type": "boolean" },
+            "weapon": { "type": ["string", "null"] }
+          }
+        },
+        "geometry": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["type", "majorRadius", "minorRadius", "height", "offset"],
+            "properties": {
+              "type": { "enum": ["BOX", "CYLINDER"] },
+              "majorRadius": { "$ref": "#/definitions/number" },
+              "minorRadius": { "$ref": "#/definitions/nullable" },
+              "height": { "$ref": "#/definitions/number" },
+              "offset": {
+                "type": "object", "additionalProperties": false, "required": ["x", "y", "z"],
+                "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } }
+              }
+            }
+          }
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "kind"],
+            "properties": { "id": { "$ref": "#/definitions/text" }, "kind": { "$ref": "#/definitions/text" } }
+          }
+        },
+        "speeds": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["condition", "value", "locomotor", "surfaces", "turnSeconds", "damagedTurnSeconds", "accelerationSeconds", "brakingSeconds", "damagedSpeedPercent", "canReverse"],
+            "properties": {
+              "condition": { "$ref": "#/definitions/text" },
+              "value": { "$ref": "#/definitions/number" },
+              "locomotor": { "$ref": "#/definitions/text" },
+              "surfaces": { "type": "array", "items": { "$ref": "#/definitions/text" } },
+              "turnSeconds": { "$ref": "#/definitions/number" },
+              "damagedTurnSeconds": { "$ref": "#/definitions/number" },
+              "accelerationSeconds": { "$ref": "#/definitions/number" },
+              "brakingSeconds": { "$ref": "#/definitions/number" },
+              "damagedSpeedPercent": { "$ref": "#/definitions/number" },
+              "canReverse": { "type": "boolean" }
+            }
+          }
+        },
+        "armors": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["condition", "id"],
+            "properties": { "condition": { "$ref": "#/definitions/text" }, "id": { "$ref": "#/definitions/text" } }
+          }
+        }
+      }
+    }
+  }
+}

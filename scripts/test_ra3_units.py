@@ -7,6 +7,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from ra3_catalog import DATA_DIR, catalog_path, load_manifest
+
 
 script = Path(__file__).resolve().parents[1] / "apps/site/scripts/import-units.py"
 spec = spec_from_file_location("import_units", script)
@@ -22,9 +24,7 @@ class UnitCatalogTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.addCleanup(units.xml.cache_clear)
         self.root = Path(tmp.name)
-        notes = self.root / "src/data/unit-notes.tsv"
-        notes.parent.mkdir(parents=True)
-        notes.write_text("template\tslug\tcategory\nAlliedProbe\tprobe\tvehicle\n", encoding="utf-8")
+        self.roster = [{"template": "AlliedProbe", "slug": "probe", "category": "vehicle"}]
         self.write("GlobalData/GlobalDefines", """
             <Defines>
                 <Define name="SCOUT" value="=$CLEAR"/>
@@ -69,23 +69,27 @@ class UnitCatalogTests(unittest.TestCase):
         path.write_text('<AssetDeclaration xmlns="uri:ea.com:eala:asset" xmlns:xai="uri:ea.com:eala:asset:instance">'
                         + declarations + '</AssetDeclaration>', encoding="utf-8")
 
-    def catalog_unit(self, overrides=""):
+    def catalog(self, overrides=""):
         self.write("Allied/Units/Probe", '<GameObject id="AlliedProbe" inheritFrom="BaseProbe">'
                    + overrides + '</GameObject>')
         units.xml.cache_clear()
-        with patch.multiple(units, ROOT=self.root, EXPECTED_PRODUCTION_COUNTS={"allies": 1}):
-            return units.build_catalog(self.root)["units"][0]
+        with patch.object(units, "EXPECTED_PRODUCTION_COUNTS", {"allies": 1}):
+            return units.build_catalog(self.root, self.roster)
+
+    def catalog_unit(self, overrides=""):
+        profiles, _ = self.catalog(overrides)
+        return profiles["units"][0]
 
     def load(self, overrides=""):
         return self.catalog_unit(overrides)["forms"][0]
 
-    def test_weapon_summary_preserves_projectile_multiplicity_and_replacement(self):
+    def test_weapon_binding_resolves_replaced_projectiles_and_inherited_attributes(self):
         self.write("GlobalData/Weapon", """
             <WeaponTemplate id="BaseGun" AttackRange="150" MinimumAttackRange="30">
                 <FiringDuration MinSeconds=".25s" MaxSeconds="500ms"/>
                 <Nuggets><DamageNugget DamageType="CANNON" Damage="125"/></Nuggets>
             </WeaponTemplate>
-            <WeaponTemplate id="NewGun" inheritFrom="BaseGun">
+            <WeaponTemplate id="NewGun" inheritFrom="BaseGun" RequiredFiringObjectStatus="AIRBORNE">
                 <Nuggets xai:joinAction="Replace">
                     <ProjectileNugget WarheadTemplate="Burst"/>
                     <ProjectileNugget WarheadTemplate="Burst"/>
@@ -94,13 +98,19 @@ class UnitCatalogTests(unittest.TestCase):
             <WeaponTemplate id="Burst">
                 <Nuggets><DamageNugget DamageType="EXPLOSIVE" Damage="100" Radius="25"/></Nuggets>
             </WeaponTemplate>""")
-        gun, = self.catalog_unit('<Weapon Template="NewGun" Upgrade="heroic"/>')["weapons"]
-        self.assertEqual((gun["range"], gun["minRange"], gun["upgrades"]), (150, 30, ["heroic"]))
+        binding, = self.catalog_unit('<Weapon Template="NewGun" Upgrade="heroic" ObjectStatus="ATTACKING"/>')["weapons"]
+        self.assertEqual(binding, {
+            "id": "NewGun", "path": "GlobalData/Weapon.xml", "forms": ["AlliedProbe"],
+            "modes": ["AIRBORNE", "ATTACKING"], "upgrades": ["heroic"], "delayed": False,
+        })
+        gun = units.load_weapons(self.root)[binding["id"]]
+        self.assertEqual((gun["range"], gun["minRange"]), (150, 30))
         self.assertEqual(gun["timings"]["firing"], [0.25, 0.5])
-        damage, = gun["damage"]
-        self.assertEqual((damage["value"], damage["type"], damage["count"]), (100, "EXPLOSIVE", 2))
+        first, second = gun["damage"]
+        self.assertEqual(first, second)
+        self.assertEqual((first["value"], first["type"]), (100, "EXPLOSIVE"))
 
-    def test_ability_conditions_units_and_owner_effects_survive_site_projection(self):
+    def test_ability_binding_resolves_conditions_units_and_owner_effects(self):
         self.write("GlobalData/Weapon", """
             <WeaponTemplate id="Power">
                 <Nuggets>
@@ -110,20 +120,41 @@ class UnitCatalogTests(unittest.TestCase):
                     <StripMaxHealthPercentNugget AmountToStrip="4%"/>
                 </Nuggets>
             </WeaponTemplate>""")
-        power, = self.catalog_unit('<WeaponFireSpecialAbilityUpdate id="ModuleTag_Test" SpecialWeapon="Power"/>')["weapons"]
+        binding, = self.catalog_unit(
+            '<WeaponFireSpecialAbilityUpdate id="ModuleTag_Test" SpecialWeapon="Power"/>')["weapons"]
+        power = units.load_weapons(self.root)[binding["id"]]
         self.assertTrue(power["killsOwner"])
         before, after, percent = power["damage"]
         self.assertEqual((before["forbiddenUpgrade"], after["requiredUpgrade"]), ("tech", "tech"))
-        self.assertEqual((before["unit"], after["count"]), ("secondary", 1))
+        self.assertEqual((before["unit"], after["unit"]), ("secondary", "secondary"))
         self.assertEqual((percent["unit"], percent["value"]), ("percentMaxHealth", 4))
 
     def test_armor_binding_inherits_damage_and_preserves_other_states(self):
-        form = self.load('<ArmorSet Armor="Hull"/>')
-        normal, frozen = form["armors"]
-        self.assertEqual((normal["condition"], normal["id"]), ("NORMAL", "Hull"))
+        profiles, armors = self.catalog('<ArmorSet Armor="Hull"/>')
+        form = profiles["units"][0]["forms"][0]
+        self.assertEqual(form["armors"], [{"condition": "NORMAL", "id": "Hull"},
+                                          {"condition": "SECONDARY_DAMAGE", "id": "Frozen"}])
+        normal = armors["Hull"]
         self.assertEqual((normal["side"], normal["rear"], normal["default"]), (105, 110, 100))
         self.assertEqual(normal["damage"], {"EXPLOSIVE": 250, "GUN": 50})
-        self.assertEqual((frozen["condition"], frozen["default"]), ("SECONDARY_DAMAGE", 0))
+        self.assertEqual(armors["Frozen"]["default"], 0)
+
+    def test_one_armor_can_bind_to_multiple_conditions(self):
+        profiles, armors = self.catalog('<ArmorSet Armor="BaseArmor" Conditions="SECONDARY_DAMAGE"/>')
+        self.assertEqual(list(armors), ["BaseArmor"])
+        self.assertEqual(profiles["units"][0]["forms"][0]["armors"], [
+            {"condition": "NORMAL", "id": "BaseArmor"},
+            {"condition": "SECONDARY_DAMAGE", "id": "BaseArmor"},
+        ])
+
+    def test_duplicate_roster_templates_and_slugs_fail_import(self):
+        for key in ("template", "slug"):
+            extra = {"template": "AlliedSupport", "slug": "support", "category": "spawned"}
+            extra[key] = self.roster[0][key]
+            self.roster.append(extra)
+            with self.assertRaisesRegex(ValueError, f"Duplicate unit {key}"):
+                self.catalog()
+            self.roster.pop()
 
     def test_unknown_assets_cannot_silently_become_default_armor_or_speed(self):
         for name in ("missing", "Land"):
@@ -177,21 +208,35 @@ class UnitCatalogTests(unittest.TestCase):
         self.assertEqual((sea["turnSeconds"], sea["accelerationSeconds"]), (0.25, 1))
 
 
-class CommittedWeaponTests(unittest.TestCase):
-    def test_every_displayed_payload_matches_the_same_sdk_weapon(self):
-        catalog = script.parents[3] / "game-data/catalog"
-        site = json.loads((catalog / "unit-catalog.json").read_bytes())
-        sdk = json.loads((catalog / "weapon-catalog.json").read_bytes())
-        self.assertEqual(site["sourceRevision"], sdk["sourceRevision"])
-        for unit in site["units"]:
+class CommittedCatalogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = load_manifest()
+        cls.profiles = json.loads(catalog_path(cls.manifest, "unitProfiles").read_bytes())["units"]
+
+    def test_site_profiles_resolve_to_exactly_the_committed_metadata(self):
+        roster = json.loads(catalog_path(self.manifest, "roster").read_bytes())
+        notes = json.loads((DATA_DIR / self.manifest["unitNotes"]).read_bytes())
+        labels = json.loads((DATA_DIR / self.manifest["weaponLabels"]).read_bytes())
+        armors = json.loads(catalog_path(self.manifest, "armors").read_bytes())
+        templates = [unit["template"] for unit in self.profiles]
+        self.assertEqual(templates, [row["template"] for row in roster])
+        self.assertCountEqual(templates, notes.keys())
+        for path in self.manifest["locales"].values():
+            names = json.loads((DATA_DIR / path).read_bytes())["objects"]
+            self.assertTrue(all(names[t] for t in templates), path)
+        self.assertEqual({w["id"] for unit in self.profiles for w in unit["weapons"]}, labels.keys())
+        self.assertEqual({a["id"] for unit in self.profiles for f in unit["forms"] for a in f["armors"]},
+                         armors.keys())
+
+    def test_displayed_bindings_reference_sdk_weapons_without_copying_their_stats(self):
+        sdk = json.loads(catalog_path(self.manifest, "weapons").read_bytes())
+        for unit in self.profiles:
+            forms = {form["id"] for form in unit["forms"]}
             for weapon in unit["weapons"]:
                 with self.subTest(template=unit["template"], weapon=weapon["id"]):
-                    source = sdk["weapons"][weapon["id"]]
-                    for field in ("minRange", "clip", "timings", "targets"):
-                        self.assertEqual(weapon[field], source[field])
-                    self.assertEqual(weapon["filters"], source.get("filters", []))
-                    self.assertEqual(weapon["killsOwner"], source.get("killsOwner", False))
-                    parts = [part for part in weapon["damage"] for _ in range(part["count"])]
-                    self.assertEqual(len(parts), len(source["damage"]))
-                    for expected, actual in zip(source["damage"], parts):
-                        self.assertEqual({key: actual[key] for key in expected}, expected)
+                    source = sdk[weapon["id"]]
+                    self.assertEqual(set(weapon), {"id", "path", "modes", "upgrades", "forms", "delayed"})
+                    self.assertTrue(weapon["forms"])
+                    self.assertTrue(forms.issuperset(weapon["forms"]))
+                    self.assertTrue(set(weapon["modes"]).issuperset(source.get("requiredStatus", [])))

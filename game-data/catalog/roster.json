@@ -1,0 +1,387 @@
+[
+  {
+    "template": "AlliedScoutInfantry",
+    "slug": "attack-dog",
+    "category": "infantry"
+  },
+  {
+    "template": "AlliedAntiInfantryInfantry",
+    "slug": "peacekeeper",
+    "category": "infantry"
+  },
+  {
+    "template": "AlliedAntiVehicleInfantry",
+    "slug": "javelin-soldier",
+    "category": "infantry"
+  },
+  {
+    "template": "AlliedEngineer",
+    "slug": "allied-engineer",
+    "category": "infantry"
+  },
+  {
+    "template": "AlliedInfiltrationInfantry",
+    "slug": "spy",
+    "category": "infantry"
+  },
+  {
+    "template": "AlliedCommandoTech1",
+    "slug": "tanya",
+    "category": "infantry"
+  },
+  {
+    "template": "AlliedMiner",
+    "slug": "prospector",
+    "category": "support"
+  },
+  {
+    "template": "AlliedAntiInfantryVehicle",
+    "slug": "riptide-acv",
+    "category": "vehicle"
+  },
+  {
+    "template": "AlliedAntiAirVehicleTech1",
+    "slug": "multigunner-ifv",
+    "category": "vehicle"
+  },
+  {
+    "template": "AlliedAntiVehicleVehicleTech1",
+    "slug": "guardian-tank",
+    "category": "vehicle"
+  },
+  {
+    "template": "AlliedAntiStructureVehicle",
+    "slug": "athena-cannon",
+    "category": "vehicle"
+  },
+  {
+    "template": "AlliedAntiVehicleVehicleTech3",
+    "slug": "mirage-tank",
+    "category": "vehicle"
+  },
+  {
+    "template": "AlliedMCV",
+    "slug": "allied-mcv",
+    "category": "support"
+  },
+  {
+    "template": "AlliedAntiNavalScout",
+    "slug": "dolphin",
+    "category": "naval"
+  },
+  {
+    "template": "AlliedAntiAirShip",
+    "slug": "hydrofoil",
+    "category": "naval"
+  },
+  {
+    "template": "AlliedAntiNavyShipTech1",
+    "slug": "assault-destroyer",
+    "category": "naval"
+  },
+  {
+    "template": "AlliedAntiStructureShip",
+    "slug": "aircraft-carrier",
+    "category": "naval"
+  },
+  {
+    "template": "AlliedAntiGroundAircraft",
+    "slug": "vindicator",
+    "category": "air"
+  },
+  {
+    "template": "AlliedFighterAircraft",
+    "slug": "apollo-fighter",
+    "category": "air"
+  },
+  {
+    "template": "AlliedSupportAircraft",
+    "slug": "cryocopter",
+    "category": "air"
+  },
+  {
+    "template": "AlliedBomberAircraft",
+    "slug": "century-bomber",
+    "category": "air"
+  },
+  {
+    "template": "SovietScoutInfantry",
+    "slug": "war-bear",
+    "category": "infantry"
+  },
+  {
+    "template": "SovietAntiInfantryInfantry",
+    "slug": "conscript",
+    "category": "infantry"
+  },
+  {
+    "template": "SovietAntiVehicleInfantry",
+    "slug": "flak-trooper",
+    "category": "infantry"
+  },
+  {
+    "template": "SovietEngineer",
+    "slug": "combat-engineer",
+    "category": "infantry"
+  },
+  {
+    "template": "SovietHeavyAntiVehicleInfantry",
+    "slug": "tesla-trooper",
+    "category": "infantry"
+  },
+  {
+    "template": "SovietCommandoTech1",
+    "slug": "natasha",
+    "category": "infantry"
+  },
+  {
+    "template": "SovietMiner",
+    "slug": "soviet-ore-collector",
+    "category": "support"
+  },
+  {
+    "template": "SovietSurveyor",
+    "slug": "sputnik",
+    "category": "support"
+  },
+  {
+    "template": "SovietScoutVehicle",
+    "slug": "terror-drone",
+    "category": "vehicle"
+  },
+  {
+    "template": "SovietAntiInfantryVehicle",
+    "slug": "sickle",
+    "category": "vehicle"
+  },
+  {
+    "template": "SovietAntiAirShip",
+    "slug": "bullfrog",
+    "category": "vehicle"
+  },
+  {
+    "template": "SovietAntiVehicleVehicleTech1",
+    "slug": "hammer-tank",
+    "category": "vehicle"
+  },
+  {
+    "template": "SovietAntiStructureVehicle",
+    "slug": "v4-rocket-launcher",
+    "category": "vehicle"
+  },
+  {
+    "template": "SovietAntiVehicleVehicleTech3",
+    "slug": "apocalypse-tank",
+    "category": "vehicle"
+  },
+  {
+    "template": "SovietMCV",
+    "slug": "soviet-mcv",
+    "category": "support"
+  },
+  {
+    "template": "SovietAntiNavyShipTech1",
+    "slug": "stingray",
+    "category": "naval"
+  },
+  {
+    "template": "SovietAntiNavyShipTech2",
+    "slug": "akula-sub",
+    "category": "naval"
+  },
+  {
+    "template": "SovietAntiStructureShip",
+    "slug": "dreadnought",
+    "category": "naval"
+  },
+  {
+    "template": "SovietAntiGroundAircraft",
+    "slug": "twinblade",
+    "category": "air"
+  },
+  {
+    "template": "SovietFighterAircraft",
+    "slug": "mig-fighter",
+    "category": "air"
+  },
+  {
+    "template": "SovietBomberAircraft",
+    "slug": "kirov-airship",
+    "category": "air"
+  },
+  {
+    "template": "JapanScoutInfantry",
+    "slug": "burst-drone",
+    "category": "infantry"
+  },
+  {
+    "template": "JapanAntiInfantryInfantry",
+    "slug": "imperial-warrior",
+    "category": "infantry"
+  },
+  {
+    "template": "JapanAntiVehicleInfantry",
+    "slug": "tankbuster",
+    "category": "infantry"
+  },
+  {
+    "template": "JapanEngineer",
+    "slug": "imperial-engineer",
+    "category": "infantry"
+  },
+  {
+    "template": "JapanInfiltrationInfantry",
+    "slug": "shinobi",
+    "category": "infantry"
+  },
+  {
+    "template": "JapanAntiVehicleInfantryTech3",
+    "slug": "rocket-angel",
+    "category": "infantry"
+  },
+  {
+    "template": "JapanCommandoTech1",
+    "slug": "yuriko-omega",
+    "category": "infantry"
+  },
+  {
+    "template": "JapanMiner",
+    "slug": "imperial-ore-collector",
+    "category": "support"
+  },
+  {
+    "template": "JapanLightTransportVehicle",
+    "slug": "sudden-transport",
+    "category": "vehicle"
+  },
+  {
+    "template": "JapanAntiInfantryVehicle",
+    "slug": "mecha-tengu",
+    "category": "vehicle"
+  },
+  {
+    "template": "JapanAntiVehicleVehicleTech1",
+    "slug": "tsunami-tank",
+    "category": "vehicle"
+  },
+  {
+    "template": "JapanAntiAirVehicleTech1",
+    "slug": "striker-vx",
+    "category": "vehicle"
+  },
+  {
+    "template": "JapanAntiVehicleVehicleTech3",
+    "slug": "king-oni",
+    "category": "vehicle"
+  },
+  {
+    "template": "JapanAntiStructureVehicle",
+    "slug": "wave-force-artillery",
+    "category": "vehicle"
+  },
+  {
+    "template": "JapanMCV",
+    "slug": "imperial-mcv",
+    "category": "support"
+  },
+  {
+    "template": "JapanNavyScoutShip",
+    "slug": "yari-mini-sub",
+    "category": "naval"
+  },
+  {
+    "template": "JapanAntiAirShip",
+    "slug": "sea-wing",
+    "category": "naval"
+  },
+  {
+    "template": "JapanAntiVehicleShip",
+    "slug": "naginata-cruiser",
+    "category": "naval"
+  },
+  {
+    "template": "JapanAntiStructureShip",
+    "slug": "shogun-battleship",
+    "category": "naval"
+  },
+  {
+    "template": "JapanPowerPlantEgg",
+    "slug": "generator-core",
+    "category": "core"
+  },
+  {
+    "template": "JapanBarracksEgg",
+    "slug": "dojo-core",
+    "category": "core"
+  },
+  {
+    "template": "JapanRefineryEgg",
+    "slug": "refinery-core",
+    "category": "core"
+  },
+  {
+    "template": "JapanWarFactoryEgg",
+    "slug": "mecha-bay-core",
+    "category": "core"
+  },
+  {
+    "template": "JapanNavalYardEgg",
+    "slug": "imperial-docks-core",
+    "category": "core"
+  },
+  {
+    "template": "JapanTechStructureEgg",
+    "slug": "nanotech-mainframe-core",
+    "category": "core"
+  },
+  {
+    "template": "JapanBaseDefenseEgg",
+    "slug": "defender-vx-core",
+    "category": "core"
+  },
+  {
+    "template": "JapanBaseDefenseAdvancedEgg",
+    "slug": "wave-force-tower-core",
+    "category": "core"
+  },
+  {
+    "template": "JapanSuperWeaponEgg",
+    "slug": "nanoswarm-hive-core",
+    "category": "core"
+  },
+  {
+    "template": "JapanSuperWeaponAdvancedEgg",
+    "slug": "psionic-decimator-core",
+    "category": "core"
+  },
+  {
+    "template": "SovietAntiVehicleVehicleTech2",
+    "slug": "tesla-tank",
+    "category": "campaign"
+  },
+  {
+    "template": "AlliedAttackDrone",
+    "slug": "carrier-drone",
+    "category": "spawned"
+  },
+  {
+    "template": "JapanMechaKing",
+    "slug": "shogun-executioner",
+    "category": "campaign"
+  },
+  {
+    "template": "JapanRadarShip",
+    "slug": "radar-boat",
+    "category": "campaign"
+  },
+  {
+    "template": "AlliedSupersonicBomber",
+    "slug": "artemis-bomber",
+    "category": "spawned"
+  },
+  {
+    "template": "SovietSupportBomber",
+    "slug": "badger-bomber",
+    "category": "spawned"
+  }
+]

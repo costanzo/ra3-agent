@@ -1,15 +1,77 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { loadGameData, validateGameData } from './game-data.mjs';
 
-export async function readCatalogSource(name) {
-  const file = new URL(`../../game-data/catalog/${name}-catalog.json`, import.meta.url);
-  return JSON.parse(await readFile(file, 'utf8'));
+function assemble(data) {
+  const profiles = validateGameData(data);
+  const { manifest, technologies, modifiers, loadouts, weapons } = data;
+  const { sourceRevision, gameVersion } = manifest;
+  const { objects: names, terms, protocols: labels } = data[manifest.defaultLocale];
+  const { Unit_Veteran: veteran, Unit_Heroic: heroic, AttributeMod_AlliedSupportAircraftShrinkRay: shrink } = modifiers;
+  if (!veteran || !heroic || !shrink) throw new Error('Missing order modifiers in modifiers.json');
+
+  function object(row, category) {
+    const { id, template, nameKey, faction, control, deploysYard, deploysInto, water, ...identity } = row;
+    const { requires, upgrade } = technologies.requirements[template] ?? {};
+    const { abilities, mode } = data.abilities[template] ?? {};
+    return {
+      id,
+      template,
+      // Replay v1 hashes serialized field order. These two flags historically preceded the name.
+      ...((nameKey ?? template) === 'AlliedMCV' && { deploysYard }),
+      ...(template === 'SovietNavalYard' && { water }),
+      name: names[nameKey ?? template],
+      faction,
+      category,
+      ...identity,
+      ...data.production[template],
+      requires,
+      upgrade: upgrade && { anyOf: technologies.upgrades[upgrade], label: terms[upgrade] },
+      attack: data.attackLimits[template],
+      control,
+      deploysYard,
+      deploysInto,
+      water,
+      abilities: abilities?.map(({ id, label, target }) => ({ id, label: terms[label], target })),
+      mode: mode && { normal: terms[mode.normal], alternate: terms[mode.alternate] },
+    };
+  }
+
+  return {
+    game: {
+      gameVersion,
+      objects: [...data.units.map(row => object(row, 'unit')), ...data.buildings.map(row => object(row, 'building'))],
+      protocols: data.protocols.map(({ id, ...rest }) => ({ id, name: labels[id], ...rest })),
+      veterancy: { veteranDamage: veteran.damage, heroicRange: heroic.range, heroicRateOfFire: heroic.rateOfFire },
+      shrinkRay: { range: shrink.range, damage: shrink.damage, rateOfFire: shrink.rateOfFire },
+    },
+    unit: {
+      sourceRevision,
+      units: data.roster.map(({ template, category }) => {
+        const profile = profiles.get(template);
+        return {
+          ...profile,
+          category,
+          name: names[template],
+          english: data['en-US'].objects[template],
+          forms: profile.forms.map(form => ({
+            ...form,
+            armors: form.armors.map(binding => ({ ...binding, ...data.armors[binding.id] })),
+          })),
+        };
+      }),
+    },
+    weapon: { sourceRevision, unmapped: loadouts.unmapped, modifiers, loadouts: loadouts.loadouts, weapons },
+  };
 }
 
-const snapshot = await readCatalogSource('weapon');
-const roster = await readCatalogSource('unit');
+const sources = assemble(await loadGameData());
+
+export function readCatalogSource(name) {
+  return structuredClone(sources[name]);
+}
 
 // Only ship the mechanical data, not the site's prose or its separate weapon summaries.
 function unitProfiles(weapons, catalog) {
@@ -40,16 +102,11 @@ function unitProfiles(weapons, catalog) {
   return profiles;
 }
 
-// Strip native dispatch parameters before packaging. All consumers build their indexes at load time.
-export function projectCatalog({ objects, protocols, veterancy, shrinkRay }, weapons = snapshot, units = roster) {
-  const entries = objects.map(({ abilities, mode, ...o }) => ({
-    ...o,
-    kind: o.kind ?? o.template,
-    abilities: abilities?.map(({ id, label, target }) => ({ id, label, target })),
-    mode: mode && { normal: mode.normal, alternate: mode.alternate },
-  }));
+// Native dispatch is validated separately and never enters the public model.
+export function projectCatalog(game = sources.game, weapons = sources.weapon, units = sources.unit) {
+  const { objects, protocols, veterancy, shrinkRay, gameVersion } = game;
   const data = {
-    objects: entries,
+    objects: objects.map(({ abilities, mode, ...o }) => ({ ...o, kind: o.kind ?? o.template, abilities, mode })),
     units: unitProfiles(weapons, units),
     protocols,
     veterancy,
@@ -58,7 +115,7 @@ export function projectCatalog({ objects, protocols, veterancy, shrinkRay }, wea
   };
   const version = {
     schemaVersion: 1,
-    gameVersion: 'steam_tuc_112',
+    gameVersion,
     sourceRevision: weapons.sourceRevision,
     contentHash: createHash('sha256').update(JSON.stringify(data)).digest('hex'),
   };
@@ -82,10 +139,9 @@ export function catalogTypes({ objects, units, protocols }) {
   ].join('\n');
 }
 
-if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const catalog = await readCatalogSource('game');
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = new URL('../sdk/src/generated/', import.meta.url);
-  const pack = projectCatalog(catalog);
+  const pack = projectCatalog();
   await mkdir(out, { recursive: true });
   await writeFile(new URL('catalog.ts', out), catalogTypes(pack.data));
   await writeFile(new URL('default.catalog.json', out), JSON.stringify(pack));

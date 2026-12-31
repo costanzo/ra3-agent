@@ -103,6 +103,10 @@ test('English game terminology covers the catalog and leaves unknown names intac
   for (const obj of gameCatalog.objects.filter(obj => obj.category === 'building'))
     assert.ok(englishObject(obj.id), obj.template);
   for (const protocol of gameCatalog.protocols) assert.ok(englishProtocol(protocol.id), protocol.name);
+  assert.equal(gameName('部署建造场'), 'Deploy Construction Yard');
+  assert.equal(gameName('部署前哨站'), 'Deploy Command Hub');
+  assert.equal(gameName('目标指示器'), 'Target painter');
+  assert.equal(gameName('需要二级盟军许可'), 'Requires Heightened Clearance');
   assert.equal(gameName('自定义名字'), '自定义名字');
   assert.equal(callsign('鹰眼一队'), 'Hawkeye 1');
 });

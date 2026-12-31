@@ -1,0 +1,494 @@
+{
+  "AlliedAntiVehicleVehicleTech1": {
+    "cost": 950
+  },
+  "AlliedAntiStructureShip": {
+    "cost": 2000
+  },
+  "JapanAntiInfantryInfantry": {
+    "cost": 150
+  },
+  "JapanScoutInfantry": {
+    "cost": 300
+  },
+  "AlliedAntiInfantryInfantry": {
+    "cost": 200
+  },
+  "SovietMCV_Naval": {
+    "cost": 5000
+  },
+  "SovietCommandoTech1": {
+    "cost": 2000
+  },
+  "JapanLightTransportVehicle": {
+    "cost": 500
+  },
+  "SovietAntiInfantryInfantry": {
+    "cost": 100
+  },
+  "JapanAntiVehicleShip": {
+    "cost": 1800
+  },
+  "JapanMCV": {
+    "cost": 5000
+  },
+  "AlliedAntiInfantryVehicle": {
+    "cost": 750
+  },
+  "JapanBaseDefenseEgg": {
+    "cost": 800
+  },
+  "JapanEngineer": {
+    "cost": 500
+  },
+  "JapanBaseDefenseAdvancedEgg": {
+    "cost": 1400
+  },
+  "AlliedMCV": {
+    "cost": 5000
+  },
+  "AlliedMiner": {
+    "cost": 1000
+  },
+  "SovietAntiVehicleInfantry": {
+    "cost": 400
+  },
+  "AlliedAntiAirShip": {
+    "cost": 900
+  },
+  "SovietScoutInfantry": {
+    "cost": 225
+  },
+  "AlliedFighterAircraft": {
+    "cost": 1000
+  },
+  "SovietHeavyAntiVehicleInfantry": {
+    "cost": 750
+  },
+  "AlliedAntiInfantryVehicle_Ground": {
+    "cost": 750
+  },
+  "SovietAntiGroundAircraft": {
+    "cost": 1200
+  },
+  "AlliedInfiltrationInfantry": {
+    "cost": 1000
+  },
+  "AlliedSupportAircraft": {
+    "cost": 1600
+  },
+  "SovietAntiAirShip_Ground": {
+    "cost": 900
+  },
+  "AlliedAntiVehicleVehicleTech3": {
+    "cost": 1600
+  },
+  "AlliedCommandoTech1": {
+    "cost": 2000
+  },
+  "JapanBarracksEgg": {
+    "cost": 500
+  },
+  "JapanAntiVehicleVehicleTech3": {
+    "cost": 2000
+  },
+  "AlliedAntiNavyShipTech1": {
+    "cost": 1500
+  },
+  "JapanSuperWeaponAdvancedEgg": {
+    "cost": 2500
+  },
+  "JapanSuperWeaponEgg": {
+    "cost": 1500
+  },
+  "SovietAntiInfantryVehicle": {
+    "cost": 900
+  },
+  "AlliedMCV_Naval": {
+    "cost": 5000
+  },
+  "JapanCommandoTech1": {
+    "cost": 2000
+  },
+  "JapanAntiAirVehicleTech1": {
+    "cost": 1200
+  },
+  "AlliedMiner_Naval": {
+    "cost": 1000
+  },
+  "JapanTechStructureEgg": {
+    "cost": 2500
+  },
+  "JapanAntiVehicleInfantry": {
+    "cost": 300
+  },
+  "SovietFighterAircraft": {
+    "cost": 1000
+  },
+  "SovietAntiStructureVehicle": {
+    "cost": 1200
+  },
+  "AlliedBomberAircraft": {
+    "cost": 2000
+  },
+  "AlliedAntiNavalScout": {
+    "cost": 750
+  },
+  "SovietAntiNavyShipTech2": {
+    "cost": 1800
+  },
+  "JapanAntiStructureVehicle": {
+    "cost": 1800
+  },
+  "SovietSurveyor_Naval": {
+    "cost": 1200
+  },
+  "JapanMiner": {
+    "cost": 1400
+  },
+  "SovietAntiVehicleVehicleTech1": {
+    "cost": 1000
+  },
+  "SovietMiner_Naval": {
+    "cost": 1400
+  },
+  "AlliedAntiVehicleInfantry": {
+    "cost": 300
+  },
+  "SovietAntiVehicleVehicleTech3": {
+    "cost": 2000
+  },
+  "JapanWarFactoryEgg": {
+    "cost": 2000
+  },
+  "SovietEngineer": {
+    "cost": 500
+  },
+  "JapanInfiltrationInfantry": {
+    "cost": 1000
+  },
+  "SovietMCV": {
+    "cost": 5000
+  },
+  "SovietAntiNavyShipTech1": {
+    "cost": 1000
+  },
+  "JapanAntiAirShip": {
+    "cost": 1100
+  },
+  "AlliedAntiGroundAircraft": {
+    "cost": 1200
+  },
+  "JapanAntiVehicleVehicleTech1_Naval": {
+    "cost": 1000
+  },
+  "AlliedAntiAirVehicleTech1": {
+    "cost": 800
+  },
+  "SovietSurveyor": {
+    "cost": 1200
+  },
+  "SovietAntiStructureShip": {
+    "cost": 2000
+  },
+  "JapanAntiInfantryVehicle": {
+    "cost": 800
+  },
+  "JapanPowerPlantEgg": {
+    "cost": 800
+  },
+  "SovietAntiAirShip": {
+    "cost": 900
+  },
+  "JapanAntiVehicleVehicleTech1": {
+    "cost": 1000
+  },
+  "JapanNavyScoutShip": {
+    "cost": 800
+  },
+  "JapanMCV_Naval": {
+    "cost": 5000
+  },
+  "AlliedAntiStructureVehicle": {
+    "cost": 1400
+  },
+  "SovietScoutVehicle": {
+    "cost": 600
+  },
+  "JapanAntiVehicleInfantryTech3": {
+    "cost": 900
+  },
+  "AlliedScoutInfantry": {
+    "cost": 200
+  },
+  "AlliedEngineer": {
+    "cost": 500
+  },
+  "JapanMiner_Naval": {
+    "cost": 1400
+  },
+  "JapanNavalYardEgg": {
+    "cost": 1000
+  },
+  "SovietMiner": {
+    "cost": 1400
+  },
+  "JapanAntiStructureShip": {
+    "cost": 2200
+  },
+  "JapanRefineryEgg": {
+    "cost": 2500
+  },
+  "SovietBomberAircraft": {
+    "cost": 2500
+  },
+  "AlliedConstructionYard": {
+    "products": [
+      "0x89B86E3D",
+      "0x509BD329",
+      "0x8ECE261C",
+      "0x8209C058",
+      "0x7848F598",
+      "0x5B3008B7",
+      "0xCA9257EB",
+      "0x296799CF",
+      "0xEE3E07BD",
+      "0x69B62705",
+      "0xFD87E82A",
+      "0x95D6E965"
+    ]
+  },
+  "AlliedPowerPlant": {
+    "cost": 800
+  },
+  "AlliedBarracks": {
+    "cost": 500,
+    "products": [
+      "0xDDFC28DE",
+      "0x139CBC97",
+      "0x9C5D3BB8",
+      "0xE1E9179B",
+      "0x4AA5D515",
+      "0x53E0EB12"
+    ]
+  },
+  "AlliedRefinery": {
+    "cost": 2000
+  },
+  "AlliedWarFactory": {
+    "cost": 2000,
+    "products": [
+      "0x2A196E71",
+      "0x4068B3D7",
+      "0xBB06395A",
+      "0x07B91527",
+      "0xD48ED838",
+      "0x52BFE9C5",
+      "0x28DA574E"
+    ]
+  },
+  "AlliedAirfield": {
+    "cost": 1000,
+    "products": [
+      "0xB74F8348",
+      "0x3C82B910",
+      "0x509D5101",
+      "0x83D5A86B"
+    ]
+  },
+  "AlliedNavalYard": {
+    "cost": 1000,
+    "products": [
+      "0x75288D70",
+      "0x8ACA3F75",
+      "0x1C331EB6",
+      "0x2E211A99",
+      "0x5AE534FC",
+      "0x09705D80",
+      "0x648D1440"
+    ]
+  },
+  "AlliedTechStructure": {
+    "cost": 1500
+  },
+  "AlliedBaseDefense": {
+    "cost": 800
+  },
+  "AlliedBaseDefenseAdvanced": {
+    "cost": 1200
+  },
+  "AlliedSuperWeapon": {
+    "cost": 1500
+  },
+  "AlliedSuperWeaponAdvanced": {
+    "cost": 2500
+  },
+  "AlliedWallPiece": {
+    "cost": 10
+  },
+  "SovietConstructionYard": {
+    "products": [
+      "0xA82CF003",
+      "0xCF8D9F20",
+      "0x80D4EA1E",
+      "0xC45AAEAB",
+      "0xD50C222E",
+      "0x6E1ABB35",
+      "0xD25BB962",
+      "0x524BBD01",
+      "0xB7377639",
+      "0x4DF5F9C1",
+      "0x1769BE29",
+      "0xFA1F6466",
+      "0xD20552E1",
+      "0x856C9DD6",
+      "0xA01D437D"
+    ]
+  },
+  "SovietPowerPlant": {
+    "cost": 800
+  },
+  "SovietPowerPlantAdvanced": {
+    "cost": 2000
+  },
+  "SovietBarracks": {
+    "cost": 500,
+    "products": [
+      "0x33026FA1",
+      "0x19AB11AF",
+      "0x2C358C61",
+      "0xA08AABD3",
+      "0x3E11865D",
+      "0x174F874F"
+    ]
+  },
+  "SovietRefinery": {
+    "cost": 2000
+  },
+  "SovietWarFactory": {
+    "cost": 2000,
+    "products": [
+      "0xF6DAC2A4",
+      "0xBB686AE1",
+      "0xD741D327",
+      "0x60F0B4E9",
+      "0x522BCB61",
+      "0x94B3590B",
+      "0x821381DE",
+      "0x9E45383C",
+      "0xAF4C0DA5"
+    ]
+  },
+  "SovietAirfield": {
+    "cost": 1000,
+    "products": [
+      "0x40ACAD6D",
+      "0x7F54CED1",
+      "0xFFA811AE"
+    ]
+  },
+  "SovietNavalYard": {
+    "cost": 1000,
+    "products": [
+      "0x951764B9",
+      "0x92718B35",
+      "0xAFF62E78",
+      "0xCCBD2C91",
+      "0x8D0A384A",
+      "0xBCEF51B9",
+      "0x1545FAC2"
+    ]
+  },
+  "SovietCrane": {
+    "cost": 1500,
+    "products": [
+      "0xA82CF003",
+      "0xCF8D9F20",
+      "0x80D4EA1E",
+      "0xC45AAEAB",
+      "0xD50C222E",
+      "0x6E1ABB35",
+      "0xD25BB962",
+      "0x524BBD01",
+      "0xB7377639",
+      "0x4DF5F9C1",
+      "0x1769BE29",
+      "0xFA1F6466",
+      "0xD20552E1",
+      "0x856C9DD6"
+    ]
+  },
+  "SovietTechStructure": {
+    "cost": 3000
+  },
+  "SovietBaseDefenseAir": {
+    "cost": 800
+  },
+  "SovietBaseDefenseGround": {
+    "cost": 800
+  },
+  "SovietBaseDefenseAdvanced": {
+    "cost": 1500
+  },
+  "SovietSuperWeapon": {
+    "cost": 1500
+  },
+  "SovietSuperWeaponAdvanced": {
+    "cost": 2500
+  },
+  "SovietWallPiece": {
+    "cost": 10
+  },
+  "JapanConstructionYard": {
+    "products": [
+      "0xF8C50039",
+      "0xC6B3F8AA",
+      "0x57F07A3A",
+      "0xFF4A8B60",
+      "0xA02E31D3",
+      "0xF0455D99",
+      "0x78D3E32C",
+      "0x1F496B6B",
+      "0x2412FB82",
+      "0x5FC93021",
+      "0x5C1C0F0F"
+    ]
+  },
+  "JapanBarracks": {
+    "products": [
+      "0x12E7D7A4",
+      "0x0FB02C55",
+      "0x7D0549DD",
+      "0x20DBDFCC",
+      "0xA768E216",
+      "0xD81C1012",
+      "0x6586A5A0"
+    ]
+  },
+  "JapanWarFactory": {
+    "products": [
+      "0x92CDE50F",
+      "0x1791E072",
+      "0xC3986ED4",
+      "0xCEB7DA1F",
+      "0x6E8C5FFF",
+      "0x59908E62",
+      "0x90B81D3C",
+      "0x1C2EF767"
+    ]
+  },
+  "JapanNavalYard": {
+    "products": [
+      "0xE27A88A0",
+      "0xCEDA61FD",
+      "0xBA8E535F",
+      "0xB142DEC6",
+      "0x1A2CA9AB",
+      "0xFC5E3314",
+      "0xD2ECDA2C"
+    ]
+  },
+  "JapanWallPiece": {
+    "cost": 10
+  }
+}

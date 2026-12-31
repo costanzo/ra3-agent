@@ -12,7 +12,7 @@
 - `apps/desktop/` 是独立的 Electron 项目，构建时先构建 `framework/`。HTTP 轮询放在主进程，渲染进程通过 preload 暴露的 IPC 获取数据并提交操作。
 - Bridge 内部按 `api/`、`commands/`、`native/`、`demo/` 与 `state.rs` 分工。Game 的公开模型在 `model/`，Windows 平台访问在 `platform/windows/`，具体构建实现集中于 `profiles/steam_tuc_112/`，`session.rs` 负责组合与对外接口。
 - `contracts/` 保存接口契约。`openapi.yaml` 定义 HTTP 接口，`bot.schema.json` 定义 Bot 元数据。修改接口字段或响应时，同步更新契约、Rust 响应和 Electron 调用。桌面构建会从契约生成 TypeScript 类型。
-- `game-data/catalog/` 保存 Launcher、SDK 和官网共用的游戏数据。更新方法见[游戏数据说明](game-data/README.md)。提交源数据，构建生成的回放数据包留在忽略目录 `game-data/generated/`。
+- `game-data/manifest.json` 声明游戏数据版本和资源路径。`catalog/` 按领域保存定义和 XML 快照，`localization/` 保存游戏名称与图鉴文案，`profiles/` 保存原生派发参数。更新方法见[游戏数据说明](game-data/README.md)。提交源数据，构建生成的回放数据包留在忽略目录 `game-data/generated/`。
 
 ## 开发约定
 

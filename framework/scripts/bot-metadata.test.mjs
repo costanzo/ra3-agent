@@ -177,7 +177,8 @@ test('production templates and base prices agree with the EA snapshot used by th
 test('attacker ranges and warheads agree with the EA weapon snapshot used by the site', async () => {
   const { objects } = await readCatalogSource('game');
   const { units } = await readCatalogSource('unit');
-  const weapons = new Map(units.flatMap(u => u.weapons.map(w => [w.id, w])));
+  const { weapons } = await readCatalogSource('weapon');
+  const displayed = new Set(units.flatMap(u => u.weapons.map(w => w.id)));
   for (const [kind, mode, id] of [
     ['guardian', 'ground', 'AlliedAntiVehicleVehicleTech1Cannon'],
     ['guardian', 'alternate', 'AlliedAntiVehicleVehicleTech1TargetPainter'],
@@ -194,7 +195,8 @@ test('attacker ranges and warheads agree with the EA weapon snapshot used by the
   ]) {
     const entry = objects.find(o => (o.kind ?? o.template) === kind).attack;
     const profile = mode === 'alternate' ? entry.alternate : entry;
-    const expected = weapons.get(id);
+    assert.ok(displayed.has(id), id);
+    const expected = weapons[id];
     const reach = mode === 'air' ? (profile.weaponAir ?? profile.air) : (profile.weaponRange ?? profile.range);
     const damage = mode === 'air' ? (profile.airDamage ?? profile.damage) : profile.damage;
     assert.equal(reach, expected.range, id);

@@ -1,0 +1,320 @@
+[
+  {
+    "id": "0xDD6C4C5B",
+    "faction": "allies",
+    "active": false,
+    "family": 0,
+    "rank": 0,
+    "opening": "advancedAeronautics"
+  },
+  {
+    "id": "0xC1AA9F15",
+    "faction": "allies",
+    "active": true,
+    "family": 1,
+    "rank": 1
+  },
+  {
+    "id": "0xADB8916A",
+    "faction": "allies",
+    "active": true,
+    "family": 1,
+    "rank": 2
+  },
+  {
+    "id": "0x31999CFD",
+    "faction": "allies",
+    "active": true,
+    "family": 1,
+    "rank": 3
+  },
+  {
+    "id": "0x4912E5F3",
+    "faction": "allies",
+    "active": true,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x9A4DA87F",
+    "faction": "allies",
+    "active": true,
+    "family": 2,
+    "rank": 1
+  },
+  {
+    "id": "0x9F834B9B",
+    "faction": "allies",
+    "active": true,
+    "family": 2,
+    "rank": 2
+  },
+  {
+    "id": "0x85ED35A2",
+    "faction": "allies",
+    "active": true,
+    "family": 2,
+    "rank": 3
+  },
+  {
+    "id": "0x3911B2A0",
+    "faction": "allies",
+    "active": false,
+    "family": 0,
+    "rank": 0,
+    "opening": "highTechnology"
+  },
+  {
+    "id": "0x71B847DE",
+    "faction": "allies",
+    "active": true,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x0A255943",
+    "faction": "allies",
+    "active": true,
+    "family": 0,
+    "rank": 0,
+    "opening": "surveillanceSweep"
+  },
+  {
+    "id": "0xF99CAD9D",
+    "faction": "allies",
+    "active": true,
+    "family": 3,
+    "rank": 1
+  },
+  {
+    "id": "0x37233A54",
+    "faction": "allies",
+    "active": true,
+    "family": 3,
+    "rank": 2
+  },
+  {
+    "id": "0xBC51CA49",
+    "faction": "allies",
+    "active": true,
+    "family": 3,
+    "rank": 3
+  },
+  {
+    "id": "0x19E58EA3",
+    "faction": "japan",
+    "active": false,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0xD40D5B6A",
+    "faction": "japan",
+    "active": false,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x7E7D02D1",
+    "faction": "japan",
+    "active": true,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x9F4538FE",
+    "faction": "japan",
+    "active": true,
+    "family": 4,
+    "rank": 1
+  },
+  {
+    "id": "0x105CD263",
+    "faction": "japan",
+    "active": true,
+    "family": 4,
+    "rank": 2
+  },
+  {
+    "id": "0xBE7F685D",
+    "faction": "japan",
+    "active": true,
+    "family": 4,
+    "rank": 3
+  },
+  {
+    "id": "0x37183B56",
+    "faction": "japan",
+    "active": true,
+    "family": 5,
+    "rank": 1
+  },
+  {
+    "id": "0xA3E51558",
+    "faction": "japan",
+    "active": true,
+    "family": 5,
+    "rank": 2
+  },
+  {
+    "id": "0xB49139E0",
+    "faction": "japan",
+    "active": true,
+    "family": 5,
+    "rank": 3
+  },
+  {
+    "id": "0xFBE46678",
+    "faction": "japan",
+    "active": false,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x31201046",
+    "faction": "japan",
+    "active": true,
+    "family": 6,
+    "rank": 1
+  },
+  {
+    "id": "0x4EA3BB59",
+    "faction": "japan",
+    "active": true,
+    "family": 6,
+    "rank": 2
+  },
+  {
+    "id": "0xC21217EF",
+    "faction": "japan",
+    "active": true,
+    "family": 6,
+    "rank": 3
+  },
+  {
+    "id": "0x92ED4E4B",
+    "faction": "japan",
+    "active": false,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0xC48071DD",
+    "faction": "japan",
+    "active": true,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0xF628B1AA",
+    "faction": "soviet",
+    "active": false,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0xEBCC84BF",
+    "faction": "soviet",
+    "active": false,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x9584D47B",
+    "faction": "soviet",
+    "active": false,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x5CD95964",
+    "faction": "soviet",
+    "active": true,
+    "family": 7,
+    "rank": 1
+  },
+  {
+    "id": "0x473D95E9",
+    "faction": "soviet",
+    "active": true,
+    "family": 7,
+    "rank": 2
+  },
+  {
+    "id": "0x48DF61AA",
+    "faction": "soviet",
+    "active": true,
+    "family": 7,
+    "rank": 3
+  },
+  {
+    "id": "0xDAB43816",
+    "faction": "soviet",
+    "active": true,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x02569A51",
+    "faction": "soviet",
+    "active": true,
+    "family": 8,
+    "rank": 1
+  },
+  {
+    "id": "0x0507CBF7",
+    "faction": "soviet",
+    "active": true,
+    "family": 8,
+    "rank": 2
+  },
+  {
+    "id": "0xD775BE5A",
+    "faction": "soviet",
+    "active": true,
+    "family": 8,
+    "rank": 3
+  },
+  {
+    "id": "0x33354AD3",
+    "faction": "soviet",
+    "active": true,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x3A7E2F69",
+    "faction": "soviet",
+    "active": true,
+    "family": 9,
+    "rank": 1
+  },
+  {
+    "id": "0x084AAD6A",
+    "faction": "soviet",
+    "active": true,
+    "family": 9,
+    "rank": 2
+  },
+  {
+    "id": "0x0B8D24B4",
+    "faction": "soviet",
+    "active": true,
+    "family": 9,
+    "rank": 3
+  },
+  {
+    "id": "0x6D04D022",
+    "faction": "soviet",
+    "active": true,
+    "family": 0,
+    "rank": 0
+  },
+  {
+    "id": "0x0AA8A772",
+    "faction": "soviet",
+    "active": false,
+    "family": 0,
+    "rank": 0
+  }
+]

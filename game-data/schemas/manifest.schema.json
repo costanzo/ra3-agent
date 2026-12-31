@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "gameVersion", "sourceRevision", "defaultLocale", "catalog", "locales", "unitNotes", "weaponLabels", "dispatch"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "gameVersion": { "const": "steam_tuc_112" },
+    "sourceRevision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "defaultLocale": { "const": "zh-CN" },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["units", "buildings", "production", "technologies", "abilities", "attackLimits", "protocols", "roster", "unitProfiles", "armors", "loadouts", "weapons", "modifiers"],
+      "properties": {
+        "units": { "const": "catalog/units.json" },
+        "buildings": { "const": "catalog/buildings.json" },
+        "production": { "const": "catalog/production.json" },
+        "technologies": { "const": "catalog/technologies.json" },
+        "abilities": { "const": "catalog/abilities.json" },
+        "attackLimits": { "const": "catalog/attack-limits.json" },
+        "protocols": { "const": "catalog/protocols.json" },
+        "roster": { "const": "catalog/roster.json" },
+        "unitProfiles": { "const": "catalog/unit-profiles.json" },
+        "armors": { "const": "catalog/armors.json" },
+        "loadouts": { "const": "catalog/loadouts.json" },
+        "weapons": { "const": "catalog/weapons.json" },
+        "modifiers": { "const": "catalog/modifiers.json" }
+      }
+    },
+    "locales": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh-CN", "en-US"],
+      "properties": {
+        "zh-CN": { "const": "localization/zh-CN.json" },
+        "en-US": { "const": "localization/en-US.json" }
+      }
+    },
+    "unitNotes": { "const": "localization/unit-notes.zh-CN.json" },
+    "weaponLabels": { "const": "localization/weapon-labels.zh-CN.json" },
+    "dispatch": { "const": "profiles/steam_tuc_112/dispatch.json" }
+  }
+}

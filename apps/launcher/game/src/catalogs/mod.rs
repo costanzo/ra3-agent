@@ -8,6 +8,7 @@ mod loader;
 #[cfg(any(windows, test))]
 pub(crate) mod production;
 pub(crate) mod protocols;
+mod resources;
 #[cfg(test)]
 mod tests;
 pub(crate) mod units;
@@ -38,17 +39,17 @@ pub(crate) struct WeaponLimits {
     pub shrunk_range: f64,
 }
 
-const GAME: &str = include_str!("../../../../../game-data/catalog/game-catalog.json");
-const WEAPONS: &str = include_str!("../../../../../game-data/catalog/weapon-catalog.json");
 static CATALOG: LazyLock<Result<GameCatalog<'static>, String>> = LazyLock::new(|| {
     // The typed source owns decoded names and labels. Observations borrow them
     // without allocating or copying strings for each unit on each frame.
-    static SOURCE: LazyLock<Result<loader::Source, String>> =
-        LazyLock::new(|| loader::Source::parse(GAME));
-    SOURCE.as_ref().map_err(Clone::clone)?.index(WEAPONS)
+    static SOURCE: LazyLock<Result<loader::Source, String>> = LazyLock::new(|| {
+        let resources = resources::Resources::open(resources::MANIFEST)?;
+        loader::Source::parse(&resources)
+    });
+    SOURCE.as_ref().map_err(Clone::clone)?.index()
 });
 
-/// Validate both embedded files before binding the Bridge socket.
+/// Validate the embedded profile and its references before binding the Bridge socket.
 pub fn initialize_catalog() -> Result<(), &'static str> {
     CATALOG.as_ref().map(|_| ()).map_err(String::as_str)
 }

@@ -4,10 +4,9 @@ import json
 import re
 from pathlib import Path
 
+from ra3_catalog import catalog_path, load_manifest, write_catalog
 from ra3_weapons import JOIN, _read, load_weapons
 
-CATALOG_DIR = Path(__file__).resolve().parents[1] / "game-data/catalog"
-REVISION = "3aad8e412961ab543192ae70f8503dc8e178e095"
 FACTIONS = ("Allied", "Soviet", "Japan")
 DIRECTORIES = ("Units", "Eggs", "Structures", "Units_Campaign", "Units_SinglePlayerCampaign")
 # Neither label names a GameObject in this revision. Never guess a weapon by display name.
@@ -178,7 +177,7 @@ def loadout(source, assets, key, path, ranks):
     return result
 
 
-def build(source):
+def build(source, manifest):
     assets, paths = objects(source)
     levels = experience(source)
     weapons = load_weapons(source)
@@ -191,12 +190,13 @@ def build(source):
             for binding in entries[name].get(section, []):
                 if binding["weapon"] not in weapons:
                     raise ValueError(f"Unknown weapon on {name}: {binding}")
-    catalog = json.loads((CATALOG_DIR / "game-catalog.json").read_text(encoding="utf-8"))
-    missing = {o["template"] for o in catalog["objects"]} - entries.keys()
+    templates = {obj["template"] for name in ("units", "buildings")
+                 for obj in json.loads(catalog_path(manifest, name).read_text(encoding="utf-8"))}
+    missing = templates - entries.keys()
     if missing != UNMAPPED:
         raise ValueError(f"Check unresolved catalog templates: {sorted(missing)}")
-    return {"sourceRevision": REVISION, "unmapped": sorted(missing),
-            "modifiers": modifiers(source), "loadouts": entries, "weapons": weapons}
+    return {"modifiers": modifiers(source), "unmapped": sorted(missing),
+            "loadouts": entries, "weapons": weapons}
 
 
 def serialize(data):
@@ -204,15 +204,16 @@ def serialize(data):
     def encode(value):
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
-    rows = []
-    for key, group in data.items():
-        if isinstance(group, dict):
-            content = ",\n".join(f"    {encode(k)}: {encode(v)}" for k, v in sorted(group.items()))
-            value = "{\n" + content + "\n  }"
-        else:
-            value = encode(group)
-        rows.append(f"  {encode(key)}: {value}")
-    return "{\n" + ",\n".join(rows) + "\n}\n"
+    def assets(name, indent=""):
+        rows = (f"{indent}  {encode(k)}: {encode(v)}" for k, v in sorted(data[name].items()))
+        return "{\n" + ",\n".join(rows) + "\n" + indent + "}"
+
+    return {
+        "modifiers": assets("modifiers") + "\n",
+        "weapons": assets("weapons") + "\n",
+        "loadouts": ('{\n  "unmapped": ' + encode(data["unmapped"]) +
+                     ',\n  "loadouts": ' + assets("loadouts", "  ") + "\n}\n"),
+    }
 
 
 if __name__ == "__main__":
@@ -220,13 +221,8 @@ if __name__ == "__main__":
     parser.add_argument("xml_root", type=Path, help="EA's Red Alert 3/Xml directory")
     parser.add_argument("--check", action="store_true", help="Compare against the checked-in snapshot")
     args = parser.parse_args()
-    data = build(args.xml_root)
-    output = CATALOG_DIR / "weapon-catalog.json"
-    content = serialize(data)
-    if args.check:
-        if output.read_text(encoding="utf-8") != content:
-            raise SystemExit(f"{output} is stale")
-    else:
-        output.write_text(content, encoding="utf-8", newline="\n")
+    manifest = load_manifest(args.xml_root)
+    data = build(args.xml_root, manifest)
+    write_catalog(manifest, serialize(data), check=args.check)
     print(f"{len(data['loadouts'])} GameObjects, {len(data['weapons'])} weapons, "
           f"{sum(len(o['slots']) for o in data['loadouts'].values())} slot bindings.")

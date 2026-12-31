@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "steam_tuc_112",
+  "sourceRevision": "3aad8e412961ab543192ae70f8503dc8e178e095",
+  "defaultLocale": "zh-CN",
+  "catalog": {
+    "units": "catalog/units.json",
+    "buildings": "catalog/buildings.json",
+    "production": "catalog/production.json",
+    "technologies": "catalog/technologies.json",
+    "abilities": "catalog/abilities.json",
+    "attackLimits": "catalog/attack-limits.json",
+    "protocols": "catalog/protocols.json",
+    "roster": "catalog/roster.json",
+    "unitProfiles": "catalog/unit-profiles.json",
+    "armors": "catalog/armors.json",
+    "loadouts": "catalog/loadouts.json",
+    "weapons": "catalog/weapons.json",
+    "modifiers": "catalog/modifiers.json"
+  },
+  "locales": {
+    "zh-CN": "localization/zh-CN.json",
+    "en-US": "localization/en-US.json"
+  },
+  "unitNotes": "localization/unit-notes.zh-CN.json",
+  "weaponLabels": "localization/weapon-labels.zh-CN.json",
+  "dispatch": "profiles/steam_tuc_112/dispatch.json"
+}

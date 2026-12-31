@@ -1,0 +1,300 @@
+{
+  "upgrades": {
+    "heightened_clearance": [
+      "0xB0ADE8C1",
+      "0xC2868D5F"
+    ],
+    "max_clearance": [
+      "0xC2868D5F"
+    ],
+    "docks_2": [
+      "0x7EEF69F2",
+      "0xB8E633CF"
+    ],
+    "mecha_bay_3": [
+      "0xCF864AD9"
+    ],
+    "dojo_3": [
+      "0x3C7E2488"
+    ],
+    "mecha_bay_2": [
+      "0x17C0F29C",
+      "0xCF864AD9"
+    ],
+    "dojo_2": [
+      "0xBF3B8DE8",
+      "0x3C7E2488"
+    ],
+    "docks_3": [
+      "0xB8E633CF"
+    ]
+  },
+  "requirements": {
+    "AlliedAntiVehicleVehicleTech1": {
+      "upgrade": "heightened_clearance"
+    },
+    "AlliedAntiStructureShip": {
+      "upgrade": "max_clearance"
+    },
+    "SovietCommandoTech1": {
+      "requires": [
+        "0xB7377639"
+      ]
+    },
+    "JapanAntiVehicleShip": {
+      "upgrade": "docks_2"
+    },
+    "JapanBaseDefenseEgg": {
+      "requires": [
+        "0x5D02B20C"
+      ]
+    },
+    "JapanBaseDefenseAdvancedEgg": {
+      "requires": [
+        "0x309480DD",
+        "0xD20CC8DE"
+      ]
+    },
+    "SovietHeavyAntiVehicleInfantry": {
+      "requires": [
+        "0x524BBD01"
+      ]
+    },
+    "AlliedInfiltrationInfantry": {
+      "upgrade": "heightened_clearance"
+    },
+    "AlliedSupportAircraft": {
+      "upgrade": "heightened_clearance"
+    },
+    "AlliedAntiVehicleVehicleTech3": {
+      "upgrade": "max_clearance"
+    },
+    "AlliedCommandoTech1": {
+      "requires": [
+        "0xCA9257EB"
+      ],
+      "upgrade": "max_clearance"
+    },
+    "JapanAntiVehicleVehicleTech3": {
+      "upgrade": "mecha_bay_3"
+    },
+    "AlliedAntiNavyShipTech1": {
+      "upgrade": "heightened_clearance"
+    },
+    "JapanSuperWeaponAdvancedEgg": {
+      "requires": [
+        "0xD20CC8DE"
+      ]
+    },
+    "JapanSuperWeaponEgg": {
+      "requires": [
+        "0xD20CC8DE"
+      ]
+    },
+    "JapanCommandoTech1": {
+      "upgrade": "dojo_3"
+    },
+    "JapanAntiAirVehicleTech1": {
+      "upgrade": "mecha_bay_2"
+    },
+    "JapanTechStructureEgg": {
+      "requires": [
+        "0x5D02B20C"
+      ]
+    },
+    "SovietAntiStructureVehicle": {
+      "requires": [
+        "0xB7377639"
+      ]
+    },
+    "AlliedBomberAircraft": {
+      "upgrade": "max_clearance"
+    },
+    "SovietAntiNavyShipTech2": {
+      "requires": [
+        "0x524BBD01"
+      ]
+    },
+    "JapanAntiStructureVehicle": {
+      "upgrade": "mecha_bay_3"
+    },
+    "SovietSurveyor_Naval": {
+      "requires": [
+        "0x6E1ABB35"
+      ]
+    },
+    "SovietAntiVehicleVehicleTech1": {
+      "requires": [
+        "0x524BBD01"
+      ]
+    },
+    "SovietAntiVehicleVehicleTech3": {
+      "requires": [
+        "0xB7377639"
+      ]
+    },
+    "JapanWarFactoryEgg": {
+      "requires": [
+        "0x5D02B20C"
+      ]
+    },
+    "JapanInfiltrationInfantry": {
+      "upgrade": "dojo_2"
+    },
+    "JapanAntiAirShip": {
+      "upgrade": "docks_2"
+    },
+    "JapanAntiVehicleVehicleTech1_Naval": {
+      "upgrade": "docks_2"
+    },
+    "SovietSurveyor": {
+      "requires": [
+        "0xD50C222E"
+      ]
+    },
+    "SovietAntiStructureShip": {
+      "requires": [
+        "0xB7377639"
+      ]
+    },
+    "JapanPowerPlantEgg": {
+      "requires": [
+        "0x356FA3A9"
+      ]
+    },
+    "JapanAntiVehicleVehicleTech1": {
+      "upgrade": "mecha_bay_2"
+    },
+    "AlliedAntiStructureVehicle": {
+      "upgrade": "max_clearance"
+    },
+    "JapanAntiVehicleInfantryTech3": {
+      "upgrade": "dojo_3"
+    },
+    "JapanNavalYardEgg": {
+      "requires": [
+        "0x5D02B20C"
+      ]
+    },
+    "JapanAntiStructureShip": {
+      "upgrade": "docks_3"
+    },
+    "JapanRefineryEgg": {
+      "requires": [
+        "0x309480DD"
+      ]
+    },
+    "SovietBomberAircraft": {
+      "requires": [
+        "0xB7377639"
+      ]
+    },
+    "AlliedPowerPlant": {
+      "requires": [
+        "0x61A093F6"
+      ]
+    },
+    "AlliedRefinery": {
+      "requires": [
+        "0x89B86E3D"
+      ]
+    },
+    "AlliedWarFactory": {
+      "requires": [
+        "0x8ECE261C"
+      ]
+    },
+    "AlliedAirfield": {
+      "requires": [
+        "0x89B86E3D"
+      ]
+    },
+    "AlliedNavalYard": {
+      "requires": [
+        "0x8ECE261C"
+      ]
+    },
+    "AlliedTechStructure": {
+      "requires": [
+        "0x5B3008B7",
+        "0x8ECE261C"
+      ]
+    },
+    "AlliedBaseDefense": {
+      "requires": [
+        "0x89B86E3D"
+      ]
+    },
+    "AlliedBaseDefenseAdvanced": {
+      "requires": [
+        "0xCA9257EB",
+        "0x89B86E3D"
+      ]
+    },
+    "AlliedSuperWeapon": {
+      "requires": [
+        "0xCA9257EB"
+      ]
+    },
+    "AlliedSuperWeaponAdvanced": {
+      "requires": [
+        "0xCA9257EB"
+      ]
+    },
+    "SovietPowerPlantAdvanced": {
+      "requires": [
+        "0xC45AAEAB"
+      ]
+    },
+    "SovietRefinery": {
+      "requires": [
+        "0xCF8D9F20"
+      ]
+    },
+    "SovietWarFactory": {
+      "requires": [
+        "0xC45AAEAB"
+      ]
+    },
+    "SovietAirfield": {
+      "requires": [
+        "0x524BBD01"
+      ]
+    },
+    "SovietNavalYard": {
+      "requires": [
+        "0xC45AAEAB"
+      ]
+    },
+    "SovietTechStructure": {
+      "requires": [
+        "0x524BBD01"
+      ]
+    },
+    "SovietBaseDefenseAir": {
+      "requires": [
+        "0xCF8D9F20"
+      ]
+    },
+    "SovietBaseDefenseGround": {
+      "requires": [
+        "0xCF8D9F20"
+      ]
+    },
+    "SovietBaseDefenseAdvanced": {
+      "requires": [
+        "0x524BBD01"
+      ]
+    },
+    "SovietSuperWeapon": {
+      "requires": [
+        "0xB7377639"
+      ]
+    },
+    "SovietSuperWeaponAdvanced": {
+      "requires": [
+        "0xB7377639"
+      ]
+    }
+  }
+}

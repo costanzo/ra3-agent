@@ -1,5 +1,15 @@
-import snapshot from '../../../../game-data/catalog/unit-catalog.json';
-import game from '../../../../game-data/catalog/game-catalog.json';
+import { isDeepStrictEqual } from 'node:util';
+import type { WeaponDamage } from '../../../../framework/sdk/src/weapon-catalog';
+import manifest from '../../../../game-data/manifest.json';
+import armors from '../../../../game-data/catalog/armors.json';
+import buildings from '../../../../game-data/catalog/buildings.json';
+import roster from '../../../../game-data/catalog/roster.json';
+import snapshot from '../../../../game-data/catalog/unit-profiles.json';
+import weapons from '../../../../game-data/catalog/weapons.json';
+import chinese from '../../../../game-data/localization/zh-CN.json';
+import english from '../../../../game-data/localization/en-US.json';
+import notes from '../../../../game-data/localization/unit-notes.zh-CN.json';
+import weaponLabels from '../../../../game-data/localization/weapon-labels.zh-CN.json';
 import { route } from './project';
 
 export const factions = {
@@ -21,17 +31,66 @@ export const categories = {
 
 export type Faction = keyof typeof factions;
 export type Category = keyof typeof categories;
-export type Unit = (typeof snapshot.units)[number] & { faction: Faction; category: Category };
 
-export const units = snapshot.units as Unit[];
+function lookup<T extends object>(table: T, key: string) {
+  if (!Object.hasOwn(table, key)) throw new Error(`Missing game data for ${key}`);
+  return table[key as keyof T];
+}
+
+// Group only consecutive identical payloads, including filters and upgrade conditions.
+function damageSummary(parts: readonly WeaponDamage[]) {
+  const groups: (WeaponDamage & { count: number })[] = [];
+  for (const [index, part] of parts.entries()) {
+    if (index > 0 && isDeepStrictEqual(part, parts[index - 1])) groups[groups.length - 1].count++;
+    else groups.push({ ...part, count: 1 });
+  }
+  return groups;
+}
+
+function weaponDetails(binding: (typeof snapshot.units)[number]['weapons'][number]) {
+  const stats = lookup(weapons, binding.id);
+  return {
+    ...binding,
+    label: lookup(weaponLabels, binding.id),
+    range: stats.range > 0 && stats.range < 10000 ? stats.range : null,
+    minRange: stats.minRange,
+    targets: stats.targets,
+    clip: stats.clip,
+    timings: stats.timings,
+    filters: 'filters' in stats ? stats.filters : [],
+    killsOwner: 'killsOwner' in stats && stats.killsOwner,
+    damage: damageSummary(stats.damage as WeaponDamage[]),
+  };
+}
+
+const profiles = new Map(snapshot.units.map(unit => [unit.template, unit]));
+export const units = roster.map(({ template, slug, category }) => {
+  const profile = profiles.get(template);
+  if (!profile) throw new Error(`Missing unit profile for ${template}`);
+  return {
+    ...profile,
+    ...lookup(notes, template),
+    slug,
+    category: category as Category,
+    faction: profile.faction as Faction,
+    name: lookup(chinese.objects, template),
+    english: lookup(english.objects, template),
+    forms: profile.forms.map(form => ({
+      ...form,
+      armors: form.armors.map(binding => ({ ...binding, ...lookup(armors, binding.id) })),
+    })),
+    weapons: profile.weapons.map(weaponDetails),
+  };
+});
+export type Unit = (typeof units)[number];
 export const regularCount = Object.values(factions).reduce((total, faction) => total + faction.count, 0);
 
 const repository = 'https://github.com/electronicarts/CnC_Modding_Support';
-export const sourceRoot = `${repository}/tree/${snapshot.sourceRevision}/Red%20Alert%203/Xml`;
-export const sourceLicense = `${repository}/blob/${snapshot.sourceRevision}/LICENSE.md`;
+export const sourceRoot = `${repository}/tree/${manifest.sourceRevision}/Red%20Alert%203/Xml`;
+export const sourceLicense = `${repository}/blob/${manifest.sourceRevision}/LICENSE.md`;
 
 export function sourceUrl(path: string) {
-  return `${repository}/blob/${snapshot.sourceRevision}/Red%20Alert%203/Xml/${path.split('/').map(encodeURIComponent).join('/')}`;
+  return `${repository}/blob/${manifest.sourceRevision}/Red%20Alert%203/Xml/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
 export function unitRoute(slug: string) {
@@ -43,7 +102,7 @@ export function number(value: number | null | undefined) {
   return value == null ? '—' : numberFormat.format(value);
 }
 
-const buildingNames = new Map(game.objects.filter(o => o.category === 'building').map(o => [o.template, o.name]));
+const buildingNames = new Map(buildings.map(({ template }) => [template, lookup(chinese.objects, template)]));
 const prefix = { allies: 'Allied', soviets: 'Soviet', empire: 'Japan' };
 
 export function producerName(building: string, faction: Faction) {

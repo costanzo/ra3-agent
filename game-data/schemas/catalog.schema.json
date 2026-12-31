@@ -1,0 +1,181 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "id": { "type": "string", "pattern": "^0x(?!00000000)[0-9A-F]{8}$" },
+    "ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/definitions/id" } },
+    "units": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "template", "faction"],
+        "properties": {
+          "id": { "$ref": "#/definitions/id" },
+          "template": { "$ref": "#/definitions/text" },
+          "nameKey": { "$ref": "#/definitions/text" },
+          "faction": { "enum": ["allies", "soviet", "japan"] },
+          "kind": { "$ref": "#/definitions/text" },
+          "demo": { "$ref": "#/definitions/text" },
+          "control": { "enum": ["infantry", "vehicle", "aircraft"] },
+          "deploysYard": { "type": "boolean" },
+          "deploysInto": { "$ref": "#/definitions/id" }
+        }
+      }
+    },
+    "buildings": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "template", "faction"],
+        "properties": {
+          "id": { "$ref": "#/definitions/id" },
+          "template": { "$ref": "#/definitions/text" },
+          "faction": { "enum": ["allies", "soviet", "japan", "neutral"] },
+          "kind": { "$ref": "#/definitions/text" },
+          "demo": { "$ref": "#/definitions/text" },
+          "yard": { "type": "boolean" },
+          "water": { "type": "boolean" },
+          "variants": { "$ref": "#/definitions/ids" }
+        }
+      }
+    },
+    "production": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {
+        "type": "object", "minProperties": 1, "additionalProperties": false,
+        "properties": {
+          "cost": { "type": "integer", "minimum": 0 },
+          "products": { "$ref": "#/definitions/ids" }
+        }
+      }
+    },
+    "technologies": {
+      "type": "object", "additionalProperties": false,
+      "required": ["upgrades", "requirements"],
+      "properties": {
+        "upgrades": { "type": "object", "additionalProperties": { "$ref": "#/definitions/ids" } },
+        "requirements": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object", "minProperties": 1, "additionalProperties": false,
+            "properties": {
+              "requires": { "$ref": "#/definitions/ids" },
+              "upgrade": { "$ref": "#/definitions/text" }
+            }
+          }
+        }
+      }
+    },
+    "abilities": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {
+        "type": "object", "minProperties": 1, "additionalProperties": false,
+        "properties": {
+          "abilities": {
+            "type": "array", "minItems": 1,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["id", "label", "target"],
+              "properties": {
+                "id": { "$ref": "#/definitions/text" },
+                "label": { "$ref": "#/definitions/text" },
+                "target": { "enum": ["none", "position", "infantry", "enemy_vehicle"] }
+              }
+            }
+          },
+          "mode": {
+            "type": "object", "additionalProperties": false, "required": ["normal", "alternate"],
+            "properties": {
+              "normal": { "$ref": "#/definitions/text" },
+              "alternate": { "$ref": "#/definitions/text" }
+            }
+          }
+        }
+      }
+    },
+    "range": { "type": "integer", "minimum": 1 },
+    "amount": { "type": "integer", "minimum": 0 },
+    "attackLimits": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["range", "air"],
+        "properties": {
+          "range": { "$ref": "#/definitions/range" },
+          "air": { "type": ["integer", "null"], "minimum": 1 },
+          "airOnly": { "type": "boolean" },
+          "weaponAir": { "$ref": "#/definitions/range" },
+          "weaponRange": { "$ref": "#/definitions/range" },
+          "minimumRange": { "$ref": "#/definitions/amount" },
+          "damage": { "$ref": "#/definitions/amount" },
+          "airDamage": { "$ref": "#/definitions/amount" },
+          "alternate": {
+            "type": ["object", "null"], "additionalProperties": false, "required": ["range", "air"],
+            "properties": {
+              "range": { "$ref": "#/definitions/range" },
+              "air": { "type": ["integer", "null"], "minimum": 1 },
+              "minimumRange": { "$ref": "#/definitions/amount" },
+              "damage": { "$ref": "#/definitions/amount" }
+            }
+          }
+        }
+      }
+    },
+    "protocols": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "faction", "active", "family", "rank"],
+        "properties": {
+          "id": { "$ref": "#/definitions/id" },
+          "faction": { "enum": ["allies", "soviet", "japan"] },
+          "active": { "type": "boolean" },
+          "family": { "$ref": "#/definitions/amount" },
+          "rank": { "$ref": "#/definitions/amount" },
+          "opening": { "$ref": "#/definitions/text" }
+        }
+      }
+    },
+    "dispatch": {
+      "type": "object", "additionalProperties": false, "required": ["abilities", "modes"],
+      "properties": {
+        "abilities": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["hash", "type"],
+            "properties": {
+              "hash": { "$ref": "#/definitions/id" },
+              "type": { "type": "integer", "minimum": 0, "maximum": 4 }
+            }
+          }
+        },
+        "modes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["hash"],
+            "properties": { "hash": { "$ref": "#/definitions/id" } }
+          }
+        }
+      }
+    },
+    "translations": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/definitions/text" } },
+    "locale": {
+      "type": "object", "additionalProperties": false, "required": ["objects", "protocols", "terms"],
+      "properties": {
+        "objects": { "$ref": "#/definitions/translations" },
+        "protocols": { "$ref": "#/definitions/translations" },
+        "terms": { "$ref": "#/definitions/translations" }
+      }
+    },
+    "unitNotes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["description", "ability", "effect"],
+        "properties": {
+          "description": { "$ref": "#/definitions/text" },
+          "ability": { "type": "string" },
+          "effect": { "type": "string" }
+        }
+      }
+    },
+    "weaponLabels": { "$ref": "#/definitions/translations" }
+  }
+}

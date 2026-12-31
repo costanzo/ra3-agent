@@ -24,15 +24,15 @@ Vercel 域名设置将 `ra3agent.com` 永久跳转到 `www.ra3agent.com`。[路�
 
 ## 更新官网
 
-- 在仓库内构建。站点复用 [R3 字标](../../design/public/r3.svg)和[共享目录](../../game-data/catalog/game-catalog.json)中的建筑名，按 [Bot 元数据](../../framework/examples/)统计项目模板和桌面内置机器人。启动器与框架无需预先构建。
+- 在仓库内构建。站点复用 [R3 字标](../../design/public/r3.svg)和[中文词表](../../game-data/localization/zh-CN.json)中的建筑名，按 [Bot 元数据](../../framework/examples/)统计项目模板和桌面内置机器人。启动器与框架无需预先构建。
 - [下载链接](src/data/project.ts)指向已经发布的内测版。先核对 GitHub 上的 `RA3-Agent.zip` 和 `SHA256SUMS`，再更新仓库内版本清单的引用和首次使用步骤。开发者指南使用桌面模板和仓库示例，独立项目包仅供本地构建和 CI 验证。
 - 首页截图来自本地隔离演示。更新时保留完整窗口，用同尺寸 WebP 替换 `public/desktop-*.webp`，同步记录来源。
 
 ## 图鉴数据
 
-`src/data/unit-notes.tsv` 保存中文名、英文名和原创介绍。图鉴和 SDK 共用[单位快照](../../game-data/catalog/unit-catalog.json)。图鉴武器与 [SDK 武器快照](../../game-data/catalog/weapon-catalog.json)复用同一份[弹头解析器](../../scripts/ra3_weapons.py)。常规构建直接读取仓库内的快照。
+[家族列表](../../game-data/catalog/roster.json)维护模板、分类和页面路径。[本地化目录](../../game-data/localization/)保存中英文名称、原创介绍和图鉴武器标签。图鉴与 SDK 共用[单位形态](../../game-data/catalog/unit-profiles.json)、[护甲](../../game-data/catalog/armors.json)和[武器与弹头](../../game-data/catalog/weapons.json)。常规构建直接读取仓库内的快照，修改文案无需重新导入 XML。
 
-更新时取得 [EA 的 Modding Support 仓库](https://github.com/electronicarts/CnC_Modding_Support) 的 `3aad8e412961ab543192ae70f8503dc8e178e095` 提交，再运行以下命令。
+更新时从 [EA 的 Modding Support 仓库](https://github.com/electronicarts/CnC_Modding_Support) 取得[清单](../../game-data/manifest.json)中 `sourceRevision` 指定的提交，再运行以下命令。
 
 ```sh
 python3 apps/site/scripts/import-units.py "/path/to/CnC_Modding_Support/Red Alert 3/Xml"
