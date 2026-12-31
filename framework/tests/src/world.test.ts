@@ -353,7 +353,7 @@ test('CLI replay uses the replacement enemy manager without guessing control IDs
     );
     const output = execFileSync(
       process.execPath,
-      [resolve('runner/dist/cli.cjs'), resolve('examples/custom-manager/dist/bot.cjs'), '--replay', file],
+      [resolve('sdk/dist/cli.cjs'), resolve('examples/custom-manager/dist/bot.cjs'), '--replay', file],
       { encoding: 'utf8' },
     );
     const results = output

@@ -23,19 +23,19 @@
 - W02、W04 在 Bot 进程通过 `createWorld(snapshot)` 创建只读视图，保留旧 `onStep` 签名。按玩家索引，只有恰好一座已观测建造场时才返回 `mainBase`。
 - W03 复用现有 HTTP 字段。Runtime 增加 `roster`，区分未知名单、空名单和零单位玩家，提供本地及队友的单位和建筑总数、完整性及中立建筑统计。敌方名单只传 ID，明细保留可见性过滤。建筑透传血量。旧快照通过对象归属推断部分名单。
 - W03 为本地观测提供显式 `controlId`。Bot API v2 仅按此字段关联控制对象。用 `unit.control.id` 提交候选。无可靠空闲信号，未提供 idle 查询。
-- W05、W06 提供[集合与空间查询](../../framework/sdk/src/collection.ts)，支持 SDK、演示、原生已识别模板[别名](../../framework/sdk/src/catalog.ts)。W07 用例见 [world.test.ts](../../framework/runner/src/world.test.ts)。
+- W05、W06 提供[集合与空间查询](../../framework/sdk/src/collection.ts)，支持 SDK、演示、原生已识别模板[别名](../../framework/sdk/src/catalog.ts)。W07 用例见 [world.test.ts](../../framework/tests/src/world.test.ts)。
 
 ## B01–B05 实现差异
 
 - [地图解析](../../apps/launcher/game/src/profiles/steam_tuc_112/terrain.rs)读取地图静态对象。新版 `/v1/map` 在 `terrain.landmarks` 提供 `starts` 和 `oreNodes`。它们表示地图文件中标注的位置，不包含玩家归属、矿量或当前占用。缺失时不能用中立建筑补齐。
-- [BridgeClient](../../framework/runtime/src/bridge-client.ts) 按局异步获取地图，两个宿主把对应地形送入 Bot。原生与演示都使用同局 `terrain`，地形未就绪时 `capabilities.moveTo` 为假，见[地图与自动建造](../../framework/sdk/README.md#地图与自动建造)。
+- [BridgeClient](../../framework/runtime/src/bridge-client.ts) 按局异步获取地图，桌面端把对应地形送入 Bot。原生与演示都使用同局 `terrain`，地形未就绪时 `capabilities.moveTo` 为假，见[地图与自动建造](../../framework/sdk/README.md#地图与自动建造)。
 - `yards` 增加位置与禁用种类。SDK 中带 ID 的建造步骤按数量和目标位置分别确认，旧式无 ID 步骤按种类补齐。
 
 ## 先区分三种模型
 
 1. [Bridge 响应](../../apps/launcher/bridge/src/api/telemetry.rs) 由[原生映射](../../apps/launcher/bridge/src/native/mapping.rs)或[演示采集](../../apps/launcher/bridge/src/demo/capture.rs)生成。HTTP `/v1/snapshot` 对应 [OpenAPI Snapshot](../../contracts/openapi.yaml) 和 [feed.ts](../../framework/runtime/src/feed.ts)。
 2. [readFrame](../../framework/runtime/src/adapters/bridge-adapter.ts) 校验时效、归属与可见性，构造内部 [WorldView](../../framework/runtime/src/core/contracts/world.ts)。[readConstruction](../../framework/runtime/src/adapters/construction-adapter.ts) 负责开局建筑识别。
-3. [snapshotForBot](../../framework/runtime/src/bot/actions.ts) 导出 [SDK Snapshot](../../framework/sdk/src/index.ts)。[Bot worker](../../framework/runtime/src/bot/worker.ts) 在新局创建 Bot，先投递指令结果再调用 `onStep(snapshot)`。[回放](../../framework/runner/src/cli.ts) 直接读取此层快照和历史结果，不再读取 HTTP。
+3. [snapshotForBot](../../framework/runtime/src/bot/actions.ts) 导出 [SDK Snapshot](../../framework/sdk/src/index.ts)。[Bot worker](../../framework/runtime/src/bot/worker.ts) 在新局创建 Bot，先投递指令结果再调用 `onStep(snapshot)`。[回放](../../framework/sdk/cli/index.ts) 直接读取此层快照和历史结果，不再读取 HTTP。
 
 ## 字段流向与缺口（W01 历史基线）
 

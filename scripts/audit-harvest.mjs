@@ -1,4 +1,4 @@
-// Read-only analysis of Allied native Runner recordings. Money belongs to the player,
+// Read-only analysis of Allied native Bot recordings. Money belongs to the player,
 // so report balance increases independently from truck visits.
 import { readFile } from 'node:fs/promises';
 import { recordingLines } from './recording-lines.mjs';
@@ -39,7 +39,7 @@ function truckFor(s, unit, terrain, refineries) {
 }
 
 // Compare the observed path with the dock axis. Neither the model's bones nor
-// the vehicle's internal docking state are present in a Runner recording.
+// the vehicle's internal docking state are present in a Bot recording.
 function lane(truck, p) {
   const { site, node } = truck;
   const dx = node.x - site.x, dy = node.y - site.y;

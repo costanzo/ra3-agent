@@ -19,6 +19,7 @@ export async function describeProject(root: string) {
   let data: {
     scripts?: { build?: unknown };
     dependencies?: Record<string, unknown>;
+    devDependencies?: Record<string, unknown>;
     ra3Bot?: { entry?: unknown };
   };
   try {
@@ -39,7 +40,14 @@ export async function describeProject(root: string) {
     throw new Error(tr('native.useAJsCjsOrMjs'));
   }
   const metadata = await readProjectMetadata(root);
-  return { entry, name: metadata.name, metadata, declared: metadata.apiVersion, dependencies: data.dependencies };
+  return {
+    entry,
+    name: metadata.name,
+    metadata,
+    declared: metadata.apiVersion,
+    dependencies: data.dependencies,
+    devDependencies: data.devDependencies,
+  };
 }
 
 export async function projectEntry(root: string, project?: Awaited<ReturnType<typeof describeProject>>) {

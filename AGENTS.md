@@ -7,7 +7,7 @@
 
 ## 项目布局
 
-- `framework/` 是 AI 框架的 npm workspace，包含 `sdk/`、`runtime/`、`llm/`、`advisor/` 和 `runner/`，共用 `framework/package-lock.json`。Bot 示例在 `framework/examples/`，框架构建和模板打包在 `framework/scripts/`。根目录 `scripts/` 保留跨项目工具。
+- `framework/` 是 AI 框架的 npm workspace，包含 `sdk/`、`runtime/`、`llm/` 和 `advisor/`，共用 `framework/package-lock.json`。SDK 的离线命令在 `framework/sdk/cli/`，实时对战由 Electron 发起。集成测试在 `framework/tests/src/`，参谋评测在 `framework/advisor/eval/`。Bot 示例在 `framework/examples/`，框架构建和模板打包在 `framework/scripts/`。根目录 `scripts/` 保留跨项目工具。
 - `apps/launcher/` 是 Rust workspace，包含 `cli/`、`bridge/` 和 `game/` 三个 crate。CLI 直接调用 Bridge 的 Rust 入口，构建为单个启动器可执行文件。Bridge 轮询 Game、缓存对局数据，并在 `127.0.0.1:38133` 提供状态与游戏操作 HTTP 接口。Windows 进程检测、构建校验和游戏内存读取集中在 Game。依赖版本统一定义在根清单的 `[workspace.dependencies]`。
 - `apps/desktop/` 是独立的 Electron 项目，构建时先构建 `framework/`。HTTP 轮询放在主进程，渲染进程通过 preload 暴露的 IPC 获取数据并提交操作。
 - Bridge 内部按 `api/`、`commands/`、`native/`、`demo/` 与 `state.rs` 分工。Game 的公开模型在 `model/`，Windows 平台访问在 `platform/windows/`，具体构建实现集中于 `profiles/steam_tuc_112/`，`session.rs` 负责组合与对外接口。

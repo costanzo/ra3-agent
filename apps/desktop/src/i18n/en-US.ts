@@ -219,8 +219,8 @@ export const messages = {
   'bots.reload': 'Reload',
   'bots.reloadOnFileChange': 'Reload on file change',
   'bots.removeFromList': 'Remove from list',
-  'bots.replacesAndReinstallsSdkAndRunner':
-    'Replaces and reinstalls SDK and Runner dependencies. Source is preserved. Original dependencies are restored on failure.',
+  'bots.updateSdk':
+    'Updates the SDK and replaces old template launch commands with offline tests. Keeps your source files and rolls back on failure.',
   'bots.running': '· Running',
   'bots.runningLabel': 'Running',
   'bots.saveLabel': 'Save label',
@@ -691,7 +691,7 @@ export const messages = {
   'native.recordingInterruptedCheckTheRecordingsFolder':
     'Recording interrupted. Check the recordings folder and available space.',
   'native.recordingNotFoundUseOpenRecording': 'Recording not found. Use Open recording to locate it.',
-  'native.recordingTooLongUseTheStandalone': 'Recording too long. Use the standalone Runner to analyze it.',
+  'native.recordingTooLongUseTheStandalone': 'Recording too long. Use the SDK CLI to analyze it offline.',
   'native.recoveryFailedKeepTheBackupAnd': 'Recovery failed. Keep the backup and check',
   'native.recycleClips_one': 'Also move {{count}} associated recording to the Recycle Bin',
   'native.recycleClips_other': 'Also move {{count}} associated recordings to the Recycle Bin',

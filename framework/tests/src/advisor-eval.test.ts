@@ -9,9 +9,9 @@ import { test } from 'node:test';
 import { BattleObserver } from '../../advisor/src/facts';
 import { LlmError, type LlmClient } from '../../llm/src';
 import type { Snapshot } from '../../sdk/src';
-import { evaluate, run as cli } from './advisor-eval-run';
-import { r05Inputs, type Sample } from './advisor-eval-samples';
-import { summarize, trial } from './advisor-eval-score';
+import { evaluate, run as cli } from '../../advisor/eval/advisor-eval-run';
+import { r05Inputs, type Sample } from '../../advisor/eval/advisor-eval-samples';
+import { summarize, trial } from '../../advisor/eval/advisor-eval-score';
 
 function snapshot(second: number): Snapshot {
   const position = { x: 200, y: 200 },

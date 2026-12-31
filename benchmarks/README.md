@@ -2,23 +2,25 @@
 
 使用 Node.js 22.12 或更高版本与 npm。测试在本地加速运行，无需 Electron、Launcher 或游戏。每局启动独立的 Bot 子进程，使用公开 SDK 的快照、行为和调度逻辑。只运行可信的 Bot，工作进程会执行本地代码。
 
-新版 Runner 支持 `ra3-bot --print-home` 查看用户目录。默认使用 `~/.ra3-agent`，可通过环境变量 `RA3_AGENT_HOME` 指定绝对路径。批量测试省略 `--report` 时在用户目录的 `reports` 下新建报告目录。`--simulate` 和 `--record` 省略文件名时在 `recordings` 下创建新文件。显式指定的路径继续生效。
+在已安装依赖的项目中运行 `npm exec --offline -- ra3-bot --print-home` 查看用户目录。默认使用 `~/.ra3-agent`，可通过环境变量 `RA3_AGENT_HOME` 指定绝对路径。批量测试省略 `--report` 时在用户目录的 `reports` 下新建报告目录。`--simulate` 省略文件名时在 `recordings` 下创建新文件。显式指定的路径继续生效。
+
+在 Windows PowerShell 中请用 `npm.cmd` 执行以下命令，确保 `--report`、`--compare` 等参数传给脚本。
 
 ## 从独立项目开始
 
-解压后进入 `allied-baseline` 目录。项目随附 SDK、Runner、编译器和锁文件。先验证能在断网环境中完成一轮。
+解压后进入 `allied-baseline` 目录。项目随附含离线测试命令的 SDK、编译器和锁文件。先验证能在断网环境中完成一轮。
 
 ```sh
 npm ci --offline --no-audit --no-fund
 npm run build
-npm start -- --benchmark benchmarks/smoke.json --report results
-npm start -- --replay results/candidate-recovery-20261213.jsonl
+npm run benchmark -- benchmarks/smoke.json --report results
+npm run replay -- results/candidate-recovery-20261213.jsonl
 ```
 
 修改 `src/bot.ts` 后重新构建。报告目录必须是新路径。只需观察运行数据时使用 `--replay`，该选项按录制中的历史回执重新计算。做版本对比时，保留上一个项目及其依赖，指定已编译的入口。两份策略使用相同的场景和种子，各自的决策会改变各自的后续局面。
 
 ```sh
-npm start -- --benchmark benchmarks/stress.json --report comparison --compare ../previous/dist/bot.js
+npm run benchmark -- benchmarks/stress.json --report comparison --compare ../previous/dist/bot.js
 ```
 
 ## 从框架仓库开始
@@ -46,7 +48,7 @@ npm --prefix framework run bench -- --benchmark ../benchmarks/soak.json --report
 在仓库根目录构建后运行下列命令。报告目录应使用新路径。桌面端在「批量测试」中选择「双兵营快攻 · 2 局」。
 
 ```sh
-node framework/runner/dist/cli.cjs framework/examples/allied-infantry-rush/dist/bot.cjs --benchmark benchmarks/infantry-rush.json --report artifacts/rush-run
+node framework/sdk/dist/cli.cjs framework/examples/allied-infantry-rush/dist/bot.cjs --benchmark benchmarks/infantry-rush.json --report artifacts/rush-run
 ```
 
 专用场景使用 `"objective": "infantry_rush"`、10000 初始资金、零采矿收入及 50 初始供电。每座兵营独立排队。每帧 250 毫秒，建造 40 帧，警犬训练 11 帧，其他步兵训练 23 帧。部队接近对方出生点 400 范围时可见静态建造场。结束时要求只放置两座兵营、余额为零、1 犬、20 维和与 16 标枪均在目标 250 范围内。移动指令即时到达，未模拟地形行军、伤害或敌军反击，达标不能证明实机获胜。
@@ -78,6 +80,6 @@ node framework/runner/dist/cli.cjs framework/examples/allied-infantry-rush/dist/
 - 默认目标为最后一帧至少有两座精炼厂和五个单位。所有场景均要求完成对应目标、每个计划事件实际触发并恢复、子进程确认清理完成。缺少触发对象会记为未达标。没有敌军交战或游戏胜负判定，地图与资金规则均为测试数据。
 - `report.md` 汇总达标率、异常、事件恢复和延迟。所有候选局均达标且对照无运行异常时退出码为 0。对照单纯未达标不阻止候选通过。出现运行异常会继续其余局，保留失败信息并最终返回非零。
 - `games.jsonl` 每局追加一行，含种子、恢复帧、最终资源、决策摘要、错误与 RSS 采样。失败复现时将 `suite.json` 中的 seed 改为该局种子，repeat 设为 1，只保留对应场景并开启 recordFirst。使用同一版本和新报告目录重跑。
-- `environment.json` 记录平台、Node、入口、Runner 和 worker 哈希。入口哈希不覆盖所有外部依赖，版本对比请保留锁文件。`report.json` 保存配对结果。候选和对照交替先后运行。相同输入下比较候选顺序、动作、评分和选择结果的 SHA-256 摘要，忽略耗时与绘图。
+- `environment.json` 记录平台、Node、入口、宿主和 worker 哈希。入口哈希不覆盖所有外部依赖，版本对比请保留锁文件。`report.json` 保存配对结果。候选和对照交替先后运行。相同输入下比较候选顺序、动作、评分和选择结果的 SHA-256 摘要，忽略耗时与绘图。
 - 决策耗时来自 worker，含事件、Manager 和行为，不含进程启动与 IPC。按实际决策帧统计，精度 0.1 ms。内存是首帧、每 25 帧和终帧的常驻集采样，保留峰值及每 5000 帧的趋势，单位为字节。采样可能错过瞬时峰值。连续增长需要结合堆分析复查。
 - 独立项目回退时使用上一个压缩包，校验 SHA-256 后在新目录解压，按该版本的源码和配置离线安装、构建。不要覆盖现有项目。如果 npm 报离线缓存缺失，检查 vendor 是否完整、依赖是否被改为在线来源。

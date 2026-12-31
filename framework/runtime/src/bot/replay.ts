@@ -36,7 +36,7 @@ class InvalidRecording extends Error {
   }
 }
 
-// Preserve the runner's existing error text while allowing the desktop to
+// Preserve the CLI's existing error text while allowing the desktop to
 // translate validation failures separately from arbitrary script errors.
 export class ReplayError extends Error {
   readonly issue?: ReplayIssue;

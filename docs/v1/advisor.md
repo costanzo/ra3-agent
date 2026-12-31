@@ -56,7 +56,7 @@ npm.cmd --prefix framework run advisor:eval -- --grade ../artifacts/advisor-pair
 | 录制评测入口 | 顺序读 JSONL、固定评测样本、比较规则与模型、导出脱敏报告 | 无密钥、无网络也能完成本地回归。实连评测单独启用 |
 | Electron 宿主 | 管理配置与凭据、接收实时帧、隔离分析任务、通过受限 IPC 显示建议 | 不等待推理，不把密钥、原始响应或任意请求能力交给 Bot 和渲染进程 |
 
-仓库共享两个私有 TypeScript workspace。入口见[公共客户端](../../framework/llm/src/index.ts)、[战局事实](../../framework/advisor/src/facts.ts)、[实时调度](../../framework/advisor/src/session.ts)、[评测](../../framework/runner/src/advisor-eval-run.ts)和[桌面宿主](../../apps/desktop/src/main/advisor-host.ts)。SDK、Bot API 和 Bridge HTTP 契约保持兼容。
+仓库共享两个私有 TypeScript workspace。入口见[公共客户端](../../framework/llm/src/index.ts)、[战局事实](../../framework/advisor/src/facts.ts)、[实时调度](../../framework/advisor/src/session.ts)、[评测](../../framework/advisor/eval/advisor-eval-run.ts)和[桌面宿主](../../apps/desktop/src/main/advisor-host.ts)。SDK、Bot API 和 Bridge HTTP 契约保持兼容。
 
 ### 以协议为单位复用适配器
 

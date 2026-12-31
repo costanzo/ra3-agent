@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
+import fs from 'node:fs';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
@@ -21,7 +22,7 @@ import { BotManager, scriptBotFactory } from '../../runtime/src/bot/manager';
 import { BotProcess } from '../../runtime/src/bot/process';
 import { Recorder } from '../../runtime/src/bot/recorder';
 import { replay } from '../../runtime/src/bot/replay';
-import type { Decision, Step } from '../../runtime/src/bot/protocol';
+import type { Decision, Recording, Step } from '../../runtime/src/bot/protocol';
 import type { Action } from '../../sdk/src';
 
 test('Bridge orders share lease headers, require full receipts and never resend ambiguous commands', async t => {
@@ -529,135 +530,79 @@ test('a late discard from the previous Bot cannot enter a newly opened recording
   );
 });
 
-test('live CLI handles first-frame control, group interruption and recording failures with a real worker', async t => {
-  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-live-'));
+test('recording errors close the sink and report a failed write or close to the host', async t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-record-errors-'));
   t.after(() => rmSync(dir, { recursive: true }));
-  const entry = resolve(dir, 'bot.cjs');
-  const mock = resolve(dir, 'bridge.cjs');
-  writeFileSync(
-    entry,
-    botBanner +
-      `
-    const mark = line => require('node:fs').appendFileSync('trail', line + '\\n')
-    module.exports = class {
-      static apiVersion = 2
-      onStep(frame) {
-        mark(frame.mode + '/' + frame.sequence)
-        if (process.env.CASE === 'throw') throw Error('first-step-failed')
-        if (process.env.CASE === 'control' && process.platform !== 'win32') process.kill(process.pid, 'SIGINT')
-        return { type: 'move', unitId: 'one', target: { x: 100, y: 50 } }
-      }
-      onEnd() {
-        mark('end')
-        if (process.env.CASE === 'cleanup') throw Error('cleanup-failed')
-      }
-    }
-  `,
-  );
-  // Preload the host only. Every poll sees the same sample, so a skipped
-  // first frame or a swallowed worker error cannot hide behind a second tick.
-  writeFileSync(
-    mock,
-    `
-    const fs = require('node:fs')
-    const fault = process.env.CASE
-    const { openSync, writeFileSync, closeSync } = fs
-    let file
-    let arbitrated = false
-    fs.openSync = (...args) => {
-      const fd = openSync(...args)
-      if (args[1] === 'wx') file = fd
-      return fd
-    }
-    fs.writeFileSync = (fd, text, ...args) => {
-      if (fd === file) {
-        const kind = JSON.parse(text).type ?? 'snapshot'
-        if (kind === fault) throw Error('ENOSPC')
-        if (kind === 'arbitration') arbitrated = true
-      }
-      return writeFileSync(fd, text, ...args)
-    }
-    fs.closeSync = fd => {
-      closeSync(fd)
-      if (fd === file && fault === 'close') throw Error('ENOSPC')
-    }
-    const matchId = '3a091702-f334-4d24-b418-1661ef700176'
-    const leaseId = '8a661431-ccc1-4a4d-80d8-7fa303b5cdfb'
-    let mapRequested = false
-    globalThis.fetch = async (url, options) => {
-      const path = new URL(url).pathname
-      if (path === '/v1/events') return new Response(null, { status: 404 })
-      if (path === '/sound') return Response.json({state: 'unavailable', reason: 'audio_not_ready'})
-      if (path === '/v1/status') {
-        if (arbitrated) {
-          if (fault === 'match_end') return Response.json({ source: 'demo', gamePhase: 'menu' })
-          setImmediate(() => process.emit('SIGINT'))
-        }
-        return Response.json({source: 'demo', gamePhase: 'in_match', matchId, snapshotState: mapRequested ? 'fresh' : 'pending'})
-      }
-      if (path === '/v1/control') {
-        const request = JSON.parse(options.body)
-        if (fault === 'busy' && request.action === 'acquire') return Response.json({reason: 'control_busy', conflictId: 'de970a50-56ae-4ec0-9d3c-2aea600ff7ca'}, {status: 409})
-        if (request.action === 'release') return new Response(null, { status: 204 })
-        return Response.json({matchId, leaseId})
-      }
-      if (path === '/v1/map') {
-        mapRequested = true
-        return Response.json({matchId, terrain: ${JSON.stringify(flatTerrain(400, 100))}})
-      }
-      // Let the independent map request finish before the first available snapshot.
-      if (path === '/v1/snapshot' && !mapRequested) return Response.json({reason: 'waiting_for_sample'}, {status: 503})
-      if (path === '/v1/snapshot') return Response.json({
-        matchId, freshness: 'fresh', sequence: 1, capturedAt: new Date().toISOString(),
-        player: {id: 1, credits: 1000}, unitCount: 1, buildings: [],
-        units: [{typeId: 'Peacekeeper', position: {x: 1, y: 1}, control: {instanceId: 'one', stance: 'guard'}}]
-      })
-      if (path === '/v1/unit-command') {
-        if (new Headers(options.headers).get('X-RA3-Control') !== leaseId) throw Error('missing control lease')
-        fs.appendFileSync('trail', 'sent\\n')
-        return Response.json({status: 'applied', sequence: 2})
-      }
-      throw Error('unexpected request ' + path)
-    }
-  `,
-  );
-  const run = (fault: string, ...args: string[]) => {
-    rmSync(resolve(dir, 'trail'), { force: true });
-    return promisify(execFile)(
-      process.execPath,
-      ['-r', mock, resolve(__dirname, 'cli.cjs'), entry, '--record', fault + '.jsonl', ...args],
-      { cwd: dir, env: { ...process.env, CASE: fault }, timeout: 6000 },
-    );
-  };
-  const trail = () => readFileSync(resolve(dir, 'trail'), 'utf8');
-  await run('control', '--control');
-  assert.equal(trail(), 'control/1\nsent\nend\n');
-  const [input, decision] = readFileSync(resolve(dir, 'control.jsonl'), 'utf8')
-    .trim()
-    .split('\n')
-    .map(line => JSON.parse(line));
-  assert.deepEqual(input.catalogVersion, catalogVersion);
-  assert.equal(decision.type, 'arbitration');
-  assert.ok(!('botCatalogHash' in decision)); // This API v2 script does not embed a version.
-  await assert.rejects(run('busy', '--control'), { code: 1, stderr: /control_busy/ });
-  assert.equal(readFileSync(resolve(dir, 'busy.jsonl'), 'utf8'), '');
-  await assert.rejects(run('throw', '--control'), { code: 1, stdout: /first-step-failed/ });
-  await assert.rejects(run('cleanup'), { code: 1, stderr: /cleanup-failed/ });
-  for (const fault of ['snapshot', 'arbitration', 'match_end', 'close']) {
-    const flags = fault === 'arbitration' ? ['--control'] : [];
-    await assert.rejects(run(fault, ...flags), { code: 1, stderr: /录制文件不完整.*ENOSPC/ });
-    if (fault !== 'snapshot') {
-      assert.match(trail(), /end\n$/);
-      assert.doesNotMatch(trail(), /sent/);
+  const { agent, steps } = setup();
+  await setImmediate();
+  agent.close();
+  const rows: Recording[] = [
+    ...recorded(steps[0]),
+    { type: 'match_end', matchId: 'a', reason: 'left_match', results: [] },
+  ];
+  const fsClose = fs.closeSync;
+  for (let failAt = 0; failAt <= rows.length; failAt++) {
+    const errors: string[] = [];
+    const recorder = new Recorder(() => {
+      if (recorder.error) errors.push(recorder.error);
+    });
+    const write = recorder.start(resolve(dir, failAt + '.jsonl'));
+    for (const row of rows.slice(0, failAt)) write(row);
+    const fail = () => {
+      throw new Error('ENOSPC');
+    };
+    const mock =
+      failAt === rows.length
+        ? t.mock.method(fs, 'closeSync', (fd: number) => {
+            fsClose(fd);
+            fail();
+          })
+        : t.mock.method(fs, 'writeFileSync', fail, { times: 1 });
+    try {
+      for (const row of rows.slice(failAt)) write(row);
+      recorder.close();
+      assert.equal(recorder.write, undefined);
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /ENOSPC/);
+    } finally {
+      mock.mock.restore();
     }
   }
+});
+
+test('SDK CLI rejects live use before connecting, loading the Bot or creating a recording', async t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-offline-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const entry = resolve(dir, 'bot.cjs');
+  const preload = resolve(dir, 'guard.cjs');
+  writeFileSync(entry, botBanner + 'require("node:fs").writeFileSync("loaded", "")');
+  writeFileSync(preload, 'globalThis.fetch = () => process.exit(99)');
+  const run = (...args: string[]) =>
+    promisify(execFile)(process.execPath, ['-r', preload, resolve('sdk/dist/cli.cjs'), ...args], {
+      cwd: dir,
+      env: { ...process.env, RA3_AGENT_HOME: dir },
+      timeout: 5000,
+    });
+  const { stdout } = await run('--help');
+  assert.doesNotMatch(stdout, /--control|--record/);
+  for (const flags of [
+    [],
+    ['--control'],
+    ['--record'],
+    ['--record', 'live.jsonl'],
+    ['--simulate', '--control'],
+    ['--simulate', '--replay', 'live.jsonl'],
+  ]) {
+    await assert.rejects(run(entry, ...flags), { code: 1, stderr: /仅支持离线/ });
+  }
+  assert.deepEqual(readdirSync(dir).sort(), ['bot.cjs', 'guard.cjs']);
 });
 
 test('compress recordings without overwriting files and replay the same input under a decoded size limit', async t => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-compress-'));
   t.after(() => rmSync(dir, { recursive: true }));
   const file = resolve(dir, '录制.jsonl');
-  const cli = (...args: string[]) => promisify(execFile)(process.execPath, [resolve(__dirname, 'cli.cjs'), ...args]);
+  const cli = (...args: string[]) => promisify(execFile)(process.execPath, [resolve('sdk/dist/cli.cjs'), ...args]);
   const step = {
     snapshot: { matchId: 'test', sequence: 1, observedUnits: [], buildings: [], label: '维和步兵'.repeat(17000) },
     results: [],
@@ -680,7 +625,7 @@ test('compress recordings without overwriting files and replay the same input un
   assert.deepEqual(readFileSync(compressed), packed);
   assert.equal(readdirSync(dir).length, 2);
   await assert.rejects(cli('--compress', compressed), /未压缩/);
-  await assert.rejects(cli('--compress', file, '--control'), /用法/);
+  await assert.rejects(cli('--compress', file, '--simulate'), /用法/);
   await assert.rejects(cli('--replace'), /用法/);
 
   const snapshots: unknown[] = [];
@@ -748,20 +693,20 @@ test('recalculation checks host and bundled Bot catalogs independently, while vi
   await review(entry);
 });
 
-test('CLI can replay with an archived host catalog and keeps data overrides out of live sessions', async t => {
+test('SDK CLI restricts archived host catalogs to replay', async t => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-catalog-archive-'));
   t.after(() => rmSync(dir, { recursive: true }));
   const entry = resolve(dir, 'old-bot.cjs');
   const file = resolve(dir, 'old.jsonl');
   const archived = resolve(dir, '历史目录.catalog.json');
-  const run = (...args: string[]) => promisify(execFile)(process.execPath, [resolve(__dirname, 'cli.cjs'), ...args]);
+  const run = (...args: string[]) => promisify(execFile)(process.execPath, [resolve('sdk/dist/cli.cjs'), ...args]);
   const digest = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('hex');
   const { stdout } = await run('--export-catalog', archived);
   const pack = JSON.parse(readFileSync(archived, 'utf8'));
   assert.deepEqual(pack.version, catalogVersion);
   assert.equal(stdout.trim(), digest(pack.data));
   await assert.rejects(run('--export-catalog', archived), /EEXIST/);
-  await assert.rejects(run(entry, '--control', '--catalog', archived), /仅用于 --replay/);
+  await assert.rejects(run(entry, '--simulate', '--catalog', archived), /仅用于 --replay/);
   writeFileSync(entry, botBanner + 'module.exports = class { static apiVersion = 2; onStep() {} }');
   const { agent, steps } = setup();
   await setImmediate();

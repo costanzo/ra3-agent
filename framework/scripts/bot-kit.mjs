@@ -3,9 +3,15 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-export const packages = ['@ra3-agent/sdk', '@ra3-agent/runner'];
+export const packages = ['@ra3-agent/sdk'];
 export const buildPackages = ['typescript', 'esbuild-wasm'];
 export const buildScripts = ['bot-metadata.mjs', 'bot-kit-build.mjs'];
+export const offlineScripts = {
+  check: 'tsc --noEmit',
+  test: 'npm run build && ra3-bot dist/bot.js --simulate',
+  replay: 'ra3-bot dist/bot.js --replay',
+  benchmark: 'ra3-bot dist/bot.js --benchmark',
+};
 
 export function validExampleId(id) {
   return (
@@ -66,7 +72,7 @@ async function copyPackages(kit, vendor, artifacts, names) {
   return dependencies;
 }
 
-// Desktop dependency upgrades affect the SDK and Runner only.
+// The desktop upgrades the SDK independently of the project's build tools.
 export async function installKit(kit, vendor) {
   return copyPackages(kit, vendor, await readArtifacts(kit), packages);
 }
@@ -136,8 +142,7 @@ export async function createBot(kit, target, example, skill = join(kit, 'skills/
     scripts: {
       build: 'tsc && node vendor/bot-kit-build.mjs',
       bundle: 'tsc --noEmit && node vendor/bot-kit-build.mjs --bundle',
-      dev: 'npm run build && ra3-bot dist/bot.js',
-      start: 'ra3-bot dist/bot.js',
+      ...offlineScripts,
     },
     dependencies,
     devDependencies,

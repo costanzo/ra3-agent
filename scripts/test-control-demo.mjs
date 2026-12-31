@@ -1,9 +1,8 @@
-import { metadataBanner } from '../framework/scripts/bot-metadata.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, statSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,7 +14,6 @@ checkExamples();
 
 const port = 38133;
 const address = 'http://127.0.0.1:' + port;
-const cli = resolve('framework/runner/dist/cli.cjs');
 const binary = 'ra3-agent-launcher' + (process.platform === 'win32' ? '.exe' : '');
 
 function launcherPath(path) {
@@ -34,20 +32,15 @@ assert.ok(
   launcher && existsSync(launcher),
   'Build the Launcher or supply its path or the unpacked RA3-Agent directory.',
 );
-assert.ok(existsSync(cli), 'Build the Bot Runner first.');
-
 const sandbox = await mkdtemp(join(tmpdir(), 'ra3-control-demo-'));
-const script = join(sandbox, 'control.cjs');
-const children = [];
-function start(name, file, args) {
-  const child = spawn(file, args, {
+function startDemo() {
+  const child = spawn(launcher, ['--demo'], {
     cwd: sandbox,
     env: { ...process.env, RA3_AGENT_HOME: sandbox },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
-  const run = { name, child, stderr: '', closed: false };
-  children.push(run);
+  const run = { child, stderr: '', closed: false };
   child.on('error', error => {
     run.error = error;
   });
@@ -55,17 +48,7 @@ function start(name, file, args) {
     run.stderr = (run.stderr + text).slice(-4000);
   });
   createInterface({ input: child.stdout }).on('line', line => {
-    if (file === launcher) {
-      if (line.includes('listening at ' + address)) run.listening = true;
-      return;
-    }
-    try {
-      const row = JSON.parse(line);
-      if (row.mode) run.status = row;
-      if (row.intent) run.order = row;
-    } catch (error) {
-      run.error = error;
-    }
+    if (line.includes('listening at ' + address)) run.listening = true;
   });
   run.done = new Promise(resolve =>
     child.once('close', () => {
@@ -76,18 +59,18 @@ function start(name, file, args) {
   return run;
 }
 
-function running(run) {
-  if (run.error) throw run.error;
-  if (run.closed || run.child.exitCode !== null || run.child.signalCode) {
-    throw new Error(run.name + ' exited unexpectedly. ' + run.stderr);
+let bridge;
+function checkBridge() {
+  if (bridge.error) throw bridge.error;
+  if (bridge.closed || bridge.child.exitCode !== null || bridge.child.signalCode) {
+    throw new Error('Launcher exited unexpectedly. ' + bridge.stderr);
   }
-  return run;
 }
 
 async function until(label, check, timeout = 15000) {
   const deadline = performance.now() + timeout;
   while (performance.now() < deadline) {
-    running(children[0]);
+    checkBridge();
     const value = await check();
     if (value) return value;
     await delay(100);
@@ -95,21 +78,8 @@ async function until(label, check, timeout = 15000) {
   throw new Error('Timed out waiting for ' + label);
 }
 
-async function expectExit(run, reason, lease) {
-  let renewAt = performance.now() + 1000;
-  await until(run.name + ' to exit with ' + reason, async () => {
-    if (lease && performance.now() >= renewAt) {
-      assert.deepEqual(await request('control', { action: 'renew', ...lease }), lease);
-      renewAt = performance.now() + 1000;
-    }
-    return run.closed;
-  });
-  assert.ok(run.child.exitCode > 0, run.name + ' should exit with a nonzero code. ' + run.stderr);
-  assert.ok(run.stderr.includes(reason), run.name + ' should report ' + reason + '. ' + run.stderr);
-}
-
 async function request(path, body, status = 200, token) {
-  running(children[0]);
+  checkBridge();
   const headers = { 'Content-Type': 'application/json' };
   if (token !== undefined) headers['X-RA3-Control'] = token;
   const response = await fetch(address + '/v1/' + path, {
@@ -135,7 +105,7 @@ async function stop({ child, done, closed }) {
 }
 
 try {
-  const bridge = start('Launcher', launcher, ['--demo']);
+  bridge = startDemo();
   await until('the isolated Launcher', () => bridge.listening);
   const matchId = await until('a fresh demo match', async () => {
     const status = await request('status');
@@ -149,39 +119,17 @@ try {
   const heightAt = (x, y) => terrain.elevations[(y / terrain.step) * terrain.columns + x / terrain.step];
   assert.ok(heightAt(2850, 2850) <= terrain.waterHeight);
   assert.ok(heightAt(3350, 2850) > terrain.waterHeight);
-  await writeFile(
-    script,
-    metadataBanner({id:'control',name:'Control',version:'1.0.0',description:'Control demo',apiVersion:2}) + `
-    module.exports = class {
-      static apiVersion = 2;
-      onStep(frame) {
-        if (frame.source !== 'demo' || frame.matchId !== ${JSON.stringify(matchId)}) throw Error('Unexpected match');
-        if (frame.mode === 'control' && frame.capabilities.moveTo && frame.terrain?.name === ${JSON.stringify(terrain.name)}
-          && frame.units.some(u => u.id === '${unitId}' && u.available && u.stance === 'guard')) {
-          return { type: 'set_stance', stance: 'hold_ground', unitId: '${unitId}' };
-        }
-      }
-    };
-  `,
-  );
-
-  const controller = name => start(name, process.execPath, [cli, script, '--control']);
-  const a = controller('Controller A');
-  await until(
-    'A to confirm its demo order',
-    () =>
-      running(a).status?.mode === 'control' &&
-      a.order?.intent.matchId === matchId &&
-      a.order.update.state === 'confirmed',
-  );
-  await expectExit(controller('Controller B'), 'control_busy');
-  const observer = start('Observer', process.execPath, [cli, script]);
-  const observing = () =>
-    running(observer).status?.mode === 'observe' &&
-    observer.status.matchId === matchId &&
-    observer.status.bot?.sequence;
-  await until('an independent observer', observing);
-  running(a);
+  // Exercise the demo contract directly. The packaged desktop test runs the actual Bot.
+  const first = await request('control', { action: 'acquire', matchId });
+  const stance = sample => sample.units.find(unit => unit.control?.instanceId === unitId)?.control.stance;
+  assert.equal(stance(await request('snapshot')), 'guard');
+  const command = { matchId, unitId, action: { type: 'set_stance', stance: 'hold_ground' } };
+  const applied = await request('unit-command', command, 200, first.leaseId);
+  assert.equal(applied.status, 'applied');
+  const observed = await request('snapshot');
+  assert.equal(observed.matchId, matchId);
+  assert.ok(observed.sequence >= applied.sequence);
+  assert.equal(stance(observed), 'hold_ground');
 
   const order = { matchId, unitId, action: { type: 'set_stance', stance: 'hold_fire' } };
   const wing = 'starting-2';
@@ -216,6 +164,9 @@ try {
   const lease = await request('control', takeover);
   assert.equal(lease.matchId, matchId);
   assert.ok(lease.leaseId);
+  assert.notEqual(lease.leaseId, first.leaseId);
+  await denied(first.leaseId);
+  assert.deepEqual(await request('control', { action: 'renew', ...first }, 409), { reason: 'control_lost' });
   assert.deepEqual(await request('control', { action: 'renew', ...lease }), lease);
   assert.deepEqual(await request('control', takeover, 409), { reason: 'control_lost' });
   await denied(lease.leaseId.replaceAll('-', ''));
@@ -352,7 +303,6 @@ try {
   assert.equal(activation.status, 'applied');
   assert.ok(receipt.sequence < training.sequence && training.sequence < activation.sequence);
   assert.deepEqual(await request('player-command', player, 409, lease.leaseId), { reason: 'protocol_unavailable' });
-  await expectExit(a, 'control_lost', lease);
   await request('control', { action: 'release', ...lease }, 204);
   assert.deepEqual(await request('control', takeover, 409), { reason: 'control_lost' });
   order.action.stance = 'guard';
@@ -360,30 +310,24 @@ try {
   const snapshot = await request('snapshot');
   assert.equal(snapshot.matchId, matchId);
   assert.equal(tankHealth(snapshot), 235);
-  assert.equal(snapshot.units.find(unit => unit.control?.instanceId === unitId)?.control.stance, 'hold_fire');
+  assert.equal(stance(snapshot), 'hold_fire');
   assert.equal(
     snapshot.enemies.find(e => e.playerId === attack.playerId).units.find(u => u.observationId === attack.targetId)
       .health.current,
     102,
   );
   assert.deepEqual(snapshot.buildings.find(b => b.instanceId === building.buildingId).production, []);
-  await until('observer to follow the takeover', () => observing() >= activation.sequence);
-  assert.equal(observer.order, undefined);
+  assert.ok(snapshot.sequence >= activation.sequence);
 
-  const crashed = controller('Controller C');
-  await until(
-    'C to start controlling',
-    () => running(crashed).status?.mode === 'control' && crashed.status.bot?.sequence,
-  );
-  crashed.child.kill('SIGKILL');
-  await crashed.done;
+  // A disappearing client leaves a lease behind without renewing or releasing it.
+  const abandoned = await request('control', { action: 'acquire', matchId });
   const blocked = await request('control', { action: 'acquire', matchId }, 409);
   assert.equal(blocked.reason, 'control_busy');
   await delay(5200);
   const recovered = await request('control', { action: 'acquire', matchId });
-  assert.notEqual(recovered.leaseId, lease.leaseId);
+  assert.notEqual(recovered.leaseId, abandoned.leaseId);
+  await denied(abandoned.leaseId);
   await request('control', { action: 'release', ...recovered }, 204);
-  await stop(observer);
   await until('the demo snapshot to expire', async () => (await request('status')).snapshotState === 'stale', 35000);
   const stale = await request('snapshot');
   assert.equal(stale.matchId, matchId);
@@ -393,10 +337,9 @@ try {
   assert.equal((await request('snapshot')).sequence, stale.sequence);
   await request('control', { action: 'release', ...staleLease }, 204);
   console.log(
-    'Demo verified OpenAPI requests and responses, six group orders, all-member validation, stale snapshots, exclusive control, independent observation, explicit takeover, released-token rejection and recovery after a crash.',
+    'Demo verified OpenAPI requests and responses, six group orders, all-member validation, stale snapshots, exclusive control, independent observation, explicit takeover, released-token rejection and lease expiry.',
   );
 } finally {
-  await Promise.all(children.slice(1).map(stop));
-  if (children[0]) await stop(children[0]);
+  if (bridge) await stop(bridge);
   await rm(sandbox, { recursive: true, force: true });
 }

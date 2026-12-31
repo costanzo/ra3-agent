@@ -6,9 +6,9 @@ import { createInterface } from 'node:readline';
 
 const [, , file, entry = 'dist/bot.js', ...extra] = process.argv;
 if (!file || extra.length) throw new Error('node replay.mjs <录制.jsonl> [编译入口.js]');
-const runner = resolve('node_modules/@ra3-agent/runner');
-const { bin } = JSON.parse(readFileSync(join(runner, 'package.json'), 'utf8'));
-const child = spawn(process.execPath, [join(runner, bin['ra3-bot']), resolve(entry), '--replay', resolve(file)], {
+const sdk = resolve('node_modules/@ra3-agent/sdk');
+const { bin } = JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8'));
+const child = spawn(process.execPath, [join(sdk, bin['ra3-bot']), resolve(entry), '--replay', resolve(file)], {
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 const finished = once(child, 'close');

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import { Cadence, TIMEOUT } from '../../advisor/src/engine';
-import { BattleObserver, buildingFor, type BattleFacts } from '../../advisor/src/facts';
-import { readRecording } from '../../advisor/src/recording';
+import { Cadence, TIMEOUT } from '../src/engine';
+import { BattleObserver, buildingFor, type BattleFacts } from '../src/facts';
+import { readRecording } from '../src/recording';
 
 // The labels are stable and contain neither absolute paths nor match IDs.
 const runs = {

@@ -14,7 +14,7 @@ export async function* recordingLines(file, maxBytes = Infinity) {
   try {
     for await (const chunk of brotli || source) {
       bytes += chunk.length;
-      if (bytes > maxBytes) throw new Error('录制解压后过大，请使用独立 Runner 分析。');
+      if (bytes > maxBytes) throw new Error('录制解压后过大，请用 SDK 命令行工具离线分析。');
       const lines = decoder.write(chunk).split('\n');
       lines[0] = tail + lines[0];
       tail = lines.pop();

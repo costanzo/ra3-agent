@@ -7,5 +7,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["*/src", "examples/*/src"]
+  "include": ["*/src", "sdk/cli", "advisor/eval", "examples/*/src"]
 }

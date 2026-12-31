@@ -1,11 +1,12 @@
 # RA3 Agent V1.0 开发交接
 
-目标是让第三方开发者只依赖公开 TypeScript SDK 编写 AI 玩家，能从 Electron 创建、运行、调试项目，也能独立运行和离线复盘。以外部示例 `framework/examples/allied-baseline` 在 Windows Steam TUC 1.12 盟军单机遭遇战的表现检验框架。
+目标是让第三方开发者只依赖公开 TypeScript SDK 编写 AI 玩家，在 Electron 中创建项目、调试和运行实时对战，也可使用 SDK 命令行工具独立模拟和复盘。以外部示例 `framework/examples/allied-baseline` 在 Windows Steam TUC 1.12 盟军单机遭遇战的表现检验框架。
 
 ## 当前交接
 
 | 项目 | 内容 |
 | --- | --- |
+| SDK 离线工具 | 2026-12-31 [HOST09](verification.md#host09) 合并 Runner 和 SDK。`ra3-bot` 仅支持离线测试，实时机器人由 Electron 运行。旧项目见[升级指南](developer.md)。以下条目中的独立实时 Runner 均为历史行为。下一步 [HOST02](plan.md#hosts) 随 UI02、SSE04，在获授权的单机对局用桌面端验证观察、指挥、录制及切局，再用 SDK 复算。保留 CAT05、UNIT05、I18N06 等原有任务。 |
 | 实时事件流 | 2026-12-31 [SSE01–03](verification.md#events) 完成 Launcher [SSE 增量推送](../../apps/README.md#订阅实时战况)、Electron 与 Runner 订阅和桌面分批刷新。Windows 测试包 `artifacts/sse-01/windows/RA3-Agent.zip` 已通过解压演示。下一步 [SSE04](plan.md#events) 随 CAT05、UNIT05 和 UI02 用同包组件在单机对照不同负载下的 CPU、指挥、断线、切局和回放。保留 I18N06 等原实机任务。 |
 | 运行时游戏目录 | 2026-12-31 [CAT01–04](verification.md#catalog) 已通过加载、关系查询、旧脚本、归档复算和隔离演示。见[架构](../../ARCHITECTURE.md#游戏目录和脚本边界)、[SDK 查询](../../framework/sdk/README.md#游戏目录和逐帧能力)及[归档方法](../../framework/sdk/README.md#catalog-replay)。下一步 [CAT05](plan.md#catalog) 随 UNIT05、UI02 用配套构建复核实战生产与技能，再重算新录制。保留 I18N06 等原有任务。 |
 | 桌面单实例 | 2026-12-31 [HOST08](verification.md#host08) 已通过 Windows 开发版与解压版并发启动、最小化唤醒、异常重启和隔离演示。预览包 `artifacts/host08/final/RA3-Agent.zip`。先退出旧版。下次 [UI02](plan.md#battle-ui) 在真实一体化对战时最小化再双击，复核游戏和工作台一起恢复，指挥与录制连续。保留 HOST02、LAUNCH02、I18N06 和 UNIT05 的恢复位置。 |
@@ -101,8 +102,8 @@
 | [Launcher](../../apps/launcher/) · [OpenAPI](../../contracts/openapi.yaml) | Rust 采集与本地 HTTP 服务。区分断开、未入局、等待快照、过期和切局。接口变更同步 Rust、契约、Runtime、Electron 和测试 |
 | [Runtime](../../framework/runtime/src/core/runtime.ts) · [BotManager](../../framework/runtime/src/bot/manager.ts) | 宿主管理对局、机器人生命周期、手动接管、候选校验、调度和命令反馈。策略与任务由 SDK 机器人实现。 |
 | [SDK](../../framework/sdk/README.md) · [外部 Bot 宿主](../../framework/runtime/src/bot/) | 已有 Snapshot、Bot、Behavior、compose、地图与资源查询、自动建造和基础动作。项目和脚本须声明 Bot API v2，录制需按帧配对决策结果。跨进程仅传可序列化数据 |
-| [SDK 示例](../../framework/examples/allied-baseline/src/bot.ts) · [执行路径回归](../../framework/runner/src/runner.test.ts) | 桌面的「盟军自动对战」直接运行该示例。停止后保留观测和手动接管。早期内置策略已于 [HOST03](verification.md#host03) 移除，历史结果仅供追溯。示例只依赖公开 SDK。 |
-| [Runner](../../framework/runner/src/cli.ts) · [项目模板](../../framework/scripts/create-bot.mjs) | 已有外部项目生成、录制、离线回放、[双局模拟](../../framework/sdk/README.md#offline)与[批量测试](../../benchmarks/README.md)。回放重算决策，历史反馈不会随新动作改变 |
+| [SDK 示例](../../framework/examples/allied-baseline/src/bot.ts) · [执行路径回归](../../framework/tests/src/runtime.test.ts) | 桌面的「盟军自动对战」直接运行该示例。停止后保留观测和手动接管。早期内置策略已于 [HOST03](verification.md#host03) 移除，历史结果仅供追溯。示例只依赖公开 SDK。 |
+| [SDK CLI](../../framework/sdk/cli/index.ts) · [项目模板](../../framework/scripts/create-bot.mjs) | 已有外部项目生成、录制压缩、离线回放、[双局模拟](../../framework/sdk/README.md#offline)与[批量测试](../../benchmarks/README.md)。回放重算决策，历史反馈不会随新动作改变 |
 | [Electron](../../apps/desktop/src/renderer/components/bot-manager.tsx) · [运行说明](../../apps/README.md) | 已有图形化创建、导入、构建、版本管理、运行、决策及地图调试、录制与逐帧对比 |
 
 架构背景见 [ARCHITECTURE.md](../../ARCHITECTURE.md)。用户文档说明当前可用功能，路线图里的 API 名称均为拟议设计，交付后才写入 SDK 使用指南。

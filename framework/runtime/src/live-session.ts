@@ -2,14 +2,11 @@ import { readFrame, sendIntent } from './adapters/bridge-adapter';
 import { BridgeClient } from './bridge-client';
 import type { ControlError } from './control';
 import { CommandGate, type AgentCommandObserver } from './core/command-executor';
-import { hasBotControls, type AgentStatus, type Frame, type Intent } from './core/contracts';
+import type { AgentStatus, Frame, Intent } from './core/contracts';
 import { AgentRuntime } from './core/runtime';
 import type { Feed } from './feed';
-import type { BotFactory } from './bot/manager';
 
 interface Options {
-  createBot?: BotFactory;
-  autoControl?: boolean;
   offline?: () => boolean;
   confirmTakeover?: () => Promise<boolean>;
   onCommand?: AgentCommandObserver;
@@ -22,8 +19,7 @@ interface Options {
 
 const native = process.platform === 'win32';
 
-// Both hosts use this boundary for live updates, controller lifetime and order dispatch.
-// Observation never takes a lease. Only the CLI can opt into automatic control.
+// The desktop selects the Bot and requests control explicitly after a match is ready.
 export class LiveSession {
   readonly client: BridgeClient;
   readonly agent: AgentRuntime;
@@ -31,7 +27,6 @@ export class LiveSession {
   private readonly stopping = new Set<Promise<void>>();
   private generation = 0;
   private closed = false;
-  private enabled?: string;
   private controlling?: string;
 
   constructor(private readonly options: Options) {
@@ -43,7 +38,7 @@ export class LiveSession {
       },
     );
     this.agent = new AgentRuntime(
-      options.createBot,
+      undefined,
       intent => this.submit(intent),
       status => {
         if (status.mode === 'control' && status.matchId && status.matchId !== this.controlling) {
@@ -76,19 +71,7 @@ export class LiveSession {
     // Dropping the stream revokes our local lease. Reconnecting to that same
     // match must not silently resume issuing orders with the previous grant.
     if (feed.connection === 'disconnected' && this.controlling) this.pause();
-    let auto = false;
-    if (this.options.autoControl && frame.world && this.enabled !== frame.matchId && hasBotControls(frame)) {
-      const generation = this.generation;
-      const error = await this.client.control.acquire(frame.matchId);
-      if (this.closed || generation !== this.generation) return;
-      if (error) {
-        if (error !== 'match_changed') this.options.onControlError(error);
-        return;
-      }
-      auto = true;
-      this.enabled = frame.matchId;
-    }
-    this.agent.receive(frame, auto);
+    this.agent.receive(frame);
     this.options.afterFrame?.(feed, frame);
   }
 

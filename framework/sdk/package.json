@@ -5,5 +5,7 @@
   "license": "MIT",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "bin": { "ra3-bot": "dist/cli.cjs" },
+  "engines": { "node": ">=22.12" },
   "files": ["dist"]
 }

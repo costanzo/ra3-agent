@@ -1,6 +1,6 @@
 // Read-only TUC 1.12 single-player replay audit. Format reference:
 // https://github.com/Abgetrennter/RA3-Replay-Format
-// Keep replay frames separate from Runner snapshot sequence numbers.
+// Keep replay frames separate from Bot snapshot sequence numbers.
 const header = Buffer.from('RA3 REPLAY HEADER');
 const build = Buffer.from('04010000000c000000740d0000e6640000', 'hex');
 const envelope = Buffer.from('08000000434e433352504c00', 'hex');

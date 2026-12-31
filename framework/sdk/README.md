@@ -1,20 +1,21 @@
 # RA3 Bot SDK v1
 
-在独立目录编写 TypeScript Bot，使用 Node.js 22.12 或更高版本。运行器启动的子进程拥有当前用户的本机权限，只加载自己编写或信任的代码。
+在独立目录编写 TypeScript Bot，使用 Node.js 22.12 或更高版本。`@ra3-agent/sdk` 同时提供编程接口和离线命令 `ra3-bot`。实时观察、指挥和录制只在 Electron 桌面端进行。Bot 子进程拥有当前用户的本机权限，只加载自己编写或信任的代码。
 
 ## 创建与启动
 
-在 RA3 Agent 仓库根目录运行。创建命令会构建当前源码，把 SDK、运行器、TypeScript 和 esbuild-wasm 的 npm 包放入新项目的 `vendor/`，并生成 `bot.json`、项目清单、TypeScript 配置和 `src/bot.ts`。整个项目可以复制到其他目录。
+在 RA3 Agent 仓库根目录运行。创建命令会构建当前源码，把 SDK、TypeScript 和 esbuild-wasm 的 npm 包放入新项目的 `vendor/`，并生成 `bot.json`、项目清单、TypeScript 配置和 `src/bot.ts`。整个项目可以复制到其他目录。
 
 ```powershell
 npm.cmd --prefix framework ci
 npm.cmd --prefix framework run create:bot -- ../../my-ra3-bot hello-bot
 Set-Location ../my-ra3-bot
 npm.cmd install --offline
-npm.cmd run dev
+npm.cmd run check
+npm.cmd test
 ```
 
-在另一个终端启动 RA3 Agent Launcher，使用 `--demo` 体验演示，或使用 `--native` 连接 Windows Steam TUC 1.12 单机遭遇战。运行器会等待第一份有效的对局快照。修改代码后按 Ctrl+C 停止，再运行 `npm run dev`。
+`npm run check` 检查类型，`npm test` 编译并离线模拟两局。模拟从没有步兵的基地开始，按双矿运营目标评分。`hello-bot` 会显示 `goal_missed`，要检查它的移动逻辑，请在[桌面端](#在-electron-中运行)开启演示模式，或[回放](#offline)一段有步兵的录制。
 
 | 模板名 | 可以学到什么 |
 | --- | --- |
@@ -28,7 +29,7 @@ npm.cmd run dev
 | `allied-armored-push` | 单营速重工，激流护矿，双矿升二级，守护者指示集火，步兵战车防空。车辆指挥和科技升级需要原生单机对局 |
 | `allied-joint-offensive` | 盟军三路合击 · 无限岛。双矿开局，重工增造矿车沿岸展开哨站，建船坞出海豚、水翼船及科技允许的突击驱逐舰。装甲走高地，激流绕海，机场支援 |
 
-也可在仓库根目录执行 `npm --prefix framework run build` 后直接运行示例，例如 `node framework/runner/dist/cli.cjs framework/examples/sentry-bot/dist/bot.cjs`。
+也可在仓库根目录执行 `npm --prefix framework run build`，再用 `node framework/sdk/dist/cli.cjs framework/examples/allied-baseline/dist/bot.cjs --simulate` 离线测试示例。
 
 ## 机器人元数据与单文件分发
 
@@ -50,7 +51,7 @@ npm.cmd run dev
 - 必填项为 `id`、`name`、`version`、`description`、`apiVersion`。标识以英文字母或数字开头，可含点、连字符和下划线。版本使用三段数字，可带预发布和构建后缀，例如 `1.2.0-beta.1`。
 - 可选项为 `author`、`homepage`、`tags`、`faction`。阵营可填 `allies`、`soviet`、`japan` 或 `any`。当前 Bot API 是 `2`，与策略版本、npm 包版本分别维护。描述和名称使用单行文本，文件上限为 16 KiB。
 - 在生成的项目中运行 `npm run build`，本地入口 `dist/bot.js` 依赖项目的 SDK 和其他模块。**分享单文件**时运行 `npm run bundle`，只需分发 `dist/bot.cjs`。默认模板会把 SDK 和策略模块打入文件，自行读取的外部资源仍需另行提供。改过元数据后也要重新打包。
-- 项目需提供 `package.json` 的 `scripts.build` 和 `ra3Bot.entry`。脚本导入和 CLI 运行都要求有效的 RA3Bot 文件头。两种构建都会在入口开头生成带有 `==RA3Bot==` 标记的 JSON 注释。桌面端和 Runner 只读取文件头即可显示名称与版本。元数据由脚本作者提供，运行前仍需确认来源可信。
+- 项目需提供 `package.json` 的 `scripts.build` 和 `ra3Bot.entry`。脚本导入和 CLI 离线测试都要求有效的 RA3Bot 文件头。两种构建都会在入口开头生成带有 `==RA3Bot==` 标记的 JSON 注释。桌面端只读取文件头即可显示名称与版本。元数据由脚本作者提供，运行前仍需确认来源可信。
 
 ## 在 Electron 中运行
 
@@ -84,7 +85,7 @@ export default class MyBot extends Bot {
 | `onGameEnd({ matchId, result, reason })` | 离开对局进入加载或菜单为 `left_match`，对局 ID 直接改变为 `match_changed`。当前 `result` 为 `unknown`，胜负另看游戏结算。断线、停止、重载和观测中断不触发此事件 |
 | `onEnd()` | 正常退局或关闭时调用，子进程有 500 毫秒清理时间 |
 
-观察模式下 `world.mode` 为 `observe`。框架只展示候选动作，切到 `control` 后重新决策。两种模式共用本局 Bot 实例。需要实际执行才推进的状态应依据确认结果或新观测更新。暂停期间停止决策，重启指挥后继续使用本局实例。子进程异常、超时或动作格式错误时，桌面端暂停并显示错误。修复入口后在桌面端选择「重新加载」，或重新启动命令行运行器。
+观察模式下 `world.mode` 为 `observe`。框架只展示候选动作，切到 `control` 后重新决策。两种模式共用本局 Bot 实例。需要实际执行才推进的状态应依据确认结果或新观测更新。暂停期间停止决策，重启指挥后继续使用本局实例。子进程异常、超时或动作格式错误时，桌面端暂停并显示错误。修复入口后在桌面端选择「重新加载」。
 
 ## World v1 查询
 
@@ -143,7 +144,7 @@ export default class WatchBot extends Bot {
 
 ## 事件与 Manager
 
-以下示例在缺电时记录信息，并通过默认 Manager 查询可用单位。继承 `Bot` 的脚本可以只实现 `onStep(snapshot)`。新脚本需要同时更新 SDK 和运行它的 Runner 或 Electron。
+以下示例在缺电时记录信息，并通过默认 Manager 查询可用单位。继承 `Bot` 的脚本可以只实现 `onStep(snapshot)`。开发新脚本时请使用与桌面端配套的 SDK。
 
 ```ts
 import { Bot, type BotContext, type ManagerRegistry, type WorldEvent, type World } from '@ra3-agent/sdk';
@@ -197,7 +198,7 @@ export default class MonitorBot extends Bot {
 
 可独立使用 `new WorldDiffer().update(world)`，连续比较时保留同一实例。首帧、换局、来源变化、采样时间倒退或间隔至少 2500 毫秒时建立 `baseline`，不补发历史事件。连续帧为 `continuous`。短时跳帧为 `coalesced`，只比较实际观测到的两个端点。重复或乱序帧为 `ignored`，不会覆盖上次有效观测。调用 `reset()` 可手动清空基线。
 
-两个宿主共用同一 worker。暂停、切换模式、断线和过期会使下一次有效决策重建基线。重载创建新实例。每一轮依次等待回执、事件、Manager 的 `onFrame(world, changes)` 和 Bot 的 `onStep`。退局先交付剩余回执和 `onGameEnd`，随后执行 Bot 的 `onEnd`，最后逆序清理已启动的 Manager。脚本超时或进程被强制终止时无法保证清理回调运行。
+桌面端与 SDK 离线测试共用 Bot 工作进程的实现。实时对局中，暂停、切换模式、断线和过期会使下一次有效决策重建基线。重载创建新实例。每一轮依次等待回执、事件、Manager 的 `onFrame(world, changes)` 和 Bot 的 `onStep`。退局先交付剩余回执和 `onGameEnd`，随后执行 Bot 的 `onEnd`，最后逆序清理已启动的 Manager。脚本超时或进程被强制终止时无法保证清理回调运行。
 
 ### 注册和替换
 
@@ -855,38 +856,34 @@ export default class PatrolBot extends Bot {
 
 ### 查看调度记录
 
-Electron 的 Agent 状态和 CLI 实时输出提供 `bot.trace`。其中 `sequence` 是决策输入帧，`validatedSequence` 是最终校验帧，`elapsedMs` 是 Bot 计算耗时。`candidates` 按原顺序列出动作、任务信息、基础优先级、等待轮数、得分、重试次数、是否获选及原因。可用候选 ID 关联 `bot.feedback` 中最近 32 条执行反馈和 `onCommandResult`。仅观察时获选代表预览，宿主不会发送或模拟执行回执。
+Electron 的 Agent 状态提供 `bot.trace`。其中 `sequence` 是决策输入帧，`validatedSequence` 是最终校验帧，`elapsedMs` 是 Bot 计算耗时。`candidates` 按原顺序列出动作、任务信息、基础优先级、等待轮数、得分、重试次数、是否获选及原因。可用候选 ID 关联 `bot.feedback` 中最近 32 条执行反馈和 `onCommandResult`。仅观察时获选代表预览，宿主不会发送或模拟执行回执。
 
 外部 [allied-baseline](../examples/allied-baseline/src/bot.ts) 维持 6 名维和步兵和 4 名标枪兵。原生在扩张、步兵目标已满足且能保留 3000 资金时，通过独立的 `ProductionPlan` 补齐 1 条警犬。只需单独巡逻时也可用 `scout(route, { trainIfMissing: true })`。默认 `scout(route)` 仅使用现有警犬。
 
 ## 运行和回放
 
-在生成的项目目录中，先用 `npm run build` 编译。以下 PowerShell 命令分别用于预览、自动指挥、录制和离线回放，每次选择一条。
+在 Electron「对战中心」勾选「开局自动录制」后点「准备对战」。只想看决策时，先取消勾选「开局自动指挥」。结束后可在「对战记录」查看原始决策，也可在独立项目中用新脚本重新计算。以下 PowerShell 命令中的文件名请换成实际录制路径。
 
 ```powershell
-npm start
-npm.cmd start -- --control
-npm.cmd start -- --record session.jsonl
-npm.cmd start -- --replay session.jsonl
+npm.cmd run build
+npm.cmd --silent run replay -- session.jsonl.br
 ```
 
-默认模式允许多个进程同时观察。`--control` 在每局首个可操作帧申请指挥权，获准后直接以 `control` 模式决策。当前已有指挥者时，Runner 报 `control_busy` 并以非零状态退出。被接管或续期失败时也会停止。需要交接时先暂停桌面指挥或结束当前 Runner，再启动新的控制方。
-
-录制可与 `--control` 同用，文件路径需要尚未存在。每个决策行保存实际的 Bot 输入和之前收到的命令结果。可选 `resetEvents` 记录基线重置。回放使用录制时的模式与结果，在本地重新计算候选动作，每次决策输出一行 JSON，整个过程可以离线运行。历史结果反映当时的对局，修改策略后产生的新动作不会改变录制数据。录制写入出错时，CLI 会报告文件不完整并停止。回放会等待上一局的 `onEnd` 和子进程退出，清理失败会报告录制行号和对局 ID。
+每个决策行保存实际的 Bot 输入和之前收到的命令结果。可选 `resetEvents` 记录基线重置。回放使用录制时的模式与结果，在本地重新计算候选动作，每次决策输出一行 JSON。新动作不会改变录制中的状态和历史反馈。回放会等待上一局的 `onEnd` 和子进程退出，清理失败会报告录制行号和对局 ID。
 
 <a id="catalog-replay"></a>
 ### 保存和复用回放所需的游戏数据
 
-每局或每个录制片段的首个输入会保存宿主 `catalogVersion`，包括数据格式、游戏版本、XML 修订和公开数据的 SHA-256 摘要。支持版本声明的 Bot 会在第一次仲裁时记录自己的 `botCatalogHash`。旧录制、旧脚本缺少相应字段时，Runner 继续复算，但无法确认缺失的版本。已知版本不一致时会提示是哪一方不同并停止复算，桌面仍可直接查看符合录制格式的历史决策。
+每局或每个录制片段的首个输入会保存宿主 `catalogVersion`，包括数据格式、游戏版本、XML 修订和公开数据的 SHA-256 摘要。支持版本声明的 Bot 会在第一次仲裁时记录自己的 `botCatalogHash`。旧录制、旧脚本缺少相应字段时，SDK 命令继续复算，但无法确认缺失的版本。已知版本不一致时会提示是哪一方不同并停止复算，桌面仍可直接查看符合录制格式的历史决策。
 
-在独立项目中用录制时的 Runner 导出数据，另存当时的 Bot 单文件。升级后可以显式加载这份数据复算。
+在独立项目中用与录制时的桌面端配套的 SDK 导出数据，另存当时的 Bot 单文件。升级后可以显式加载这份数据复算。
 
 ```sh
 npm exec --offline -- ra3-bot --export-catalog match.catalog.json
 npm exec --offline -- ra3-bot dist/bot.cjs --replay match.jsonl --catalog match.catalog.json
 ```
 
-导出不会覆盖已有文件。`--catalog` 只为离线复算选择宿主数据，不改变 Bot 随包携带的 SDK。目录内容、关联关系与类型集合会在启动时校验。若模板、生产类型或开局协议已不兼容，请使用录制时的 Runner 和 Bot。摘要用于识别数据版本，不能证明文件来源。
+导出不会覆盖已有文件。`--catalog` 只为离线复算选择宿主数据，不改变 Bot 随包携带的 SDK。目录内容、关联关系与类型集合会在启动时校验。若模板、生产类型或开局协议已不兼容，请使用与录制时的桌面端配套的 SDK 和当时的 Bot。摘要用于识别数据版本，不能证明文件来源。
 
 ### 对局边界
 
@@ -914,17 +911,19 @@ npm exec --offline -- ra3-bot dist/bot.cjs --replay match.jsonl --catalog match.
 ```sh
 npm install --offline
 npm run build
-npm start -- --simulate normal.jsonl
-npm start -- --simulate faults.jsonl --faults
-npm start -- --replay normal.jsonl
+npm exec --offline -- ra3-bot dist/bot.js --simulate normal.jsonl
+npm exec --offline -- ra3-bot dist/bot.js --simulate faults.jsonl --faults
+npm run replay -- normal.jsonl
 ```
 
-新版 Runner 可以直接用 `npm start -- --replay normal.jsonl.br` 重算桌面端压缩录制。独立录制和离线模拟仍输出 JSONL。转换已结束的录制时，在项目目录执行 `npm exec --offline -- ra3-bot --compress normal.jsonl`，会在同一目录生成 `normal.jsonl.br` 并保留原文件。若希望校验通过后删除原文件，在首次转换时追加 `--replace`。转换不会覆盖已有的压缩文件。
+也可用 `npm test` 编译并自动在用户目录保存模拟录制。批量测试用 `npm run benchmark -- suite.json`，把 `suite.json` 换成场景文件。`npm run replay -- normal.jsonl.br` 可直接重算压缩录制。
+
+离线模拟输出 JSONL。转换已结束的录制时，在项目目录执行 `npm exec --offline -- ra3-bot --compress normal.jsonl`，会在同一目录生成 `normal.jsonl.br` 并保留原文件。若希望校验通过后删除原文件，在首次转换时追加 `--replace`。转换不会覆盖已有的压缩文件。
 
 | 输入 | 适用范围 |
 | --- | --- |
 | Launcher `--demo` | 交互式菜单、加载、对局、训练、小队、过期和退局循环。无建造能力 |
-| Runner `--simulate` | 固定平地、已展开建造场、两个矿点、3500 初始资金。每局 100 帧，每帧模拟 250 毫秒。建造和训练占用队列，精炼厂带来收入，电力由建筑计算。使用 SDK 的选址校验与宿主调度器，每帧最多模拟一个动作 |
+| SDK `--simulate` | 固定平地、已展开建造场、两个矿点、3500 初始资金。每局 100 帧，每帧模拟 250 毫秒。建造和训练占用队列，精炼厂带来收入，电力由建筑计算。使用 SDK 的选址校验与宿主调度器，每帧最多模拟一个动作 |
 | 追加 `--faults` | 首局跳过 30、31 帧并重置事件基线。第 32 帧起首次选中动作只给结果未知的回执。首局以观测中断结束，第二局重新创建 Bot 并按正常场景运行 |
 | `--replay` | 按 JSONL 中的输入和历史回执重算，策略变化不会改变录制后续状态 |
 

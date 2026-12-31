@@ -388,7 +388,6 @@ export class BridgeClient {
   }
 
   // Serialize stream events, map completion, local expiry and sound replies.
-  // LiveSession may be awaiting its initial control grant inside onChange.
   private update(next: () => Feed | undefined, pollMs?: number): Promise<void> {
     const result = this.pending.then(async () => {
       if (this.stopped) return;

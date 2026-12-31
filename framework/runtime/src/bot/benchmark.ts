@@ -314,7 +314,7 @@ export async function benchmark(
   }
   lines.push(
     '',
-    `Runner RSS 起始 / 采样峰值 / 结束为 ${mib(host.startBytes)} / ${mib(host.peakBytes)} / ${mib(host.endBytes)} MiB。决策耗时不含进程启动和 IPC。`,
+    `宿主 RSS 起始 / 采样峰值 / 结束为 ${mib(host.startBytes)} / ${mib(host.peakBytes)} / ${mib(host.endBytes)} MiB。决策耗时不含进程启动和 IPC。`,
     '',
     '## 场景结果',
     '',

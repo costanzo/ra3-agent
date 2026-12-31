@@ -19,12 +19,12 @@ const entry = resolve('examples/allied-baseline/dist/bot.cjs');
 const suite = { seed: 123, repeat: 1, cases: [{ name: 'case', map: 'plain', spawn: 1, credits: 3500, frames: 150 }] };
 const config = parseSuite(suite).cases[0];
 
-test('Runner uses the shared home only for implicit destinations', async t => {
+test('SDK CLI uses the shared home only for implicit destinations', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-home-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const home = join(dir, '用户目录');
   const run = (...args: string[]) =>
-    promisify(execFile)(process.execPath, [join(__dirname, 'cli.cjs'), ...args], {
+    promisify(execFile)(process.execPath, [resolve('sdk/dist/cli.cjs'), ...args], {
       env: { ...process.env, RA3_AGENT_HOME: home },
     });
   assert.equal((await run('--print-home')).stdout.trim(), home);
@@ -47,7 +47,7 @@ test('Runner uses the shared home only for implicit destinations', async t => {
   assert.ok((await readFile(join(dir, 'explicit.jsonl'), 'utf8')).includes('snapshot'));
 });
 
-test('Runner rejects an incompatible metadata declaration before executing or creating output', async t => {
+test('SDK CLI rejects an incompatible metadata declaration before executing or creating output', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-meta-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir, 'renamed.cjs');
@@ -60,7 +60,7 @@ test('Runner rejects an incompatible metadata declaration before executing or cr
   });
   await writeFile(file, banner + '\nthrow Error("should not run")');
   await assert.rejects(
-    promisify(execFile)(process.execPath, [join(__dirname, 'cli.cjs'), file, '--simulate', join(dir, 'out.jsonl')]),
+    promisify(execFile)(process.execPath, [resolve('sdk/dist/cli.cjs'), file, '--simulate', join(dir, 'out.jsonl')]),
     /新版 v1\.0\.0 需要 Bot API v1/,
   );
   const configPath = join(dir, 'suite.json');
@@ -227,7 +227,7 @@ test('a failing cleanup is recorded, the next Bot starts fresh, CLI fails withou
   );
   const command = (...flags: string[]) =>
     promisify(execFile)(process.execPath, [
-      join(__dirname, 'cli.cjs'),
+      resolve('sdk/dist/cli.cjs'),
       broken,
       '--benchmark',
       configPath,

@@ -473,7 +473,7 @@ test('record and replay agree on retry exhaustion regardless of elapsed time and
       [entry, true],
       [resolve('examples/production-bot/dist/bot.cjs'), false],
     ] as const) {
-      const replay = execFileSync(process.execPath, [resolve('runner/dist/cli.cjs'), bot, '--replay', file], {
+      const replay = execFileSync(process.execPath, [resolve('sdk/dist/cli.cjs'), bot, '--replay', file], {
         encoding: 'utf8',
       });
       const rows: ReplayFrame[] = replay

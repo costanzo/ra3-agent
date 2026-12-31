@@ -2,7 +2,7 @@
 
 [项目官网](https://www.ra3agent.com/) · [v0.1.2 内测下载](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.2) · [开发者指南](docs/v1/developer.md) · [SDK 参考](framework/sdk/README.md) · [独立项目与离线回放](benchmarks/README.md)
 
-红色警戒 3 单机遭遇战的 TypeScript Bot 开发框架。Rust Bridge 提供战场观测和游戏操作，Bot 可以通过命令行独立运行，也可以在 Electron 桌面端预览决策、启停指挥和查看指令记录。
+红色警戒 3 单机遭遇战的 TypeScript Bot 开发框架。Rust Bridge 提供战场观测和游戏操作，SDK 提供离线模拟、回放和批量测试命令。实时运行 Bot 时，在 Electron 桌面端预览决策、启停指挥和录制对局。
 
 参与框架开发请从 [V1.0 里程碑与当前进度](docs/v1/README.md) 开始。这里记录了下一项任务、[分步开发清单](docs/v1/plan.md)和[验证方法](docs/v1/verification.md)。
 
@@ -50,21 +50,22 @@ npm --prefix framework run pack:offline -- ../artifacts/allied-baseline.tar.gz
 
 > 使用 ra3-bot。改造这个盟军 Bot，有兵营后优先补齐 3 名标枪和 5 名维和，保留 600 资金。敌人进入基地 280 范围时优先召回最近的维和。离线验证资金不足和玩家接管的情况。
 
-要在空目录从零建项，在本仓库装好依赖后运行 `npm --prefix framework run pack:skill`。将生成的 `artifacts/skills/ra3-bot/` 整个目录[安装到 Codex、Claude Code 或其他 Harness](docs/v1/developer.md#bot-skill)。完整版包含八套模板、SDK、Runner、TypeScript 和离线测试材料。接收方只需 Node.js 22.12+ 与 npm，开发时无需游戏或源码仓库。再次打包请指定新的输出父目录，例如 `npm --prefix framework run pack:skill -- ../artifacts/next`。
+要在空目录从零建项，在本仓库装好依赖后运行 `npm --prefix framework run pack:skill`。将生成的 `artifacts/skills/ra3-bot/` 整个目录[安装到 Codex、Claude Code 或其他 Harness](docs/v1/developer.md#bot-skill)。完整版包含项目模板、SDK、TypeScript 和离线测试材料。接收方只需 Node.js 22.12+ 与 npm，开发时无需游戏或源码仓库。再次打包请指定新的输出父目录，例如 `npm --prefix framework run pack:skill -- ../artifacts/next`。
 
 ## 编写第一个 Bot
 
-在「设置 → 游戏」打开「演示模式」，保持桌面端运行。在仓库根目录执行以下 PowerShell 命令，创建一个独立项目。目标目录需要尚未存在。
+在仓库根目录执行以下 PowerShell 命令，创建并离线测试一个独立项目。目标目录需要尚未存在。
 
 ```powershell
 npm.cmd --prefix framework ci
-npm.cmd --prefix framework run create:bot -- ../../my-ra3-bot
+npm.cmd --prefix framework run create:bot -- ../../my-ra3-bot hello-bot
 Set-Location ../my-ra3-bot
 npm.cmd install --offline
-npm.cmd run dev
+npm.cmd run check
+npm.cmd test
 ```
 
-运行 `npm run dev` 后，命令行运行器默认以观察模式打印决策。编辑项目中的 `src/bot.ts` 后可重新运行以更新 Bot。按 Ctrl+C 停止运行器。
+`npm run check` 检查类型，`npm test` 编译并离线模拟两局。默认模拟从空基地开始，按双矿运营目标评分，单兵教学会显示 `goal_missed`。要验证移动行为，在桌面端开启「设置 → 游戏 → 演示模式」，导入项目后观察单位。
 
 在新项目的 [`bot.json`](framework/sdk/README.md#机器人元数据与单文件分发) 里填写名称、版本和策略说明。保留生成的 `id`，方便后续识别同一机器人的不同版本。在项目目录运行 `npm run bundle` 即可分享 `dist/bot.cjs`。桌面端直接读取脚本里的信息，文件改名后仍显示原来的名称和版本。
 
@@ -72,7 +73,7 @@ npm.cmd run dev
 
 要先看移动预览，请取消勾选「开局自动指挥」。启用自动指挥后，`hello-bot` 会让一名可用的盟军维和步兵前往相对起点 X + 100、Y + 50 的固定位置，进入目标范围后再固守。缺少坐标移动能力时兼容向右步进。也可在「单位 → 操作」输入目标 X、Y，点击「移动到」手动接管。查看 [坐标移动](framework/sdk/README.md#坐标移动) 了解起步确认、到达和受阻。每局只使用一个宿主控制 Bot。
 
-在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](framework/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。通过 [ActionManager](framework/sdk/README.md#任务与指令调度) 可组合行为、设置优先级和预留资金，并查看候选获选或跳过的原因。更多示例、命令行录制与回放、动作接口及限制见 [Bot SDK v1 指南](framework/sdk/README.md)。
+在 `onStep(snapshot)` 中使用 [`createWorld(snapshot)`](framework/sdk/README.md#world-v1-查询) 可查询玩家、单位和建筑，按距离筛选可用对象。通过 [ActionManager](framework/sdk/README.md#任务与指令调度) 可组合行为、设置优先级和预留资金，并查看候选获选或跳过的原因。更多示例、桌面录制与命令行回放、动作接口及限制见 [Bot SDK v1 指南](framework/sdk/README.md)。
 
 在「对战中心」选「盟军自动对战」，勾选「开局自动指挥」并点「准备对战」。请配套更新启动器和脚本。**精炼厂由 Bot 自动选址、生产和放置**，第二座和补建也使用同一流程。无限岛双矿的[实机短测](docs/v1/verification.md#dock02-auto)已验证两辆矿车停靠、返矿和资金增长。
 
@@ -101,11 +102,11 @@ npm.cmd run dev
 | `apps/desktop/` | Electron、React 和 shadcn/ui 界面 |
 | `apps/site/` | Astro 项目站和红色警戒 3 三阵营单位图鉴，[本地运行与部署说明](apps/site/README.md) |
 | `framework/` | AI 框架的 [npm workspace](framework/package.json)，统一构建、测试及打包 |
-| `framework/runner/` | 命令行运行器、录制和离线回放 |
-| `framework/runtime/` | Node.js 和 Electron 共用的 Bridge 客户端、对局调度、命令仲裁与执行确认 |
-| `framework/sdk/` | Bot 公共类型、行为和路径查询 |
+| `framework/tests/` | 框架与示例的自动化测试 |
+| `framework/runtime/` | 实时对局与离线测试的调度和仲裁、桌面端的 Bridge 客户端与命令执行确认 |
+| `framework/sdk/` | Bot 公共类型、行为、路径查询和离线测试命令 `ra3-bot` |
 | `framework/llm/`、`framework/advisor/` | 模型客户端和战局参谋 |
-| `framework/examples/` | 八个 TypeScript 项目模板，其中五个机器人内置于源码版桌面端 |
+| `framework/examples/` | TypeScript 项目模板和桌面内置机器人 |
 | `framework/scripts/` | 框架构建、Bot 项目创建和离线打包 |
 | `scripts/` | 跨项目演示验证、Windows 打包和发布工具 |
 | `contracts/` | [OpenAPI 3.1 契约](contracts/openapi.yaml)，定义状态、快照、指挥和生产接口 |

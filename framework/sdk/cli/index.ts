@@ -3,60 +3,16 @@ import { join } from 'node:path';
 import { agentHome, appPaths } from '../../../scripts/app-paths.mjs';
 import { parseArgs } from 'node:util';
 import { openReplayCatalog } from '../../runtime/src/bot/catalog-archive';
-import { readCatalog } from '../../sdk/src/catalog-source';
+import { readCatalog } from '../src/catalog-source';
 
-async function live(entry: string, name: string, control: boolean, record?: string) {
-  const { LiveSession } = await import('../../runtime/src/live-session');
-  const { scriptBotFactory } = await import('../../runtime/src/bot/manager');
-  const { Recorder } = await import('../../runtime/src/bot/recorder');
-  function fail(message: string) {
-    console.error(message);
-    process.exitCode = 1;
-    queueMicrotask(stop);
-  }
-  const recorder = new Recorder(() => {
-    if (recorder.error) fail('录制文件不完整 · ' + recorder.error);
-  });
-  const createBot = scriptBotFactory(entry, record ? recorder.start(record) : undefined, {
-    name,
-    cwd: process.cwd(),
-    onCleanup: done => session.trackCleanup(done),
-  });
-  const session: InstanceType<typeof LiveSession> = new LiveSession({
-    createBot,
-    autoControl: control,
-    offline: () => !!recorder.error,
-    onCleanupError(error) {
-      if (!process.exitCode) fail('Bot 清理失败 · ' + String(error));
-    },
-    onStatus({ matchId, mode, reason, bot }) {
-      console.log(JSON.stringify({ matchId, mode, reason, bot }));
-      if (bot?.error) fail(bot.error);
-    },
-    onControlError: reason => fail('无法继续自动指挥 · ' + reason),
-    onCommand: (intent, update) => console.log(JSON.stringify({ intent, update })),
-  });
-  let stopped = false;
-  function stop() {
-    if (stopped) return;
-    stopped = true;
-    try {
-      session.close();
-    } finally {
-      recorder.close();
-    }
-  }
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
-  session.start();
-}
+const offlineOnly = 'CLI 仅支持离线测试，请指定 --simulate、--replay 或 --benchmark。实时对战请使用桌面端。';
 
-function recording(path: string, kind: 'simulate' | 'record') {
+function recording(path: string) {
   if (/\.br$/i.test(path)) throw new Error('请先录制为 JSONL，结束后用 --compress 压缩。');
   if (path) return path;
   const { recordings } = appPaths();
   mkdirSync(recordings, { recursive: true, mode: 0o700 });
-  const file = join(recordings, kind + '-' + Date.now() + '.jsonl');
+  const file = join(recordings, 'simulate-' + Date.now() + '.jsonl');
   console.error('录制文件', file);
   return file;
 }
@@ -70,9 +26,7 @@ async function main() {
   // parseArgs requires a string option to have a value, even for an automatic destination.
   const { values, positionals } = parseArgs({
     args: args.map((arg, i) =>
-      (arg === '--simulate' || arg === '--record') && (i + 1 === args.length || args[i + 1].startsWith('--'))
-        ? arg + '='
-        : arg,
+      arg === '--simulate' && (i + 1 === args.length || args[i + 1].startsWith('--')) ? arg + '=' : arg,
     ),
     allowPositionals: true,
     options: {
@@ -81,8 +35,6 @@ async function main() {
       report: { type: 'string' },
       simulate: { type: 'string' },
       faults: { type: 'boolean' },
-      control: { type: 'boolean' },
-      record: { type: 'string' },
       replay: { type: 'string' },
       catalog: { type: 'string' },
       'export-catalog': { type: 'string' },
@@ -113,9 +65,7 @@ async function main() {
     return;
   }
   if (values.help || positionals.length !== 1) {
-    console.log(
-      'ra3-bot <bot.js> [--control] [--record [file.jsonl]] | ra3-bot <bot.js> --replay file.jsonl[.br] | ra3-bot <bot.js> --simulate [new.jsonl] [--faults]',
-    );
+    console.log('ra3-bot <bot.js> --simulate [new.jsonl] [--faults]');
     console.log('ra3-bot <bot.js> --benchmark suite.json [--report new-directory] [--compare baseline.js]');
     console.log('ra3-bot --print-home');
     console.log('ra3-bot --export-catalog 新文件.catalog.json');
@@ -124,21 +74,19 @@ async function main() {
     if (!values.help) process.exitCode = 1;
     return;
   }
-  if (!statSync(positionals[0]).isFile()) throw new Error('请指定编译后的 Bot 文件');
-  if (values.benchmark !== undefined) {
-    if (
-      values.report === '' ||
-      values.control ||
-      values.faults ||
-      values.replay !== undefined ||
-      values.record !== undefined ||
-      values.simulate !== undefined
-    )
-      throw new Error('批量测试仅支持离线运行，请指定新的报告目录或省略 --report');
+  const { benchmark: suite, simulate: destination, replay: file } = values;
+  if ([suite, destination, file].filter(value => value !== undefined).length !== 1) throw new Error(offlineOnly);
+  if (values.faults && destination === undefined) throw new Error('--faults 仅用于 --simulate');
+  if (suite === undefined && (values.compare !== undefined || values.report !== undefined))
+    throw new Error('--compare 和 --report 仅用于 --benchmark');
+  const [entry] = positionals;
+  if (!statSync(entry).isFile()) throw new Error('请指定编译后的 Bot 文件');
+  if (suite !== undefined) {
+    if (!suite || values.report === '' || values.compare === '') throw new Error('请指定批量测试的配置文件和有效路径');
     const { benchmark } = await import('../../runtime/src/bot/benchmark');
     const { passed, directory, candidate, baseline } = await benchmark(
-      positionals[0],
-      values.benchmark,
+      entry,
+      suite,
       values.report ?? join(appPaths().reports, 'benchmark-' + Date.now()),
       values.compare,
     );
@@ -146,42 +94,26 @@ async function main() {
     if (!passed) process.exitCode = 1;
     return;
   }
-  if (values.compare !== undefined || values.report !== undefined)
-    throw new Error('--compare 和 --report 仅用于 --benchmark');
   const { describeScript } = await import('../../runtime/src/bot/script');
-  const { label } = await describeScript(positionals[0]);
-  if (values.simulate !== undefined) {
-    if (values.control || values.replay !== undefined || values.record !== undefined)
-      throw new Error('模拟仅支持离线决策');
+  await describeScript(entry);
+  if (file !== undefined) {
+    const { replay } = await import('../../runtime/src/bot/replay');
+    return replay(entry, file, row => console.log(JSON.stringify(row)));
+  }
+  if (destination !== undefined) {
     const { simulate } = await import('../../runtime/src/bot/scenario');
-    const file = openSync(recording(values.simulate, 'simulate'), 'wx');
+    const fd = openSync(recording(destination), 'wx');
     try {
-      const summaries = await simulate(
-        positionals[0],
-        row => writeFileSync(file, JSON.stringify(row) + '\n'),
-        values.faults,
-      );
+      const summaries = await simulate(entry, row => writeFileSync(fd, JSON.stringify(row) + '\n'), values.faults);
       console.log(JSON.stringify(summaries));
     } finally {
-      closeSync(file);
+      closeSync(fd);
     }
-    return;
   }
-  if (values.faults) throw new Error('--faults 仅用于 --simulate');
-  if (values.replay !== undefined) {
-    if (values.control || values.record !== undefined) throw new Error('回放仅支持离线决策');
-    const { replay } = await import('../../runtime/src/bot/replay');
-    return replay(positionals[0], values.replay, row => console.log(JSON.stringify(row)));
-  }
-  return live(
-    positionals[0],
-    label,
-    values.control ?? false,
-    values.record === undefined ? undefined : recording(values.record, 'record'),
-  );
 }
 
 void main().catch(error => {
   console.error(String(error));
+  if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') console.error(offlineOnly);
   process.exitCode = 1;
 });

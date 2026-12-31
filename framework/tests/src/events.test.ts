@@ -249,7 +249,7 @@ test('worker awaits feedback, events, updates and strategy, separates match end 
           results: [receipt],
         });
       writeFileSync(file, lines.map(row => JSON.stringify(row)).join('\n'));
-      execFileSync(process.execPath, [resolve('runner/dist/cli.cjs'), entry, '--replay', file]);
+      execFileSync(process.execPath, [resolve('sdk/dist/cli.cjs'), entry, '--replay', file]);
       assert.deepEqual(readFileSync(trail, 'utf8').trim().split('\n'), [
         'managerStart',
         'start',

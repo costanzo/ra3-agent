@@ -36,6 +36,7 @@ import { stopLauncher } from './launcher-process';
 import type { ReplayFrame } from '@runtime/bot/replay';
 
 const kit = resolve('dist/kit');
+const sdkCli = 'node_modules/@ra3-agent/sdk/dist/cli.cjs';
 const testMeta = { id: 'workbench', name: 'workbench', version: '1.0.0', description: 'Local test', apiVersion: 2 };
 function scriptHeader(name: string, apiVersion = testMeta.apiVersion) {
   return metadataBanner({ ...testMeta, name, apiVersion }) + '\n';
@@ -1107,10 +1108,9 @@ test('portable skill creates a project offline and its examples make the documen
   await probe();
   await assert.rejects(probe(), /EEXIST/);
   const replay = async (name: string): Promise<ReplayFrame[]> => {
-    const runner = 'node_modules/@ra3-agent/runner/dist/cli.cjs';
     const script = 'dist/' + name + '.js';
     await embedBotMetadata(root, join(root, script));
-    const { stdout } = await node(root, runner, script, '--replay', file);
+    const { stdout } = await node(root, sdkCli, script, '--replay', file);
     return stdout
       .trim()
       .split('\n')
@@ -1161,14 +1161,13 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
   await npm(root, 'install');
   await npm(root, 'build');
   const node = (...args: string[]) => promisify(execFile)(process.execPath, args, { cwd: root, maxBuffer: 8000000 });
-  const cli = 'node_modules/@ra3-agent/runner/dist/cli.cjs';
-  const simulation = await node(cli, 'dist/bot.js', '--simulate', 'match.jsonl');
+  const simulation = await node(sdkCli, 'dist/bot.js', '--simulate', 'match.jsonl');
   assert.equal(JSON.parse(simulation.stdout).length, 2);
   await node('vendor/bot-kit-build.mjs', '--bundle');
   const script = join(temp, 'renamed.cjs');
   await copyFile(join(root, 'dist/bot.cjs'), script);
   assert.deepEqual(await readScriptMetadata(script), meta);
-  await node(cli, script, '--replay', 'match.jsonl');
+  await node(sdkCli, script, '--replay', 'match.jsonl');
   const frame: BotSnapshot = {
     source: 'native',
     mode: 'observe',
@@ -1245,7 +1244,7 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
     ),
   );
   for (const entry of ['dist/bot.js', script]) {
-    const { stdout } = await node(cli, entry, '--replay', 'air.jsonl');
+    const { stdout } = await node(sdkCli, entry, '--replay', 'air.jsonl');
     const actions = stdout
       .trim()
       .split('\n')
@@ -1292,7 +1291,7 @@ test('a third-party multi-file bot builds, replays and imports with the publishe
   assert.equal(JSON.parse(await readFile(path, 'utf8')).selectedId, 'retired-example');
 });
 
-test('the SDK core builder runs outside the repository with the packaged declarations and Runner', async t => {
+test('the SDK core builder runs outside the repository with the packaged declarations and CLI', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'ra3-core-'));
   t.after(() => rm(temp, { recursive: true }));
   const root = join(temp, '升阳电厂核心');
@@ -1384,8 +1383,7 @@ test('the SDK core builder runs outside the repository with the packaged declara
     { ...frame, source: 'demo' },
   ].map((row, i) => ({ ...row, sequence: i + 1, capturedAt: 1000 + i * 250 }));
   await writeFile(join(root, 'core.jsonl'), recordingText(rows));
-  const cli = 'node_modules/@ra3-agent/runner/dist/cli.cjs';
-  const { stdout } = await promisify(execFile)(process.execPath, [cli, 'dist/bot.js', '--replay', 'core.jsonl'], {
+  const { stdout } = await promisify(execFile)(process.execPath, [sdkCli, 'dist/bot.js', '--replay', 'core.jsonl'], {
     cwd: root,
   });
   const actions = stdout
@@ -1406,6 +1404,35 @@ test('the SDK core builder runs outside the repository with the packaged declara
     [],
     [],
   ]);
+});
+
+test('SDK migration preserves custom commands and avoids competing with a manually managed Runner', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'ra3-upgrade-'));
+  t.after(() => rm(temp, { recursive: true }));
+  const root = join(temp, 'project');
+  await createBot(kit, root, 'hello-bot');
+  const pkg = join(root, 'package.json');
+  const manifest = JSON.parse(await readFile(pkg, 'utf8'));
+  const runner = '@ra3-agent/runner';
+  manifest.scripts.dev = 'node watch.js';
+  manifest.scripts.start = 'node custom.js';
+  manifest.scripts.test = 'node --test';
+  manifest.dependencies[runner] = '0.1.0';
+  await writeFile(pkg, JSON.stringify(manifest));
+  assert.equal((await versions(root, kit)).upgradable, false);
+  delete manifest.dependencies[runner];
+  manifest.devDependencies[runner] = '0.1.0';
+  await writeFile(pkg, JSON.stringify(manifest));
+  assert.equal((await versions(root, kit)).upgradable, false);
+  delete manifest.devDependencies[runner];
+  manifest.dependencies[runner] = 'file:vendor/kit-old/ra3-agent-runner-0.1.0.tgz';
+  await writeFile(pkg, JSON.stringify(manifest));
+  const guide = join(root, '.agents/skills/ra3-bot/references/testing.md');
+  await writeFile(guide, 'my instructions');
+  await upgrade(root, kit, () => npm(root, 'install'));
+  assert.deepEqual(JSON.parse(await readFile(pkg, 'utf8')).scripts, manifest.scripts);
+  assert.equal(await readFile(guide, 'utf8'), 'my instructions');
+  assert.equal((await versions(root, kit)).upgradable, false);
 });
 
 test('standalone templates, offline installation, dependency updates, replay and recovery', async t => {
@@ -1440,11 +1467,10 @@ test('standalone templates, offline installation, dependency updates, replay and
     assert.deepEqual(await readScriptMetadata(bundled), metadata);
     // The infantry benchmark explicitly requires exactly two buildings and 37 infantry.
     if (template === 'allied-infantry-rush') {
-      const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
       const suite = resolve('dist/benchmarks/infantry-rush.json');
       const run = await promisify(execFile)(
         process.execPath,
-        [runner, bundled, '--benchmark', suite, '--report', 'result'],
+        [sdkCli, bundled, '--benchmark', suite, '--report', 'result'],
         { cwd: root },
       );
       assert.equal(JSON.parse(run.stdout).candidate.passed, 2);
@@ -1456,11 +1482,32 @@ test('standalone templates, offline installation, dependency updates, replay and
     const lock = join(root, 'package-lock.json');
     const oldLock = await readFile(lock, 'utf8');
     const manifest = JSON.parse(await readFile(pkg, 'utf8'));
+    assert.deepEqual(Object.keys(manifest.dependencies), ['@ra3-agent/sdk']);
+    assert.equal(manifest.scripts.dev, undefined);
+    assert.equal(manifest.scripts.start, undefined);
+    assert.equal(manifest.scripts.check, 'tsc --noEmit');
+    assert.equal(manifest.scripts.test, 'npm run build && ra3-bot dist/bot.js --simulate');
+    assert.equal(manifest.scripts.replay, 'ra3-bot dist/bot.js --replay');
+    assert.equal(manifest.scripts.benchmark, 'ra3-bot dist/bot.js --benchmark');
+    const newScripts = manifest.scripts;
+    const helper = join(root, '.agents/skills/ra3-bot/scripts/replay.mjs');
+    const sdkHelper = await readFile(helper, 'utf8');
+    const oldHelper = sdkHelper.replaceAll('sdk', 'runner');
+    await writeFile(helper, oldHelper);
     const botFile = join(root, 'bot.json');
     const botConfig = await readFile(botFile, 'utf8');
     await writeFile(botFile, JSON.stringify({ ...JSON.parse(botConfig), apiVersion: 99 }));
     assert.equal((await versions(root, kit)).compatible, false);
     await writeFile(botFile, botConfig);
+    manifest.dependencies['@ra3-agent/runner'] = 'file:vendor/ra3-agent-runner-0.1.0.tgz';
+    manifest.scripts = {
+      build: newScripts.build,
+      bundle: newScripts.bundle,
+      dev: 'npm run build && ra3-bot dist/bot.js',
+      start: 'ra3-bot dist/bot.js',
+    };
+    await writeFile(pkg, JSON.stringify(manifest));
+    assert.equal((await versions(root, kit)).upgradable, true);
     manifest.dependencies['@ra3-agent/sdk'] = 'file:vendor/old.tgz';
     const old = JSON.stringify(manifest);
     await writeFile(pkg, old);
@@ -1474,9 +1521,15 @@ test('standalone templates, offline installation, dependency updates, replay and
     );
     assert.equal(await readFile(pkg, 'utf8'), old);
     assert.equal(await readFile(lock, 'utf8'), oldLock);
+    assert.equal(await readFile(helper, 'utf8'), oldHelper);
     await npm(root, 'build');
     await upgrade(root, kit, () => npm(root, 'install'));
     assert.equal((await versions(root, kit)).upgradable, false);
+    const upgraded = JSON.parse(await readFile(pkg, 'utf8'));
+    assert.deepEqual(Object.keys(upgraded.dependencies), ['@ra3-agent/sdk']);
+    assert.deepEqual(upgraded.scripts, newScripts);
+    assert.doesNotMatch(await readFile(lock, 'utf8'), /@ra3-agent\/runner/);
+    assert.equal(await readFile(helper, 'utf8'), sdkHelper);
     assert.equal(await readFile(source, 'utf8'), original);
     await npm(root, 'build');
 
@@ -1515,9 +1568,8 @@ test('standalone templates, offline installation, dependency updates, replay and
     await writeFile(broken, '\n{bad');
     await assert.rejects(review(entry, broken, root, false), /第 2 行/);
 
-    const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
     const run = (args: string[]) =>
-      promisify(execFile)(process.execPath, [runner, entry, ...args], { cwd: root, maxBuffer: 8_000_000 });
+      promisify(execFile)(process.execPath, [sdkCli, entry, ...args], { cwd: root, maxBuffer: 8_000_000 });
     const cli = await run(['--replay', compressed]);
     const summarize = (path: string) =>
       promisify(execFile)(process.execPath, ['.agents/skills/ra3-bot/scripts/replay.mjs', path], { cwd: root });
@@ -1544,11 +1596,11 @@ test('standalone templates, offline installation, dependency updates, replay and
     assert.ok(recovered.frames.some(row => row.feedback.some(f => f.reason === 'observation_timeout')));
     assert.ok(recovered.frames.every(row => row.matchesRecording));
     assert.equal(recovered.frames.find(row => row.matchId === 'demo-2')?.sequence, 1);
-    await assert.rejects(run(['--simulate', faults, '--control']), /离线决策/);
+    for (const args of [[], ['--control'], ['--record']]) await assert.rejects(run(args), /离线/);
   }
 });
 
-test('standalone Runner handles Bot metadata and recorded decisions, API mismatch and offline suite without Electron', async t => {
+test('SDK CLI handles Bot metadata and recorded decisions, API mismatch and offline suite without Electron', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ra3-sdk-'));
   t.after(() => rm(dir, { recursive: true }));
   const root = join(dir, '独立 Bot');
@@ -1567,8 +1619,7 @@ test('standalone Runner handles Bot metadata and recorded decisions, API mismatc
   await npm(root, 'install');
   await npm(root, 'build');
   await embedBotMetadata(root, join(root, 'dist/example.js'));
-  const runner = join(root, 'node_modules/@ra3-agent/runner/dist/cli.cjs');
-  const run = (...args: string[]) => promisify(execFile)(process.execPath, [runner, ...args], { cwd: root });
+  const run = (...args: string[]) => promisify(execFile)(process.execPath, [sdkCli, ...args], { cwd: root });
   const recording = join(root, 'example.jsonl');
   const snapshot: BotSnapshot = {
     matchId: 'example',

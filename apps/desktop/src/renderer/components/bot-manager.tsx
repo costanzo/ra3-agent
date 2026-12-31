@@ -381,7 +381,7 @@ export function BotManagerPage({ feed, battle, onReplay }: { feed: Feed; battle:
                         ))}
                         {versions.upgradable && (
                           <>
-                            <p>{tr('bots.replacesAndReinstallsSdkAndRunner')}</p>
+                            <p>{tr('bots.updateSdk')}</p>
                             <button
                               className="agent-button"
                               disabled={busy || isActive}

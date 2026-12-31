@@ -32,7 +32,7 @@ function vocabulary(data: CatalogData) {
 
 let active: CatalogPack | undefined;
 
-/** Internal startup hook for the offline runner. Never replace indexes after SDK initialization. */
+/** Internal startup hook for the offline CLI. Never replace indexes after SDK initialization. */
 export function selectReplayCatalog(input: unknown) {
   if (active) throw new Error('Catalog already initialized');
   validateCatalog(input);

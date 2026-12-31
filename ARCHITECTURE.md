@@ -48,7 +48,7 @@ flowchart LR
 | `apps/launcher/bridge/` | 轮询游戏观测、维护对局状态和最新快照，并提供 HTTP 服务。 | [Bridge 入口](apps/launcher/bridge/src/lib.rs) · [原生轮询](apps/launcher/bridge/src/native/runtime.rs) · [状态存储](apps/launcher/bridge/src/state.rs) · [HTTP 路由](apps/launcher/bridge/src/api/http.rs) |
 | `apps/launcher/game/` | 检测 Windows 游戏进程、校验构建、采集对局数据，并读取和控制当前游戏进程的后台声音。 | [进程访问](apps/launcher/game/src/platform/windows/process.rs) · [对局识别](apps/launcher/game/src/profiles/steam_tuc_112/observation.rs) · [后台声音](apps/launcher/game/src/profiles/steam_tuc_112/sound.rs) |
 | `apps/desktop/` | Electron 主进程负责窗口、SSE 订阅和 HTTP 操作，preload 暴露状态订阅与操作 IPC，React 渲染层用 shadcn/ui 展示数据。 | [主进程](apps/desktop/src/main/index.ts) · [HTTP 客户端](framework/runtime/src/bridge-client.ts) · [preload](apps/desktop/src/preload.ts) · [渲染入口](apps/desktop/src/renderer/index.tsx) |
-| `framework/` | npm workspace，包含 SDK、Runtime、Runner、模型客户端和战局参谋。示例随框架构建。 | [工作区清单](framework/package.json) · [构建脚本](framework/scripts/build.mjs) · [Runner](framework/runner/src/cli.ts) |
+| `framework/` | npm workspace，包含 SDK、Runtime、模型客户端和战局参谋。示例随框架构建。 | [工作区清单](framework/package.json) · [构建脚本](framework/scripts/build.mjs) · [SDK 离线命令](framework/sdk/cli/index.ts) |
 | `contracts/` | 维护 HTTP 路由、字段和响应，共享三阵营对象、生产关系及能力定义。 | [OpenAPI 契约](contracts/openapi.yaml) · [游戏目录](contracts/game-catalog.json) |
 
 ### 游戏目录和脚本边界
@@ -56,14 +56,14 @@ flowchart LR
 [游戏目录](contracts/game-catalog.json)保存模板 ID、变体、阵营、科技前置、生产选项、技能、模式、指定攻击限制与协议。官网与 SDK 共享[单位形态、装甲与机动数据](contracts/unit-catalog.json)，由同一版 EA XML 生成[武器、弹头与分类数据](contracts/weapon-catalog.json)。[更新与校验方法](apps/site/README.md#图鉴数据)。
 
 - **Launcher** 在单文件中内嵌游戏目录和武器目录。Bridge 监听前，[Game 加载器](apps/launcher/game/src/catalogs/loader.rs)用 Serde 解析需要的字段，校验引用、射程和派发参数，按武器挂载的分类识别潜艇与可指定的水面载具。[进程内只读目录](apps/launcher/game/src/catalogs/mod.rs)提供名称、生产关系、技能等查询。修改内嵌数据需重建 Launcher，原生指令不读取外部数据包。
-- **SDK** 构建时[整理公开 JSON](framework/scripts/generate-catalog.mjs)，展开单位形态、统一阵营名称、移除派发参数和图鉴文案，仅为模板、生产类型与开局协议生成 TypeScript 类型。Node SDK 随包带 JSON，Electron、Runner 和单文件 Bot 把 JSON 文本打入自己的包。每个 SDK 实例在初始化时[校验并冻结数据](framework/sdk/src/catalog-source.ts)，[创建只读索引](framework/sdk/src/catalog-index.ts)。Runtime、桌面和参谋通过同一套接口查询。
-- **离线复算** 使用宿主目录版本与 Bot 自带目录摘要分别核对。构建时按内容摘要保留 `contracts/generated/catalogs/<contentHash>.catalog.json`，该目录被 Git 忽略。长期保留的录制需另存对应数据包和 Bot。Runner 可在初始化前显式选择兼容的归档数据，进程运行中不更换。见 [SDK 回放说明](framework/sdk/README.md#catalog-replay)。
+- **SDK** 构建时[整理公开 JSON](framework/scripts/generate-catalog.mjs)，展开单位形态、统一阵营名称、移除派发参数和图鉴文案，仅为模板、生产类型与开局协议生成 TypeScript 类型。Node SDK 随包带 JSON，Electron、SDK CLI 和单文件 Bot 把 JSON 文本打入自己的包。每个 SDK 实例在初始化时[校验并冻结数据](framework/sdk/src/catalog-source.ts)，[创建只读索引](framework/sdk/src/catalog-index.ts)。Runtime、桌面和参谋通过同一套接口查询。
+- **离线复算** 使用宿主目录版本与 Bot 自带目录摘要分别核对。构建时按内容摘要保留 `contracts/generated/catalogs/<contentHash>.catalog.json`，该目录被 Git 忽略。长期保留的录制需另存对应数据包和 Bot。SDK CLI 可在初始化前显式选择兼容的归档数据，进程运行中不更换。见 [SDK 回放说明](framework/sdk/README.md#catalog-replay)。
 
 目录表示平台认识的对象，实际能力来自每帧快照。Runtime 将快照映射为 SDK 数据，提供步兵、车辆与轰炸机视图，通过 `actors`、`evacuations` 和 `maintenance` 补充本地对象能力。脚本返回提案，宿主复核当前对象、可见性、手动接管和预算，最后由 Bridge 根据当前快照校验命令。[能力矩阵](docs/v1/platform.md)区分已登记、可提交、可确认和待实机项。
 
 [Runtime 命令说明](framework/runtime/src/command-labels.ts)统一生成脚本候选、桌面计划、日志与回放的动作说明。单个单位技能由当前能力和目标种类决定。部署建造场与整组撤出使用专项动作，防止绕过建造条件和成员接管检查。
 
-桌面项目通过 `bot.json` 与 `package.json` 的 `ra3Bot.entry` 声明入口和元数据。独立脚本和 Runner 使用 RA3Bot 文件头，当前要求 Bot API v2。随平台发布的模板由[示例发现脚本](framework/scripts/examples.mjs)读取 `framework/examples/*/bot.json`，支持多文件源码。桌面、建项工具和 Windows 打包读取同一份 `artifacts.json`。普通策略迭代无需修改宿主或重打平台包。
+桌面项目通过 `bot.json` 与 `package.json` 的 `ra3Bot.entry` 声明入口和元数据。桌面端和 SDK CLI 从独立脚本的 RA3Bot 文件头读取元数据，当前要求 Bot API v2。随平台发布的模板由[示例发现脚本](framework/scripts/examples.mjs)读取 `framework/examples/*/bot.json`，支持多文件源码。桌面、建项工具和 Windows 打包读取同一份 `artifacts.json`。普通策略迭代无需修改宿主或重打平台包。
 
 ### Rust workspace 与进程生命周期
 
@@ -140,7 +140,7 @@ Bridge 在本地回环地址提供状态、快照和操作接口，响应带 `Ca
 
 [三类命令](apps/README.md#指挥和生产接口)共用 `matchId`、`action` 和 `200 {status, sequence}` 回执。Bridge 在 Demo 写入快照时再次核对租约，`applied` 携带已更新的序号。原生命令按本局快照校验后交给 Game，在模拟线程复核对象归属并提交。原生 `submitted` 携带后续观察的起始序号，游戏内实际效果另行确认。
 
-[实时会话](framework/runtime/src/live-session.ts)统一处理 Electron 和 Runner 的实时订阅、指挥权和发令队列。每个宿主可以独立观察。自动指挥和手动操作都必须取得当前对局的[租约](apps/launcher/bridge/src/state/control.rs)，上述三个命令接口要求 `X-RA3-Control` 请求头。声音与镜头独立。租约在最后一次申请或续期的 5 秒后失效，收到有效数据或心跳时检查租约，约每秒续期一次。暂停、退局、切换机器人或退出宿主时主动释放。显式接管必须匹配用户确认时的冲突，旧请求无法接管新持有人。原生发令在排队前和提交前检查指挥权。已提交的操作仍可能生效。
+[实时会话](framework/runtime/src/live-session.ts)处理 Electron 的实时订阅、指挥权和发令队列。Bridge 允许多个本地客户端独立观察。自动指挥和手动操作都必须取得当前对局的[租约](apps/launcher/bridge/src/state/control.rs)，上述三个命令接口要求 `X-RA3-Control` 请求头。声音与镜头独立。租约在最后一次申请或续期的 5 秒后失效，收到有效数据或心跳时检查租约，约每秒续期一次。暂停、退局、切换机器人或退出宿主时主动释放。显式接管必须匹配用户确认时的冲突，旧请求无法接管新持有人。原生发令在排队前和提交前检查指挥权。已提交的操作仍可能生效。
 
 [BridgeClient](framework/runtime/src/bridge-client.ts) 为每个宿主建立一条 `GET /v1/events` 长连接。首连、重新订阅、进入新局或订阅者跟不上时用 `init` 建立完整基线。[发布端](apps/launcher/bridge/src/api/events.rs)从同一次加锁读取状态和共享快照，在锁外计算变化并编码。无订阅者时跳过编码，多个订阅者共享同一条更新。每个订阅者只需记录收到的发布版本。过期定时器与游戏采集独立，退出时主动结束流。
 
@@ -154,7 +154,7 @@ preload 提供 `window.ra3.getFeed()` 读取当前数据，以及 `window.ra3.on
 
 ## TypeScript Agent
 
-Electron 和独立 Runner 通过 [LiveSession](framework/runtime/src/live-session.ts) 订阅 Bridge、申请本局指挥权并提交命令。两端只运行选定的 [SDK 机器人](framework/sdk/README.md)。桌面的「盟军自动对战」来自 [allied-baseline](framework/examples/allied-baseline/src/bot.ts)，与其他示例使用相同的加载入口。
+Electron 通过 [LiveSession](framework/runtime/src/live-session.ts) 订阅 Bridge、申请本局指挥权并提交命令。实时对战只通过桌面端运行选定的 [SDK 机器人](framework/sdk/README.md)。桌面的「盟军自动对战」来自 [allied-baseline](framework/examples/allied-baseline/src/bot.ts)，与其他示例使用相同的加载入口。
 
 ```mermaid
 flowchart LR
@@ -182,7 +182,7 @@ flowchart LR
 1. [快照适配器](framework/runtime/src/bot/actions.ts) 将战场、动作能力、在途生产费用和接管状态转换为 SDK 快照。[Worker](framework/runtime/src/bot/worker.ts) 把反馈和观测交给机器人。单位查询、开局、补员、小队等逻辑由 [SDK Manager](framework/sdk/src/manager-pipeline.ts) 和机器人代码组织。
 2. [BotManager](framework/runtime/src/bot/manager.ts) 串行执行决策。等待期间若收到新快照，宿主用最新一帧复核目标、预算、能力和接管状态。每次最多接受 128 个候选，新旧快照采样时间相差超过一秒时拒绝该批动作。[Scheduler](framework/runtime/src/bot/scheduler.ts) 记录候选的取舍原因，同一快照至多提交一条自动命令。
 3. [CommandExecutor 和 CommandGate](framework/runtime/src/core/command-executor.ts) 分别跟踪单位、生产和协议命令的结果，并串行发送请求。等待中的手动操作优先。需要确认效果时，执行器结合回执和后续快照核对实际对象，例如训练检查指定生产建筑的队列，放置检查目标附近的己方建筑。[MoveTracker](framework/runtime/src/core/move-tracker.ts) 在单位起步后继续跟踪到达与受阻。
-4. 录制保留机器人实际接收的输入、仲裁结果和失效原因。[Runner 回归](framework/runner/src/runner.test.ts)覆盖机器人生命周期、接管、命令确认与切局，[桌面回归](apps/desktop/src/main/agent/agent.test.ts)覆盖 Bridge、指挥权与手动操作。
+4. 录制保留机器人实际接收的输入、仲裁结果和失效原因。[运行时回归](framework/tests/src/runtime.test.ts)覆盖机器人生命周期、接管、命令确认与切局，[桌面回归](apps/desktop/src/main/agent/agent.test.ts)覆盖 Bridge、指挥权与手动操作。
 
 ## 构建与变更位置
 
@@ -196,10 +196,12 @@ flowchart LR
 
 [模板打包](framework/scripts/pack-kit.mjs)从锁定依赖和构建产物生成离线包。[项目生成](framework/scripts/bot-kit.mjs)供 CLI 与桌面主进程共用。桌面构建会先构建框架。首次构建前，在 `framework/` 和 `apps/desktop/` 分别运行 `npm ci`。安装、版本检测、升级与回退都在主进程执行，渲染层通过受限 IPC 传递模板名和项目 ID。文件选择由主进程完成。
 
+`@ra3-agent/sdk` 提供两个独立入口。TypeScript 编译 `sdk/src`，公开 `dist/index.js` 和声明文件。esbuild 单独打包 `sdk/cli` 的 `ra3-bot` 和相邻的 `bot-worker.cjs`，仅引入离线所需的 Runtime 代码。脚本导入 SDK 时不会加载 CLI。`npm test` 另行打包 `tests/src/` 的回归测试，`npm run advisor:eval` 单独构建参谋评测入口。
+
 [离线场景](framework/runtime/src/bot/scenario.ts)只依赖 SDK 快照、独立 Bot 进程与调度器，不创建 Bridge 客户端。[回放](framework/runtime/src/bot/replay.ts)在 CLI 流式输出，在桌面按文件、帧数和结果大小限制内存。两者消费同一录制格式。实时图形和耗时由 worker 按帧采集，随调度记录传递，过期时由宿主失效处理和视图共同清空。工作台回归在桌面构建后执行 `npm --prefix apps/desktop run test:workbench`。
 
 ### 批量离线测试
 
 [场景配置](framework/runtime/src/bot/scenario-config.ts)限制总帧数、事件顺序和地图参数。每个场景由 [runMatch](framework/runtime/src/bot/scenario.ts) 创建新的模拟状态、调度器和 Bot 进程。跳过观测时模拟时钟继续走，下一帧重置事件基线。正常结束须等待清理回执和进程退出，再写入结束记录并启动下一局。原先的双局模拟继续使用相同入口。
 
-[批量 Runner](framework/runtime/src/bot/benchmark.ts)按场景和种子分别运行两份可选的策略，记录进程 RSS 和每帧决策耗时。默认只保存逐局汇总和决策摘要，配置 recordFirst 后另存首轮各场景的 JSONL。运行失败时保留已完成的逐局数据，失败局不计入达标数。参数和复现方法见[回归指南](benchmarks/README.md)。
+[批量测试](framework/runtime/src/bot/benchmark.ts)按场景和种子分别运行两份可选的策略，记录进程 RSS 和每帧决策耗时。默认只保存逐局汇总和决策摘要，配置 recordFirst 后另存首轮各场景的 JSONL。运行失败时保留已完成的逐局数据，失败局不计入达标数。参数和复现方法见[回归指南](benchmarks/README.md)。

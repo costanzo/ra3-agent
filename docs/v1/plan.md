@@ -4,7 +4,7 @@
 
 每行是一项可交接任务。默认从上往下执行，阶段标题下列出依赖和入口。空框为待办，开始后追加「进行中」及剩余工作，受阻写「阻塞」或「待实机」及恢复条件。只有满足本行验收、相关回归通过且有验证记录后才勾选。任务不必对应单次提交。
 
-每阶段同步公开 API 文档、可运行示例、自动化测试和错误处理。涉及接口时从 Rust、OpenAPI 一直核对到两个宿主。第三方示例只能使用发布包的公开导出。保持旧 Bot、旧录制可用，新增能力不可用时提供明确反馈。
+每阶段同步公开 API 文档、可运行示例、自动化测试和错误处理。涉及接口时从 Rust、OpenAPI 一直核对到 Runtime、桌面端和适用的 SDK 离线测试。第三方示例只能使用发布包的公开导出。保持旧 Bot、旧录制可用，新增能力不可用时提供明确反馈。
 
 <a id="events"></a>
 ## 实时事件流
@@ -25,7 +25,7 @@
 - [x] **CAT02** Launcher 以结构体加载内嵌 JSON，监听前检查引用及派发参数，移除七类 Rust 源码生成。单文件发布保留。
 - [x] **CAT03** SDK 只生成必要的类型和公开 JSON 资源，初始化时校验并建立索引。核对外部 Bot、Electron 和 Runner。
 - [x] **CAT04** 宿主和 Bot 分别记录目录版本，支持导出及离线载入历史目录。检查旧脚本、旧录制、版本不匹配与无效数据包。[自动验证](verification.md#catalog)
-- [ ] **CAT05** 随 UNIT05、UI02 在 Windows Steam TUC 1.12 单机复核变体建筑、基础报价、科技门槛、武器模式、技能可用性和新录制复算。对比使用同一目录版本的 Launcher、桌面与 Runner。
+- [ ] **CAT05** 随 UNIT05、UI02 在 Windows Steam TUC 1.12 单机复核变体建筑、基础报价、科技门槛、武器模式、技能可用性和新录制复算。对比使用同一目录版本的 Launcher、桌面与 SDK CLI。
 
 <a id="unit-data"></a>
 ## 单位数据与海军
@@ -75,7 +75,7 @@
 <a id="world"></a>
 ## 第一阶段 · World 与集合查询
 
-起点为现有 Snapshot。入口在 [SDK](../../framework/sdk/src/)、[Bridge 适配器](../../framework/runtime/src/adapters/bridge-adapter.ts)、[外部 Bot 映射](../../framework/runtime/src/bot/actions.ts)和 [Runner 测试](../../framework/runner/src/runner.test.ts)。
+起点为现有 Snapshot。入口在 [SDK](../../framework/sdk/src/)、[Bridge 适配器](../../framework/runtime/src/adapters/bridge-adapter.ts)、[外部 Bot 映射](../../framework/runtime/src/bot/actions.ts)和 [运行时测试](../../framework/tests/src/runtime.test.ts)。
 
 - [x] **W01** 梳理 HTTP、WorldView、SDK 三层模型，记录来源、身份、完整性、可见性和模式差异。交付 [数据表及测试输入](world-data.md)。
 - [x] **W02** 定义 World、Player、Unit、Building、Position 的公开类型和缺省语义。确定兼容旧 `onStep(snapshot)` 的入口，加入完整、缺失两类样本及旧脚本编译用例。验收时类型检查通过，能从公开包表达预期输入输出，不要求本步完成所有查询。
@@ -137,7 +137,7 @@
 <a id="squads"></a>
 ## 第六阶段 · 小队、战斗与完整对局
 
-依赖 P05。对照 [SDK 小队](../../framework/sdk/src/squads.ts)、[小队策略](../../framework/sdk/src/squad-strategy.ts)和 [Runner 回归](../../framework/runner/src/runner.test.ts)。只处理单机游戏内的可用动作。S01–S05 已验收，见[动作能力表](../../framework/sdk/README.md#动作能力表)、[小队测试](../../framework/runner/src/squads.test.ts)和[实机记录](verification.md#s05)。
+依赖 P05。对照 [SDK 小队](../../framework/sdk/src/squads.ts)、[小队策略](../../framework/sdk/src/squad-strategy.ts)和 [运行时回归](../../framework/tests/src/runtime.test.ts)。只处理单机游戏内的可用动作。S01–S05 已验收，见[动作能力表](../../framework/sdk/README.md#动作能力表)、[小队测试](../../framework/tests/src/squads.test.ts)和[实机记录](verification.md#s05)。
 
 - [x] **S01** 建立 SDK 动作能力表，逐项对照演示、原生和公开动作。补齐示例所需的移动、姿态、目标交互和技能接口，逐项验证回执。未支持动作提供原因，禁止向不可见对象发出目标操作。
 - [x] **S02** 提供 SquadManager 的创建、编组、角色分配、集结、增援、撤回和解散。测试成员损失、手动释放和多个小队争用同一单位。
@@ -390,16 +390,17 @@
 - [ ] **LAUNCH02** [Windows 预览包](verification.md#layout01-preview)已验证单文件演示启动和托管退出。待验证复用外部启动器，结合 UI02 真实单机遭遇战核对切局、地形相关操作、技能视野和生产前置。保留 UI02、UI03、SOUND01 与 RUSH09 的恢复位置。
 
 <a id="hosts"></a>
-## Electron 与 Bot Runner
+## Electron 与 SDK 离线工具
 
 - [x] **HOST01** 2026-12-21 已修复 Electron 与 Bot Runner 复审的 13 项问题，完成[离线测试和隔离演示](verification.md#host01)。两端共用实时会话、指挥权、录制与子进程收尾逻辑。Bridge 按局限制发令，HTTP 客户端与启动器需同步更新。
-- [ ] **HOST02** [Windows 预览包](verification.md#layout01-preview)已通过隔离演示。结合 LAUNCH02、UI02，在已获授权的单机遭遇战核对桌面与独立 Runner 并行观察、显式接管、延迟生产确认、离线切换、控制台 Ctrl+C、异常退出与下一局。另核对真实地形晚到和同局重连记录。
+- [ ] **HOST02** [Windows 预览包](verification.md#layout01-preview)已通过隔离演示。结合 LAUNCH02、UI02，在已获授权的单机遭遇战核对桌面观察、显式接管、延迟生产确认、离线切换、异常退出与下一局。HOST09 后只用桌面运行实时 Bot，独立客户端竞争改在隔离演示验证。另核对真实地形晚到和同局重连记录。
 - [x] **HOST03** 2026-12-28 [移除 Runtime 内置策略与旧调度管线](verification.md#host03)。两端统一执行 SDK 机器人，迁移同局接管、切局、移动、训练、建造与侦察回归。实机接续 HOST02、UI02。
 - [x] **HOST04** 2026-12-28 [统一对局命令接口并复核契约](verification.md#host04)。保留指挥权租约，按单位、建筑和玩家统一请求、回执与失败原因。同步迁移 Bridge、Runtime、Electron、Runner 和测试，独立演示直接按 OpenAPI 校验。实机接续 HOST02、LAUNCH02、UI02。
 - [x] **HOST05** 2026-12-28 [清理闲置代码、旧桌面 IPC 和旧版发布分支](verification.md#host05)。保留公开 SDK、用户数据迁移和 Windows 原生兼容逻辑。实机接续 HOST02、LAUNCH02、UI02。
 - [x] **HOST06** 2026-12-28 [清理 SDK 旧动作、建造与射程入口、旧项目和数据迁移](verification.md#host06)。Bot API v2、八个模板、录制与配置校验已同步。保留桌面手动方向操作、原始和压缩录制。Windows 原生历史回调未改，实机接续 HOST02、LAUNCH02、UI02。
 - [x] **HOST07** 2026-12-28 [清理 Windows 原生历史回调](verification.md#host07)。保留当前回调完整校验和同版本复用，只在游戏原始回调仍在位时安装。自动检查通过，实机验收保留在 CMD08，接续 HOST02、LAUNCH02、UI02。
 - [x] **HOST08** 2026-12-31 按用户要求[同一用户目录只运行一个桌面端](verification.md#host08)。Windows 开发版和解压版通过并发启动、最小化唤醒、目录隔离、异常重启与两局演示。保留独立 Runner 和启动器的原有行为。真实一体化对战接续 UI02。
+- [x] **HOST09** 2026-12-31 按用户要求[将离线 CLI 并入 SDK](verification.md#host09)，移除独立 Runner，实时 Bot 只从桌面运行。模板升级、离线交付、录制复算和隔离演示通过。实机保留 HOST02、UI02、SSE04。
 
 ## 工程目录
 

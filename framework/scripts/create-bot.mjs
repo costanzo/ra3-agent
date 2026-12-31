@@ -17,7 +17,7 @@ const kit = await mkdtemp(join(tmpdir(), 'ra3-kit-'));
 try {
   await packKit(kit);
   await createBot(kit, target, example);
-  console.log('已创建', target, '。进入该目录后运行 npm install 和 npm run dev。');
+  console.log('已创建', target, '。进入该目录后运行 npm install --offline 和 npm test。实时对战请用桌面端打开项目。');
 } finally {
   await rm(kit, { recursive: true });
 }

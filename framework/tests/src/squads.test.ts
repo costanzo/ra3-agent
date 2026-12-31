@@ -985,7 +985,7 @@ test('CLI replay never attacks a lost contact or moves through a blocked route',
     );
     const output = execFileSync(
       process.execPath,
-      [resolve('runner/dist/cli.cjs'), resolve('examples/allied-baseline/dist/bot.cjs'), '--replay', file],
+      [resolve('sdk/dist/cli.cjs'), resolve('examples/allied-baseline/dist/bot.cjs'), '--replay', file],
       { encoding: 'utf8' },
     );
     const rows: Decision[] = output

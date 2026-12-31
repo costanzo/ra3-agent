@@ -57,6 +57,7 @@ try {
   await writeFile(join(sandbox, 'bot.json'), JSON.stringify(demoMetadata));
   await writeFile(join(sandbox, 'package.json'), JSON.stringify({
     name: 'demo-project', ra3Bot: { entry: 'dist/bot.js' }, scripts: { build: 'echo build' },
+    dependencies: { '@ra3-agent/sdk': 'file:vendor/old.tgz', '@ra3-agent/runner': 'file:vendor/runner.tgz' },
   }));
   const config = join(sandbox, 'config');
   const robots = join(config, 'robots.json');
@@ -135,7 +136,7 @@ try {
   // The main process cancels renderer-initiated navigation, including location.reload().
   await evaluate('window.beforeLanguageReload = true');
   socket.send(JSON.stringify({ id: ++nextId, method: 'Page.reload' }));
-  await until('English after reload', () => evaluate("!window.beforeLanguageReload && document.documentElement.lang === 'en-US' && !!document.querySelector('.setup')"));
+  await until('English after reload', () => evaluate("!window.beforeLanguageReload && document.documentElement?.lang === 'en-US' && !!document.querySelector('.setup')"));
   await evaluate("document.querySelector('.nav-settings').click()");
   await changeLanguage('zh-CN');
   await evaluate("document.querySelector('.app-sidebar nav button').click()");
@@ -260,6 +261,12 @@ try {
     await until(name, () => evaluate(`document.querySelector('#battle-bot')?.value === '${id}'`));
     await openDetails(name + ' v1.0.0', source);
     if (id === 'demo-project') {
+      await click('版本');
+      await until('SDK upgrade', () => evaluate("document.querySelector('.bot-main').innerText.includes('更新到随附版本')"));
+      const versions = await evaluate("document.querySelector('.bot-main').innerText");
+      assert.match(versions, /@ra3-agent\/sdk/);
+      assert.doesNotMatch(versions, /runner/i);
+      await click('批量测试');
       // The test project has a build script but deliberately produces no entry file.
       const reply = await evaluate(`window.ra3.requestBot({type:'prepare', id:'demo-project',
         mode:'${nativeAvailable ? 'native' : 'demo'}', autoControl:false})`);
@@ -659,27 +666,24 @@ try {
   assert.equal(await mode(), 'control');
   console.log('Duplicate launch exited without changing the active bot, control or recording.');
 
-  const runner = resolve('framework/runner/dist/cli.cjs');
-  const peer = join(sandbox, 'peer.cjs');
-  await writeFile(peer, header + 'module.exports = class { static apiVersion = 2; onStep() {} };');
-  const other = spawn(process.execPath, [runner, peer], { cwd: sandbox, windowsHide: true });
-  const closed = once(other, 'close');
-  let output = '';
-  other.stdout.on('data', chunk => { output += chunk; });
-  try {
-    await until('independent Runner observation', () => output.split('\n').slice(0, -1).some(line => {
-      const status = JSON.parse(line);
-      return status.mode === 'observe' && status.bot?.sequence > 0;
-    }));
-    await assert.rejects(promisify(execFile)(process.execPath, [runner, peer, '--control'], {
-      cwd: sandbox, timeout: 5000, windowsHide: true,
-    }), { code: 1, stderr: /control_busy/ });
-    assert.equal(await mode(), 'control');
-  } finally {
-    other.kill();
-    await closed;
-  }
-  console.log('Electron kept control while a Runner observed and a competing controller was refused.');
+  await verifyDemo();
+  const observed = await read('/v1/snapshot');
+  assert.equal(observed.matchId, secondClip.matchId);
+  assert.ok(observed.sequence > 0);
+  const conflict = await fetch(address + '/v1/control', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'acquire', matchId: observed.matchId }),
+    redirect: 'error', signal: AbortSignal.timeout(2000),
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).reason, 'control_busy');
+  await until('the next observed demo snapshot', async () => {
+    const next = await read('/v1/snapshot');
+    return next?.matchId === observed.matchId && next.sequence > observed.sequence;
+  });
+  assert.equal(await mode(), 'control');
+  assert.deepEqual(await recordedClip(), secondClip);
+  console.log('Electron kept control and recording while a second client observed and was denied control.');
   assert.ok((await evaluate("window.ra3.requestBot({type:'select', id:'hello-bot'})")).ok);
   await click('对战中心');
   await checkHome();

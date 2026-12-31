@@ -7,7 +7,7 @@
 <a id="pub01"></a>
 ## 本地发布目录
 
-从 [v0.1.2](verification.md#pub04) 起，GitHub Release 只上传 **`RA3-Agent.zip` 和 `SHA256SUMS`**。将[版本清单](v0.1.2.json)和[发布说明](v0.1.2.md)保存在仓库的 `docs/v1/`。清单的 `sha256` 只记录 ZIP，说明中写入相同的提交和摘要。独立项目仍可按 [R04](#r04-生成和核验独立项目包) 在本地构建。
+从 [v0.1.2](verification.md#pub04) 起，GitHub Release 只上传 **`RA3-Agent.zip` 和 `SHA256SUMS`**。将[版本清单](v0.1.2.json)和[发布说明](v0.1.2.md)保存在仓库的 `docs/v1/`。新构建的 Bot API v2 清单填写 `sdkVersion`，省略 `runnerVersion`。旧清单保留原字段及版本校验。清单的 `sha256` 只记录 ZIP，说明中写入相同的提交和摘要。独立项目仍可按 [R04](#r04-生成和核验独立项目包) 在本地构建。
 
 在冻结目录保存构建提交 `source.txt` 和已测试的 `windows/RA3-Agent.zip`。从仓库根目录运行 [stage-release.mjs](../../scripts/stage-release.mjs)。下面以 v0.1.2 为例，生成时使用尚不存在的输出目录。已有发布目录可直接运行最后一行复核。
 
@@ -67,7 +67,7 @@ R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿�
 | --- | --- |
 | 五个模板 | 从候选 Windows ZIP 的工作台创建，在仓库外的新目录使用随附包离线安装、编译和回放。校验入口仅导入 SDK 公共包 |
 | 旧版 Bot 与录制 | 只实现 `onStep` 的 v1 Bot 读取缺少 `roster` 和仲裁行的旧格式。旧版已编译的 allied-baseline 另用历史实机录制验证 |
-| 版本不符 | 将项目声明改成 `apiVersion: 99`，检查桌面提示。让独立 Runner 加载同样声明 API 99 的 Bot，检查 worker 提示 |
+| 版本不符 | 将项目声明改成 `apiVersion: 99`，检查桌面提示。用 SDK CLI 离线模拟同样声明 API 99 的 Bot，检查版本提示 |
 | 独立运行与新 API | 解压候选包后按[离线指南](../../benchmarks/README.md)从空缓存执行 `npm ci --offline`、构建、模拟、批量测试和回放。验证默认 Manager、坐标移动与到达、旧版方向步进、调试绘图和耗时标注 |
 
 [修复版 `b817bbd`](verification.md#rc-recovery) 在仓库外完成以上复测。旧脚本加载新 SDK 时，历史录制的第 409 帧因等待精炼厂队列清除而改变决策。逐帧复现历史行为需配套旧 SDK。Windows 下使用中文项目路径时，推荐本轮验证过的 Node.js 22.24.0。本机 Node.js 22.13.0 在一个中文路径加载模块时出现 `0xC0000005`，同机英文路径和同一中文路径下的 22.24.0 均通过。详见[历史兼容记录](verification.md#r02-candidate)。
@@ -86,7 +86,7 @@ R03 同时复验两项已知问题。Infinity Isle 二号位核对第二辆矿�
 
 ## R04 生成和核验独立项目包
 
-在仓库根目录执行，先用 `npm --prefix framework ci` 安装依赖。使用新的输出路径，系统需有 tar。压缩包内包含项目源码、SDK、Runner、编译器、本地依赖锁、场景、SDK 文档和使用指南。
+在仓库根目录执行，先用 `npm --prefix framework ci` 安装依赖。使用新的输出路径，系统需有 tar。压缩包内包含项目源码、含离线命令的 SDK、编译器、本地依赖锁、场景、SDK 文档和使用指南。
 
 ```sh
 npm --prefix framework run pack:offline -- ../artifacts/allied-baseline.tar.gz
@@ -95,9 +95,10 @@ destination=$(mktemp -d)
 tar -xzf artifacts/allied-baseline.tar.gz -C "$destination"
 cd "$destination/allied-baseline"
 npm ci --offline --no-audit --no-fund
-npm run build
-npm start -- --benchmark benchmarks/smoke.json --report results
-npm start -- --replay results/candidate-recovery-20261213.jsonl
+npm run check
+npm test
+npm run benchmark -- benchmarks/smoke.json --report results
+npm run replay -- results/candidate-recovery-20261213.jsonl
 ```
 
 - [SDK 参考与教程](../../framework/sdk/README.md) · [工作台、迁移与回退](../../apps/README.md#workbench) · [调试、场景与报告](../../benchmarks/README.md) · [架构](../../ARCHITECTURE.md#离线工作台)

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { analyze, TIMEOUT } from '../../advisor/src/engine';
-import { isCurrent, type BattleFacts } from '../../advisor/src/facts';
+import { analyze, TIMEOUT } from '../src/engine';
+import { isCurrent, type BattleFacts } from '../src/facts';
 import { LlmError, type LlmClient, type LlmResponse } from '../../llm/src';
 import type { Sample } from './advisor-eval-samples';
 

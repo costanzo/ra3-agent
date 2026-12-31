@@ -24,7 +24,11 @@ async function descriptor(path) {
   if (data.prerelease !== undefined) assert.equal(typeof data.prerelease, 'boolean', 'prerelease 需要布尔值');
   assert.match(data.revision, /^[a-f0-9]{40}$/);
   assert.ok(Number.isSafeInteger(data.botApiVersion) && data.botApiVersion > 0, '需要 Bot API 版本');
-  for (const version of [data.sdkVersion, data.runnerVersion]) assert.match(version, /^\d+\.\d+\.\d+$/);
+  const packageVersion = /^\d+\.\d+\.\d+$/;
+  assert.match(data.sdkVersion, packageVersion, '需要 SDK 版本');
+  // Historical Bot API v1 releases shipped a separate Runner.
+  if (data.botApiVersion === 1 || data.runnerVersion !== undefined)
+    assert.match(data.runnerVersion, packageVersion, '需要有效的 Runner 版本');
   assert.deepEqual(Object.keys(data.sha256), [desktop], '发布清单中的附件不匹配');
   const title = '# RA3 Agent ' + data.version + (data.prerelease ? ' 内测版' : '');
   assert.ok(notes.startsWith(title + '\n') && notes.includes(data.revision),

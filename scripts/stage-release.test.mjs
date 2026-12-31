@@ -49,11 +49,25 @@ test('rejects historical multi-archive manifests before staging or checking file
 });
 
 test('keeps optional offline outputs out of future releases', async t => {
-  const { source, stage, output, check } = await fixture(t, 'v1.0.0');
+  const { source, manifest, stage, output, check } = await fixture(t, 'v1.0.0');
+  const info = JSON.parse(await readFile(manifest, 'utf8'));
+  info.botApiVersion = 2;
+  delete info.runnerVersion;
+  await writeFile(manifest, JSON.stringify(info));
   await writeFile(join(source, 'allied-baseline.tar.gz'), 'local only');
   await stage();
   await check();
   assert.deepEqual((await readdir(output)).sort(), ['RA3-Agent.zip', 'SHA256SUMS']);
+});
+
+test('checks the separate Runner version on historical releases', async t => {
+  const { manifest, stage } = await fixture(t);
+  const info = JSON.parse(await readFile(manifest, 'utf8'));
+  delete info.runnerVersion;
+  await writeFile(manifest, JSON.stringify(info));
+  await assert.rejects(stage, /Runner/);
+  await writeFile(manifest, JSON.stringify({ ...info, botApiVersion: 2, runnerVersion: 'invalid' }));
+  await assert.rejects(stage, /Runner/);
 });
 
 test('rejects an obsolete attachment in the manifest or release notes', async t => {
