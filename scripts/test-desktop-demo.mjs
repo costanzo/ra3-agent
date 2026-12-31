@@ -262,8 +262,11 @@ try {
     await openDetails(name + ' v1.0.0', source);
     if (id === 'demo-project') {
       await click('版本');
-      await until('SDK upgrade', () => evaluate("document.querySelector('.bot-main').innerText.includes('更新到随附版本')"));
-      const versions = await evaluate("document.querySelector('.bot-main').innerText");
+      // The project path outside the version panel can contain RUNNER~1 on Windows CI.
+      const versions = await until('SDK upgrade', async () => {
+        const panel = await evaluate("document.querySelector('.bot-diagnostics').innerText");
+        return panel.includes('更新到随附版本') && panel;
+      });
       assert.match(versions, /@ra3-agent\/sdk/);
       assert.doesNotMatch(versions, /runner/i);
       await click('批量测试');

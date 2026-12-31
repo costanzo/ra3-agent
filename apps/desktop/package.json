@@ -1,7 +1,7 @@
 {
   "name": "ra3-agent-desktop",
   "productName": "RA3 Agent",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "private": true,
   "description": "Red Alert 3 telemetry and Bot controls",
   "main": "dist/main/index.cjs",

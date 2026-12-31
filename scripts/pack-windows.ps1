@@ -36,7 +36,8 @@ foreach ($Bot in $Kit.builtins) {
 foreach ($Entry in $Entries) {
     Copy-Item -LiteralPath (Join-Path $Desktop "dist/main/$Entry") -Destination $Main.FullName
 }
-'{"name":"ra3-agent-desktop","productName":"RA3 Agent","main":"dist/main/index.cjs"}' |
+Get-Content -Raw -LiteralPath (Join-Path $Desktop 'package.json') | ConvertFrom-Json |
+    Select-Object name, productName, version, main | ConvertTo-Json -Compress |
     Set-Content -LiteralPath (Join-Path $ResourceApp 'package.json') -Encoding utf8
 Copy-Item -LiteralPath (Join-Path $Launcher 'ra3-agent-launcher.exe') -Destination $ResourceLauncher
 Copy-Item -LiteralPath (Join-Path $Project 'LICENSE') -Destination (Join-Path $Stage 'RA3-Agent-LICENSE.txt')
