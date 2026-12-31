@@ -395,6 +395,7 @@
 
 - [x] **LAUNCH01** 2026-12-21 按用户复审要求完成[启动器重构和离线验证](verification.md#launch01)。新项目无需兼容历史调用，移除动态加载、旧 HTTP 别名与点击回执。修复敌方技能目标、异步读图、通道繁忙与校验失败后的状态清理。已同步契约、Runtime、Electron、打包脚本和开发文档。
 - [ ] **LAUNCH02** [Windows 预览包](verification.md#layout01-preview)已验证单文件演示启动和托管退出。待验证复用外部启动器，结合 UI02 真实单机遭遇战核对切局、地形相关操作、技能视野和生产前置。保留 UI02、UI03、SOUND01 与 RUSH09 的恢复位置。
+- [x] **LAUNCH03** 2026-12-31 [降低 Windows 实机采集开销](verification.md#launch03)。缓存已验证进程的只读句柄和基址、合并单轮读取、降低稳定声音查询频率、缩小编组和路径的临时索引。已验证单元测试、隔离演示及实机只读采集。完整新包长局 CPU、重启与发令接续 SSE04、LAUNCH02 和 GROUP02。
 
 <a id="hosts"></a>
 ## Electron 与 SDK 离线工具

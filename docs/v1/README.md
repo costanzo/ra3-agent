@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 启动器 CPU | 2026-12-31 [LAUNCH03](verification.md#launch03) 复用已核验的只读进程句柄和主模块基址，合并单轮读取，维持 10 Hz 战况采集。Windows 预览包 `artifacts/launcher-cpu-01/windows/RA3-Agent.zip` 包含 UI41。已做实机只读采集对照和独立端口演示。完全退出游戏和旧版后换包，随 [SSE04](plan.md#events)、[LAUNCH02](plan.md#launcher) 和 [UI02](plan.md#battle-ui) 复测整组 CPU、声音、发令、重启与切局，保留 HOST02、GROUP02 等任务。 |
 | 二维战术地图 | 2026-12-31 [UI41](verification.md#ui41) 将指挥中心和复盘改为 Canvas 2D 俯视图，移除 Three.js。Windows 预览包 `artifacts/ui41/preview/RA3-Agent.zip` 已通过隔离演示。切换前完全退出旧版和游戏。下一步随 [UI02](plan.md#battle-ui)、[SSE04](plan.md#events) 和 [GROUP02](plan.md#groups) 在 Windows 单机核对原版底图方向、定位、编组、低血量提示及同等规模下的分进程 CPU。保留 UI40、CAT05、UNIT05、HOST02 和 I18N06 的实机任务。 |
 | 地图低血量提醒 | 2026-12-31 [UI40](verification.md#ui40) 已接入指挥中心和战局复盘。隔离演示和 11 局历史快照对照通过。下一步随 [UI02](plan.md#battle-ui) 在 Windows 单机核对密集交战、盟友、维修回血和敌军撤出视野，再对照同局复盘。保留 CAT05、UNIT05、HOST02、SSE04 和 I18N06 的原任务。 |
 | 游戏数据目录 | 2026-12-31 [CAT07](verification.md#cat07) 已按领域拆分[游戏数据](../../game-data/README.md)。从[清单](../../game-data/manifest.json)查找对象定义、中英文词表和版本派发参数。公开数据包与拆分前逐字节一致，旧录制 200 帧复算一致。下一步 [CAT05](plan.md#catalog) 随 UNIT05、UI02 核对实战生产与技能。保留 HOST02、SSE04 和 I18N06 的原有任务。 |

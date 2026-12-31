@@ -1,4 +1,8 @@
-use std::{io, sync::Arc, time::Instant};
+use std::{
+    io,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use ra3_agent_game::{
     BuildSupport as GameBuildSupport, DetectedGame, GameInspection, WindowHealth, find_game,
@@ -56,6 +60,7 @@ struct NativeRuntime {
     sound: NativeSound,
     reported_observation_error: bool,
     last_metrics: Option<Instant>,
+    next_search: Option<Instant>,
 }
 
 impl NativeRuntime {
@@ -85,18 +90,43 @@ impl NativeRuntime {
         state.set_capture_health(self.session.health.clone());
     }
 
-    fn poll_session(&mut self, state: &Arc<GameState>) -> io::Result<()> {
-        let game = find_game().inspect_err(|_| {
+    fn detect_game(
+        &mut self,
+        state: &GameState,
+        now: Instant,
+        discover: impl FnOnce() -> io::Result<Option<DetectedGame>>,
+    ) -> io::Result<()> {
+        if self.next_search.is_some_and(|until| now < until)
+            || self
+                .session
+                .inspection
+                .as_ref()
+                .is_some_and(GameInspection::capture_running)
+        {
+            return Ok(());
+        }
+        let game = discover().inspect_err(|_| {
             state.set_sound(sound::Status::Unavailable {
                 reason: Unavailable::ReadFailed,
             });
         })?;
+        // Only slow discovery while no game is running. Process exit still
+        // invalidates the match on the next capture tick.
+        self.next_search = game.is_none().then(|| now + Duration::from_millis(500));
         if self.session.detect(state, game, DetectedGame::pid) {
             self.capture.reset();
             self.sound.reset();
             self.last_metrics = None;
         }
         self.session.inspect_build(state)?;
+        if let Some(inspection) = &mut self.session.inspection {
+            inspection.prepare_capture();
+        }
+        Ok(())
+    }
+
+    fn poll_session(&mut self, state: &Arc<GameState>) -> io::Result<()> {
+        self.detect_game(state, Instant::now(), find_game)?;
         self.sound.refresh(state, self.session.inspection.as_ref());
         if self.session.health.pid.is_some()
             && self
@@ -135,5 +165,42 @@ impl NativeRuntime {
                     });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::telemetry::Source;
+
+    #[test]
+    fn waiting_for_game_scans_twice_per_second_but_errors_retry_next_tick() {
+        let state = GameState::new(Source::Native);
+        let mut runtime = NativeRuntime::default();
+        let start = Instant::now();
+        let mut checks = Vec::new();
+        for tick in 0..10u32 {
+            runtime
+                .detect_game(&state, start + CAPTURE_INTERVAL * tick, || {
+                    checks.push(tick);
+                    Ok(None)
+                })
+                .unwrap();
+        }
+        assert_eq!(checks, [0, 5]);
+        assert!(state.status().game_phase == GamePhase::WaitingForGame);
+        let now = start + Duration::from_secs(1);
+        assert!(
+            runtime
+                .detect_game(&state, now, || Err(io::ErrorKind::Interrupted.into()))
+                .is_err()
+        );
+        runtime
+            .detect_game(&state, now + CAPTURE_INTERVAL, || {
+                checks.push(11);
+                Ok(None)
+            })
+            .unwrap();
+        assert_eq!(checks, [0, 5, 11]);
     }
 }

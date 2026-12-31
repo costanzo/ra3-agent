@@ -11,11 +11,13 @@ use crate::{
         WorldObject,
     },
 };
-use std::io;
+use std::{collections::HashMap, io};
 
 use super::{capabilities as unit_orders, object_details, unit_modes};
 
 use super::layout::*;
+
+mod sample;
 
 pub(super) fn containment(thing: &[u8]) -> Option<Containment> {
     if word(thing, GARRISON_WORD) & GARRISON_MASK != 0 {
@@ -49,6 +51,9 @@ pub(super) fn read_snapshots(
     let mut enemies_readable = true;
     let mut map_structures = StructuresSnapshot::default();
     let mut completed_structures = production_catalog::CompletedStructures::default();
+    // Templates are shared by many objects, but their addresses are only trusted
+    // within this traversal. Never reuse per-object state or a failed read.
+    let mut templates = HashMap::<u32, sample::Template>::new();
     let skirmish =
         read_value(read, game_logic, unit_orders::GAME_MODE).ok() == Some(unit_orders::SKIRMISH);
     let orders_available = skirmish && unit_orders::stream_available(read, image_base);
@@ -61,23 +66,26 @@ pub(super) fn read_snapshots(
             return Ok(());
         }
 
-        let Some(hash_address) = word(thing, TEMPLATE)
+        let template = word(thing, TEMPLATE);
+        let Some(hash_address) = template
             .checked_add(TEMPLATE_HASH)
             .filter(|address| *address >= 0x10000)
         else {
             return Ok(());
         };
-        let mut hash = [0; 4];
-        if let Err(error) = read(hash_address as usize, &mut hash) {
-            if player.is_some() {
-                return Err(error);
+        let fields = templates.entry(template).or_default();
+        let template_hash = match fields.hash(read, hash_address) {
+            Ok(hash) => hash,
+            Err(error) => {
+                if player.is_some() {
+                    return Err(error);
+                }
+                if enemy.is_some() {
+                    enemies_readable = false;
+                }
+                return Ok(());
             }
-            if enemy.is_some() {
-                enemies_readable = false;
-            }
-            return Ok(());
-        }
-        let template_hash = u32::from_le_bytes(hash);
+        };
         if let Some(sample) = player
             .map(|index| &mut players[index])
             .or_else(|| enemy.map(|index| &mut enemies[index]))
@@ -110,11 +118,10 @@ pub(super) fn read_snapshots(
                     } else {
                         None
                     };
-                    let template = word(thing, TEMPLATE) as usize;
-                    let kind_low = if skirmish && containment.is_none() {
-                        read_value(read, template, 0xc0).ok()
+                    let (kind_low, kind_vehicle) = if skirmish && containment.is_none() {
+                        fields.kinds(read, template)
                     } else {
-                        None
+                        (None, None)
                     };
                     sample.units.push(Unit {
                         object_id,
@@ -133,14 +140,13 @@ pub(super) fn read_snapshots(
                         can_unload: orders_available
                             && player == Some(0)
                             && object_details::can_unload(read, image_base, address, thing),
-                        target_kind: kind_low.and_then(|kind_low| {
-                            let kind_vehicle = read_value(read, template, 0xd8).ok()?;
-                            target_unit_kind(template_hash, kind_low, kind_vehicle)
+                        target_kind: kind_low.zip(kind_vehicle).and_then(|(low, vehicle)| {
+                            target_unit_kind(template_hash, low, vehicle)
                         }),
                         native_control: (orders_available && player == Some(0))
                             .then(|| {
                                 unit_orders::read_capabilities(
-                                    read,
+                                    &mut sample::unit_reader(read, thing),
                                     image_base,
                                     address,
                                     thing,
@@ -170,6 +176,7 @@ pub(super) fn read_snapshots(
                         } else {
                             None
                         };
+                    let read = &mut sample::building_reader(read, address, thing);
                     let production = player.and_then(|_| {
                         object_details::read_production(read, image_base, word(thing, MODULES))
                     });
@@ -411,6 +418,49 @@ mod tests {
             enemies,
             &[],
         )
+    }
+
+    #[test]
+    fn reads_shared_template_fields_once_per_snapshot_but_each_object_separately() {
+        let mut memory = fixture(&[(LOCAL, UNIT_TEMPLATE, 5.0); MAX_ROWS]);
+        memory.insert(
+            WORLD + unit_orders::GAME_MODE,
+            words(&[unit_orders::SKIRMISH]),
+        );
+        let base = UNIT_TEMPLATE as usize;
+        for (kind, expected) in [
+            (1 << 10, crate::TargetUnitKind::Infantry),
+            (1 << 14, crate::TargetUnitKind::Aircraft),
+        ] {
+            memory.insert(base + 0xc0, words(&[kind, 0, 0, 0, 0, 0, 0]));
+            let mut template_reads = 0;
+            let mut object_reads = 0;
+            let result = read_snapshots(
+                &mut |address, bytes| {
+                    if (base..base + 0x100).contains(&address) {
+                        template_reads += 1;
+                    }
+                    if bytes.len() == THING_BYTES {
+                        object_reads += 1;
+                    }
+                    let data = memory.get(&address).ok_or(io::ErrorKind::NotFound)?;
+                    bytes.copy_from_slice(data);
+                    Ok(())
+                },
+                IMAGE,
+                WORLD,
+                2,
+                &[LOCAL as usize],
+                &[],
+                &[],
+            )
+            .unwrap();
+            assert_eq!(template_reads, 2);
+            assert_eq!(object_reads, MAX_ROWS);
+            let units = &result.players[0].units;
+            assert_eq!(units.len(), MAX_ROWS);
+            assert!(units.iter().all(|unit| unit.target_kind == Some(expected)));
+        }
     }
 
     #[test]

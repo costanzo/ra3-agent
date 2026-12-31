@@ -96,6 +96,30 @@ impl Batch {
     }
 }
 
+// The list must be validated all the way to its tail, even after every requested
+// ID has been seen. Bound the temporary index by the order, not the battlefield.
+fn step_objects(
+    read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
+    base: usize,
+    game_logic: usize,
+    steps: &[(u32, UnitOrder)],
+) -> io::Result<HashMap<u32, Option<u32>>> {
+    let mut objects = HashMap::with_capacity(steps.len() * 2);
+    for (id, order) in steps {
+        objects.insert(*id, None);
+        if let UnitOrder::Attack { target_id, .. } = order {
+            objects.insert(*target_id, None);
+        }
+    }
+    units::visit_things(read, base, game_logic, |_, address, thing| {
+        if let Some(slot) = objects.get_mut(&word(thing, OBJECT_ID)) {
+            *slot = Some(address);
+        }
+        Ok(())
+    })?;
+    Ok(objects)
+}
+
 pub(super) fn prepare(
     read: &mut impl FnMut(usize, &mut [u8]) -> io::Result<()>,
     base: usize,
@@ -138,15 +162,12 @@ pub(super) fn prepare(
     if read_value(read, expected.player, PLAYER_ORDER_MODE).ok() != Some(0) {
         return Err(InputBusy);
     }
-    let mut objects = HashMap::new();
-    units::visit_things(read, base, expected.game_logic, |_, address, thing| {
-        objects.insert(word(thing, OBJECT_ID), address);
-        Ok(())
-    })
-    .map_err(|_| InputUnavailable)?;
+    let objects =
+        step_objects(read, base, expected.game_logic, &steps).map_err(|_| InputUnavailable)?;
+    let locate = |id| objects.get(&id).copied().flatten();
     let mut origin = None;
     for (id, order) in steps {
-        let address = *objects.get(&id).ok_or(UnitUnavailable)?;
+        let address = locate(id).ok_or(UnitUnavailable)?;
         let mut thing = [0; THING_BYTES];
         read(address as usize, &mut thing).map_err(|_| UnitUnavailable)?;
         if word(&thing, 0) != profile.thing_vtable
@@ -158,7 +179,7 @@ pub(super) fn prepare(
             return Err(UnitUnavailable);
         }
         let target = if let UnitOrder::Attack { target_id, .. } = &order {
-            objects.get(target_id).copied()
+            locate(*target_id)
         } else {
             None
         };
@@ -191,6 +212,67 @@ mod tests {
     use super::super::super::layout::*;
     use super::*;
     use crate::Stance;
+
+    #[test]
+    fn index_keeps_only_step_ids_but_still_checks_unrelated_tail() {
+        let steps = [
+            (42, UnitOrder::MoveTo([10., 20., 30.])),
+            (
+                42,
+                UnitOrder::Attack {
+                    player_id: 3,
+                    target_id: 44,
+                    building: false,
+                },
+            ),
+            (77, UnitOrder::Stop),
+        ];
+        let addresses = [0x13000u32, 0x14000, 0x15000, 0x16000];
+        let ids = [42u32, 44, 42, 99];
+        let locate = |orders: &[(u32, UnitOrder)], bad_tail| {
+            let mut visits = 0;
+            let objects = step_objects(
+                &mut |at, data| {
+                    let mut put = |offset: usize, value: u32| {
+                        data[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+                    };
+                    if at == 0x12000 + THING_LIST {
+                        put(0, addresses[0]);
+                        put(4, addresses[3]);
+                    } else {
+                        let i = visits;
+                        visits += 1;
+                        assert_eq!(at, addresses[i] as usize);
+                        put(0, THING_VTABLE_RVA as u32);
+                        put(OBJECT_ID, ids[i]);
+                        put(
+                            PREVIOUS,
+                            if i == 0 || (bad_tail && i == 3) {
+                                0
+                            } else {
+                                addresses[i - 1]
+                            },
+                        );
+                        put(NEXT, addresses.get(i + 1).copied().unwrap_or(0));
+                    }
+                    Ok(())
+                },
+                0,
+                0x12000,
+                orders,
+            );
+            assert_eq!(visits, addresses.len());
+            objects
+        };
+        let objects = locate(&steps, false).unwrap();
+        assert_eq!(objects.len(), 3);
+        assert_eq!(objects[&42], Some(addresses[2]));
+        assert_eq!(objects[&44], Some(addresses[1]));
+        assert_eq!(objects[&77], None);
+        // Both IDs have already been found when the final link fails.
+        let error = locate(&steps[..2], true).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
 
     #[test]
     fn only_unique_groups_and_supported_shared_orders_are_accepted() {

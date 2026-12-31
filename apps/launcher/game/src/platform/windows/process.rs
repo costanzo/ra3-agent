@@ -1,9 +1,18 @@
-use std::{ffi::OsString, io, mem::size_of, os::windows::ffi::OsStringExt, path::PathBuf};
+use std::{
+    ffi::OsString,
+    io,
+    mem::{ManuallyDrop, size_of},
+    os::windows::{
+        ffi::OsStringExt,
+        io::{AsRawHandle, FromRawHandle, OwnedHandle as ProcessHandle},
+    },
+    path::PathBuf,
+};
 
 use windows_sys::Win32::{
     Foundation::{
         CloseHandle, ERROR_ACCESS_DENIED, ERROR_NO_MORE_FILES, FILETIME, HANDLE, HMODULE,
-        INVALID_HANDLE_VALUE,
+        INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
     },
     System::{
         Diagnostics::{
@@ -21,7 +30,8 @@ use windows_sys::Win32::{
         },
         Threading::{
             GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION,
-            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ, QueryFullProcessImageNameW,
+            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ,
+            QueryFullProcessImageNameW, WaitForSingleObject,
         },
     },
 };
@@ -83,6 +93,36 @@ impl Drop for OwnedHandle {
     fn drop(&mut self) {
         // Only successfully opened handles are wrapped.
         unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// The main image stays at the same base for the lifetime of this process
+/// object. A newly created process (even with the same PID) cannot reuse it.
+pub(crate) struct GameReader {
+    process: ProcessHandle,
+    pub base: usize,
+}
+
+impl GameReader {
+    pub fn open(game: &DetectedGame) -> io::Result<Self> {
+        let (process, base) = open_game(game, PROCESS_VM_READ | PROCESS_SYNCHRONIZE)?;
+        Ok(Self::from_process(process, base))
+    }
+
+    fn from_process(process: OwnedHandle, base: usize) -> Self {
+        // Transfer sole ownership of the verified, read-only process handle
+        // to std's thread-safe owner. Never retain a handle with write access.
+        let process = unsafe { ProcessHandle::from_raw_handle(ManuallyDrop::new(process).0) };
+        Self { process, base }
+    }
+
+    pub fn running(&self) -> bool {
+        // Exit and wait failures both require rediscovery.
+        unsafe { WaitForSingleObject(self.process.as_raw_handle(), 0) == WAIT_TIMEOUT }
+    }
+
+    pub fn read(&self, address: usize, bytes: &mut [u8]) -> io::Result<()> {
+        read_from(self.process.as_raw_handle(), address, bytes)
     }
 }
 
@@ -191,10 +231,14 @@ pub(crate) fn read_memory(
     address: usize,
     bytes: &mut [u8],
 ) -> io::Result<()> {
+    read_from(process.0, address, bytes)
+}
+
+fn read_from(process: HANDLE, address: usize, bytes: &mut [u8]) -> io::Result<()> {
     let mut count = 0;
     let read = unsafe {
         ReadProcessMemory(
-            process.0,
+            process,
             address as *const _,
             bytes.as_mut_ptr().cast(),
             bytes.len(),
@@ -324,6 +368,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reader_tracks_the_original_process_and_does_not_cache_sample_bytes() {
+        let handle =
+            open_process(std::process::id(), PROCESS_VM_READ | PROCESS_SYNCHRONIZE).unwrap();
+        let reader = GameReader::from_process(handle, 0);
+        let mut value: u32;
+        for expected in [42, 75] {
+            value = expected;
+            let mut bytes = [0; 4];
+            assert!(reader.running());
+            reader
+                .read(std::ptr::from_ref(&value) as usize, &mut bytes)
+                .unwrap();
+            assert_eq!(u32::from_le_bytes(bytes), expected);
+        }
+    }
+
+    #[test]
+    fn signalled_process_handle_requires_rediscovery() {
+        use std::{
+            os::windows::io::AsHandle,
+            process::{Command, Stdio},
+        };
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let reader = GameReader {
+            process: child.as_handle().try_clone_to_owned().unwrap(),
+            base: 0,
+        };
+        assert!(child.wait().unwrap().success());
+        assert!(!reader.running());
+    }
+
+    #[test]
     fn resource_metrics_use_verified_process_identity() {
         let id = std::process::id();
         let handle = open_process(id, PROCESS_QUERY_LIMITED_INFORMATION).expect("current process");
@@ -335,6 +415,8 @@ mod tests {
         let metrics = game.metrics().expect("verified process");
         assert!(metrics.cpu_time_ms.is_some());
         assert!(metrics.working_set_bytes.is_some_and(|bytes| bytes > 0));
+        game.created_at = game.created_at.map(|time| time.wrapping_add(1));
+        assert!(verify_process(&game, &handle).is_err());
         game.created_at = None;
         assert!(game.metrics().is_err());
     }

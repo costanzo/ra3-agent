@@ -2,7 +2,7 @@ use crate::{
     model::{InputError, LocalMatch, MapTerrain, Observation, SoundStatus},
     platform::windows::{
         input,
-        process::{DetectedGame, open_game, read_memory, write_memory, write_opcode},
+        process::{DetectedGame, GameReader, open_game, read_memory, write_memory, write_opcode},
     },
     profiles::steam_tuc_112::{
         build_info::{self, BuildSupport},
@@ -11,7 +11,7 @@ use crate::{
         terrain,
     },
 };
-use std::io;
+use std::{io, sync::Arc};
 use windows_sys::Win32::System::Threading::{
     PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
@@ -21,6 +21,7 @@ pub struct GameInspection {
     pub fingerprint: Option<String>,
     pub support: BuildSupport,
     readable_game: Option<DetectedGame>,
+    reader: Option<Arc<GameReader>>,
 }
 
 impl DetectedGame {
@@ -30,6 +31,7 @@ impl DetectedGame {
                 fingerprint: None,
                 support: BuildSupport::Unknown,
                 readable_game: None,
+                reader: None,
             });
         };
         let build = build_info::inspect(path, self.created_at.is_some())?;
@@ -37,11 +39,26 @@ impl DetectedGame {
             fingerprint: Some(build.fingerprint),
             support: build.support,
             readable_game: (build.support == BuildSupport::Supported).then(|| self.clone()),
+            reader: None,
         })
     }
 }
 
 impl GameInspection {
+    /// Only the continuous sampler needs a persistent reader. Keep the
+    /// original short-lived read path if a waitable handle is unavailable.
+    pub fn prepare_capture(&mut self) {
+        self.reader = self
+            .readable_game
+            .as_ref()
+            .and_then(|game| GameReader::open(game).ok())
+            .map(Arc::new);
+    }
+
+    pub fn capture_running(&self) -> bool {
+        self.reader.as_ref().is_some_and(|reader| reader.running())
+    }
+
     pub fn window_unresponsive(&self) -> bool {
         matches!(self.window_health(), input::WindowHealth::Unresponsive)
     }
@@ -64,6 +81,10 @@ impl GameInspection {
     }
 
     pub fn observe_match(&self) -> io::Result<Option<Observation>> {
+        if let Some(reader) = &self.reader {
+            return observation::observe(reader.base, |address, bytes| reader.read(address, bytes))
+                .map(Some);
+        }
         let Some(game) = &self.readable_game else {
             return Ok(None);
         };
@@ -72,6 +93,12 @@ impl GameInspection {
     }
 
     pub fn sound(&self) -> io::Result<Option<SoundStatus>> {
+        if let Some(reader) = &self.reader {
+            return Ok(
+                Sound::read(reader.base, &|address, bytes| reader.read(address, bytes))?
+                    .map(|sound| sound.status),
+            );
+        }
         let Some(game) = &self.readable_game else {
             return Ok(None);
         };
