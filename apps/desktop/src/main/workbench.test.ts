@@ -31,7 +31,7 @@ import { Recorder } from '@runtime/bot/recorder';
 import { compressRecording } from '@runtime/bot/compress-recording';
 import { clipPath, MatchRecorder, readClip, readRecording, review } from './bot-recording';
 import { nearestMarker, orderPoints, replayAction, replayNews, sampleAt } from '../renderer/lib/replay-timeline';
-import type { ReplayBattle, ReplayPosition } from '../replay-battle';
+import { ReplayBuilder, type ReplayBattle, type ReplayPosition } from '../replay-battle';
 import { stopLauncher } from './launcher-process';
 import type { ReplayFrame } from '@runtime/bot/replay';
 
@@ -1766,6 +1766,62 @@ function mapFeed(
     },
   } satisfies Feed;
 }
+
+test('live and replay maps flag low health before rounding and clear it on recovery or death', () => {
+  const tracker = new MatchMapTracker();
+  const replay = new ReplayBuilder();
+  const cases = [
+    [3049, 30, undefined],
+    [3000, 30, true],
+    [3049, 30, undefined],
+    [1, 1, true],
+    [0, 0, undefined],
+    [undefined, undefined, undefined],
+  ] as const;
+  for (const [i, [current, percent, lowHealth]] of cases.entries()) {
+    const health = current === undefined ? undefined : { current, max: 10000 };
+    const tank = { name: 'Tank', typeId: 'tank', position: yard.position, health };
+    const [marker] = tracker.receive(mapFeed(i + 1, [], { units: [tank] })).markers;
+    assert.deepEqual([marker.healthPercent, marker.lowHealth], [percent, lowHealth]);
+    replay.add({
+      ...emptySnapshot('one', i + 1),
+      observedUnits: [{ ...tank, ownership: 'local', contained: false }],
+    });
+    const [position] = replay.battles[0].samples[i].positions;
+    assert.deepEqual(position.slice(3), lowHealth ? [percent, true] : [percent ?? null]);
+  }
+});
+
+test('low health marks allies and visible enemies but skips passengers and buildings', () => {
+  const health = { current: 20, max: 100 };
+  const tank = { name: 'Tank', typeId: 'tank', position: yard.position, health };
+  const feed = mapFeed(1, [{ ...yard, health }], {
+    units: [{ ...tank, containment: 'transported' }],
+    enemyUnits: (['visible', 'hidden', 'unknown'] as const).map(localVisibility => ({ ...tank, localVisibility })),
+  });
+  const allies = [{ player: { id: 3, credits: 0 }, unitCount: 1, units: [tank] }];
+  const { markers } = new MatchMapTracker().receive({ ...feed, snapshot: { ...feed.snapshot, allies } });
+  assert.deepEqual(
+    markers.filter(m => m.lowHealth).map(m => m.side),
+    ['ally', 'enemy'],
+  );
+
+  const replay = new ReplayBuilder();
+  replay.add({
+    ...emptySnapshot('one'),
+    observedUnits: [
+      { ...tank, ownership: 'local', contained: true },
+      { ...tank, ownership: 'ally', contained: false },
+      { ...tank, ownership: 'enemy', contained: false },
+    ],
+    buildings: [{ ...yard, health, ownership: 'enemy', constructionYard: true }],
+  });
+  const { positions } = replay.battles[0].samples[0];
+  assert.deepEqual(
+    positions.map(p => p.slice(3)),
+    [[20, true], [20, true], [20]],
+  );
+});
 
 test('map remembers only scouted buildings and freezes their last visible details until rediscovery', () => {
   const tracker = new MatchMapTracker();

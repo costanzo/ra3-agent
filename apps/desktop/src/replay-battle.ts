@@ -1,5 +1,6 @@
 import type { Contact, Snapshot } from '../../../framework/sdk/src';
 import { mapBounds, validTerrain, type MapBounds } from '../../../framework/sdk/src/terrain';
+import { mapHealth } from './map-health';
 
 export interface ReplayObject {
   id?: string;
@@ -11,7 +12,7 @@ export interface ReplayObject {
   produced?: boolean;
 }
 
-export type ReplayPosition = [object: number, x: number, y: number, healthPercent: number | null];
+export type ReplayPosition = [object: number, x: number, y: number, healthPercent: number | null, lowHealth?: true];
 export interface ReplaySample {
   time: number;
   mode?: Snapshot['mode'];
@@ -128,12 +129,10 @@ export class ReplayBuilder {
         this.ids.set(key, object);
         battle.objects.push({ id, player, controlId, type, side, building, produced });
       }
-      const hp = row.health;
-      const health =
-        hp && hp.max > 0 && Number.isFinite(hp.current)
-          ? Math.min(100, Math.max(hp.current > 0 ? 1 : 0, Math.round((100 * hp.current) / hp.max)))
-          : null;
-      sample.positions.push([object, Math.round(x), Math.round(y), health]);
+      const health = mapHealth(row.health);
+      const position: ReplayPosition = [object, Math.round(x), Math.round(y), health?.healthPercent ?? null];
+      if (!building && health?.lowHealth) position[4] = true;
+      sample.positions.push(position);
       if (!battle.terrain) {
         const b = battle.bounds;
         const left = Math.min(b.x, x - 150),

@@ -1,4 +1,5 @@
 import type { Feed, Snapshot } from '../../feed';
+import { mapHealth } from '../../map-health';
 import { unitObservationId } from '../../unit-roster';
 import { maxSampleGapMs, recheckMs, scoutRadius } from './building-damage';
 
@@ -11,6 +12,8 @@ export type Marker = Pick<Unit, 'name' | 'position'> & {
   owner: number;
   memberId?: string;
   targetId?: string;
+  healthPercent?: number;
+  lowHealth?: true;
   lastSeenAt?: string;
 };
 
@@ -94,12 +97,15 @@ export class MatchMapTracker {
           buildings++;
         } else units++;
         const marker: Marker = { id: key, name, position, side, owner, kind };
-        if (side === 'self' && kind === 'unit') marker.memberId = unitObservationId(row as Unit);
-        if (side === 'enemy' && (row.health?.current ?? 0) > 0) {
-          if (kind === 'unit') {
-            const unit = row as Unit;
+        if (kind === 'unit') {
+          const unit = row as Unit;
+          if (!unit.containment) Object.assign(marker, mapHealth(unit.health));
+          if (side === 'self') marker.memberId = unitObservationId(unit);
+          if (side === 'enemy' && (unit.health?.current ?? 0) > 0) {
             marker.targetId = native ? unit.targetId?.toString() : unit.observationId;
-          } else if (native) marker.targetId = (row as Building).instanceId;
+          }
+        } else if (native && side === 'enemy' && (row.health?.current ?? 0) > 0) {
+          marker.targetId = (row as Building).instanceId;
         }
         markers.push(marker);
       };

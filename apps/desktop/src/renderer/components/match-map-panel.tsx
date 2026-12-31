@@ -46,14 +46,15 @@ function fallbackBounds(markers: Marker[]): MapBounds {
   return { x: left, y: bottom, width: right - left, height: top - bottom };
 }
 
-function describe({ side, owner, position: { x, y, z }, lastSeenAt }: Marker): string {
+function describe({ side, owner, position: { x, y, z }, lastSeenAt, healthPercent }: Marker): string {
   const position = [x, y, z].map(value => coordinates.format(value)).join(' / ');
   if (lastSeenAt) {
     const seen = Date.parse(lastSeenAt);
     if (Number.isFinite(seen)) return tr('map.enemyLastSeen') + ' ' + observedTime.format(seen) + ' · ' + position;
   }
   const affiliation = side === 'ally' ? tr('map.allyPlayer', { owner }) : sides[side];
-  return affiliation + ' · ' + position;
+  const health = healthPercent === undefined ? '' : ' · ' + tr('field.health') + ' ' + healthPercent + '%';
+  return affiliation + health + ' · ' + position;
 }
 
 type GroupOverlay = {
@@ -512,6 +513,7 @@ function MapViewport({
               className="match-map-marker"
               data-kind={marker.kind}
               data-side={marker.side}
+              data-low-health={marker.lowHealth}
               ref={button => {
                 if (button) markerElements.current.set(marker.id, button);
                 else markerElements.current.delete(marker.id);

@@ -287,7 +287,7 @@ function BattleReplay({ review, battle }: { review: Review; battle: ReplayBattle
 
   return (
     <div className="review-layout">
-      <ReplayMap battle={battle} frame={frame} sample={sample} />
+      <ReplayMap battle={battle} frame={frame} sample={sample} playing={playing} />
       <aside className="review-intel">
         <Trends samples={samples} index={index} seek={seek} />
         <div className="review-tabs" role="group" aria-label={tr('replay.replayDetails')}>

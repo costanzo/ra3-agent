@@ -6,6 +6,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
+| 地图低血量提醒 | 2026-12-31 [UI40](verification.md#ui40) 已接入指挥中心和战局复盘。隔离演示和 11 局历史快照对照通过。下一步随 [UI02](plan.md#battle-ui) 在 Windows 单机核对密集交战、盟友、维修回血和敌军撤出视野，再对照同局复盘。保留 CAT05、UNIT05、HOST02、SSE04 和 I18N06 的原任务。 |
 | 游戏数据目录 | 2026-12-31 [CAT07](verification.md#cat07) 已按领域拆分[游戏数据](../../game-data/README.md)。从[清单](../../game-data/manifest.json)查找对象定义、中英文词表和版本派发参数。公开数据包与拆分前逐字节一致，旧录制 200 帧复算一致。下一步 [CAT05](plan.md#catalog) 随 UNIT05、UI02 核对实战生产与技能。保留 HOST02、SSE04 和 I18N06 的原有任务。 |
 | SDK 离线工具 | 2026-12-31 [HOST09](verification.md#host09) 合并 Runner 和 SDK。`ra3-bot` 仅支持离线测试，实时机器人由 Electron 运行。旧项目见[升级指南](developer.md)。以下条目中的独立实时 Runner 均为历史行为。下一步 [HOST02](plan.md#hosts) 随 UI02、SSE04，在获授权的单机对局用桌面端验证观察、指挥、录制及切局，再用 SDK 复算。保留 CAT05、UNIT05、I18N06 等原有任务。 |
 | 实时事件流 | 2026-12-31 [SSE01–03](verification.md#events) 完成 Launcher [SSE 增量推送](../../apps/README.md#订阅实时战况)、Electron 与 Runner 订阅和桌面分批刷新。Windows 测试包 `artifacts/sse-01/windows/RA3-Agent.zip` 已通过解压演示。下一步 [SSE04](plan.md#events) 随 CAT05、UNIT05 和 UI02 用同包组件在单机对照不同负载下的 CPU、指挥、断线、切局和回放。保留 I18N06 等原实机任务。 |

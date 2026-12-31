@@ -2,6 +2,7 @@ import { unitDisplay, callsign, gameName } from '../../i18n/game';
 import { translatedLabels, tr, locale, numberFormat, timeFormat } from '../../i18n';
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useState } from 'react';
 import type { Faction, Snapshot, Status } from '../../feed';
+import { lowHealthRatio } from '../../map-health';
 import { unitObservationId, type NamedUnit, type UnitRosterView } from '../../unit-roster';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ProductionPanel } from '@/components/production-panel';
@@ -642,7 +643,7 @@ function HealthCell({ health }: { health: Unit['health'] }) {
   return (
     <TableCell className="number">
       {health ? (
-        <span data-low-health={health.current / health.max <= 0.3}>
+        <span data-low-health={health.current / health.max <= lowHealthRatio}>
           {counts.format(Math.round(health.current))} / {counts.format(Math.round(health.max))}
         </span>
       ) : (

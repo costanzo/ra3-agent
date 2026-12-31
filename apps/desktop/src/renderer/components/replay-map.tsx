@@ -20,10 +20,12 @@ export function ReplayMap({
   battle,
   sample,
   frame,
+  playing,
 }: {
   battle: ReplayBattle;
   sample: ReplaySample;
   frame: ReplayFrame;
+  playing: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -60,12 +62,14 @@ export function ReplayMap({
     const pt = worldToMap(bounds, p);
     return { x: width / 2 + (pt.x - 0.5) * scale * bounds.width, y: height / 2 + (pt.y - 0.5) * scale * bounds.height };
   }
-  const markers = sample.positions.map(([key, x, y, hp]) => {
+  const markers = sample.positions.map(([key, x, y, hp, lowHealth]) => {
     const obj = battle.objects[key];
     const name = replayName(obj.type) || (obj.building ? tr('common.buildings') : tr('common.unitsLabel'));
     const info = sides[obj.side] + (hp === null ? '' : ' ' + tr('replay.health') + ' ' + hp + '%');
-    return { ...project({ x, y }), key, obj, hp, name, info };
+    return { ...project({ x, y }), key, obj, hp, lowHealth, name, info };
   });
+  // Paint endangered units above overlapping buildings and troops, as on the live map.
+  markers.sort((a, b) => Number(!!a.lowHealth) - Number(!!b.lowHealth));
   const mines = terrain?.landmarks?.oreNodes.map(project) ?? [];
   const hovered = nearestMarker(markers, pointer, 10);
   const anchor = hovered ?? nearestMarker(mines, pointer, 7);
@@ -121,6 +125,7 @@ export function ReplayMap({
           <div ref={container} className="replay-surface" />
           <svg
             className="replay-overlay"
+            data-playing={playing}
             aria-label={tr('replay.observedUnitsBuildingsAndOrderTargets')}
             width="100%"
             height="100%"
@@ -144,7 +149,7 @@ export function ReplayMap({
                 stroke="#372f1c"
               />
             ))}
-            {markers.map(({ key, x, y, obj, hp, name, info }) => {
+            {markers.map(({ key, x, y, obj, hp, lowHealth, name, info }) => {
               const size = obj.building ? 5.5 : 3.8;
               return (
                 <g
@@ -164,7 +169,13 @@ export function ReplayMap({
                   ) : (
                     <circle r={size} />
                   )}
-                  {hp !== null && hp > 0 && hp < 100 && (
+                  {lowHealth && (
+                    <g className="map-health-ring" fill="none" aria-hidden="true">
+                      <circle r="7.5" stroke="var(--map-alert-edge)" strokeWidth="4" />
+                      <circle r="7.5" stroke="var(--map-alert)" strokeWidth="2" />
+                    </g>
+                  )}
+                  {obj.building && hp !== null && hp > 0 && hp < 100 && (
                     <>
                       <path d={`M-6 ${-size - 3}h12`} strokeWidth="3" />
                       <path
