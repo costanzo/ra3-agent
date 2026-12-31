@@ -1,4 +1,4 @@
-import release from '../../../../docs/v1/v0.1.2.json';
+import release from '../../../../docs/v1/v0.1.3.json';
 
 export const github = 'https://github.com/costanzo/ra3-agent';
 export const source = `${github}/blob/main`;

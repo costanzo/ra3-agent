@@ -7,14 +7,16 @@
 <a id="pub01"></a>
 ## 本地发布目录
 
-从 [v0.1.2](verification.md#pub04) 起，GitHub Release 只上传 **`RA3-Agent.zip` 和 `SHA256SUMS`**。将[版本清单](v0.1.2.json)和[发布说明](v0.1.2.md)保存在仓库的 `docs/v1/`。新构建的 Bot API v2 清单填写 `sdkVersion`，省略 `runnerVersion`。旧清单保留原字段及版本校验。清单的 `sha256` 只记录 ZIP，说明中写入相同的提交和摘要。独立项目仍可按 [R04](#r04-生成和核验独立项目包) 在本地构建。
+从 [v0.1.2](verification.md#pub04) 起，GitHub Release 只上传 **`RA3-Agent.zip` 和 `SHA256SUMS`**。将[版本清单](v0.1.3.json)和[发布说明](v0.1.3.md)保存在仓库的 `docs/v1/`。Bot API v2 清单填写 `sdkVersion`，省略 `runnerVersion`。旧清单保留原字段及版本校验。清单的 `sha256` 只记录 ZIP，说明中写入相同的提交和摘要。独立项目仍可按 [R04](#r04-生成和核验独立项目包) 在本地构建。
 
-在冻结目录保存构建提交 `source.txt` 和已测试的 `windows/RA3-Agent.zip`。从仓库根目录运行 [stage-release.mjs](../../scripts/stage-release.mjs)。下面以 v0.1.2 为例，生成时使用尚不存在的输出目录。已有发布目录可直接运行最后一行复核。
+构建前同步更新 `apps/desktop/package.json` 和对应锁文件中的桌面版本号。Windows EXE、界面和包内应用清单都从这里读取版本。提交后从干净副本构建，核对解压目录中的 `revision.txt` 和 EXE 产品版本。
+
+在冻结目录保存构建提交 `source.txt` 和已测试的 `windows/RA3-Agent.zip`。从仓库根目录运行 [stage-release.mjs](../../scripts/stage-release.mjs)。下面以 v0.1.3 为例，生成时使用尚不存在的输出目录。已有发布目录可直接运行最后一行复核。
 
 ```sh
 node --test scripts/stage-release.test.mjs
-node scripts/stage-release.mjs docs/v1/v0.1.2.json artifacts/v0.1.2/frozen artifacts/releases/v0.1.2
-node scripts/stage-release.mjs --check docs/v1/v0.1.2.json artifacts/releases/v0.1.2
+node scripts/stage-release.mjs docs/v1/v0.1.3.json artifacts/pub05/frozen artifacts/releases/v0.1.3
+node scripts/stage-release.mjs --check docs/v1/v0.1.3.json artifacts/releases/v0.1.3
 ```
 
 工具按原样复制 ZIP，生成仅含一行的校验文件，拒绝额外文件、版本冲突和摘要不符。工具只整理本地文件。[v0.1.0](verification.md#pub01) 和 [v0.1.1](verification.md#pub03) 的五件归档保留原样。复验这两版时，使用提交 `934cbb5` 中的发布脚本和对应清单。

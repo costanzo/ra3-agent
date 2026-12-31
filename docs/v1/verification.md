@@ -1720,6 +1720,24 @@ RUSH03 有 13 名步兵生命归零时距最近可见存活载具约 24–37。�
 
 Windows 程序未签名。本次发布验证未运行真实游戏。下一步按 [RANGE02、RANGE04](plan.md#武器与星级) 用配套启动器对照守护者升星前后的主炮、目标指示器及其他单位的武器切换，记录实际锁定、开火、掉血和重播结果。
 
+<a id="pub05"></a>
+## PUB05 · v0.1.3 GitHub 预发布
+
+2026-12-31，从干净副本构建 `c6690c2cc0cd47fff17b451d01e9793c42beece4`，保留旧的同名测试目录。冻结源码记录、Windows 包、解压验证和日志位于 `artifacts/pub05/`。[发布说明](v0.1.3.md) · [版本清单](v0.1.3.json)
+
+| 验证 | 结果 |
+| --- | --- |
+| 构建提交 | [Windows 验证](https://github.com/costanzo/ra3-agent/actions/runs/52964198421)和[离线回归](https://github.com/costanzo/ra3-agent/actions/runs/52964198376)均通过。此前 CI 将项目路径中的 `RUNNER~1` 误判为旧 Runner。现在只在版本面板检查 SDK 和 Runner，并用含该路径的临时目录复测 |
+| Windows 本地 | 从锁文件安装，Rust 格式、工作区检查和发布构建通过，155 项测试通过，2 项默认忽略。框架格式检查和 465 项测试通过。桌面构建通过，Agent 25 项、战场 52 项、工作台 76 项全部通过 |
+| 解压版 | EXE 产品版本 `0.1.3.0`，应用清单 `0.1.3`，包内提交与冻结记录一致。含 6 个内置机器人、9 个项目模板和 SDK 0.1.0，Bot API v2。包内 21 个文档链接通过核验 |
+| 隔离演示 | 从解压目录运行配套启动器，事件流比对 250 帧，覆盖菜单、加载、对局、过期和退局。另验整组命令、指挥权交接、双开唤醒、中英文切换、跨局录制和历史回放。见 `logs/sse.log`、`logs/control.log` 和 `logs/demo.log` |
+| 独立项目 | 空缓存离线安装、类型检查和两局模拟通过。批量测试 3/3，恢复事件 6/6，回放决策 207/207 帧一致。见 `verify/allied-baseline/results/report.md` 和 `logs/replay.log`。独立项目压缩包仅留本地 |
+| 发布工具 | `node --test scripts/stage-release.test.mjs` 15/15。按[发布流程](release.md#pub01)复核 `artifacts/releases/v0.1.3/`，只含 `RA3-Agent.zip` 和单行 `SHA256SUMS` |
+| 公开下载 | [GitHub v0.1.3](https://github.com/costanzo/ra3-agent/releases/tag/v0.1.3) 标记为 Pre-release，未设为 Latest。远端标签指向 `c6690c2`。ZIP 共 178006140 字节，校验文件 80 字节。匿名下载均返回 HTTP 200，两个文件的 SHA-256 与 GitHub 和本地一致，下载目录 `artifacts/pub05/public/` 通过发布工具复验 |
+| 官网 | [下载页](https://www.ra3agent.com/guide/)与仓库首页引用 v0.1.3。Node.js 24.24.0 下 Astro 检查通过并生成 82 页。核对 ZIP、说明和校验链接，在 1280×900、640×450、390×844 查看下载页。见 `artifacts/pub05/screens/guide-final/` |
+
+Windows 程序未签名。本次发布验证未运行真实游戏。下一步先完全退出游戏、旧桌面端及启动器，使用同包组件在 Steam TUC 1.12 单机遭遇战按 [SSE04](plan.md#events)、[LAUNCH02](plan.md#launcher) 和 [UI02](plan.md#battle-ui) 复核 CPU、声音、发令、录制与切局。保留 [GROUP02](plan.md#groups)、[JOINT03–04](plan.md#joint) 等实机验收项。
+
 <a id="launch01"></a>
 ## LAUNCH01 · 单文件启动器与对局状态
 
