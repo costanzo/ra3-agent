@@ -1,4 +1,4 @@
-import { draw, type CommandResult, type PathManager, type Point, type Snapshot } from '@ra3-agent/sdk';
+import { draw, gameObject, type CommandResult, type PathManager, type Point, type Snapshot } from '@ra3-agent/sdk';
 import { distance, harvester } from '../../allied-infantry-rush/src/config';
 import { Intelligence } from '../../allied-infantry-rush/src/intelligence';
 import { polar } from '../../allied-infantry-rush/src/movement';
@@ -42,7 +42,12 @@ class Rendezvous {
       this.opened = true;
       this.log('两线预计相差不超过 8 秒，开始合击');
     }
-    const timeout = this.waiting !== undefined && now - this.waiting >= 15000;
+    const waited = now - (this.waiting ?? now);
+    const timeout = waited >= 15000;
+    // A depleted column cannot give an ETA. A visible prospector may leave sight
+    // again long before a replacement squad reaches the crest.
+    const raid =
+      flank.ready && !linked && clearBeach && (timeout || (!Number.isFinite(land.seconds) && waited >= 2000));
     if (timeout && !linked && !this.expired) {
       this.expired = true;
       this.log('会合超时，仅攻击暴露目标');
@@ -51,7 +56,7 @@ class Rendezvous {
       push: land.ready && (linked || (timeout && clearFront)),
       // The beach-to-mine leg is shorter than the tank descent. Keep the faster
       // pair offshore until their predicted first volleys are in the same window.
-      land: flank.ready && ((linked && lead + waitForRear <= 4.5) || (timeout && clearBeach && !linked)),
+      land: raid || (flank.ready && linked && lead + waitForRear <= 4.5),
     };
   }
 }
@@ -137,9 +142,16 @@ export class Director {
       const row = closest.filter(u => u.kind === kind && (!water(f, u.position) || distance(u.position, point) < 950));
       for (const u of row.slice(0, kind === 'riptide' ? 1 : 2)) guards.add(u);
     }
+    const charging = this.orders.crush.assign([...guards], local);
     for (const u of guards) {
       this.flank.reset(u.id);
-      if (!u.available || this.orders.shoot(u, local, '护矿集火', 99)) continue;
+      if (
+        !u.available ||
+        charging.has(u) ||
+        this.orders.weapon(u, false) ||
+        this.orders.shoot(u, local, '护矿集火', 99)
+      )
+        continue;
       const distanceToKeep = u.kind === 'javelin' ? 190 : u.kind === 'ifv' ? 145 : 95;
       this.orders.walk(
         u,
@@ -159,8 +171,15 @@ export class Director {
     if (label !== this.mapName) this.log((this.mapName = label));
     this.origin = base(f) ?? this.origin ?? f.structures[0]?.position;
     const home = this.origin ?? r?.home ?? f.units[0]?.position;
-    const targets = home ? contacts(f, home) : [];
-    const actions = this.orders.begin(f, targets, path);
+    // Capturing the neutral observation post doesn't turn it into a firing
+    // emplacement or a base to clear. Keep it in the map for pathfinding.
+    const targets = home
+      ? contacts(f, home).filter(
+          t => !('ownership' in t) || gameObject(t.typeId)?.template !== 'ObservationPostTechStructure',
+        )
+      : [];
+    const info = r && home ? this.intel.update(f, home) : undefined;
+    const actions = this.orders.begin(f, targets, path, info?.towers);
     if (!home) return { actions, defending: false, naval: false };
     for (const id of f.manualUnits ?? []) this.flank.reset(id);
     const all: Fighter[] = [...f.units, ...(f.vehicles ?? [])].filter(u => alive(u) && !f.manualUnits?.includes(u.id));
@@ -168,7 +187,7 @@ export class Director {
     const defending = !!this.defense;
     const group = army.filter(u => u.kind !== 'riptide' && u.kind !== 'attack_dog');
     const front = center(group, home);
-    if (!r) {
+    if (!r || !info) {
       for (const u of army) if (u.available) this.orders.shoot(u, targets, '原地自卫');
       return {
         actions,
@@ -177,7 +196,6 @@ export class Director {
         support: { home, front, defending: true, preferFlank: false, naval: false },
       };
     }
-    const info = this.intel.update(f, home);
     const dog = army.find(u => u.kind === 'attack_dog' && u.available);
     if (dog) {
       const danger = f.enemies.find(t => alive(t) && distance(t.position, dog.position) < 180);
@@ -199,7 +217,8 @@ export class Director {
     const cars = army.filter(u => u.kind === 'riptide');
     this.pace.sample(f, army);
     const armorStarted = light || group.some(u => u.kind === 'guardian');
-    const launch = cleanup || (!defending && screen(group) && cars.length >= 2 && armorStarted);
+    const launch =
+      cleanup || this.flank.offshorePair(cars) || (!defending && screen(group) && cars.length >= 2 && armorStarted);
     const foot = this.land.assess(f, r, group, info.towers, land, this.pace, defending || cleanup);
     const seaTeam = this.flank.assess(f, r, cars, this.pace, launch);
     const exposed = (point: Point) =>
@@ -224,7 +243,7 @@ export class Director {
       foot,
       seaTeam,
       exposed(r.foot),
-      mineVisible && exposed(r.mine),
+      mineVisible && exposed(r.mine) && f.roster?.self.unitsComplete !== false && cars.every(u => hp(u) >= 0.55),
       lead,
     );
     draw(f, { type: 'path', points: [home, ...r.land, r.foot, r.enemy] });

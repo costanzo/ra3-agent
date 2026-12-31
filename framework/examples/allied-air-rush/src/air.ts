@@ -130,7 +130,11 @@ export class AirWing {
     const targets: Target[] = [
       ...frame.enemies.filter(
         e =>
-          alive(e) && e.health && !e.airborne && (e.targetKind === 'vehicle' || warrior(e)) && e.targetable !== false,
+          alive(e) &&
+          e.health &&
+          !e.airborne &&
+          (e.targetKind === 'vehicle' || (targeting ? e.targetKind === 'infantry' : warrior(e))) &&
+          e.targetable !== false,
       ),
       ...frame.buildings.filter(b => b.ownership === 'enemy' && b.health && alive(b)),
     ];

@@ -66,6 +66,42 @@ test('joint bombers cover the active squad, divert to returning armor and priori
   assert.deepEqual(air.step(frame(5, { manualUnits: [plane.id] }), support), []);
 });
 
+test('joint bomber can protect a barracks from Tankbusters and aborts when the target vanishes', () => {
+  const air = createAir();
+  const defence = { ...support, defending: true };
+  const barracks = { kind: 'barracks' as const, position: { x: 1610, y: 1674, z: 210 } };
+  const enemy = {
+    id: '555',
+    playerId: 2,
+    typeId: '0x7D0549DD',
+    targetKind: 'infantry' as const,
+    health: { current: 98, max: 100 },
+    position: { x: 1809, y: 2017 },
+  };
+  const structures = [...frame(0).structures, barracks];
+  const atBase = (now: number, enemies: Snapshot['enemies'], aircraft: Aircraft[] = [plane]) =>
+    air.step(frame(now, { enemies, aircraft, structures }), defence);
+  assert.deepEqual(atBase(1, [{ ...enemy, targetable: false }]), []);
+  assert.deepEqual(atBase(2, [{ ...enemy, airborne: true }]), []);
+  assert.deepEqual(atBase(3, [{ ...enemy, typeId: '0x0FB02C55' }]), []);
+  const [sortie] = atBase(4, [enemy]);
+  assert.ok(sortie.type === 'attack' && sortie.targetId === enemy.id && sortie.task?.priority === 97);
+  air.feedback({ action: sortie, id: 'test', status: 'submitted' });
+  const inFlight = [{ ...plane, position: { ...home, z: 400 } }];
+  assert.deepEqual(atBase(1000, [enemy], inFlight), []);
+  assert.equal(atBase(1200, [], inFlight)[0]?.type, 'return_to_base');
+});
+
+test('flank bombers can reach a visible miner from offshore but still respect anti-air fire', () => {
+  const air = createAir();
+  const plan = { ...support, flank: { x: 4420, y: 1170 } };
+  const miner = { ...tank, id: '256', typeId: '0x92CDE50F', position: { x: 4128, y: 1664 } };
+  const [a] = air.step(frame(1, { enemies: [miner] }), plan);
+  assert.ok(a.type === 'attack' && a.targetId === miner.id);
+  const flak = { ...mine, typeId: '0x89AE48EA', id: '302', position: miner.position };
+  assert.deepEqual(air.step(frame(2, { buildings: [flak], enemies: [miner] }), plan), []);
+});
+
 test('joint strike checks current offshore visibility, interception, feedback and actual pass damage', () => {
   const air = createAir();
   const sea = { ...support, preferFlank: false, naval: true, front: home };

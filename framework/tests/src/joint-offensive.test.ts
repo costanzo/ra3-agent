@@ -8,6 +8,7 @@ import Bot from '../../examples/allied-joint-offensive/src/bot';
 import { routes, Island, crossing, type Route } from '../../examples/allied-joint-offensive/src/routes';
 import { Director } from '../../examples/allied-joint-offensive/src/director';
 import { distance } from '../../examples/allied-infantry-rush/src/config';
+import { clearance } from '../../examples/allied-infantry-rush/src/movement';
 
 const health = { current: 100, max: 100 };
 const terrain = {
@@ -157,6 +158,64 @@ for (const r of routes)
     assert.ok(!blind.some(a => a.type === 'attack'));
     assert.ok(!at(blind, '32'));
   });
+
+for (const r of routes)
+  test(
+    'a pair offshore finishes the crossing after infantry loss and checks the beach before raiding · ' + r.name,
+    () => {
+      const bot = new Bot();
+      const wave = (now: number, point: Point, patch: Partial<Snapshot> = {}) =>
+        bot.onStep(frame(r, now, r.home, point, { units: ground(r.home).slice(0, 4), ...patch }));
+      for (const [i, point] of r.sea.slice(0, 3).entries()) wave(i + 1, point, { units: ground(r.home) });
+      const continuing = at(wave(4000, r.sea[3]), '31');
+      assert.ok(continuing?.type === 'move');
+      assert.deepEqual(continuing.target, r.sea[4]);
+      const miner = {
+        id: '256',
+        typeId: '0x92CDE50F',
+        targetKind: 'vehicle' as const,
+        playerId: 2,
+        position: r.mine,
+        health,
+      };
+      const exposed = { enemies: [miner] };
+      const beach = r.sea[4];
+      const waiting = wave(5000, beach, {
+        ...exposed,
+        vehicles: [car('31', 'riptide', beach), car('32', 'riptide', r.sea[3])],
+      });
+      assert.equal(at(waiting, '31'), undefined);
+      assert.equal(at(wave(6000, beach, exposed), '31'), undefined);
+      assert.equal(at(wave(7900, beach, exposed), '31'), undefined);
+      assert.equal(at(wave(8000, beach), '31'), undefined);
+      assert.equal(
+        at(wave(8100, beach, { enemies: [miner, { ...miner, id: '257', typeId: '0xCEB7DA1F' }] }), '31'),
+        undefined,
+      );
+      assert.equal(
+        at(
+          wave(8200, beach, { ...exposed, roster: { self: { id: 1, unitsComplete: false }, allies: [], enemies: [] } }),
+          '31',
+        ),
+        undefined,
+      );
+      const landing = at(wave(8300, beach, exposed), '31');
+      assert.ok(landing?.type === 'move');
+      assert.deepEqual(landing.target, r.sea[5]);
+      const manual = wave(8400, beach, { ...exposed, manualUnits: ['32'] });
+      assert.equal(at(manual, '32'), undefined);
+      assert.ok(!manual.some(a => a.task?.source === '登陆袭矿'));
+    },
+  );
+
+test('a captured observation post does not mask an offshore base during cleanup', () => {
+  const p = west.land.at(-1)!;
+  const post = site({ x: p.x - 100, y: p.y }, '224', '0xAE378830');
+  const fleet = new Director(() => {});
+  const cleanup = fleet.step(frame(west, 2, p, west.sea[2], { buildings: [post, site(west.middle)] }), false);
+  assert.ok(cleanup.naval);
+  assert.ok(cleanup.actions.some(a => a.task?.source === '坡脚警戒'));
+});
 
 test('cliffs, missing water and stuck ramps cannot turn into a direct order to the enemy mine', () => {
   const f = frame(west, 1);
@@ -315,4 +374,281 @@ test('staggered opening holds a mine guard until armor arrives, and a distant ya
   const raid = at(approach(17000, west.sea[4], true), '31');
   assert.ok(raid?.type === 'move');
   assert.deepEqual(raid.target, west.sea[5]);
+});
+
+for (const r of routes)
+  test('the screen waits for local armor on each ridge leg and regroups after a confirmed loss · ' + r.name, () => {
+    const plan = new Director(() => {});
+    const [foot, crest, ridge, next] = r.land;
+    let time = 0;
+    const march = (p: Point, vehicles: Vehicle[], complete = true) =>
+      plan.step(
+        frame(r, ++time, p, r.home, {
+          vehicles,
+          roster: { self: { id: 1, unitsComplete: complete }, allies: [], enemies: [{ id: 2 }] },
+        }),
+        false,
+      ).actions;
+    const near = (orders: Action[], point: Point, id = '11') => {
+      const move = at(orders, id);
+      assert.ok(move?.type === 'move' && distance(move.target, point) < 60);
+    };
+    near(march(foot, []), crest);
+    near(march(crest, []), crest);
+    near(march(crest, [car('21', 'guardian', r.home), ...armor(crest).slice(1)]), crest);
+    const assembled = march(crest, armor(crest));
+    near(assembled, ridge);
+    near(assembled, ridge, '21');
+    near(march(ridge, [car('21', 'guardian', crest), ...armor(ridge).slice(1)]), ridge);
+    near(march(ridge, armor(ridge)), next);
+    const survivors = armor(next).slice(1);
+    near(march(next, survivors, false), next);
+    const retreat = march(next, survivors);
+    near(retreat, crest);
+    assert.equal(at(retreat, '11')?.task?.source, '撤回高地补员');
+    near(march(crest, armor(crest)), ridge);
+  });
+
+test('a captured observation post cannot pin the tanks or distract them from nearby infantry', () => {
+  const bot = new Director(() => {});
+  const tank = { x: 2573, y: 2018 };
+  const buildings = [site({ x: 2638, y: 1896 }, '224', '0xAE378830')];
+  const step = (now: number, enemies: Snapshot['enemies']) =>
+    bot.step(
+      frame(west, now, west.land.at(-1), west.home, {
+        buildings,
+        vehicles: [car('21', 'guardian', tank), ...armor(west.home).slice(1)],
+        enemies,
+      }),
+      false,
+    ).actions;
+  const march = step(1, []);
+  assert.equal(at(march, '21')?.type, 'move');
+  assert.ok(!march.some(a => a.type === 'attack' && a.targetId === '224'));
+  const threat = {
+    id: '555',
+    playerId: 2,
+    typeId: '0x7D0549DD',
+    position: { x: 2650, y: 2018 },
+    targetKind: 'infantry' as const,
+    health,
+  };
+  const move = at(step(2, [threat]), '21');
+  assert.ok(move?.type === 'move' && move.mode === 'force' && move.target.x > threat.position.x);
+  const fire = at(step(3, [{ ...threat, weaponMode: '掘地' }]), '21');
+  assert.ok(fire?.type === 'attack' && fire.targetId === threat.id);
+});
+
+const lane = (x = 0, y = 0) => ({ x: 2500 + x, y: 2100 + y });
+const guardian = { ...car('21', 'guardian', lane()), facing: 0 };
+const infantry = (id = '901', position = lane(100), typeId = '0x0FB02C55') => ({
+  id,
+  position,
+  typeId,
+  playerId: 2,
+  targetKind: 'infantry' as const,
+  health,
+});
+const encounter = (time: number, patch: Partial<Snapshot> = {}) =>
+  frame(west, time, lane(), west.home, { units: [], vehicles: [guardian], enemies: [infantry()], ...patch });
+const rush = (bot: Bot, time: number, patch: Partial<Snapshot> = {}) => {
+  const f = encounter(time, patch);
+  const action = at(bot.onStep(f), guardian.id);
+  if (action && 'unitId' in action) assert.equal(unitActionReason(f, action), undefined);
+  return action;
+};
+
+test('the ridge encounter leads through the tankbuster and the warrior behind it, even in painter mode', () => {
+  const position = { x: 3004.31, y: 1746.86 };
+  const enemies = [
+    infantry('608', { x: 3042.51, y: 1663.28 }),
+    infantry('622', { x: 3079.9, y: 1673.86 }, '0x7D0549DD'),
+    infantry('624', { x: 3123.26, y: 1687.68 }, '0x7D0549DD'),
+    infantry('625', { x: 3088.92, y: 1657.41 }),
+  ];
+  for (const alternateMode of [false, true]) {
+    const vehicles = [{ ...guardian, position, facing: -0.896, alternateMode }];
+    const a = rush(new Bot(), 4350, { vehicles, enemies });
+    assert.ok(a?.type === 'move' && a.mode === 'force' && a.task?.id === 'joint-crush');
+    assert.ok(clearance(position, a.target, enemies[1].position) < 5);
+    assert.ok(clearance(position, a.target, enemies[3].position) < 1);
+    assert.ok(distance(position, a.target) > distance(position, enemies[3].position) + 50);
+  }
+});
+
+test('both spawns defend the mine with one pass per lane and keep a second gun when only one target appears', () => {
+  for (const r of routes) {
+    const p = r.home;
+    const vehicles = [car('21', 'guardian', p), car('22', 'guardian', { ...p, y: p.y + 90 })];
+    const enemies = vehicles.map((v, i) => infantry(String(901 + i), { ...v.position, x: p.x + 95 }));
+    const actions = (n: number) => new Bot().onStep(frame(r, 1, p, p, { vehicles, enemies: enemies.slice(0, n) }));
+    const one = actions(1);
+    assert.equal(at(one, '21')?.task?.id, 'joint-crush');
+    assert.equal(at(one, '22')?.type, 'attack');
+    const two = actions(2);
+    for (const v of vehicles) {
+      const a = at(two, v.id);
+      assert.ok(a?.type === 'move' && a.mode === 'force' && a.target.y === v.position.y);
+    }
+  }
+});
+
+test('only healthy, controllable guardians charge visible crushable infantry on clear ground', () => {
+  const enemy = infantry();
+  const blocked: Partial<Snapshot>[] = [
+    { manualUnits: ['21'] },
+    { capabilities: { ...encounter(1).capabilities, moveTo: false } },
+    { terrain: { ...terrain, name: 'snow' } },
+    { terrain: { ...terrain, waterHeight: null } },
+    ...[185, 340].map(z => ({
+      terrain: { ...terrain, elevations: terrain.elevations.map((v, i) => (i % 54 === 26 ? z : v)) },
+    })),
+    { buildings: [site(lane(130))] },
+    { vehicles: [guardian, car('22', 'ifv', lane(65))] },
+    { enemies: [enemy, { ...infantry('902', lane(210), '0xCEB7DA1F'), targetKind: 'vehicle' }] },
+    { roster: { self: { id: 1 }, allies: [{ id: 2 }], enemies: [] } },
+    ...[{ shrunk: true }, { facing: Math.PI }, { health: { current: 49, max: 100 } }, { available: false }].map(v => ({
+      vehicles: [{ ...guardian, ...v }],
+    })),
+    ...[
+      { typeId: 'SovietHeavyAntiVehicleInfantry' },
+      { typeId: 'AlliedCommandoTech1' },
+      { typeId: '0xDDACA5DD' },
+      { typeId: '0x7D0549DD', weaponMode: '掘地' },
+      { typeId: 'unknown' },
+      { targetable: false },
+      { position: lane(161) },
+      { health: { current: 0, max: 100 } },
+      { airborne: true },
+      { overWater: true },
+      { submerged: true },
+      { playerId: 1 },
+    ].map(t => ({ enemies: [{ ...enemy, ...t }] })),
+  ];
+  for (const patch of blocked)
+    assert.notEqual(rush(new Bot(), 1, patch)?.task?.id, 'joint-crush', JSON.stringify(patch));
+  const bot = new Bot();
+  const tower = site(lane(405), '971', '0x89AE48EA');
+  assert.equal(rush(bot, 1, { buildings: [tower] })?.type, 'attack');
+  assert.equal(rush(bot, 2)?.type, 'attack');
+  assert.equal(rush(bot, 3, { buildings: [{ ...tower, health: { current: 0, max: 100 } }] })?.task?.id, 'joint-crush');
+});
+
+test('receipt tracking protects a moving tank through contact, then returns control to fire and repairs', () => {
+  const bot = new Bot();
+  const action = rush(bot, 100)!;
+  assert.ok(action.type === 'move' && action.mode === 'force');
+  bot.onCommandResult({ id: 'run', sequence: 100, action, status: 'unknown' });
+  bot.onCommandResult({ id: 'run', sequence: 100, action, status: 'confirmed' });
+  bot.onCommandResult({ id: 'late', sequence: 99, action, status: 'rejected' });
+  const movement = { state: 'moving' as const, mode: action.mode, target: action.target };
+  const moving = (x: number) => ({ ...guardian, movement, position: lane(x) });
+  assert.equal(rush(bot, 200, { vehicles: [moving(8)] }), undefined);
+  assert.equal(rush(bot, 1350, { vehicles: [moving(104)], enemies: [] }), undefined);
+  assert.equal(rush(bot, 1700, { vehicles: [moving(132)] })?.type, 'attack');
+  assert.equal(rush(bot, 1800)?.type, 'attack');
+  assert.equal(rush(bot, 4000)?.task?.id, 'joint-crush');
+  bot.onCommandResult({ id: 'next', sequence: 4000, action, status: 'submitted' });
+  assert.equal(
+    rush(bot, 4200, { vehicles: [{ ...moving(16), health: { current: 30, max: 100 } }] })?.task?.id,
+    'joint-service',
+  );
+});
+
+test('a lost target cancels the pass even when stop has to wait, and a refused stop releases the gun', () => {
+  const bot = new Bot();
+  const action = rush(bot, 1)!;
+  assert.ok(action.type === 'move' && action.mode === 'force');
+  bot.onCommandResult({ id: 'run', action, status: 'submitted' });
+  const u = { ...guardian, movement: { state: 'moving' as const, mode: action.mode, target: action.target } };
+  assert.equal(rush(bot, 100, { vehicles: [{ ...u, available: false }], enemies: [] }), undefined);
+  const stop = rush(bot, 200, { vehicles: [u] })!;
+  assert.equal(stop.type, 'stop');
+  bot.onCommandResult({ id: 'stop', action: stop, status: 'skipped' });
+  assert.equal(rush(bot, 300, { vehicles: [u] })?.type, 'stop');
+  bot.onCommandResult({ id: 'stop', action: stop, status: 'rejected' });
+  assert.equal(rush(bot, 400, { vehicles: [u] })?.type, 'attack');
+});
+
+test('the second guardian covers the pass until the first clears the infantry', () => {
+  const bot = new Bot();
+  const support = car('22', 'guardian', lane(0, 80));
+  const action = rush(bot, 1, { vehicles: [guardian, support] })!;
+  assert.ok(action.type === 'move' && action.mode === 'force');
+  bot.onCommandResult({ id: 'run', action, status: 'confirmed' });
+  const pair = (time: number, x: number) =>
+    bot.onStep(
+      encounter(time, {
+        vehicles: [
+          support,
+          {
+            ...guardian,
+            position: lane(x),
+            movement: {
+              state: x >= 130 ? 'arrived' : 'moving',
+              mode: 'force',
+              target: action.target,
+            },
+          },
+        ],
+      }),
+    );
+  for (const [time, x] of [
+    [500, 40],
+    [1000, 80],
+    [1400, 112],
+    [1800, 144],
+  ])
+    assert.equal(at(pair(time, x), '22')?.type, 'attack');
+});
+
+test('an active pass yields to a newly visible tank, a stalled move or an explicit takeover', () => {
+  for (const reason of ['danger', 'stuck', 'manual']) {
+    const bot = new Bot();
+    const action = rush(bot, 1)!;
+    assert.ok(action.type === 'move' && action.mode === 'force');
+    bot.onCommandResult({ id: 'run', action, status: 'submitted' });
+    const vehicles: Vehicle[] = [
+      {
+        ...guardian,
+        position: lane(35),
+        movement: {
+          state: reason === 'stuck' ? 'stuck' : 'moving',
+          mode: 'force',
+          target: action.target,
+        },
+      },
+    ];
+    const enemies = [infantry(), { ...infantry('902', lane(195), '0x52BFE9C5'), targetKind: 'vehicle' as const }];
+    const result = rush(bot, 400, { vehicles, enemies, manualUnits: reason === 'manual' ? ['21'] : [] });
+    assert.equal(result?.type, reason === 'manual' ? undefined : reason === 'stuck' ? 'attack' : 'stop');
+  }
+});
+
+test('unselected moves can compete again while a denied or exhausted route cannot starve normal attacks', () => {
+  for (const status of ['rejected', 'skipped'] as const) {
+    const bot = new Bot();
+    const action = rush(bot, 1)!;
+    bot.onCommandResult({ id: 'busy', action, status: 'skipped', retryable: true });
+    assert.equal(rush(bot, 100)?.task?.id, 'joint-crush');
+    bot.onCommandResult({ id: 'no', action, status, retryable: false });
+    assert.equal(rush(bot, 200)?.type, 'attack');
+    assert.equal(rush(bot, 6200)?.type, 'attack');
+    assert.equal(rush(bot, 6400, { enemies: [infantry('902', lane(90, 90))] })?.task?.id, 'joint-crush');
+  }
+});
+
+test('the rear guardian respects painter reload and does not designate lone infantry during cooldown', () => {
+  const bot = new Bot();
+  const front = car('22', 'guardian', lane(100));
+  const action = rush(bot, 100, { enemies: [], buildings: [site(lane(210))], vehicles: [guardian, front] })!;
+  assert.ok(action.type === 'set_mode' && action.alternate);
+  bot.onCommandResult({ id: 'switch', action, status: 'confirmed' });
+  const vehicles = [{ ...guardian, alternateMode: true }];
+  const enemies = [infantry('901', lane(180))];
+  const wait = rush(bot, 700, { vehicles, enemies });
+  assert.ok(!wait || wait.type === 'move');
+  assert.equal(rush(bot, 800, { vehicles })?.task?.id, 'joint-crush');
+  const restore = rush(bot, 2300, { vehicles, enemies });
+  assert.ok(restore?.type === 'set_mode' && !restore.alternate);
 });

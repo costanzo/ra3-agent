@@ -24,7 +24,7 @@ import { availableQueueTarget, validItemId } from '../../../sdk/src/production-q
 import { inspectSite } from '../../../sdk/src/placement';
 import { canAfford, clearanceCost, trainingCost, validTrainingCount } from '../../../sdk/src/economy';
 import { controllableUnit, type Intent, type ReadyFrame, type WorldView } from '../core/contracts';
-import { validWorldPoint } from '../core/placement';
+import { buildingBlocked, queueDetails, validWorldPoint } from '../core/placement';
 
 export interface SnapshotContext {
   frame: ReadyFrame;
@@ -57,7 +57,7 @@ export function snapshotForBot({
     queue: producer.queue,
     costs: Object.fromEntries(producer.options),
     ...(producer.disabled?.size && { disabledReasons: Object.fromEntries(producer.disabled) }),
-    available: canTrain && !manualBuildings.has(producer.id) && !blocked.has('production'),
+    available: canTrain && !manualBuildings.has(producer.id) && !buildingBlocked(blocked, producer.id),
   }));
   const yards = [...(world.construction?.yards.values() ?? [])].map(yard => ({
     id: yard.id,
@@ -67,7 +67,7 @@ export function snapshotForBot({
     position: yard.position,
     disabled: [...(yard.disabled ?? [])],
     ...(yard.disabledReasons?.size && { disabledReasons: Object.fromEntries(yard.disabledReasons) }),
-    available: canBuild && !manualBuildings.has(yard.id) && !blocked.has('production'),
+    available: canBuild && !manualBuildings.has(yard.id) && !buildingBlocked(blocked, yard.id, true),
   }));
   return {
     matchId: world.matchId,
@@ -106,7 +106,7 @@ export function snapshotForBot({
       world.maintenance &&
       [...world.maintenance.values()].map(b => ({
         ...b,
-        available: !manualBuildings.has(b.id) && !blocked.has('production'),
+        available: !manualBuildings.has(b.id) && !buildingBlocked(blocked, b.id),
       })),
     vehicles:
       world.vehicles &&
@@ -563,6 +563,7 @@ export function toIntent(action: Action, source: Snapshot, frame: ReadyFrame, la
     return;
   if (action.type === 'place') {
     if (
+      queueDetails(source.buildings, buildingId)?.[0]?.id !== queueDetails(world.buildings, buildingId)?.[0]?.id ||
       !previous.queue.some(item => item.kind === kind && item.ready) ||
       !yard.queue.some(item => item.kind === kind && item.ready)
     )

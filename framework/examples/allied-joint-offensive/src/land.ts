@@ -78,9 +78,18 @@ export class Land {
       this.attack = false;
       this.regroup = true;
     } else if (!this.attack && complete) {
-      if (!this.regroup && ready(f, atTop)) this.stage = last;
-      if (this.regroup && ready(f, nearby(r.land[this.stage]))) this.regroup = false;
-      if (!this.regroup && this.stage < last && screen(nearby(r.land[this.stage]))) this.stage++;
+      // Infantry can secure our own crest. Beyond it, a tank still leaving the
+      // factory cannot cover the next leg, even if the global roster is full.
+      if (!this.regroup && this.stage > 1 && weak) {
+        this.stage = 1;
+        this.regroup = true;
+      }
+      const here = nearby(r.land[this.stage]);
+      if (this.regroup && ready(f, here)) this.regroup = false;
+      if (!this.regroup) {
+        if (ready(f, atTop)) this.stage = last;
+        else if (this.stage < last && (this.stage === 0 ? screen(here) : ready(f, here))) this.stage++;
+      }
     }
     if (!this.attack) this.descended = false;
     const eta = (u: Fighter) =>
@@ -144,45 +153,37 @@ export class Land {
     if (this.phase !== phase) this.log((this.phase = phase));
     draw(f, { type: 'circle', center: anchor, radius: 250 });
     draw(f, { type: 'text', at: anchor, text: phase });
+    const screenAtFront = missiles(group).filter(u => distance(u.position, front) < 380).length;
+    const late = (u: Fighter) => this.attack && distance(u.position, r.home) < distance(crest, r.home) - 300;
+    const wait = (u: Fighter) =>
+      this.attack &&
+      screenAtFront < 2 &&
+      u.kind === 'guardian' &&
+      distance(u.position, anchor) < distance(front, anchor);
+    const charging = orders.crush.assign(group, targets, u => !hold && !this.regroup && !late(u) && !wait(u));
     const mark = painter(
       f,
       orders,
-      group,
+      group.filter(u => !charging.has(u)),
       targets.filter(t => !orders.stale(t)),
     );
-    const screenAtFront = missiles(group).filter(u => distance(u.position, front) < 380).length;
     for (const u of group) {
-      if (!u.available) continue;
+      if (!u.available || charging.has(u)) continue;
       const fallback = this.regroup && distance(u.position, anchor) > 220;
       const paint = mark?.unit === u;
-      if (u.kind === 'guardian' && orders.fire.switchable(u, paint) && u.alternateMode !== paint && !fallback) {
-        if (
-          orders.send(
-            { type: 'set_mode', unitId: u.id, alternate: paint },
-            'weapon',
-            94,
-            paint ? '后车指示' : '恢复主炮',
-          )
-        )
-          continue;
-      }
+      if (!fallback && orders.weapon(u, paint)) continue;
       if (!fallback && orders.shoot(u, paint ? [mark.target] : targets, '正面集火')) continue;
       // New arrivals join behind the crest. An existing tank does not push on alone.
-      const late = this.attack && distance(u.position, r.home) < distance(crest, r.home) - 300;
-      const wait =
-        this.attack &&
-        screenAtFront < 2 &&
-        u.kind === 'guardian' &&
-        distance(u.position, anchor) < distance(front, anchor);
       const bearing = this.attack ? heading(crest, r.foot) : heading(r.land[this.stage - 1] ?? r.home, anchor);
-      let point = slot(f, u, group, late ? crest : wait ? front : anchor, bearing);
-      if (this.attack && this.descended && !late && !wait) {
+      let point = slot(f, u, group, late(u) ? crest : wait(u) ? front : anchor, bearing);
+      if (this.attack && this.descended && !late(u) && !wait(u)) {
         const close = targets.find(t => !('ownership' in t) && !flying(t) && distance(t.position, u.position) < 370);
         const goal = close?.position ?? anchor;
         const range = u.kind === 'javelin' ? 170 : u.kind === 'peacekeeper' ? 85 : 110;
         point = polar(goal, heading(goal, u.position), range);
       }
-      orders.walk(u, point, 'front', fallback ? 97 : 68, phase);
+      const lead = !this.attack && !this.regroup && this.stage > 1 && u.kind === 'guardian';
+      orders.walk(u, point, 'front', fallback ? 97 : lead ? 70 : 68, phase);
     }
   }
 }

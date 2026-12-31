@@ -378,6 +378,8 @@ pub struct Building {
     #[serde(flatten)]
     pub object: WorldObject,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub structure_ready: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub weapon_mode: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_visibility: Option<Visibility>,

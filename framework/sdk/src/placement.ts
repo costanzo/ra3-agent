@@ -78,11 +78,16 @@ export function inspectSite(
   )
     return 'ore_conflict';
   if (!input.terrain || !Number.isInteger(input.terrain.step) || input.terrain.step < 1) return 'unknown';
-  // Check the whole site at intervals no wider than the terrain samples.
-  const steps = Math.max(2, Math.ceil(radius / Math.min(50, input.terrain.step)));
+  // AlliedNavalYard.xml has a 75 × 45 half-box. Its rotated corners fit
+  // within 90. Keep the wider 120 clearance above for traffic and obstacles.
+  const terrainRadius = kind === 'AlliedNavalYard' ? 90 : radius;
+  const steps = Math.max(2, Math.ceil(terrainRadius / Math.min(50, input.terrain.step)));
   for (let i = -steps; i <= steps; i++) {
     for (let j = -steps; j <= steps; j++) {
-      const sample = terrainAt(input, { x: position.x + (i * radius) / steps, y: position.y + (j * radius) / steps });
+      const sample = terrainAt(input, {
+        x: position.x + (i * terrainRadius) / steps,
+        y: position.y + (j * terrainRadius) / steps,
+      });
       if (sample.z === undefined) return 'outside';
       if (sample.surface === 'water' && !water) return 'water';
       if (water && sample.surface === 'land') return 'land';

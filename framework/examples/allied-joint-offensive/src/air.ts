@@ -1,4 +1,12 @@
-import { createWorld, propose, type Action, type CommandResult, type Point, type Snapshot } from '@ra3-agent/sdk';
+import {
+  createWorld,
+  gameObject,
+  propose,
+  type Action,
+  type CommandResult,
+  type Point,
+  type Snapshot,
+} from '@ra3-agent/sdk';
 import { AirWing } from '../../allied-air-rush/src/air';
 import { alive, armor, factory, infantryProducer, seaRank, Threats, warrior } from '../../allied-air-rush/src/threats';
 import { distance, harvester } from '../../allied-infantry-rush/src/config';
@@ -14,6 +22,10 @@ export interface Support {
 
 type Target = Snapshot['enemies'][number] | Snapshot['buildings'][number];
 const fighter = 'AlliedFighterAircraft';
+function tankBuster(e: Snapshot['enemies'][number]) {
+  const type = gameObject(e.typeId)?.template;
+  return type === 'JapanAntiVehicleInfantry' || type === 'JapanAntiVehicleInfantry_Ambush';
+}
 const key = (t: Target) => [t.playerId, 'ownership' in t ? 'building' : 'unit', t.id].join('/');
 
 export class Air {
@@ -78,6 +90,9 @@ export class Air {
 
     const { front, home, flank, defending, preferFlank, naval } = plan;
     const bases = [home, ...frame.structures.filter(b => b.kind === 'refinery').map(b => b.position)];
+    const producers = frame.structures.filter(
+      b => b.kind === 'barracks' || b.kind === 'war_factory' || b.kind === 'airfield',
+    );
     const atHome = (t: Target) => bases.some(p => distance(p, t.position) <= 650);
     const rear = (t: Target) => (flank && preferFlank ? distance(flank, t.position) : Infinity);
     const gap = (t: Target) => Math.min(distance(front, t.position), rear(t));
@@ -111,16 +126,19 @@ export class Air {
       rank: t => {
         const building = 'ownership' in t;
         const tank = !building && armor(t);
+        const antiTank = !building && tankBuster(t);
         const crowd =
           !building && warrior(t) && warriors.filter(w => distance(t.position, w.position) < 120).length >= 3;
         if ((tank || crowd) && atHome(t)) return tank ? 0 : 1;
+        if (antiTank && (atHome(t) || producers.some(b => distance(b.position, t.position) <= 350))) return 1;
         if (defending || (outbound && distance(outbound, t.position) > 500)) return Infinity;
         if (tank && rear(t) < 500) return 2;
         const sea = building && offshore.includes(t);
         if (naval && sea) return 4 + seaRank(t);
         const mine = building && seaRank(t) === 0;
-        if (rear(t) < 500 && (mine || harvester(t))) return harvester(t) ? 8 : 9;
+        if (rear(t) < 650 && (mine || harvester(t))) return harvester(t) ? 8 : 9;
         if (tank && gap(t) < 500) return preferFlank ? 10 : 2;
+        if (antiTank && gap(t) < 400) return preferFlank ? 10 : 2;
         if (crowd && gap(t) < 500) return preferFlank ? 11 : 3;
         if (sea) return 12 + seaRank(t);
         if (gap(t) > 500) return Infinity;

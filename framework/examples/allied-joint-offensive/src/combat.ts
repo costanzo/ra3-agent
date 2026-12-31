@@ -14,7 +14,9 @@ import {
 } from '@ra3-agent/sdk';
 import { distance } from '../../allied-infantry-rush/src/config';
 import { polar } from '../../allied-infantry-rush/src/movement';
+import type { Tower } from '../../allied-infantry-rush/src/towers';
 import { FireControl, type Fighter, type Target } from '../../allied-armored-push/src/targets';
+import { Crush } from './crush';
 import { dry, passage } from './routes';
 
 export const hp = (u: Fighter | Actor) => (u.health && u.health.max > 0 ? u.health.current / u.health.max : 1);
@@ -33,6 +35,8 @@ const key = (t: Target) => [t.playerId, 'ownership' in t ? 'building' : 'unit', 
 
 export class Combat {
   readonly fire = new FireControl();
+  readonly crush = new Crush(this);
+  private readonly modeReady = new Map<string, number>();
   private focused = new Map<string, { since: number; low: number; retry: number }>();
   private clock = 0;
   private feedbackAt = new Map<string, number>();
@@ -42,13 +46,15 @@ export class Combat {
   private path?: PathManager;
 
   constructor(private readonly log: (line: string) => void) {}
-  begin(frame: Snapshot, targets: Target[], path?: PathManager) {
+  begin(frame: Snapshot, targets: Target[], path?: PathManager, towers?: Tower[]) {
     this.frame = frame;
     this.path = path;
     this.clock = frame.capturedAt;
     this.orders = [];
     this.claimed.clear();
     this.fire.begin(frame);
+    this.crush.begin(frame, towers);
+    for (const [id, at] of this.modeReady) if (at <= this.clock) this.modeReady.delete(id);
     for (const [id, watch] of this.focused) {
       const t = targets.find(t => key(t) === id);
       if (!t?.health) {
@@ -77,6 +83,14 @@ export class Combat {
       this.feedbackAt.set(action.unitId, sequence);
     }
     this.fire.feedback(result);
+    this.crush.feedback(result, this.clock);
+    // ToggleTargetPainter has a two-second reload. An early reversal can permanently lose that order.
+    if (
+      action.type === 'set_mode' &&
+      action.task.id === 'joint-weapon' &&
+      (status === 'submitted' || status === 'confirmed')
+    )
+      this.modeReady.set(action.unitId, this.clock + 2200);
     if (action.type === 'attack' && status === 'submitted') {
       const id = [action.playerId, action.targetType, action.targetId].join('/');
       if (!this.focused.has(id)) {
@@ -88,6 +102,16 @@ export class Combat {
 
   stale(target: Target) {
     return (this.focused.get(key(target))?.retry ?? 0) > this.clock;
+  }
+
+  weapon(u: Fighter, paint: boolean) {
+    return (
+      u.kind === 'guardian' &&
+      u.alternateMode !== paint &&
+      !this.modeReady.has(u.id) &&
+      this.fire.switchable(u, paint) &&
+      this.send({ type: 'set_mode', unitId: u.id, alternate: paint }, 'weapon', 94, paint ? '后车指示' : '恢复主炮')
+    );
   }
 
   send(action: UnitAction, id: string, priority: number, source: string) {
@@ -107,7 +131,11 @@ export class Combat {
     const shot = this.fire.choose(
       this.frame,
       u,
-      targets.filter(t => !this.stale(t)),
+      targets.filter(
+        t =>
+          !this.stale(t) &&
+          !(u.kind === 'guardian' && u.alternateMode && !('ownership' in t) && t.targetKind === 'infantry'),
+      ),
     );
     if (!shot) return false;
     draw(this.frame, { type: 'line', from: u.position, to: shot.target.position });

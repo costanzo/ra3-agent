@@ -3,7 +3,6 @@ import {
   createWorld,
   gameObject,
   inspectSite,
-  placementCandidates,
   propose,
   terrainAt,
   unitActionReason,
@@ -32,13 +31,21 @@ type Expansion = {
   destination?: Point;
   blocked: Point[];
   deployment?: Point;
-  post?: string;
-  fullSince?: number;
+  post?: { id: string; seenAt: number; reportsReadiness: boolean; waiting?: boolean };
+  healthySince?: number;
   siteBlocked?: boolean;
   refused: Point[];
+  placement?: {
+    receipt: string;
+    point: Point;
+    item?: string;
+    timedOut?: boolean;
+    readySince?: number;
+  };
 };
 
 const dock = 'AlliedNavalYard';
+const legacyUnpackMs = 31000;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const local = (f: Snapshot, template: string) =>
   f.buildings.filter(
@@ -82,22 +89,32 @@ function safeShore(f: Snapshot, p: Point) {
 // The construction queue belongs to the original yard. Only the site search
 // uses the outpost as its center. Check a clear exit toward our open sea.
 function sites(f: Snapshot, center: Point, coast: Coast, rejected: Point[]) {
+  const outward = Math.sign(coast.dock.y - coast.post.y);
+  const z = f.terrain?.waterHeight;
+  if (!outward || z == null || !Number.isFinite(z)) return [];
+  // AlliedOutPost.xml projects 390. Keep the entire rotated dock (radius
+  // under 90) in range even when the miner stopped short of its waypoint.
+  const candidates: Location[] = [];
+  for (let dy = 300; dy >= 240; dy -= 10)
+    for (const dx of [0, 60, -60, 120, -120, 180, -180]) {
+      if (Math.hypot(dx, dy) + 90 > 390) continue;
+      candidates.push({ x: center.x + dx, y: center.y + dy * outward, z });
+    }
+  const near = rejected.length ? { x: coast.dock.x + 120, y: coast.dock.y } : coast.dock;
+  candidates.sort((a, b) => distance(a, near) - distance(b, near));
   const opts = {
-    // Shift sideways after a rejection instead of retrying on the same exit lane.
-    near: rejected.length ? { x: coast.dock.x + 120, y: coast.dock.y } : coast.dock,
     rejected,
     unitPositions: f.observedUnits.filter(u => !u.contained && !u.airborne).map(u => u.position),
   };
-  const outward = Math.sign(coast.dock.y - coast.post.y);
-  const candidates = placementCandidates(f, center, dock, opts);
   const usable: Location[] = [];
-  for (const { position, reason } of candidates) {
-    if (reason || danger(f, position) || usable.some(p => distance(p, position) < 60)) continue;
+  for (const position of candidates) {
+    if (usable.some(p => distance(p, position) < 60) || danger(f, position)) continue;
+    if (inspectSite(f, center, dock, position, opts)) continue;
     const water = (dx: number, dy: number) => {
       const t = terrainAt(f, { x: position.x + dx, y: position.y + dy * outward });
       return t.surface === 'water';
     };
-    if (!outward || ![150, 210, 270].every(dy => [-60, 0, 60].every(dx => water(dx, dy)))) continue;
+    if (![150, 210, 270].every(dy => [-60, 0, 60].every(dx => water(dx, dy)))) continue;
     usable.push(position);
     if (usable.length === 2) break;
   }
@@ -112,11 +129,26 @@ function landing(f: Snapshot, coast: Coast, blocked: Point[]) {
     .find(p => blocked.every(b => distance(b, p) >= 60) && safeShore(f, p) && sites(f, p, coast, []).length >= 2);
 }
 
+function trackPost(id: string, seenAt: number, ready: boolean | undefined) {
+  return { id, seenAt, reportsReadiness: ready !== undefined };
+}
+
+// The Command Hub appears at full health even while its build radius is inactive.
+// Old recordings lack structureReady. Elapsed wall time alone cannot prove deployment.
+function canPlaceAtPost(f: Snapshot, post: Snapshot['buildings'][number], tracked: NonNullable<Expansion['post']>) {
+  if (!f.roster?.self.buildingsComplete || post.id !== tracked.id) return false;
+  const control = f.maintenance?.some(
+    b => b.id === tracked.id && b.typeId === post.typeId && (b.canSell || b.repairing !== undefined),
+  );
+  if (tracked.reportsReadiness) return post.structureReady === true && control !== false;
+  return control === true && f.capturedAt - tracked.seenAt >= legacyUnpackMs;
+}
+
 /** One coastal expansion per match. A missing receipt is never permission to buy again. */
 export class Harbor {
   private match?: string;
   private job?: Expansion;
-  private pending?: { action: Action; sequence: number; time: number };
+  private pending?: { action: Action; sequence: number; time: number; item?: string };
   private stopped = false;
 
   constructor(private readonly log: (line: string) => void) {}
@@ -140,7 +172,13 @@ export class Harbor {
 
   private issue(f: Snapshot, action: Action, priority: number) {
     const order = propose(f, 'harbor-' + action.type, action, { priority });
-    if (f.mode === 'control') this.pending = { action: order, sequence: f.sequence, time: f.capturedAt };
+    if (f.mode === 'control') {
+      const item =
+        action.type === 'place'
+          ? f.buildings.find(b => b.id === action.buildingId && b.ownership === 'local')?.productionQueue?.[0]?.id
+          : undefined;
+      this.pending = { action: order, sequence: f.sequence, time: f.capturedAt, item };
+    }
     return [order];
   }
 
@@ -148,6 +186,18 @@ export class Harbor {
     const pending = this.pending;
     const job = this.job;
     const { action, sequence, status } = result;
+    // A place submission is followed by a separate observation receipt.
+    // A missing or unknown submission alone never permits another order.
+    if (
+      job?.placement?.receipt === result.id &&
+      action.type === 'place' &&
+      action.buildingId === job.yard &&
+      action.kind === dock
+    ) {
+      if (status === 'confirmed') job.placement = undefined;
+      else if (status === 'unknown' && result.reason === 'observation_timeout') job.placement.timedOut = true;
+      return;
+    }
     // The host can observe an entire training queue between two bot frames.
     if (
       job?.phase === 'training' &&
@@ -208,6 +258,10 @@ export class Harbor {
         break;
       case 'place':
         job.phase = 'placing';
+        job.placement =
+          status === 'submitted' && !job.refused.length
+            ? { receipt: result.id, point: action.position, item: pending.item }
+            : undefined;
         break;
     }
   }
@@ -223,7 +277,8 @@ export class Harbor {
     const job = this.job;
     if (job?.control && f.manualUnits?.includes(job.control)) return this.finish('矿车已由玩家接管');
     if (this.pending || !f.terrain || !coast || (job && f.mode !== 'control')) return [];
-    if (local(f, dock).length) {
+    if (local(f, dock).length || f.structures.some(b => b.kind === dock)) {
+      if (job) job.placement = undefined;
       if (!f.constructionComplete || f.yards.some(y => y.queue.some(q => q.kind === dock))) return [];
       return this.finish('已有己方船坞，建造队列已清空');
     }
@@ -248,7 +303,7 @@ export class Harbor {
           refineries: [],
           blocked: [],
           refused: [],
-          post: post.id,
+          post: trackPost(post.id, f.capturedAt, post.structureReady),
           phase: paid ? 'building' : 'outpost',
           since: f.capturedAt,
         };
@@ -304,7 +359,7 @@ export class Harbor {
     if (job.phase === 'outpost') return this.atOutpost(f, world, job, funded);
     if (job.phase === 'placing') {
       if (f.capturedAt - job.since > 90000) return this.finish('未确认船坞落地，保留建造队列');
-      return [];
+      return this.retryPlacement(f, world, job);
     }
     if (job.phase === 'building') return this.construct(f, world, job, false);
     if (f.capturedAt - job.since > 90000) return this.finish('等待矿车与哨站超时，停止重复下单');
@@ -318,7 +373,7 @@ export class Harbor {
       const post = posts[0];
       if (posts.length > 1) return this.finish('哨站身份变化');
       if (!post?.id) return [];
-      job.post = post.id;
+      job.post = trackPost(post.id, f.capturedAt, post.structureReady);
       job.phase = 'outpost';
       this.log('沿海扩建 · 确认矿车替换为己方哨站 ' + post.id);
       return this.atOutpost(f, world, job, funded);
@@ -402,37 +457,77 @@ export class Harbor {
     return deploy ? this.issue(f, deploy, 58) : [];
   }
 
+  private retryPlacement(f: Snapshot, world: World, job: Expansion): Action[] {
+    const previous = job.placement;
+    if (!previous) return [];
+    if (!f.constructionComplete || !f.roster?.self.buildingsComplete) {
+      previous.readySince = undefined;
+      return [];
+    }
+    const yard = f.yards.find(y => y.id === job.yard);
+    const building = f.buildings.find(b => b.id === job.yard && b.ownership === 'local');
+    if (
+      !building ||
+      !yard ||
+      yard.queue.length !== 1 ||
+      yard.queue[0].kind !== dock ||
+      !yard.queue[0].ready ||
+      (previous.item !== undefined && building.productionQueue?.[0]?.id !== previous.item)
+    )
+      return this.finish('船坞队列已变化，停止换址');
+    if (!previous.timedOut) return [];
+    previous.readySince ??= f.capturedAt;
+    if (!yard.available || f.capturedAt - previous.readySince < 1000) return [];
+    if (!job.refused.length) {
+      job.refused.push(previous.point);
+      this.log('原船坞仍待放置，复查备选水面');
+    }
+    return this.construct(f, world, job, false);
+  }
+
   private atOutpost(f: Snapshot, world: World, job: Expansion, funded: boolean): Action[] {
-    // A new post fills its health bar while deploying. Hold the purchase price
-    // briefly through that transition, but release it if the post stays damaged.
+    // Reserve funds briefly. A healthy site allows prepayment during deployment.
     job.siteBlocked = !job.miner || f.capturedAt - job.since > 12000;
     const roster = knownRoster(f);
     if (!roster || (job.miner && roster.some(u => u.id === job.miner || u.controlId === job.control))) {
-      job.fullSince = undefined;
+      job.healthySince = undefined;
       return [];
     }
-    const post = local(f, 'AlliedOutpost').find(b => b.id === job.post);
+    const post = local(f, 'AlliedOutpost').find(b => b.id === job.post?.id);
     if (!post) return this.finish('哨站已不在己方建筑名单中');
-    // Outposts have no producerReady flag. This health check estimates completion.
     if (!post.health || !(post.health.max > 0 && post.health.current === post.health.max)) {
-      job.fullSince = undefined;
+      job.healthySince = undefined;
       return [];
     }
-    job.fullSince ??= f.capturedAt;
-    if (!funded || f.capturedAt - job.fullSince < 2000 || local(f, 'AlliedRefinery').length < 2) return [];
+    job.healthySince ??= f.capturedAt;
+    if (!funded || f.capturedAt - job.healthySince < 2000 || local(f, 'AlliedRefinery').length < 2) return [];
     job.siteBlocked = true;
     return this.construct(f, world, job, true);
   }
 
   private construct(f: Snapshot, world: World, job: Expansion, buy: boolean): Action[] {
-    const post = local(f, 'AlliedOutpost').find(b => b.id === job.post);
+    const tracked = job.post;
+    if (!tracked) return [];
+    const post = local(f, 'AlliedOutpost').find(b => b.id === tracked.id);
+    if (!post) return [];
+    tracked.reportsReadiness ||= post.structureReady !== undefined;
     const yard = world.self.buildings.filter(b => b.id === job.yard).first;
-    if (!post || !yard?.yard?.available || !f.constructionComplete) return [];
+    if (!yard?.yard?.available || !f.constructionComplete) return [];
     const queue = yard.yard.queue;
     if (buy ? queue.length : !queue.some(q => q.kind === dock && q.ready)) return [];
+    // First placement, resume, and every alternate all pass this same check.
+    if (!buy && !canPlaceAtPost(f, post, tracked)) {
+      if (!tracked.waiting) this.log('沿海扩建 · 船坞已就绪，等待哨站 ' + tracked.id + ' 展开');
+      tracked.waiting = true;
+      return [];
+    }
+    if (tracked.waiting) {
+      this.log('沿海扩建 · 哨站 ' + tracked.id + ' 已就绪，复查船坞水面');
+      tracked.waiting = false;
+    }
     const options = sites(f, post.position, job.coast, job.refused);
     const position = options[0];
-    if (!position || (buy && options.length < 2) || inspectSite(f, post.position, dock, position)) return [];
+    if (!position || (buy && options.length < 2)) return [];
     if (buy && !yard.yard.disabled?.includes(dock)) job.siteBlocked = false;
     const action = yard.construct(dock, position);
     if (action?.type !== (buy ? 'build' : 'place')) return [];

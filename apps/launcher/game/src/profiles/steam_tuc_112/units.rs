@@ -152,7 +152,9 @@ pub(super) fn read_snapshots(
                 }
             } else if let Some(name) = building_catalog::name(template_hash) {
                 sample.structures.count += 1;
-                if player == Some(0) && object_details::structure_ready(thing) {
+                let structure_ready =
+                    (player == Some(0)).then(|| object_details::structure_ready(thing));
+                if structure_ready == Some(true) {
                     completed_structures.insert(template_hash);
                 }
                 if sample.structures.buildings.len() < MAX_ROWS
@@ -188,6 +190,7 @@ pub(super) fn read_snapshots(
                         object,
                         local_visibility,
                         weapon_mode,
+                        structure_ready,
                         production: production.map(|queue| queue.items),
                         options: if options.is_empty() {
                             Vec::new()
@@ -211,6 +214,7 @@ pub(super) fn read_snapshots(
                     object,
                     local_visibility: None,
                     weapon_mode: None,
+                    structure_ready: None,
                     production: None,
                     options: Vec::new(),
                     control: None,
@@ -431,6 +435,23 @@ mod tests {
     }
 
     #[test]
+    fn local_outpost_reports_deployment_even_without_production_controls() {
+        let mut memory = fixture(&[(LOCAL, BUILDING_TEMPLATE, 20.0)]);
+        memory.insert(
+            (BUILDING_TEMPLATE + TEMPLATE_HASH) as usize,
+            words(&[0x0C30_40FF]),
+        );
+        for (unpacking, ready) in [(1 << 2, false), (0, true)] {
+            memory.get_mut(&FIRST).unwrap()[0x94..0x98].copy_from_slice(&words(&[unpacking]));
+            let sample = snapshot(&memory).unwrap();
+            let post = &sample.structures.buildings[0];
+            assert_eq!(post.structure_ready, Some(ready));
+            assert!(post.control.is_none());
+            assert!(post.options.is_empty());
+        }
+    }
+
+    #[test]
     fn returns_enemy_buildings_separately_from_units_and_neutral_structures() {
         const MAP_TEMPLATE: u32 = 0x700000;
         let mut things = vec![
@@ -449,6 +470,7 @@ mod tests {
         assert_eq!(sample.players[0].unit_count, 1);
         assert_eq!(sample.players[0].structures.count, 0);
         assert_eq!(sample.map_structures.count, 1);
+        assert_eq!(sample.map_structures.buildings[0].structure_ready, None);
         let enemies = sample.enemies.unwrap();
         assert_eq!(enemies[0].unit_count as usize, MAX_ROWS + 2);
         assert_eq!(enemies[0].units.len(), MAX_ROWS + 2);
@@ -456,6 +478,7 @@ mod tests {
         assert_eq!(structures.count, 2);
         assert_eq!(structures.buildings.len(), 1);
         let building = &structures.buildings[0];
+        assert_eq!(building.structure_ready, None);
         assert_eq!(building.object.name, "新兵训练营");
         assert_eq!(building.object.position, [20.0, 25.0, 5.0]);
         assert!(building.production.is_none());

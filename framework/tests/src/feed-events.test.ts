@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createWorld } from '@ra3-agent/sdk';
+import { readFrame } from '../../runtime/src/adapters/bridge-adapter';
+import { snapshotForBot } from '../../runtime/src/bot/actions';
 import { applyFeedEvent } from '../../runtime/src/feed-events';
 import type { Snapshot } from '../../runtime/src/feed';
 
@@ -39,6 +42,47 @@ const delta = {
   capturedAt: new Date(5200).toISOString(),
   freshness: 'fresh',
 };
+
+test('an outpost becomes ready at full health across stream deltas without granting commands or exposing other sides', () => {
+  const post = {
+    ...building,
+    instanceId: '326',
+    typeId: '0x0C3040FF',
+    health: { current: 2000, max: 2000 },
+    structureReady: false,
+  };
+  const base = applyFeedEvent(undefined, 'init', {
+    ...init,
+    snapshot: {
+      ...snapshot,
+      buildings: [post],
+      mapBuildings: [post],
+      allies: [{ ...snapshot.allies![0], buildings: [post] }],
+      enemies: [{ ...snapshot.enemies![0], buildings: [{ ...post, localVisibility: 'visible' }] }],
+    },
+  });
+  const active = applyFeedEvent(base, 'snapshot_delta', {
+    delta: { ...delta, buildings: [{ ...post, structureReady: true }] },
+  });
+  const legacy = applyFeedEvent(active, 'snapshot_delta', {
+    delta: { ...delta, baseSequence: 5, sequence: 6, buildings: [building] },
+  });
+  for (const [feed, expected] of [
+    [base, false],
+    [active, true],
+    [legacy, undefined],
+  ] as const) {
+    const frame = readFrame(feed, 5200, true);
+    assert.ok(frame.world);
+    const input = snapshotForBot({ frame, mode: 'observe' });
+    assert.equal(input.buildings.length, 4);
+    assert.equal(input.buildings[0].structureReady, expected);
+    assert.ok(input.buildings.slice(1).every(b => !Object.hasOwn(b, 'structureReady')));
+    const local = createWorld(input).self.buildings.first!;
+    assert.equal(local.structureReady, expected);
+    assert.equal(local.available, false);
+  }
+});
 
 test('stream deltas retain exact order and clear unavailable values without changing the baseline', () => {
   const base = applyFeedEvent(undefined, 'init', init);

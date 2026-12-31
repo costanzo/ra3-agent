@@ -258,6 +258,8 @@ export interface Snapshot extends ProtocolView {
   readonly enemies: readonly UnitContact[];
   readonly buildings: readonly (Contact & {
     ownership: 'local' | 'ally' | 'enemy' | 'neutral';
+    /** Local structure is active and has finished unpacking. Omitted when unknown. Does not grant control. */
+    readonly structureReady?: boolean;
     /** Local queue in production order. [] is idle, null is unreadable, omitted means unavailable. */
     readonly productionQueue?: readonly ProductionItem[] | null;
     /** Products advertised by this local building, including currently locked ones. */

@@ -187,7 +187,10 @@ export async function replay(
         typeof step.snapshot.matchId !== 'string' ||
         !Number.isSafeInteger(step.snapshot.sequence) ||
         !Array.isArray(step.snapshot.observedUnits) ||
-        !Array.isArray(step.snapshot.buildings)
+        !Array.isArray(step.snapshot.buildings) ||
+        step.snapshot.buildings.some(
+          b => b?.structureReady !== undefined && (b.ownership !== 'local' || typeof b.structureReady !== 'boolean'),
+        )
       )
         throw new InvalidRecording('invalidSnapshot');
       if (

@@ -653,6 +653,33 @@ test('compress recordings without overwriting files and replay the same input un
   assert.deepEqual(brotliDecompressSync(readFileSync(compressed)), bytes);
 });
 
+test('replay preserves false, true and unknown local structure readiness and rejects invalid readings', async t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'ra3-structure-replay-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = resolve(dir, 'input.jsonl');
+  const post = { ownership: 'local', constructionYard: false, typeId: '0x0C3040FF', position: { x: 0, y: 0 } };
+  const save = (buildings: unknown[]) => {
+    const key = { matchId: 'outpost', sequence: 1 };
+    const input = { snapshot: { ...key, observedUnits: [], buildings }, results: [] };
+    const discard = { type: 'discarded', ...key, reason: 'paused' };
+    writeFileSync(file, [JSON.stringify(input), JSON.stringify(discard)].join('\n'));
+  };
+  save([{ ...post, structureReady: false }, { ...post, structureReady: true }, post]);
+  const states: (boolean | undefined)[] = [];
+  await replay(undefined, file, (_, input) => states.push(...input.buildings.map(b => b.structureReady)));
+  assert.deepEqual(states, [false, true, undefined]);
+  for (const invalid of [
+    { ...post, structureReady: 'false' },
+    { ...post, ownership: 'enemy', structureReady: true },
+  ]) {
+    save([invalid]);
+    await assert.rejects(
+      replay(undefined, file, () => {}),
+      /无效的快照/,
+    );
+  }
+});
+
 test('recalculation checks host and bundled Bot catalogs independently, while viewing and legacy replay stay available', async t => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ra3-catalog-replay-'));
   t.after(() => rmSync(dir, { recursive: true }));

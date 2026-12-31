@@ -280,6 +280,7 @@ pub(super) fn building(building: ra3_agent_game::Building, enemy: bool) -> Build
     });
     Building {
         object: world_object(building.object, publish_weapon),
+        structure_ready: building.structure_ready,
         weapon_mode: building.weapon_mode.filter(|_| publish_weapon),
         local_visibility: building.local_visibility.map(Into::into),
         instance_id: (building.object_id != 0 && building.object_id != u32::MAX)
@@ -314,6 +315,40 @@ pub(super) fn building(building: ra3_agent_game::Building, enemy: bool) -> Build
                 })
                 .collect()
         }),
+    }
+}
+
+#[test]
+fn publishes_structure_readiness_independently_of_building_controls() {
+    use ra3_agent_game as game;
+    for ready in [None, Some(false), Some(true)] {
+        let post = game::Building {
+            object_id: 326,
+            object: game::WorldObject {
+                template_hash: 0x0C30_40FF,
+                name: "指挥哨站",
+                position: [0.; 3],
+                health: Some(game::Health {
+                    current: 2000.,
+                    max: 2000.,
+                }),
+                veterancy: None,
+                shrunk: None,
+                no_attack: None,
+            },
+            local_visibility: None,
+            weapon_mode: None,
+            structure_ready: ready,
+            production: None,
+            options: Vec::new(),
+            control: None,
+        };
+        let json = serde_json::to_value(building(post, false)).unwrap();
+        assert_eq!(
+            json.get("structureReady"),
+            ready.map(serde_json::Value::Bool).as_ref()
+        );
+        assert!(json.get("nativeControl").is_none());
     }
 }
 

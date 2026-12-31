@@ -23,6 +23,12 @@ export class Flank {
   private readonly exits = new Map<string, Point>();
 
   constructor(private readonly log: (line: string) => void) {}
+  // The home screen gates departure only. Once both cars pass the outer
+  // turn, let this pair finish its approach while the land column regroups.
+  offshorePair(cars: Fighter[]) {
+    return cars.length >= 2 && cars.every(u => (this.progress.get(u.id) ?? 0) >= 3);
+  }
+
   reset(id: string) {
     this.progress.delete(id);
     this.exits.delete(id);
@@ -61,6 +67,7 @@ export class Flank {
       const route = exit ? path.map((p, i) => (i === 2 ? exit : p)) : path;
       if (
         stage < path.length &&
+        (stage !== 2 || launch) &&
         distance(u.position, route[stage]) < (stage === 0 || stage === 5 ? 78 : 105) &&
         wet === (stage > 0 && stage < 5)
       )
@@ -81,7 +88,6 @@ export class Flank {
     plan: { launch: boolean; release: boolean; cleanup: boolean; defendedBeach: boolean },
   ) {
     const { launch, release, cleanup, defendedBeach } = plan;
-    if (release) this.landing = true;
     const path = this.path;
     const offshore = targets.filter(t => sea(f, t)).sort(rank);
     const fleet = this.fleet.step(f, r, cars, offshore, orders, launch);
@@ -89,6 +95,8 @@ export class Flank {
     const atShore = cars.some(u => (this.progress.get(u.id) ?? 0) >= 5);
     const danger =
       defendedBeach || targets.some(t => !('ownership' in t) && tank(t) && distance(t.position, team) < 410);
+    if (danger || cleanup) this.landing = false;
+    else if (release) this.landing = true;
     const together = cars.every(u => (this.progress.get(u.id) ?? 0) >= 2);
     const phase = cleanup
       ? '海上收尾'

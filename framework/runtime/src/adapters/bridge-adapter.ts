@@ -222,6 +222,7 @@ function observeBuildings(snapshot: Snapshot): ObservedBuilding[] {
         health: building.health ?? undefined,
         constructionYard: isConstructionYard(building.typeId),
         ...(ownership === 'local' && {
+          ...(typeof building.structureReady === 'boolean' && { structureReady: building.structureReady }),
           ...(building.trainable && {
             productionOptions: building.trainable.map(option => {
               const disabledReason = productionReason(option);

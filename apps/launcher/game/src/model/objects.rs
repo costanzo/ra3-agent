@@ -67,6 +67,8 @@ pub struct Building {
     pub object: WorldObject,
     pub local_visibility: Option<Visibility>,
     pub weapon_mode: Option<&'static str>,
+    /// Local completion state used for construction prerequisites, independent of production.
+    pub structure_ready: Option<bool>,
     pub production: Option<Vec<ProductionItem>>,
     pub options: Vec<ProductionOffer>,
     pub control: Option<BuildingControl>,

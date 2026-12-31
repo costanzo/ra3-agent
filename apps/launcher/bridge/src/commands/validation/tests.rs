@@ -57,6 +57,7 @@ mod refinery_tests {
     #[test]
     fn ready_yard_preserves_the_manual_replay_placement_fields() {
         let mut yard = Building {
+            structure_ready: None,
             weapon_mode: None,
             object: WorldObject {
                 veterancy: None,

@@ -39,6 +39,7 @@ export interface ObservedUnit extends UnitContact {
 export type VisibleEnemy = UnitContact;
 
 export interface ObservedBuilding extends WeaponState {
+  readonly structureReady?: boolean;
   readonly productionOptions?: readonly ProductionOption[];
   readonly productionQueue?: readonly ProductionItem[] | null;
   readonly health?: Health;

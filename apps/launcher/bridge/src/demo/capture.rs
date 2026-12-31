@@ -144,6 +144,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
         .collect::<Vec<_>>();
     let buildings = vec![
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: None,
             instance_id: None,
@@ -158,6 +159,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: Some(vec![]),
         },
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: None,
             instance_id: Some(BARRACKS_IDS[0].into()),
@@ -172,6 +174,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: Some(vec![]),
         },
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: None,
             instance_id: Some(BARRACKS_IDS[1].into()),
@@ -186,6 +189,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: Some(vec![]),
         },
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: None,
             instance_id: None,
@@ -202,6 +206,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
     ];
     let map_buildings = vec![
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: None,
             instance_id: None,
@@ -216,6 +221,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: None,
             instance_id: None,
@@ -230,6 +236,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: None,
             instance_id: None,
@@ -297,6 +304,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
     });
     let enemy_buildings = vec![
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: Some(Visibility::Visible),
             instance_id: None,
@@ -311,6 +319,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: Some(if switched {
                 Visibility::Visible
@@ -329,6 +338,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
             production: None,
         },
         Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: None,
             instance_id: None,
@@ -421,6 +431,7 @@ pub(crate) fn demo_sample(cycle_ms: u32) -> Telemetry {
                 unit_roster: None,
                 building_count: 1,
                 buildings: vec![Building {
+                    structure_ready: None,
                     weapon_mode: None,
                     local_visibility: None,
                     instance_id: None,

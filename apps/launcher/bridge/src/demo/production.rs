@@ -316,6 +316,7 @@ mod tests {
     fn trains_five_with_distinct_queue_items_and_respects_capacity() {
         let mut demo = DemoProduction::default();
         let mut barracks = Building {
+            structure_ready: None,
             weapon_mode: None,
             local_visibility: None,
             instance_id: Some(BARRACKS_IDS[1].into()),

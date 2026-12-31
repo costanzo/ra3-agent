@@ -1391,6 +1391,9 @@ components:
         instanceId:
           type: string
           description: Building instance identifier scoped to this match, when available.
+        structureReady:
+          type: boolean
+          description: Whether this local structure has completed deployment and is active for construction prerequisites. Omitted when unobserved. Production and order availability are checked separately.
         localVisibility:
           type: string
           enum: [visible, hidden, unknown]

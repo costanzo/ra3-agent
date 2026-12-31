@@ -10,6 +10,7 @@ import { evacuationIds, sameEvacuation } from './evacuation';
 import { currentQueueTarget, queueTransitionObserved } from './production-queue';
 import { arrivalRadius, routeActors, validDestination, validFormation } from '../../../sdk/src/unit-actions';
 import { MoveTracker, stallMs, startDistance } from './move-tracker';
+import { PlacementWatch } from './placement';
 import {
   controllableUnit,
   type ReadyFrame,
@@ -25,11 +26,11 @@ export type AgentCommandObserver = (intent: Intent, update: CommandUpdate) => vo
 
 const OBSERVATION_TIMEOUT_MS = 3500;
 const ATTACK_REPEAT_MS = 1500;
-const PLACEMENT_TOLERANCE = 75;
 
 interface PendingCommand {
   submissionOnly?: boolean;
   commitment?: Commitment;
+  placement?: PlacementWatch;
   intent: Intent;
   confirms: (world: WorldView) => boolean;
   observedSequence?: number;
@@ -120,15 +121,9 @@ function trackCommand(intent: Intent, world: WorldView): PendingCommand | undefi
       };
     }
     if (!yard.queue.some(item => item.kind === action.kind && item.ready)) return;
-    const placed = (snapshot: WorldView) =>
-      snapshot.construction?.complete === true &&
-      snapshot.construction.owned.some(
-        ({ kind, position }) =>
-          kind === action.kind &&
-          Math.hypot(position.x - action.position.x, position.y - action.position.y) <= PLACEMENT_TOLERANCE,
-      );
-    if (placed(world)) return;
-    return { intent, confirms: placed };
+    const placement = new PlacementWatch(world, buildingId, action);
+    if (placement.placed(world)) return;
+    return { intent, placement, confirms: next => placement.placed(next) };
   }
 
   const before = controllableUnit(world, intent.unitId);
@@ -254,6 +249,7 @@ export class CommandExecutor {
   private readonly lastAttacks = new Map<string, { action: AttackOrder; until: number }>();
   private submittedSequence?: number;
   private readonly uncertainTargets = new Set<string>();
+  private readonly placements = new Map<string, PlacementWatch>();
 
   constructor(
     private readonly submit: SubmitIntent,
@@ -273,9 +269,10 @@ export class CommandExecutor {
     return order.commitment;
   }
 
-  /** Survives worker replacement. Only reset() releases an unresolved timeout. */
+  /** Reservations belong to the match and survive worker replacement. */
   reservations(): ReadonlySet<string> {
     const targets = new Set(this.uncertainTargets);
+    for (const placement of this.placements.values()) targets.add(placement.reservation);
     for (const { intent } of this.pending.values()) {
       targets.add(this.target(intent));
       if (intent.action.type === 'formation' || intent.action.type === 'route' || intent.action.type === 'group')
@@ -295,6 +292,10 @@ export class CommandExecutor {
     if (intent.matchId !== frame.matchId || intent.sequence !== frame.world.sequence) return false;
     if (intent.sequence === this.submittedSequence) return false;
     if (this.uncertainTargets.has(this.target(intent))) return false;
+    if ('buildingId' in intent) {
+      const watch = this.placements.get(intent.buildingId);
+      if (watch && (intent.action.type !== 'place' || !watch.permits(frame.world, intent.action))) return false;
+    }
     if ('buildingId' in intent && intent.action.type === 'rally')
       return (
         !this.productionBusy &&
@@ -444,6 +445,10 @@ export class CommandExecutor {
       const outcome = observedEffect(pending, world, now);
       if (outcome) this.finish(lane, pending, outcome);
     }
+    for (const [id, watch] of this.placements) {
+      if (this.pending.get('production')?.placement?.buildingId === id) continue;
+      if (watch.resolved(world)) this.placements.delete(id);
+    }
   }
 
   reset(): void {
@@ -451,6 +456,7 @@ export class CommandExecutor {
     this.lastAttacks.clear();
     this.pending.clear();
     this.uncertainTargets.clear();
+    this.placements.clear();
     this.submittedSequence = undefined;
   }
 
@@ -510,7 +516,16 @@ export class CommandExecutor {
     const detail = receipt?.kind !== 'submitted' ? receipt : undefined;
     const stalledMove = pending.intent.action.type === 'move' && receipt?.kind === 'submitted' && outcome === 'unknown';
     this.moves.finish(pending.intent, outcome === 'observed' ? 'confirmed' : stalledMove ? 'stuck' : 'failed');
-    if (!stalledMove && outcome === 'unknown') {
+    if (pending.placement) {
+      const placement = pending.placement;
+      const id = placement.buildingId;
+      const retry = this.placements.has(id);
+      if (outcome === 'observed') this.placements.delete(id);
+      else if (outcome === 'unknown' || (retry && outcome === 'rejected')) {
+        placement.isolate(receipt, retry);
+        this.placements.set(id, placement);
+      }
+    } else if (!stalledMove && outcome === 'unknown') {
       // An unobserved research request must never stop all subsequent reinforcement.
       this.uncertainTargets.add(
         pending.intent.action.type === 'upgrade_clearance' ? 'clearance' : this.target(pending.intent),

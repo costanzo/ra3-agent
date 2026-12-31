@@ -13,6 +13,7 @@ import {
 import { describe, snapshotForBot, toIntent, validAction, type SnapshotContext } from './actions';
 import { BotProcess } from './process';
 import { evacuationIds } from '../core/evacuation';
+import { buildingBlocked } from '../core/placement';
 import { Scheduler, unitLaneBusy } from './scheduler';
 import type { Decision, Recording, Step } from './protocol';
 
@@ -258,8 +259,12 @@ export class BotManager {
           : 'buildingId' in action && context.manualBuildings.has(action.buildingId)
       )
         return '已被接管';
-      const target = 'unitId' in action ? 'unit:' + action.unitId : 'buildingId' in action ? 'production' : 'protocol';
-      if (context.blockedTargets.has(target)) return '通道待确认或已停用';
+      if (
+        'buildingId' in action
+          ? buildingBlocked(context.blockedTargets, action.buildingId, action.type === 'place')
+          : context.blockedTargets.has('unitId' in action ? 'unit:' + action.unitId : 'protocol')
+      )
+        return '通道待确认或已停用';
       if (!intent && 'unitId' in action) {
         const before = unitActionReason(source, action);
         if (before) return before;

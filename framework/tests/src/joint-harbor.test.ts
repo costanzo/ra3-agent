@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gameObject, type Action, type Actor, type Snapshot } from '@ra3-agent/sdk';
+import { gameObject, inspectSite, terrainAt, type Action, type Actor, type Snapshot } from '@ra3-agent/sdk';
 import { Harbor } from '../../examples/allied-joint-offensive/src/harbor';
 import Standard from '../../examples/allied-joint-offensive/src/bot';
 import { battleSnapshot } from './fixtures';
@@ -39,7 +39,9 @@ const buildings = [
   building('30', 'AlliedRefinery', point(1759, 1486)),
   building('31', 'AlliedRefinery', point(1229, 1974)),
 ];
-const outpost = building('80', 'AlliedOutpost', point(coast.post.x, coast.post.y));
+const outpost = { ...building('80', 'AlliedOutpost', point(coast.post.x, coast.post.y)), structureReady: true };
+const unpacking = { ...outpost, structureReady: false };
+const postControl = { id: outpost.id, typeId: outpost.typeId, canSell: true, repairing: false, available: true };
 const terrain = {
   name: 'map_mp_2_rao1',
   width: 5300,
@@ -169,7 +171,7 @@ test('harbor previews and skipped orders never spend, and an unknown training re
   assert.equal(h.step(frame(6, [], { matchId: 'next' }), coast, true)[0]?.type, 'train');
 });
 
-test('harbor verifies the replacement, pays the original yard once and retries only a known rejected position', () => {
+test('harbor verifies the replacement, pays the original yard once and moves off a rejected position', () => {
   const h = start();
   const submitted = (action: Action) => h.feedback({ id: action.type, action, status: 'submitted' });
   const [move] = h.step(frame(3, [miner('42')]), coast, true);
@@ -201,7 +203,7 @@ test('harbor verifies the replacement, pays the original yard once and retries o
   const [first] = h.step(ready(10), coast, false);
   assert.ok(first?.type === 'place' && !first.autoSite);
   assert.equal(first.task?.priority, 96);
-  assert.deepEqual(first.position, { ...coast.dock, z: 160 });
+  assert.deepEqual(first.position, { ...coast.dock, z: terrain.waterHeight });
   h.feedback({ id: 'p1', action: first, status: 'rejected', sequence: 10 });
   const [second] = h.step(ready(11), coast, false);
   assert.ok(
@@ -212,6 +214,164 @@ test('harbor verifies the replacement, pays the original yard once and retries o
   h.feedback({ id: 'p2', action: second, status: 'unknown', sequence: 11 });
   assert.deepEqual(h.step(ready(12), coast, true), []);
   assert.deepEqual(h.step(frame(13, [], post), coast, true), []);
+});
+
+const dockReady = { ...yard, queue: [{ kind: 'AlliedNavalYard', ready: true }] } as const;
+function paid(n: number, changes: Partial<Snapshot> = {}) {
+  return frame(n, [], {
+    buildings: [...buildings, outpost],
+    yards: [dockReady],
+    economy: { credits: 0, remainingQueueCost: 0, complete: true },
+    ...changes,
+  });
+}
+
+test('a paid dock waits for the same post to activate, even on restart or after a long pause', () => {
+  const messages: string[] = [];
+  const h = new Harbor(line => messages.push(line));
+  const pending = { buildings: [...buildings, unpacking], maintenance: [postControl] };
+  assert.deepEqual(h.step(paid(1, pending), coast, false), []);
+  assert.deepEqual(h.step(paid(120, pending), coast, false), []);
+  assert.deepEqual(h.step(paid(121, { buildings: [...buildings, { ...outpost, id: '81' }] }), coast, false), []);
+  assert.deepEqual(
+    h.step(
+      paid(122, { ...pending, buildings: [...buildings, { ...outpost, structureReady: undefined }] }),
+      coast,
+      false,
+    ),
+    [],
+  );
+  assert.deepEqual(h.step(paid(123, { maintenance: [] }), coast, false), []);
+  assert.deepEqual(h.step(paid(124, { roster: undefined }), coast, false), []);
+  assert.equal(messages.filter(line => line.includes('等待哨站')).length, 1);
+  const [place] = h.step(paid(125, { maintenance: [postControl] }), coast, false);
+  assert.ok(place?.type === 'place' && place.kind === 'AlliedNavalYard');
+  assert.equal(h.reservingDock, false);
+});
+
+test('legacy snapshots require both an unpacking margin and the matching native control record', () => {
+  const h = new Harbor(() => {});
+  const legacy = {
+    buildings: [...buildings, { ...outpost, structureReady: undefined }],
+    maintenance: [{ ...postControl, available: false }],
+  };
+  assert.deepEqual(h.step(paid(1, legacy), coast, false), []);
+  assert.deepEqual(h.step(paid(31, legacy), coast, false), []);
+  assert.deepEqual(h.step(paid(32, { ...legacy, maintenance: undefined }), coast, false), []);
+  assert.deepEqual(h.step(paid(33, { ...legacy, maintenance: [{ ...postControl, id: '81' }] }), coast, false), []);
+  assert.equal(h.step(paid(34, legacy), coast, false)[0]?.type, 'place');
+});
+
+test('an alternate cannot bypass deployment after a rejection or an observation timeout', () => {
+  for (const rejected of [true, false]) {
+    const h = new Harbor(() => {});
+    const [action] = h.step(paid(1), coast, false);
+    assert.ok(action?.type === 'place');
+    h.feedback({ id: 'initial', action, status: rejected ? 'rejected' : 'submitted' });
+    if (!rejected) h.feedback({ id: 'initial', action, status: 'unknown', reason: 'observation_timeout' });
+    for (const n of [5, 6, 60]) {
+      assert.deepEqual(h.step(paid(n, { buildings: [...buildings, unpacking] }), coast, false), []);
+    }
+    const [alternate] = h.step(paid(61), coast, false);
+    assert.ok(alternate?.type === 'place');
+    assert.notDeepEqual(alternate.position, action.position);
+  }
+});
+
+test('both shores fit two water-level placements inside a displaced outpost footprint', () => {
+  // The west outpost in 56499cc9 stopped 19.54 units inland. A 120-unit square
+  // overshoots the shoreline here even though the entire rotated dock fits.
+  const shore = {
+    ...terrain,
+    elevations: terrain.elevations.map((_, i) => {
+      const y = Math.floor(i / terrain.columns) * 50;
+      if (y === 950) return 195;
+      if (y === 2800) return 190;
+      return y < 950 || y > 2800 ? 160 : 210;
+    }),
+  };
+  for (const [side, center] of [
+    [coast, point(1557.75, 1157.54)],
+    [{ post: { x: 3561, y: 2608 }, dock: { x: 3561, y: 2908 } }, point(3561, 2588.46)],
+  ] as const) {
+    const h = new Harbor(() => {});
+    const current = (n: number) =>
+      paid(n, { terrain: shore, buildings: [...buildings, { ...outpost, position: center }] });
+    const [first] = h.step(current(1), side, false);
+    assert.ok(first?.type === 'place');
+    h.feedback({ id: 'place', action: first, status: 'rejected' });
+    const [second] = h.step(current(2), side, false);
+    assert.ok(second?.type === 'place');
+    assert.ok(Math.hypot(second.position.x - first.position.x, second.position.y - first.position.y) >= 60);
+    for (const { position } of [first, second]) {
+      assert.equal(position.z, shore.waterHeight);
+      assert.equal(terrainAt(current(1), position).surface, 'water');
+      assert.ok(Math.hypot(center.x - position.x, center.y - position.y) + 90 <= 390);
+      assert.equal(
+        inspectSite(current(1), center, 'AlliedNavalYard', position, {
+          unitPositions: [{ x: position.x + 110, y: position.y }],
+        }),
+        'occupied',
+      );
+    }
+  }
+});
+
+test('an observed placement timeout only retries the same paid order once after stable complete samples', () => {
+  const h = new Harbor(() => {});
+  const [action] = h.step(paid(1), coast, false);
+  assert.ok(action?.type === 'place');
+  h.feedback({ id: 'first', sequence: 1, action, status: 'submitted' });
+  const timeout = { status: 'unknown', reason: 'observation_timeout' } as const;
+  h.feedback({ id: 'stale', action, ...timeout });
+  assert.deepEqual(h.step(paid(2), coast, true), []);
+  assert.deepEqual(h.step(paid(4), coast, true), []);
+  h.feedback({ id: 'first', sequence: 1, action, ...timeout });
+  assert.deepEqual(h.step(paid(5), coast, true), []);
+  assert.deepEqual(h.step(paid(6, { constructionComplete: false }), coast, true), []);
+  assert.deepEqual(h.step(paid(7), coast, true), []);
+  assert.deepEqual(h.step(paid(8, { yards: [{ ...dockReady, available: false }] }), coast, true), []);
+  const [alternate] = h.step(paid(9), coast, false);
+  assert.ok(alternate?.type === 'place' && alternate.buildingId === action.buildingId);
+  assert.ok(Math.hypot(alternate.position.x - action.position.x, alternate.position.y - action.position.y) >= 60);
+  h.feedback({ id: 'skipped', action: alternate, status: 'skipped' });
+  const [retry] = h.step(paid(10), coast, false);
+  assert.ok(retry?.type === 'place');
+  assert.deepEqual(retry.position, alternate.position);
+  h.feedback({ id: 'second', action: retry, status: 'submitted' });
+  h.feedback({ id: 'second', action: retry, ...timeout });
+  assert.deepEqual(h.step(paid(14), coast, true), []);
+  assert.deepEqual(h.step(paid(20), coast, true), []);
+  assert.equal(h.reservingDock, false);
+});
+
+test('no blind replacement after missing submission, queue change, or late dock observation', () => {
+  const rows = (id: string) => [
+    {
+      ...buildings[0],
+      productionQueue: [
+        { id, typeId: gameObject('AlliedNavalYard')!.id, name: null, progress: 100, state: 'ready_to_place' as const },
+      ],
+    },
+    ...buildings.slice(1),
+    outpost,
+  ];
+  const original = { buildings: rows('original') };
+  for (const change of [
+    undefined,
+    { yards: [yard] },
+    { buildings: rows('replacement') },
+    { structures: [{ kind: 'AlliedNavalYard', position: point(1570, 838) }] },
+  ] as const) {
+    const h = new Harbor(() => {});
+    const [action] = h.step(paid(1, original), coast, false);
+    assert.ok(action?.type === 'place');
+    if (change) h.feedback({ id: 'first', action, status: 'submitted' });
+    h.feedback({ id: 'first', action, status: 'unknown', reason: 'observation_timeout' });
+    assert.deepEqual(h.step(paid(5, original), coast, true), []);
+    assert.deepEqual(h.step(paid(6, { ...original, ...change }), coast, true), []);
+    assert.deepEqual(h.step(paid(8, original), coast, true), []);
+  }
 });
 
 test('an existing coastal outpost can finish a paid dock, or wait for reliable funds without ordering a miner', () => {
@@ -298,7 +458,7 @@ test('the standard bot opens the sea production line and trains a destroyer afte
   assert.ok(move?.type === 'move' && move.unitId === '42');
   const deploy = step(8, miner('42', point(move.target.x, move.target.y)));
   assert.ok(deploy?.type === 'use_ability' && deploy.abilityId === 'deploy' && deploy.unitId === '42');
-  const post = { buildings: [...buildings, outpost], yards: [{ ...yard, costs: { AlliedNavalYard: 1300 } }] };
+  const post = { buildings: [...buildings, unpacking], yards: [{ ...yard, costs: { AlliedNavalYard: 1300 } }] };
   const cash = (credits: number) => ({ credits, remainingQueueCost: 0, complete: true });
   assert.equal(step(9, undefined, post), undefined);
   assert.equal(step(10, undefined, post), undefined);
@@ -311,10 +471,14 @@ test('the standard bot opens the sea production line and trains a destroyer afte
     economy: cash(0),
   });
   assert.equal(step(13, undefined, queue(false)), undefined);
-  const place = step(14, undefined, queue(true));
+  // Match adc72082: full health from the start, but both previous attempts were too early.
+  assert.equal(step(33, undefined, queue(true)), undefined);
+  assert.equal(step(38, undefined, queue(true)), undefined);
+  const active = [...buildings, outpost];
+  const place = step(39, undefined, { ...queue(true), buildings: active });
   assert.ok(place?.type === 'place' && place.kind === 'AlliedNavalYard' && place.buildingId === yard.id);
   const naval: Partial<Snapshot> = {
-    buildings: [...post.buildings, building('90', 'AlliedNavalYard', place.position)],
+    buildings: [...active, building('90', 'AlliedNavalYard', place.position)],
     structures: [{ kind: 'AlliedNavalYard', position: place.position }],
     producers: [
       factory,
@@ -326,6 +490,6 @@ test('the standard bot opens the sea production line and trains a destroyer afte
       },
     ],
   };
-  const ship = step(15, undefined, naval);
+  const ship = step(40, undefined, naval);
   assert.ok(ship?.type === 'train' && ship.kind === 'AlliedAntiNavyShipTech1');
 });
