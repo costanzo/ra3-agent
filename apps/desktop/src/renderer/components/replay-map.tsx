@@ -1,11 +1,11 @@
-import { translatedLabels, tr } from '../../i18n';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { locale, translatedLabels, tr } from '../../i18n';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Map as MapIcon, RotateCcw } from 'lucide-react';
 import type { ReplayFrame } from '@runtime/bot/replay';
 import { createMapScene } from '@/lib/match-map-scene';
+import { drawMapMarker, prepareMapCanvas, useMapPulse } from '@/lib/map-canvas';
 import { nearestMarker, orderPoints, replayAction, replayName } from '@/lib/replay-timeline';
 import type { ReplayBattle, ReplaySample } from '../../replay-battle';
-import { worldToMap } from '../../../../../framework/sdk/src/terrain';
 import { MapName } from './map-name';
 
 const colors = { local: '#82bcff', ally: '#c7e48b', enemy: '#ff9479', neutral: '#dcc797' };
@@ -15,6 +15,55 @@ const sides = translatedLabels({
   enemy: 'common.visibleEnemy',
   neutral: 'replay.neutral',
 });
+
+type Point = { x: number; y: number };
+type View = { width: number; height: number; project: (point: Point) => Point };
+type Anchor = Point & { label?: { name: string; info: string; color: string } };
+
+function drawOrder(ctx: CanvasRenderingContext2D, from: Point | undefined, to: Point | undefined, attack: boolean) {
+  const color = attack ? '#ff9479' : '#dafb93';
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  if (from) {
+    ctx.beginPath();
+    ctx.arc(from.x, from.y, 10, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  if (from && to) {
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.strokeStyle = 'rgb(21 32 25 / 70%)';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    if (!attack) ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (to) {
+    ctx.translate(to.x, to.y);
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, 2 * Math.PI);
+    ctx.strokeStyle = '#152019';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    for (const sign of [-1, 1]) {
+      ctx.moveTo(0, 13 * sign);
+      ctx.lineTo(0, 6 * sign);
+      ctx.moveTo(13 * sign, 0);
+      ctx.lineTo(6 * sign, 0);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 
 export function ReplayMap({
   battle,
@@ -29,56 +78,93 @@ export function ReplayMap({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof createMapScene>>(null);
-  const [size, setSize] = useState({ width: 1, height: 1 });
-  const [flat, setFlat] = useState(false);
-  const [pointer, setPointer] = useState<{ x: number; y: number }>();
-  const clearPointer = () => setPointer(undefined);
+  const [view, setView] = useState<View>();
+  const pointer = useRef<Point>(undefined);
+  const [anchor, setAnchor] = useState<Anchor>();
   const { bounds, terrain } = battle;
   useLayoutEffect(() => {
     const stage = container.current!;
-    const update = () => setSize({ width: stage.clientWidth, height: stage.clientHeight });
-    try {
-      // Keep pan, zoom and marker inspection on the same viewport.
-      scene.current = createMapScene(stage, bounds, terrain, undefined, update, viewport.current!);
-      return () => {
-        scene.current?.dispose();
-        scene.current = null;
+    const update = () => {
+      const camera = scene.current;
+      if (!camera) return;
+      const width = stage.clientWidth,
+        height = stage.clientHeight;
+      const project = (p: Point) => {
+        const at = camera.project(p);
+        return { x: at.x * width, y: at.y * height };
       };
-    } catch {
-      // Even without WebGL the recorded world coordinates remain usable.
-      setFlat(true);
-      const observer = new ResizeObserver(update);
-      observer.observe(stage);
-      update();
-      return () => observer.disconnect();
-    }
-  }, [battle]);
-  const { width, height } = size;
-  const scale = Math.min(width / bounds.width, height / bounds.height) / 1.1;
-  function project(p: { x: number; y: number }) {
-    const at = scene.current?.project({ ...p, z: 0 });
-    if (at) return { x: at.x * width, y: at.y * height };
-    const pt = worldToMap(bounds, p);
-    return { x: width / 2 + (pt.x - 0.5) * scale * bounds.width, y: height / 2 + (pt.y - 0.5) * scale * bounds.height };
-  }
-  const markers = sample.positions.map(([key, x, y, hp, lowHealth]) => {
-    const obj = battle.objects[key];
-    const name = replayName(obj.type) || (obj.building ? tr('common.buildings') : tr('common.unitsLabel'));
-    const info = sides[obj.side] + (hp === null ? '' : ' ' + tr('replay.health') + ' ' + hp + '%');
-    return { ...project({ x, y }), key, obj, hp, lowHealth, name, info };
-  });
-  // Paint endangered units above overlapping buildings and troops, as on the live map.
-  markers.sort((a, b) => Number(!!a.lowHealth) - Number(!!b.lowHealth));
-  const mines = terrain?.landmarks?.oreNodes.map(project) ?? [];
-  const hovered = nearestMarker(markers, pointer, 10);
-  const anchor = hovered ?? nearestMarker(mines, pointer, 7);
+      setView({ width, height, project });
+    };
+    scene.current = createMapScene(stage, bounds, terrain, undefined, update, viewport.current!, true);
+    return () => {
+      scene.current?.dispose();
+      scene.current = null;
+    };
+  }, [bounds, terrain]);
   const selected = frame.recordedCandidates?.find(row => row.selected);
-  const order = selected && orderPoints(battle, sample, selected.action);
-  const from = order?.from && project(order.from);
-  const to = order?.to && project(order.to);
+  const order = useMemo(() => selected && orderPoints(battle, sample, selected.action), [battle, sample, selected]);
   const attack = selected?.action.type === 'attack';
-  const color = attack ? '#ff9479' : '#dafb93';
+  const language = locale();
+  const labels = useMemo(() => {
+    const side = { ...sides };
+    const health = tr('replay.health');
+    return sample.positions.map(([key, x, y, hp, lowHealth]) => {
+      const obj = battle.objects[key];
+      const name = replayName(obj.type) || (obj.building ? tr('common.buildings') : tr('common.unitsLabel'));
+      const info = side[obj.side] + (hp === null ? '' : ' ' + health + ' ' + hp + '%');
+      const label = { name, info, color: colors[obj.side] };
+      return { x, y, obj, hp, lowHealth, label };
+    });
+  }, [battle, sample, language]);
+  const mines = useMemo(() => view && terrain?.landmarks?.oreNodes.map(view.project), [terrain, view]);
+  const description = useMemo(() => {
+    const parts = labels.map(({ label, obj }) => [label.name, obj.id, label.info].filter(Boolean).join(' · '));
+    if (mines?.length) parts.push(tr('replay.oreNode') + ' × ' + mines.length);
+    return parts.join('\n');
+  }, [labels, mines?.length]);
+  const screen = useMemo(() => {
+    if (!view) return;
+    const { project, width, height } = view;
+    const markers = labels.map(marker => ({ ...marker, ...project(marker) }));
+    // Hover and paint use the same stable order for overlapping low-health units.
+    markers.sort((a, b) => Number(!!a.lowHealth) - Number(!!b.lowHealth));
+    const alert = markers.some(p => p.lowHealth && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height);
+    const hit = (p?: Point) => nearestMarker(markers, p, 10) ?? (mines && nearestMarker(mines, p, 7));
+    return { markers, alert, hit, from: order?.from && project(order.from), to: order?.to && project(order.to) };
+  }, [labels, order, mines, view]);
+  const dim = useMapPulse(playing && !!screen?.alert);
+  function inspect(p?: Point) {
+    pointer.current = p;
+    setAnchor(screen?.hit(p));
+  }
+  const clearPointer = () => inspect();
+  useLayoutEffect(() => {
+    if (!screen || !view || !overlay.current || document.hidden) return;
+    // A unit can move under or away from a stationary pointer during playback.
+    const active = screen.hit(pointer.current);
+    if (active !== anchor) {
+      setAnchor(active);
+      return;
+    }
+    const { width, height } = view;
+    const ctx = prepareMapCanvas(overlay.current, width, height);
+    if (!ctx) return;
+    for (const marker of screen.markers) {
+      if (marker.x < -12 || marker.x > width + 12 || marker.y < -12 || marker.y > height + 12) continue;
+      drawMapMarker(ctx, marker.x, marker.y, {
+        color: marker.label.color,
+        building: marker.obj.building,
+        hp: marker.hp,
+        lowHealth: marker.lowHealth,
+        active: marker === active,
+        replay: true,
+        dim,
+      });
+    }
+    drawOrder(ctx, screen.from, screen.to, attack);
+  }, [screen, view, anchor, dim, attack]);
   const map = terrain?.name === 'offline' ? tr('replay.simulatedMap') : (terrain?.name ?? tr('common.coordinateView'));
   function caption() {
     if (!selected)
@@ -116,127 +202,47 @@ export function ReplayMap({
           onPointerMove={event => {
             if (event.buttons || event.pointerType === 'touch') return;
             const rect = event.currentTarget.getBoundingClientRect();
-            setPointer({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+            inspect({ x: event.clientX - rect.left, y: event.clientY - rect.top });
           }}
           onPointerDown={clearPointer}
           onPointerLeave={clearPointer}
           onPointerCancel={clearPointer}
         >
           <div ref={container} className="replay-surface" />
-          <svg
+          <canvas
+            ref={overlay}
             className="replay-overlay"
-            data-playing={playing}
+            role="img"
             aria-label={tr('replay.observedUnitsBuildingsAndOrderTargets')}
-            width="100%"
-            height="100%"
-          >
-            {flat && (
-              <rect
-                x={(width - bounds.width * scale) / 2}
-                y={(height - bounds.height * scale) / 2}
-                width={bounds.width * scale}
-                height={bounds.height * scale}
-                fill="#354539"
-                stroke="#6e8976"
-              />
-            )}
-            {mines.map(({ x, y }, i) => (
-              <path
-                key={i}
-                aria-label={tr('replay.oreNode')}
-                d={`M${x} ${y - 3}l3 3 -3 3 -3 -3Z`}
-                fill="#ffc56b"
-                stroke="#372f1c"
-              />
-            ))}
-            {markers.map(({ key, x, y, obj, hp, lowHealth, name, info }) => {
-              const size = obj.building ? 5.5 : 3.8;
-              return (
-                <g
-                  key={key}
-                  transform={`translate(${x} ${y})`}
-                  className="review-marker"
-                  role="img"
-                  aria-label={[name, obj.id, info].filter(Boolean).join(' · ')}
-                  fill={colors[obj.side]}
-                  stroke={hovered?.key === key ? '#fff' : '#101d1a'}
-                  strokeWidth="1.2"
-                >
-                  {hp === 0 ? (
-                    <path d="M-4 -4L4 4M4 -4L-4 4" stroke={colors[obj.side]} strokeWidth={2.4} />
-                  ) : obj.building ? (
-                    <rect x={-size} y={-size} width={size * 2} height={size * 2} rx={1.5} />
-                  ) : (
-                    <circle r={size} />
-                  )}
-                  {lowHealth && (
-                    <g className="map-health-ring" fill="none" aria-hidden="true">
-                      <circle r="7.5" stroke="var(--map-alert-edge)" strokeWidth="4" />
-                      <circle r="7.5" stroke="var(--map-alert)" strokeWidth="2" />
-                    </g>
-                  )}
-                  {obj.building && hp !== null && hp > 0 && hp < 100 && (
-                    <>
-                      <path d={`M-6 ${-size - 3}h12`} strokeWidth="3" />
-                      <path
-                        d={`M-6 ${-size - 3}h${(12 * hp) / 100}`}
-                        stroke={hp < 35 ? '#ff975f' : '#d1ed91'}
-                        strokeWidth="2"
-                      />
-                    </>
-                  )}
-                </g>
-              );
-            })}
-            {selected && (
-              <g fill="none" stroke={color} strokeWidth="2" className="review-target">
-                {from && <circle cx={from.x} cy={from.y} r="10" />}
-                {from && to && (
-                  <>
-                    <line x1={from.x} x2={to.x} y1={from.y} y2={to.y} stroke="#152019" strokeWidth="3.5" opacity=".7" />
-                    <line x1={from.x} x2={to.x} y1={from.y} y2={to.y} strokeDasharray={attack ? undefined : '6 4'} />
-                  </>
-                )}
-                {to && (
-                  <g transform={`translate(${to.x} ${to.y})`}>
-                    <circle r="8" stroke="#152019" strokeWidth="4" />
-                    <circle r="8" />
-                    <path d="M0 -13v7M0 13v-7M-13 0h7M13 0h-7" />
-                  </g>
-                )}
-              </g>
-            )}
-          </svg>
+            aria-description={description}
+          />
         </div>
-        {anchor && (
+        {view && anchor && (
           <div
             className="review-tooltip"
             role="tooltip"
             style={{
-              ...(anchor.x < width / 2 ? { left: anchor.x + 14 } : { right: width - anchor.x + 14 }),
-              ...(anchor.y < 88 ? { top: anchor.y + 12 } : { bottom: height - anchor.y + 12 }),
+              ...(anchor.x < view.width / 2 ? { left: anchor.x + 14 } : { right: view.width - anchor.x + 14 }),
+              ...(anchor.y < 88 ? { top: anchor.y + 12 } : { bottom: view.height - anchor.y + 12 }),
             }}
           >
-            <strong>{hovered?.name ?? tr('replay.oreNode')}</strong>
-            {hovered && <span style={{ color: colors[hovered.obj.side] }}>{hovered.info}</span>}
+            <strong>{anchor.label?.name ?? tr('replay.oreNode')}</strong>
+            {anchor.label && <span style={{ color: anchor.label.color }}>{anchor.label.info}</span>}
           </div>
         )}
         <div className="review-map-title">
           <MapIcon size={15} />
           <MapName value={map} />
-          {flat && terrain && ' ' + tr('replay.coordinateView')}
         </div>
-        {!flat && (
-          <button
-            type="button"
-            className="review-reset"
-            aria-label={tr('replay.resetMapView')}
-            title={tr('replay.resetMapView')}
-            onClick={() => scene.current?.reset()}
-          >
-            <RotateCcw size={15} />
-          </button>
-        )}
+        <button
+          type="button"
+          className="review-reset"
+          aria-label={tr('replay.resetMapView')}
+          title={tr('replay.resetMapView')}
+          onClick={() => scene.current?.reset()}
+        >
+          <RotateCcw size={15} />
+        </button>
         <div className="review-legend">
           {(['local', 'enemy', 'ally', 'neutral'] as const).map(
             side =>

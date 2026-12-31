@@ -13,6 +13,36 @@ export const layerNames = translatedLabels({
 export type Layers = Record<keyof typeof layerNames, boolean>;
 type Mark = { shape: Drawing; color: string; callout?: boolean };
 
+function samePoint(a: Point, b: Point) {
+  return a.x === b.x && a.y === b.y;
+}
+
+// Trace and resource records can be reissued with fresh object identities.
+export function sameOverlays(previous: Mark[], next: Mark[]) {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  return previous.every(({ shape: a, color, callout }, index) => {
+    const current = next[index];
+    if (color !== current.color || callout !== current.callout) return false;
+    const b = current.shape;
+    if (a === b) return true;
+    switch (a.type) {
+      case 'circle':
+        return b.type === 'circle' && a.radius === b.radius && samePoint(a.center, b.center);
+      case 'text':
+        return b.type === 'text' && a.text === b.text && samePoint(a.at, b.at);
+      case 'line':
+        return b.type === 'line' && samePoint(a.from, b.from) && samePoint(a.to, b.to);
+      case 'path':
+        return (
+          b.type === 'path' &&
+          a.points.length === b.points.length &&
+          a.points.every((point, i) => samePoint(point, b.points[i]))
+        );
+    }
+  });
+}
+
 export function overlays(snapshot: Snapshot, map: DesktopMatchMap | undefined, layers: Layers, trace?: Arbitration) {
   const marks: Mark[] = [];
   if (snapshot.freshness !== 'fresh') return marks;
@@ -57,23 +87,13 @@ export function overlays(snapshot: Snapshot, map: DesktopMatchMap | undefined, l
 }
 
 export function paint(
-  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   marks: Mark[],
   project: (pt: Point) => Point,
 ) {
-  const ratio = window.devicePixelRatio || 1;
-  const w = Math.round(width * ratio),
-    h = Math.round(height * ratio);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.clearRect(0, 0, width, height);
+  if (!marks.length) return;
   ctx.font = '600 12px system-ui';
   ctx.lineJoin = 'round';
   for (const { shape, color, callout } of marks) {
@@ -96,23 +116,21 @@ export function paint(
       ctx.fillText(shape.text, tx, ty);
       continue;
     }
-    const points =
-      shape.type === 'path'
-        ? shape.points
-        : shape.type === 'line'
-          ? [shape.from, shape.to]
-          : Array.from({ length: 49 }, (_, i) => ({
-              x: shape.center.x + Math.cos((i * Math.PI) / 24) * shape.radius,
-              y: shape.center.y + Math.sin((i * Math.PI) / 24) * shape.radius,
-            }));
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = color;
     ctx.beginPath();
-    points.forEach((p, i) => {
-      const { x, y } = project(p);
-      if (i) ctx.lineTo(x, y);
-      else ctx.moveTo(x, y);
-    });
+    if (shape.type === 'circle') {
+      const center = project(shape.center);
+      const end = project({ x: shape.center.x + shape.radius, y: shape.center.y });
+      ctx.arc(center.x, center.y, Math.abs(end.x - center.x), 0, Math.PI * 2);
+    } else {
+      const points = shape.type === 'path' ? shape.points : [shape.from, shape.to];
+      points.forEach((p, i) => {
+        const { x, y } = project(p);
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      });
+    }
     ctx.stroke();
   }
 }

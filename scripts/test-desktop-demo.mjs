@@ -703,6 +703,20 @@ try {
   await click('打开地图');
   await shown('.command-board[data-expanded=true] .match-map-viewport');
   await checkGroupPixels();
+  await shown('.match-map-stage canvas');
+  assert.ok(await evaluate(`(() => {
+    const layer = document.querySelector('canvas.map-overlay');
+    if (!layer || !layer.getContext('2d') || layer.tabIndex !== 0) return false;
+    layer.focus();
+    return document.activeElement === layer;
+  })()`));
+  await shown('.match-map-object strong');
+  assert.ok(await evaluate(`(() => {
+    const layer = document.querySelector('canvas.map-overlay');
+    const name = document.querySelector('.match-map-object strong').textContent;
+    return name.length > 0 && layer.getAttribute('aria-label').includes(name);
+  })()`));
+  await evaluate("document.querySelector('canvas.map-overlay').blur()");
   await click('暂停');
   await until('paused from map', async () => await mode() === 'paused');
   await click('收起地图');
@@ -912,18 +926,33 @@ try {
   await shown('.bot-review button:enabled');
   await click('下一帧');
   assert.ok(await evaluate("document.querySelector('.bot-review input[type=range]').valueAsNumber > 0"));
-  await shown('.review-map .review-marker');
-  assert.ok(await evaluate(`(() => {
-    const marker = document.querySelector('.review-marker');
+  await shown('.review-map canvas.replay-overlay[role=img][aria-label]');
+  await until('painted replay marker', () => evaluate(`(() => {
+    // Locate a painted friendly marker, independent of map scaling or device pixel ratio.
+    const overlay = document.querySelector('canvas.replay-overlay');
     const viewport = document.querySelector('.replay-viewport');
-    const center = marker.getBoundingClientRect();
-    viewport.dispatchEvent(new PointerEvent('pointermove', {
-      bubbles:true, clientX:center.x+center.width/2, clientY:center.y+center.height/2, pointerType:'mouse'
-    }));
-    return !!marker.getAttribute('aria-label');
+    const box = overlay.getBoundingClientRect();
+    const rgb = getComputedStyle(document.querySelector('.review-legend i')).backgroundColor.match(/[0-9]+/g).map(Number);
+    if (!overlay.width || !overlay.height) return false;
+    const { data, width, height } = overlay.getContext('2d').getImageData(0, 0, overlay.width, overlay.height);
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] !== 255 || data[i] !== rgb[0] || data[i + 1] !== rgb[1] || data[i + 2] !== rgb[2]) continue;
+      viewport.dispatchEvent(new PointerEvent('pointermove', {
+        bubbles:true, pointerType:'mouse',
+        clientX:box.left + (i / 4 % width + .5) * box.width / width,
+        clientY:box.top + (Math.floor(i / 4 / width) + .5) * box.height / height
+      }));
+      return true;
+    }
+    return false;
   })()`));
   await shown('.review-tooltip[role=tooltip] strong');
-  assert.ok(await evaluate("!!document.querySelector('.review-tooltip strong').innerText.trim()"));
+  assert.ok(await evaluate(`(() => {
+    const name = document.querySelector('.review-tooltip strong').innerText.trim();
+    const info = document.querySelector('.review-tooltip span')?.innerText.trim();
+    const description = document.querySelector('canvas.replay-overlay').getAttribute('aria-description');
+    return !!name && !!info && description.split('\\n').some(row => row.includes(name) && row.includes(info));
+  })()`));
   await evaluate("document.querySelector('.replay-viewport').dispatchEvent(new PointerEvent('pointerout',{bubbles:true,relatedTarget:document.body}))");
   await until('replay tooltip cleared', () => evaluate("!document.querySelector('.review-tooltip')"));
   await shown('.review-intel .broadcasts li button');

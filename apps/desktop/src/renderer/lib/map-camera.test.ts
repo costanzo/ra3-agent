@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OrthographicCamera, Vector3 } from 'three';
 import { BridgeClient } from '@runtime/bridge-client';
-import { mapSurfaces, pickMapPoint } from './match-map-scene';
+import { MapCamera, pickMapPoint } from './match-map-scene';
+import { decodeMapPreview, terrainPreview } from './map-backdrop';
 
 const bounds = { x: 0, y: 0, width: 400, height: 200 };
 const terrain = {
@@ -16,28 +16,98 @@ const terrain = {
   waterHeight: 20,
 };
 
-test('地图反投影使用当前正交相机，平移、缩放和斜视后命中地面或水面', () => {
-  const camera = new OrthographicCamera(-300, 300, 175, -175, 1, 2000);
-  const surfaces = mapSurfaces(bounds, terrain);
-  for (const surface of surfaces) surface.updateMatrixWorld();
-  for (const tilted of [false, true]) {
-    camera.position.set(215, 750, tilted ? 380 : -119);
-    camera.lookAt(215, 30, -120);
-    camera.zoom = tilted ? 1.35 : 1;
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
-    for (const [x, y, z] of [
-      [53, 115, 20],
-      [312, 50, 62.4],
-    ]) {
-      const screen = new Vector3(x, z, -y).project(camera);
-      const point = pickMapPoint(bounds, (screen.x + 1) / 2, (1 - screen.y) / 2, { camera, surfaces });
-      assert.ok(point);
-      assert.ok(Math.abs(point.x - x) < 0.001);
-      assert.ok(Math.abs(point.y - y) < 0.001);
+function near(actual: { x: number; y: number } | undefined, expected: { x: number; y: number }) {
+  assert.ok(actual);
+  assert.ok(Math.hypot(actual.x - expected.x, actual.y - expected.y) < 1e-8);
+}
+
+test('等比俯视投影支持复盘偏移边界、地图四角、拖动、鼠标定点缩放和尺寸变化', () => {
+  const camera = new MapCamera({ ...bounds, x: -70, y: 55 });
+  camera.resize(600, 480);
+  assert.equal(camera.frame.width / camera.frame.height, 2);
+  assert.equal(camera.pick(0.5, 0.1), undefined);
+  const center = { x: 130, y: 155 };
+  near(camera.pick(0.5, 0.5), center);
+  for (const x of [-70, 330]) {
+    for (const y of [55, 255]) {
+      const p = camera.project({ x, y });
+      near(camera.pick(p.x, p.y), { x, y });
+      assert.equal(p.y < 0.5, y === 255);
     }
-    assert.equal(pickMapPoint(bounds, 0, 0, { camera, surfaces }), undefined);
   }
+  camera.pan(60, -48);
+  near(camera.project(center), { x: 0.6, y: 0.4 });
+  camera.zoomAt(360, 192, 2.2);
+  near(camera.pick(0.6, 0.4), center);
+  assert.equal(camera.pick(-0.01, 0.5), undefined);
+  const prior = camera.pick(0.5, 0.5)!;
+  camera.resize(320, 620);
+  near(camera.pick(0.5, 0.5), prior);
+  camera.zoomAt(160, 310, 100);
+  assert.equal(camera.zoomAt(160, 310, 2), false);
+  camera.zoomAt(160, 310, 0.001);
+  assert.equal(camera.zoomAt(160, 310, 0.5), false);
+  camera.reset();
+  near(camera.pick(0.5, 0.5), center);
+  assert.equal(camera.pick(0.01, 0.5), undefined);
+});
+
+test('TGA 跳过图像 ID，按原点和位深转换为不透明、从左上角开始的像素', () => {
+  for (const flags of [0, 16, 32, 48]) {
+    for (const bytes of [3, 4]) {
+      const tga = new Uint8Array(20 + 4 * bytes);
+      tga.set([2, 0, 2]);
+      tga.set([2, 0, 2, 0, bytes * 8, flags, 1, 2], 12);
+      for (let i = 0; i < 4; ++i) tga.set([i, 80, 150], 20 + i * bytes);
+      const decoded = decodeMapPreview(tga.buffer);
+      assert.ok(decoded);
+      assert.equal(decoded.width, 2);
+      assert.equal(decoded.height, 2);
+      const order = [
+        [2, 3, 0, 1],
+        [3, 2, 1, 0],
+        [0, 1, 2, 3],
+        [1, 0, 3, 2],
+      ][flags >> 4];
+      assert.deepEqual(
+        [...decoded.data],
+        order.flatMap(i => [150, 80, i, 255]),
+      );
+    }
+  }
+});
+
+test('缺失、截断、超限或不符合启动器格式的底图不解码', () => {
+  assert.equal(decodeMapPreview(null), undefined);
+  assert.equal(decodeMapPreview(new ArrayBuffer(17)), undefined);
+  const tga = new Uint8Array(21);
+  tga.set([0, 0, 2]);
+  tga.set([1, 0, 1, 0, 24], 12);
+  assert.ok(decodeMapPreview(tga.buffer));
+  assert.equal(decodeMapPreview(tga.buffer.slice(0, 20)), undefined);
+  for (const [index, value] of [
+    [0, 1],
+    [1, 1],
+    [2, 10],
+    [12, 0],
+    [13, 4],
+    [14, 0],
+    [16, 16],
+  ]) {
+    const bad = tga.slice();
+    bad[index] = value;
+    assert.equal(decodeMapPreview(bad.buffer), undefined);
+  }
+});
+
+test('无贴图时用世界 Y 朝上和实际水位绘制海岸，兼容末格不足完整步长', () => {
+  const t = { ...terrain, width: 300, elevations: [0, 0, 0, 100, 100, 100] };
+  const image = terrainPreview(t);
+  const sea = [41, 69, 68, 255];
+  assert.notDeepEqual([...image.data.slice(0, 4)], sea);
+  assert.deepEqual([...image.data.slice(-4)], sea);
+  const dry = terrainPreview({ ...t, waterHeight: null });
+  assert.notDeepEqual([...dry.data.slice(-4)], sea);
 });
 
 test('平面预览翻转 Y 轴，忽略留白和无效坐标', () => {

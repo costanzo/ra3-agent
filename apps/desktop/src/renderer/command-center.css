@@ -399,12 +399,8 @@
   color: var(--canvas);
   background: var(--accent);
 }
-.match-map-viewport[data-selecting='true'] :is(.match-map-stage canvas, .match-map-marker) {
+.match-map-viewport[data-selecting='true'] .match-map-stage canvas {
   cursor: crosshair;
-}
-.match-map-viewport[data-manual='true'] .match-map-marker[aria-pressed='true']::before {
-  outline: 2px solid #e7ffab;
-  outline-offset: 3px;
 }
 .selection-box {
   position: absolute;

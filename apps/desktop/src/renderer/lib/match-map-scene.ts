@@ -1,127 +1,140 @@
-import {
-  BufferAttribute,
-  BufferGeometry,
-  Color,
-  LineBasicMaterial,
-  LineLoop,
-  Mesh,
-  MeshBasicMaterial,
-  MOUSE,
-  OrthographicCamera,
-  PlaneGeometry,
-  Raycaster,
-  Scene,
-  TOUCH,
-  Vector2,
-  Vector3,
-  WebGLRenderer,
-  MathUtils,
-  SRGBColorSpace,
-  type DataTexture,
-  type Material,
-  type Object3D,
-} from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { TGALoader } from 'three/addons/loaders/TGALoader.js';
-import type { Snapshot } from '../../feed';
-import { mapToWorld, type MapBounds, type Terrain } from '../../../../../framework/sdk/src/terrain';
+import { mapToWorld, worldToMap, type MapBounds, type Terrain } from '../../../../../framework/sdk/src/terrain';
+import { mapBackdrop } from './map-backdrop';
 
-type Position = Snapshot['units'][number]['position'];
+type Point = { x: number; y: number };
 
-export function decodeMapPreview(preview: ArrayBuffer | null | undefined): DataTexture | undefined {
-  if (!preview) return;
-  try {
-    const texture = new TGALoader().createDataTexture(preview);
-    texture.colorSpace = SRGBColorSpace;
-    return texture;
-  } catch {
-    return undefined;
-  }
-}
-
-function terrainMesh(terrain: Terrain, texture?: DataTexture) {
-  const { columns, rows, step, elevations, width, height } = terrain;
-  const vertices = new Float32Array(columns * rows * 3);
-  const colors = texture ? undefined : new Float32Array(vertices.length);
-  const uvs = texture ? new Float32Array(columns * rows * 2) : undefined;
-  const indices: number[] = [];
-  const low = new Color('#687761');
-  const high = new Color('#a4ab8f');
-  const tint = new Color();
-  const at = (x: number, y: number) =>
-    elevations[MathUtils.clamp(y, 0, rows - 1) * columns + MathUtils.clamp(x, 0, columns - 1)];
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < columns; x++) {
-      const cell = y * columns + x;
-      const z = at(x, y);
-      const worldX = Math.min(x * step, width);
-      const worldY = Math.min(y * step, height);
-      vertices.set([worldX, texture ? Math.max(z, terrain.waterHeight ?? z) : z, -worldY], cell * 3);
-      if (uvs) uvs.set([worldX / width, worldY / height], cell * 2);
-      if (colors) {
-        const slope = (at(x - 1, y) - at(x + 1, y) + at(x, y + 1) - at(x, y - 1)) / 450;
-        tint.copy(low).lerp(high, MathUtils.smoothstep(z, 170, 380));
-        tint.multiplyScalar(1 + MathUtils.clamp(slope, -0.33, 0.32));
-        tint.toArray(colors, cell * 3);
-      }
-      if (y < rows - 1 && x < columns - 1) {
-        indices.push(cell, cell + 1, cell + columns, cell + 1, cell + columns + 1, cell + columns);
-      }
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(vertices, 3));
-  if (colors) geometry.setAttribute('color', new BufferAttribute(colors, 3));
-  if (uvs) geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  return new Mesh(geometry, new MeshBasicMaterial(texture ? { map: texture } : { vertexColors: true }));
-}
-
-export function mapSurfaces(bounds: MapBounds, terrain?: Terrain, texture?: DataTexture): Mesh[] {
-  const surfaces: Mesh[] = [];
-  if (terrain) surfaces.push(terrainMesh(terrain, texture));
-  const level = terrain?.waterHeight ?? 0;
-  if (!terrain || (!texture && terrain.waterHeight != null)) {
-    const floor = new Mesh(
-      new PlaneGeometry(bounds.width, bounds.height),
-      new MeshBasicMaterial({ color: terrain ? '#294544' : '#354539' }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(bounds.x + bounds.width / 2, level, -bounds.y - bounds.height / 2);
-    surfaces.push(floor);
-  }
-  return surfaces;
-}
-
-// Only the visible ground and water can be picked. Borders and diagnostics are decoration.
-export function pickMapPoint(
-  bounds: MapBounds,
-  x: number,
-  y: number,
-  view?: { camera: OrthographicCamera; surfaces: Mesh[] },
-) {
+export function pickMapPoint(bounds: MapBounds, x: number, y: number) {
   if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
-  if (!view) return mapToWorld(bounds, { x, y });
-  const ray = new Raycaster();
-  ray.setFromCamera(new Vector2(2 * x - 1, 1 - 2 * y), view.camera);
-  const hit = ray.intersectObjects(view.surfaces, false)[0];
-  if (hit) return { x: hit.point.x, y: -hit.point.z };
+  return mapToWorld(bounds, { x, y });
 }
 
-function addBorder(scene: Scene, bounds: MapBounds, terrain?: Terrain): void {
-  const level = terrain?.waterHeight ?? 0;
-  const { x, y, width, height } = bounds;
-  const corners = [
-    [x, y],
-    [x + width, y],
-    [x + width, y + height],
-    [x, y + height],
-  ];
-  scene.add(
-    new LineLoop(
-      new BufferGeometry().setFromPoints(corners.map(([x, y]) => new Vector3(x, level + 1, -y))),
-      new LineBasicMaterial({ color: '#62786a' }),
-    ),
+// Geometry is always in CSS pixels. Only the final raster uses the display DPR.
+export class MapCamera {
+  private zoom = 1;
+  private center = { x: 0.5, y: 0.5 };
+  private width = 1;
+  private height = 1;
+  private rect = { left: 0, top: 0, width: 1, height: 1 };
+
+  constructor(private readonly bounds: MapBounds) {
+    this.layout();
+  }
+
+  private layout() {
+    const fit = Math.min(this.width / this.bounds.width, this.height / this.bounds.height) / 1.1;
+    const width = this.bounds.width * fit * this.zoom;
+    const height = this.bounds.height * fit * this.zoom;
+    this.rect = {
+      width,
+      height,
+      left: this.width / 2 - this.center.x * width,
+      top: this.height / 2 - this.center.y * height,
+    };
+  }
+
+  get frame() {
+    return this.rect;
+  }
+
+  resize(width: number, height: number) {
+    if (!width || !height) return;
+    this.width = width;
+    this.height = height;
+    this.layout();
+  }
+
+  reset() {
+    this.zoom = 1;
+    this.center = { x: 0.5, y: 0.5 };
+    this.layout();
+  }
+
+  pan(dx: number, dy: number) {
+    this.center.x -= dx / this.rect.width;
+    this.center.y -= dy / this.rect.height;
+    this.layout();
+  }
+
+  zoomAt(x: number, y: number, factor: number) {
+    const next = Math.min(14, Math.max(0.6, this.zoom * factor));
+    if (next === this.zoom) return false;
+    const shift = 1 - this.zoom / next;
+    this.center.x += (shift * (x - this.width / 2)) / this.rect.width;
+    this.center.y += (shift * (y - this.height / 2)) / this.rect.height;
+    this.zoom = next;
+    this.layout();
+    return true;
+  }
+
+  project(point: Point) {
+    const { left, top, width, height } = this.rect;
+    const p = worldToMap(this.bounds, point);
+    return { x: (left + p.x * width) / this.width, y: (top + p.y * height) / this.height };
+  }
+
+  pick(x: number, y: number) {
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
+    const { left, top, width, height } = this.rect;
+    // Absorb rounding at the map edges after a project/pick round trip.
+    const edge = (t: number) => (Math.abs(t) < 1e-12 ? 0 : Math.abs(t - 1) < 1e-12 ? 1 : t);
+    return pickMapPoint(this.bounds, edge((x * this.width - left) / width), edge((y * this.height - top) / height));
+  }
+}
+
+function attachControls(el: HTMLElement, camera: MapCamera, redraw: () => void, signal: AbortSignal) {
+  const pointers = new Map<number, Point>();
+  const touchAction = el.style.touchAction;
+  el.style.touchAction = 'none';
+  signal.addEventListener('abort', () => {
+    el.style.touchAction = touchAction;
+  });
+  el.addEventListener('contextmenu', event => event.preventDefault(), { signal });
+  el.addEventListener(
+    'pointerdown',
+    event => {
+      if ((event.button !== 0 && event.button !== 2) || pointers.size >= 2) return;
+      if (event.target instanceof Element && event.target.closest('button, input, label')) return;
+      el.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    },
+    { signal },
+  );
+  const release = (event: PointerEvent) => pointers.delete(event.pointerId);
+  el.addEventListener('pointerup', release, { signal });
+  el.addEventListener('pointercancel', release, { signal });
+  el.addEventListener('lostpointercapture', release, { signal });
+  el.addEventListener(
+    'pointermove',
+    event => {
+      const old = pointers.get(event.pointerId);
+      if (!old) return;
+      const { clientX: x, clientY: y } = event;
+      if (old.x === x && old.y === y) return;
+      if (pointers.size === 2) {
+        const other = [...pointers.values()].find(point => point !== old)!;
+        const before = Math.hypot(old.x - other.x, old.y - other.y);
+        const after = Math.hypot(x - other.x, y - other.y);
+        if (before && after) {
+          const rect = el.getBoundingClientRect();
+          camera.zoomAt((old.x + other.x) / 2 - rect.left, (old.y + other.y) / 2 - rect.top, after / before);
+        }
+      }
+      camera.pan((x - old.x) / pointers.size, (y - old.y) / pointers.size);
+      pointers.set(event.pointerId, { x, y });
+      redraw();
+    },
+    { signal },
+  );
+  el.addEventListener(
+    'wheel',
+    event => {
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
+      const factor = Math.exp(-event.deltaY * unit * (event.ctrlKey ? 0.01 : 0.002));
+      if (camera.zoomAt(event.clientX - rect.left, event.clientY - rect.top, factor)) redraw();
+    },
+    { passive: false, signal },
   );
 }
 
@@ -129,98 +142,108 @@ export function createMapScene(
   stage: HTMLElement,
   bounds: MapBounds,
   terrain: Terrain | undefined,
-  texture: DataTexture | undefined,
+  preview: ArrayBuffer | null | undefined,
   onCameraChange: () => void,
   controlsElement?: HTMLElement,
+  showOres = false,
 ) {
-  const renderer = new WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  stage.appendChild(renderer.domElement);
+  const camera = new MapCamera(bounds);
+  const tile = mapBackdrop(terrain, preview);
+  const ores = showOres ? terrain?.landmarks?.oreNodes : undefined;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('Canvas 2D unavailable');
+  canvas.style.width = canvas.style.height = '100%';
+  stage.appendChild(canvas);
 
-  const scene = new Scene();
-  scene.background = new Color('#1d302f');
-  const surfaces = mapSurfaces(bounds, terrain, texture);
-  scene.add(...surfaces);
-  addBorder(scene, bounds, terrain);
-
-  const center = new Vector3(bounds.x + bounds.width / 2, 100, -bounds.y - bounds.height / 2);
-  const extent = Math.max(bounds.width, bounds.height);
-  const camera = new OrthographicCamera(-1, 1, 1, -1, 1, extent * 5 + 4096);
-  const controls = new OrbitControls(camera, controlsElement ?? renderer.domElement);
-  controls.enableRotate = false;
-  controls.mouseButtons.LEFT = MOUSE.PAN;
-  controls.mouseButtons.RIGHT = MOUSE.PAN;
-  controls.touches.ONE = TOUCH.PAN;
-  controls.minZoom = 0.6;
-  controls.maxZoom = 14;
-
-  let tilted = false;
-  const point = new Vector3();
-
+  let viewWidth = 0,
+    viewHeight = 0;
   const draw = () => {
-    renderer.render(scene, camera);
+    const { left, top, width, height } = camera.frame;
+    ctx.fillStyle = '#1d302f';
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
+    if (tile) ctx.drawImage(tile, left, top, width, height);
+    else {
+      ctx.fillStyle = '#354539';
+      ctx.fillRect(left, top, width, height);
+    }
+    ctx.strokeStyle = '#62786a';
+    ctx.strokeRect(left, top, width, height);
+    if (ores?.length) {
+      ctx.beginPath();
+      for (const ore of ores) {
+        const at = camera.project(ore);
+        const x = at.x * viewWidth,
+          y = at.y * viewHeight;
+        ctx.moveTo(x, y - 3);
+        ctx.lineTo(x + 3, y);
+        ctx.lineTo(x, y + 3);
+        ctx.lineTo(x - 3, y);
+        ctx.closePath();
+      }
+      ctx.fillStyle = '#ffc56b';
+      ctx.strokeStyle = '#372f1c';
+      ctx.fill();
+      ctx.stroke();
+    }
     onCameraChange();
   };
-  const resize = () => {
-    const width = stage.clientWidth;
-    const height = stage.clientHeight;
-    if (!width || !height) return;
-    const aspect = width / height;
-    const halfHeight = Math.max(bounds.height, bounds.width / aspect) * 0.55;
-    camera.left = -halfHeight * aspect;
-    camera.right = halfHeight * aspect;
-    camera.top = halfHeight;
-    camera.bottom = -halfHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width, height);
-    draw();
+
+  let pending = 0;
+  const redraw = () => {
+    if (pending || document.hidden) return;
+    pending = requestAnimationFrame(() => {
+      pending = 0;
+      draw();
+    });
   };
-  const reset = () => {
-    camera.zoom = 1;
-    controls.target.copy(center);
-    camera.position
-      .copy(center)
-      .add(tilted ? new Vector3(0, extent * 1.1, extent * 0.92) : new Vector3(0, extent * 1.5, 1));
-    controls.update();
-    resize();
+  const resize = () => {
+    const width = stage.clientWidth,
+      height = stage.clientHeight;
+    if (!width || !height || document.hidden) return;
+    const ratio = window.devicePixelRatio || 1;
+    const w = Math.round(width * ratio),
+      h = Math.round(height * ratio);
+    if (viewWidth === width && viewHeight === height && canvas.width === w && canvas.height === h) return;
+    viewWidth = width;
+    viewHeight = height;
+    camera.resize(width, height);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
+    redraw();
   };
 
+  const events = new AbortController();
+  const { signal } = events;
   const observer = new ResizeObserver(resize);
-  observer.observe(stage);
-  controls.addEventListener('change', draw);
-  reset();
+  observer.observe(stage, { box: 'device-pixel-content-box' });
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (!document.hidden) {
+        resize();
+        redraw();
+      }
+    },
+    { signal },
+  );
+  window.addEventListener('resize', resize, { signal });
+  attachControls(controlsElement ?? canvas, camera, redraw, signal);
+  resize();
 
   return {
-    reset,
-    pick(x: number, y: number) {
-      return pickMapPoint(bounds, x, y, { camera, surfaces });
+    reset() {
+      camera.reset();
+      redraw();
     },
-    setTilt(next: boolean) {
-      tilted = next;
-      reset();
-    },
-    project({ x, y, z }: Position) {
-      point.set(x, Math.max(z, terrain?.waterHeight ?? 0) + 16, -y).project(camera);
-      return {
-        x: (point.x + 1) / 2,
-        y: (1 - point.y) / 2,
-      };
-    },
+    project: (point: Point) => camera.project(point),
+    pick: (x: number, y: number) => camera.pick(x, y),
     dispose() {
       observer.disconnect();
-      controls.dispose();
-      const geometries = new Set<BufferGeometry>();
-      const materials = new Set<Material>();
-      scene.traverse((child: Object3D) => {
-        if (child instanceof Mesh || child instanceof LineLoop) {
-          geometries.add(child.geometry);
-          for (const material of [child.material].flat()) materials.add(material);
-        }
-      });
-      for (const geometry of geometries) geometry.dispose();
-      for (const material of materials) material.dispose();
-      renderer.dispose();
-      renderer.domElement.remove();
+      events.abort();
+      cancelAnimationFrame(pending);
+      canvas.remove();
     },
   };
 }

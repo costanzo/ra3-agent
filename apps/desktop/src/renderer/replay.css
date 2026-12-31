@@ -79,9 +79,10 @@
   width: 100%;
   height: 100%;
 }
+.replay-viewport { touch-action: none; }
 .replay-surface canvas { display: block; cursor: grab; }
 .replay-surface canvas:active { cursor: grabbing; }
-.replay-overlay { pointer-events: none; }
+.replay-overlay { display: block; pointer-events: none; }
 .replay-viewport[data-hovered=true] canvas { cursor: default; }
 .review-tooltip {
   position: absolute;
